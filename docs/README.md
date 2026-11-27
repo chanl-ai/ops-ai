@@ -686,3 +686,4 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/models-service/only-the-install-s-holder-changes.md` | uc-953: Only the install's holder changes the shared default model |
 | `usecases/tools-service/turning-an-app-on-again-with.md` | uc-954: Turning an app on again with each person signing in applies it |
 | `usecases/kb-service/open-a-document-beside-the-text.md` | uc-949: Open a document beside the text read from it |
+| `usecases/kb-service/open-a-document-beside-the-text.md` | uc-950: Open a document beside the text read from it |
