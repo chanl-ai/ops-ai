@@ -36,6 +36,7 @@ CALLERS = (
     "sdk/typescript/src",
     "sdk/typescript/test",
     "sdk/examples",
+    "sdk/python/examples",
     "apps/console/src",
     "apps/console/e2e",
     "apps/embed/src",
@@ -48,6 +49,8 @@ CALLERS = (
 )
 SKIP = ("/_generated/", "/generated/", "/node_modules/", "openapi.json", "changelog", "operation-renames.tsv", ".venv")
 SUFFIXES = {".py", ".ts", ".tsx", ".mjs", ".js", ".md", ".json", ".sh"}
+# A typed-boundaries baseline keys a route's findings by its operation id, so its rows move with the rename.
+BASELINES = {"typed-boundaries-baseline.txt"}
 
 # agents-service: the console's resources (N1, N3); sdk-v2 sections 3 and 4, D9. Keyed by the old tag and the router's
 # module, then by path prefix where one module holds two resources.
@@ -288,7 +291,11 @@ def rename_callers(rows: list[dict[str, str]], only: set[str] | None = None) -> 
         files = [base] if base.is_file() else base.rglob("*") if base.exists() else []
         for path in files:
             rel = path.relative_to(ROOT).as_posix()
-            if not path.is_file() or path.suffix not in SUFFIXES or any(s in f"/{rel}" for s in SKIP):
+            if (
+                not path.is_file()
+                or (path.suffix not in SUFFIXES and path.name not in BASELINES)
+                or any(s in f"/{rel}" for s in SKIP)
+            ):
                 continue
             if only is not None and rel not in only:
                 continue
