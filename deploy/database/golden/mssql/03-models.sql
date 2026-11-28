@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- models-service, stamped at 20261128_0015_conn_per_account
+-- models-service, stamped at 20261128_1600_shared_default
 CREATE TABLE provider_connections (
 	id VARCHAR(64) NOT NULL, 
 	tenant_id VARCHAR(64) NOT NULL, 
@@ -12,6 +12,7 @@ CREATE TABLE provider_connections (
 	region VARCHAR(64) NULL, 
 	observed_region VARCHAR(64) NULL, 
 	created_at VARCHAR(32) NOT NULL, 
+	written_from VARCHAR(64) NULL, 
 	CONSTRAINT provider_connections_pkey PRIMARY KEY (id), 
 	CONSTRAINT uq_provider_connections_tenant_name UNIQUE (tenant_id, name)
 );
@@ -82,6 +83,7 @@ CREATE TABLE model_call_log (
 	tenant_id VARCHAR(64) NULL, 
 	created_at DATETIMEOFFSET NOT NULL DEFAULT SYSDATETIMEOFFSET(), 
 	images INTEGER NOT NULL DEFAULT '0', 
+	served_by_shared BIT NOT NULL DEFAULT 0, 
 	CONSTRAINT model_call_log_pkey PRIMARY KEY (id)
 );
 GO
@@ -98,6 +100,24 @@ GO
 CREATE INDEX ix_model_call_log_tenant_created ON model_call_log (tenant_id, created_at);
 GO
 CREATE INDEX ix_model_call_log_thread_id ON model_call_log (thread_id);
+GO
+CREATE TABLE models_outbox (
+	id VARCHAR(64) NOT NULL, 
+	tenant_id VARCHAR(64) NOT NULL, 
+	team_id VARCHAR(64) NOT NULL, 
+	name VARCHAR(120) NOT NULL, 
+	event_key VARCHAR(200) NOT NULL, 
+	actor VARCHAR(320) NULL, 
+	payload NVARCHAR(max) NOT NULL, 
+	created_at FLOAT NOT NULL, 
+	next_at FLOAT NULL, 
+	sent_at FLOAT NULL, 
+	attempts INTEGER NOT NULL, 
+	last_error VARCHAR(max) NULL, 
+	CONSTRAINT models_outbox_pkey PRIMARY KEY (id)
+);
+GO
+CREATE INDEX ix_models_outbox_due ON models_outbox (sent_at, next_at);
 GO
 CREATE TABLE model_calls_untenanted (
 	id VARCHAR(64) NOT NULL, 
@@ -202,5 +222,5 @@ CREATE TABLE alembic_version_models (
     CONSTRAINT alembic_version_models_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_models (version_num) VALUES ('20261128_0015_conn_per_account');
+INSERT INTO alembic_version_models (version_num) VALUES ('20261128_1600_shared_default');
 GO

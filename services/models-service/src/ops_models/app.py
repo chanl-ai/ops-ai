@@ -509,18 +509,37 @@ def _key_refusal(key: KeyRow, now: datetime) -> tuple[int, str, str] | None:
 
 async def acting_scope(
     request: Request,
+    p: CurrentTenantCaller,
+    scope: Annotated[
+        Literal["install"] | None,
+        Query(description="install: act on the install's shared default model, for a holder of install.manage"),
+    ] = None,
+) -> str:
+    """The tenant the route acts in, decided by the app's one rule (`install_scope` in create_models_app). The caller
+    resolves as the route guards resolve it (`CurrentTenantCaller`), so a service token that names no team still
+    reads its account's rows."""
+    decide: Callable[[Principal, str | None], str] = request.app.state.install_scope
+    return decide(p, scope)
+
+
+ActingScope = Annotated[str, Depends(acting_scope)]
+
+
+async def acting_key_scope(
+    request: Request,
     p: CurrentPrincipal,
     scope: Annotated[
         Literal["install"] | None,
         Query(description="install: act on the install's shared default model, for a holder of install.manage"),
     ] = None,
 ) -> str:
-    """The tenant the route acts in, decided by the app's one rule (`install_scope` in create_models_app)."""
+    """`acting_scope` for the provider key routes, which resolve their caller as `CurrentPrincipal`: the scope is
+    decided from the same principal the route checks."""
     decide: Callable[[Principal, str | None], str] = request.app.state.install_scope
     return decide(p, scope)
 
 
-ActingScope = Annotated[str, Depends(acting_scope)]
+KeyScope = Annotated[str, Depends(acting_key_scope)]
 
 
 def create_models_app(
@@ -666,9 +685,9 @@ def create_models_app(
         only. Every route that takes `scope` reaches it through `acting_scope`."""
         if scope is None:
             return p.tenant_id
+        # Platform-service grants install.manage in the install's own account alone (roles page, E59), so the cell is
+        # the whole rule.
         access.can(p, "install", "manage", what="the install's shared default model", code="install_only")
-        if p.tenant_id != install_account(settings):
-            raise Forbidden("Only the install's own account manages its shared default model.", code="install_only")
         if not offers_shared:
             raise refusal(404, "shared_default_off", "This install offers no shared default model.")
         return SHARED_SCOPE
@@ -926,7 +945,7 @@ def create_models_app(
         response_model=Envelope[ListResult[ProviderKeyOut]],
         responses=key_errors,
     )
-    async def list_provider_keys(p: CurrentPrincipal, _: Tx, q: ListQuery, tenant: ActingScope) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+    async def list_provider_keys(p: CurrentPrincipal, _: Tx, q: ListQuery, tenant: KeyScope) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """The account's model provider keys by name; a value is never returned. `search` and `ids` match the name."""
         account_admin(p)
         with isolation.scope(tenant, None):
@@ -941,7 +960,7 @@ def create_models_app(
         responses=key_errors,
     )
     async def save_provider_key(  # pyright: ignore[reportUnusedFunction]
-        name: Annotated[str, KEY_NAME], body: ProviderKeyIn, p: CurrentPrincipal, _: Tx, tenant: ActingScope
+        name: Annotated[str, KEY_NAME], body: ProviderKeyIn, p: CurrentPrincipal, _: Tx, tenant: KeyScope
     ) -> JSONResponse:
         """Saves a key under the name a provider connection's keyRef gives, or replaces its value. The next call
         through a connection naming it uses the new value."""
@@ -1007,7 +1026,7 @@ def create_models_app(
         responses=error_responses({403: "Not an account admin", 404: "No key saved under that name"}),
     )
     async def check_provider_key(  # pyright: ignore[reportUnusedFunction]
-        name: Annotated[str, KEY_NAME], body: KeyCheckIn, p: CurrentPrincipal, tenant: ActingScope
+        name: Annotated[str, KEY_NAME], body: KeyCheckIn, p: CurrentPrincipal, tenant: KeyScope
     ) -> JSONResponse:
         """Asks the provider for what the saved key reaches: ok with how many models or deployments, or not ok with
         the provider's reason. Nothing is called with the key otherwise. With ?scope=install only the address the
@@ -1042,7 +1061,7 @@ def create_models_app(
         *,
         name: Annotated[str, KEY_NAME],
         p: CurrentPrincipal,
-        tenant: ActingScope,
+        tenant: KeyScope,
         provider: Annotated[str, Query(pattern=r"^[a-z0-9][a-z0-9-]{1,31}$")],
         endpoint: Annotated[str | None, Query(max_length=500)] = None,
         api_version: Annotated[str | None, Query(alias="apiVersion", max_length=40, pattern=r"^[0-9a-z-]+$")] = None,
@@ -1200,7 +1219,7 @@ def create_models_app(
         responses=key_errors,
     )
     async def delete_provider_key(  # pyright: ignore[reportUnusedFunction]
-        name: Annotated[str, KEY_NAME], p: CurrentPrincipal, _: Tx, tenant: ActingScope
+        name: Annotated[str, KEY_NAME], p: CurrentPrincipal, _: Tx, tenant: KeyScope
     ) -> Response:
         """Deletes a key no provider connection names; 409 naming the connection that still does."""
         account_admin(p)

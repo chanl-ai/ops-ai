@@ -29,9 +29,11 @@ transactions = 2
 connections = 2
 query = { provider = "openai" }
 
-# The shared list contract: the page's count and its rows, then one page of their connections by id, for their names.
+# The shared scope's aliases (count and rows); with none, the shared list contract (count and rows); else the
+# account's own (count and rows) and the own names that shadow a shared one, to merge them. Then one page of their
+# connections by id, for their names.
 ["GET /v1/models/aliases"]
-queries = 4
+queries = 7
 
 # The shared list contract: the page's count and its rows, then one page of their connections by id, for their names.
 ["GET /v1/models/aliases/{name}/versions"]

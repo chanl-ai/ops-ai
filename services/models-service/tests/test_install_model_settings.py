@@ -59,7 +59,8 @@ def test_a_base_alone_starts_as_an_openai_compatible_endpoint(monkeypatch: pytes
     assert _connection(monkeypatch, vllm) == {
         "type": "openai-compatible",
         "base_url": "http://10.0.0.7:8000/v1",
-        "key_ref": "openai",
+        # No OPS_PROVIDER_KEY_NAME: the shared default signs in with no key, as the keyless fake on staging needs.
+        "key_ref": None,
         "api_version": None,
         "region": None,
     }

@@ -25,7 +25,7 @@ from ops_models.app import create_models_app
 from ops_service_kit.contract import response_checker
 from ops_store import isolation
 
-from .conftest import ADMIN, PRICE, SERVICE, Models
+from .conftest import ADMIN, PRICE, SERVICE, Models, save_key
 
 FAKE = Path(__file__).resolve().parents[1] / "scripts" / "fake_openai"
 KEY = "azure-key-0123456789abcdef"
@@ -148,12 +148,14 @@ async def _azure(models: Models, region: str = "Sweden Central", role: str = "ad
     upstream = httpx.AsyncClient(
         transport=_Recording(fake.create_app(fake.Script(rules=[], models=[]), KEY, region), seen)
     )
-    app = create_models_app(models.engine, provider_secrets={"AZURE_CLAIMS": KEY}, upstream=upstream)
-    app.dependency_overrides[current_tenant_caller] = _person(role)
+    app = create_models_app(models.engine, upstream=upstream)
     hooks = {"response": [response_checker(app)]}
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://models", event_hooks=hooks
     ) as client:
+        # The account admin saves the key before the person under test is chosen.
+        await save_key(client, "AZURE_CLAIMS", KEY)
+        app.dependency_overrides[current_tenant_caller] = _person(role)
         yield Azure(client, Models(client, models.engine, app), seen)
 
 
@@ -217,8 +219,9 @@ async def test_key_never_echoed(models: Models, caplog: pytest.LogCaptureFixture
         return httpx.Response(401, json={"error": {"message": f"Incorrect API key provided: {KEY}"}})
 
     upstream = httpx.AsyncClient(transport=httpx.MockTransport(refuse))
-    app = create_models_app(models.engine, provider_secrets={"AZURE_CLAIMS": KEY}, upstream=upstream)
+    app = create_models_app(models.engine, upstream=upstream)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://models") as client:
+        await save_key(client, "AZURE_CLAIMS", KEY)
         azure = Azure(client, Models(client, models.engine, app))
         pid = await azure.connect()
         alias = await azure.alias(pid)

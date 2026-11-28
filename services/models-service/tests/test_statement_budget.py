@@ -15,9 +15,14 @@ from fastapi import FastAPI
 
 from ops_identity.fastapi import current_principal
 from ops_models.app import create_models_app
+from ops_models.connection_settings import ModelConnectionSettings
+from ops_models.shared_default import write_shared_default
+from ops_models.store import ProviderKeyStore
 from ops_service_kit.contract import response_checker
+from ops_service_kit.credentials import credential_store
 from ops_service_kit.public_address import PublicFetch
 from ops_service_kit.request_timing import current
+from ops_service_kit.settings import Settings
 from ops_service_kit.testing import Seeded, SeedTeam, StatementBudget, budget_check
 
 from .conftest import ADMIN, PRICE, SERVICE, Models
@@ -78,6 +83,12 @@ def seed_team(app: FastAPI, client: httpx.AsyncClient, models: Models) -> SeedTe
     on_app = Models(http, models.engine, app)
 
     async def seed(n: int) -> Seeded:
+        # The install's shared default, so its route and the alias list's merge are measured with rows to read.
+        settings = Settings()
+        shared = ModelConnectionSettings(OPENAI_API_BASE="http://up/v1", OPS_PROVIDER_MODEL_ID="shared-model")  # pyright: ignore[reportCallIssue]
+        await write_shared_default(
+            models.engine, settings, shared, ProviderKeyStore(models.engine, credential_store(settings))
+        )
         version = {
             "providerId": "prov_scripted",
             "modelId": "scripted-standard",

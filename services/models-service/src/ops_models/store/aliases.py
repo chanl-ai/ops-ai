@@ -135,11 +135,11 @@ class Aliases(Store):
         if not shared:
             return await self._page(params)
         every = params.model_copy(update={"page": 1, "page_size": page_sizes()[1]})
-        own = await self._page(every)
         with isolation.scope(SHARED_SCOPE, None):
             offered = await self._page(every)
         if not offered.data:
             return await self._page(params)
+        own = await self._page(every)
         # Read by name, not from `own`, which the search narrowed: an own alias the search missed still shadows.
         names = [r.name for r in offered.data]
         async with self.tx() as c:

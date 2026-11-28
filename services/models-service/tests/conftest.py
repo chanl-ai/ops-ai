@@ -57,6 +57,13 @@ def admin_as(tenant: str) -> dict[str, str]:
     return {**ADMIN, "X-Tenant-Id": tenant}
 
 
+async def save_key(client: Any, name: str, value: str, headers: dict[str, str] | None = None) -> None:
+    """Saves `name` as the account's own provider key through its route: an account's call is signed only with a key
+    the account saved, while the dev settings keys answer the install's shared scope alone."""
+    r = await client.put(f"/v1/provider-keys/{name}", json={"value": value}, headers=headers or ADMIN)
+    assert r.status_code == 200, r.text
+
+
 # A caller's own tenant, as every real caller names it: the call log is that tenant's, read by its service token.
 LOCAL = {"X-Tenant-Id": "local"}
 

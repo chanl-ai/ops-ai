@@ -224,11 +224,14 @@ ENTRIES: dict[str, set[str]] = {
         "services/tools-service/src/ops_tools/store/team_defaults.py",
         # A team's sending policy and judgements are read and kept in the team the gateway call names.
         "services/tools-service/src/ops_tools/store/send_policies.py",
-        # A model call reads its tenant's provider key, or the deployment's when it names none.
+        # A model call served by the install's shared default reads the shared scope's key.
         "services/models-service/src/ops_models/provider_keys.py",
-        # The dev seed writes the install account's connections and aliases as that account.
-        "services/models-service/src/ops_models/seed.py",
-        # A per-tenant model key's call spends from the share of the tenant it names (X-Tenant-Id).
+        # Start-up writes the install's shared default connection and aliases in the shared scope.
+        "services/models-service/src/ops_models/shared_default.py",
+        # An alias name resolves to the account's own alias, else the shared scope's one of that name.
+        "services/models-service/src/ops_models/store/aliases.py",
+        # A per-tenant model key's call spends from the share of the tenant it names (X-Tenant-Id); the shared default
+        # route reads the shared scope; ?scope=install acts in it for a holder of install.manage.
         "services/models-service/src/ops_models/app.py",
     },
 }

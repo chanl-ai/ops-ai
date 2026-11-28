@@ -44,7 +44,7 @@ def upgrade() -> None:
         sa.Column("created_at", sa.Float(asdecimal=False), nullable=False),
         sa.Column("next_at", sa.Float(asdecimal=False)),
         sa.Column("sent_at", sa.Float(asdecimal=False)),
-        sa.Column("attempts", sa.Integer, nullable=False, server_default="0"),
+        sa.Column("attempts", sa.Integer, nullable=False),
         sa.Column("last_error", sa.Text),
     )
     op.create_index(f"ix_{OUTBOX}_due", OUTBOX, ["sent_at", "next_at"])

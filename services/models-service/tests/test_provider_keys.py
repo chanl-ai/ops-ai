@@ -1,8 +1,8 @@
 """An account's model provider keys, by failure mode: the provider called without the key an admin
 saved, a replaced key that waits out the cache before it is used, a call that reaches the provider with no key at all,
 a value readable back or stored in the clear, a key set by someone who is not an account admin, another account's key
-used for this one's call, a key deleted while a connection still names it, the dev settings key winning over a saved
-one, and a deployment outside dev still starting with keys in its settings."""
+used for this one's call, a key deleted while a connection still names it, the dev settings key signing an
+account's own call, and a deployment outside dev still starting with keys in its settings."""
 
 from __future__ import annotations
 
@@ -167,12 +167,15 @@ async def test_a_key_a_connection_names_is_not_deleted(rig: Rig) -> None:
     assert (await rig.client.delete(f"/v1/provider-keys/{other}")).status_code == 404
 
 
-async def test_the_dev_settings_key_answers_only_while_the_account_has_none(models: Models) -> None:
+async def test_the_dev_settings_key_never_signs_an_accounts_own_call(models: Models) -> None:
+    """The dev stack's settings keys answer the install's shared scope alone: an account's own connection naming the
+    same key is refused until the account saves it."""
     async for rig in _rig(models, in_settings="sk-from-env"):
-        assert (await rig.complete()).status_code == 200
+        refused = await rig.complete()
+        assert refused.status_code == 503 and refused.json()["error"]["code"] == "provider_key_missing", refused.text
         await rig.save("sk-saved")
         assert (await rig.complete()).status_code == 200
-        assert rig.seen == ["Bearer sk-from-env", "Bearer sk-saved"]
+        assert rig.seen == ["Bearer sk-saved"]
 
 
 def test_outside_dev_a_key_in_settings_stops_start_up() -> None:

@@ -9,6 +9,7 @@ from .conftest import ADMIN, PRICE, SERVICE, Models
 
 ALIAS_KEYS = {
     "providerName",
+    "shared",
     "usedBy",
     "name",
     "version",
@@ -53,6 +54,8 @@ async def test_the_alias_list_holds_each_aliases_serving_version_only(models: Mo
             "providerName": "scripted",
             # A service reads the list without counts.
             "usedBy": None,
+            # The account's own alias; a shared one not shadowed by it is listed with shared true.
+            "shared": False,
         }
     ]
     names = [a["name"] for a in r.json()["data"]["data"]]
