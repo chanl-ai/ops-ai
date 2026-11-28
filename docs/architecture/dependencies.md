@@ -43,7 +43,6 @@ The agent loop is Strands (`strands-agents[openai]`), and every model call goes 
 | uuid-utils | 0.17.1 | BSD-3-Clause | yes | No | native code |
 | uvloop | 0.22.1 | MIT License | yes | No | native code |
 | wasmtime | 49.0.0 | Apache-2.0 WITH LLVM-exception | yes | No | native code |
-| watchdog | 6.0.0 | Apache-2.0 | yes | No | native code |
 | watchfiles | 1.3.0 | MIT | yes | No | native code |
 | websockets | 16.1.1 | BSD-3-Clause | yes | No outbound calls | native code |
 | wrapt | 2.4.1 | BSD-2-Clause | yes | No | native code |
@@ -228,7 +227,7 @@ The agent loop is Strands (`strands-agents[openai]`), and every model call goes 
 | uvicorn | 0.54.0 | BSD-3-Clause | direct | no | No outbound calls; serves the API | ASGI server |
 | uvloop | 0.22.1 | MIT License | transitive | yes | No | Faster event loop for uvicorn |
 | wasmtime | 49.0.0 | Apache-2.0 WITH LLVM-exception | direct | yes | No | Required by the workspace |
-| watchdog | 6.0.0 | Apache-2.0 | transitive | yes | No | Required by strands-agents |
+| watchdog | 6.0.0 | Apache-2.0 | transitive | no | No | Required by strands-agents |
 | watchfiles | 1.3.0 | MIT | transitive | yes | No | File watching for uvicorn reload (dev convenience) |
 | websockets | 16.1.1 | BSD-3-Clause | transitive | yes | No outbound calls | WebSocket support in uvicorn[standard]; unused by the Runtime |
 | werkzeug | 3.1.8 | BSD-3-Clause | transitive (dev) | no | No | Required by flask, flask-cors, moto |
@@ -244,7 +243,7 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 
 ### agents-service
 
-107 packages, 30 flagged.
+107 packages, 29 flagged.
 
 | Package | Version | Licence | Native code | Network calls on its own |
 |---|---|---|---|---|
@@ -348,7 +347,7 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 | uuid-utils | 0.17.1 | BSD-3-Clause | yes | No |
 | uvicorn | 0.54.0 | BSD-3-Clause | no | No outbound calls; serves the API |
 | uvloop | 0.22.1 | MIT License | yes | No |
-| watchdog | 6.0.0 | Apache-2.0 | yes | No |
+| watchdog | 6.0.0 | Apache-2.0 | no | No |
 | watchfiles | 1.3.0 | MIT | yes | No |
 | websockets | 16.1.1 | BSD-3-Clause | yes | No outbound calls |
 | wrapt | 2.4.1 | BSD-2-Clause | yes | No |
@@ -635,7 +634,7 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 
 ### tools-service
 
-108 packages, 30 flagged.
+108 packages, 29 flagged.
 
 | Package | Version | Licence | Native code | Network calls on its own |
 |---|---|---|---|---|
@@ -740,7 +739,7 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 | uuid-utils | 0.17.1 | BSD-3-Clause | yes | No |
 | uvicorn | 0.54.0 | BSD-3-Clause | no | No outbound calls; serves the API |
 | uvloop | 0.22.1 | MIT License | yes | No |
-| watchdog | 6.0.0 | Apache-2.0 | yes | No |
+| watchdog | 6.0.0 | Apache-2.0 | no | No |
 | watchfiles | 1.3.0 | MIT | yes | No |
 | websockets | 16.1.1 | BSD-3-Clause | yes | No outbound calls |
 | wrapt | 2.4.1 | BSD-2-Clause | yes | No |
