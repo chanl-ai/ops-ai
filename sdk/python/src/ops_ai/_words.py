@@ -69,7 +69,7 @@ _DELETES = {
     "skill": ("agents", "agents_delete_skill"),
     "workflow": ("agents", "workflows_delete_definition"),
     DOCUMENT_TYPE: ("documents", "document_types_delete"),
-    "knowledge_source": ("kb", "sources_remove_source"),
+    "knowledge_source": ("kb", "sources_remove"),
 }
 
 

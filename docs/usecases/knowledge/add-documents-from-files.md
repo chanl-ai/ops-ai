@@ -112,12 +112,12 @@ Expected: one call; two documents indexed.
 ### 3. The base keeps a documents source with both
 
 ```python tab="Python" tab-group="language"
-source = ops.raw.kb.sources_get_source(added["sourceId"])
+source = ops.raw.kb.sources_get(added["sourceId"])
 assert source["status"] == "active" and source["itemsIndexed"] == 2 and source["itemCount"] == 2
 ```
 
 ```ts tab="TypeScript"
-const source = (await ops.raw.kb.sources_get_source({ path: { source_id: added.sourceId } })) as any;
+const source = (await ops.raw.kb.sources_get({ path: { source_id: added.sourceId } })) as any;
 assert.ok(source.status === 'active' && source.itemsIndexed === 2 && source.itemCount === 2);
 ```
 

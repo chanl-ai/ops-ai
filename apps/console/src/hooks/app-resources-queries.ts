@@ -59,7 +59,7 @@ async function addOne(item: PlanItem, bindings: AddBindings, made: Record<string
     if (!bindings.knowledgeBase) throw new ApiError(`Pick a knowledge base for ${item.title} first.`, 422);
     const [plugin, source] = [item.resource.split(':')[1] ?? '', item.resource.split(':').slice(2).join(':')];
     const created = await sdk((ops) =>
-      ops.raw.kb.sources_create_source({
+      ops.raw.kb.sources_create({
         body: { type: 'tool', name: item.title, config: { plugin, source }, kbIds: [bindings.knowledgeBase!], sync: true, collection: '', sensitivity: 'internal', tags: [], fileIds: [] },
       }),
     );
@@ -141,7 +141,7 @@ export function useRemoveCopy(app: string) {
       if (kind === 'agent') return sdk((ops) => ops.raw.agents.agents_delete_agent({ path: { agent_id: recordId } }));
       if (kind === 'skill') return sdk((ops) => ops.raw.agents.agents_delete_skill({ path: { skill_id: recordId } }));
       if (kind === 'workflow') return sdk((ops) => ops.raw.agents.workflows_delete_definition({ path: { workflow_id: recordId } }));
-      if (kind === 'knowledge_source') return sdk((ops) => ops.raw.kb.sources_remove_source({ path: { source_id: recordId } }));
+      if (kind === 'knowledge_source') return sdk((ops) => ops.raw.kb.sources_remove({ path: { source_id: recordId } }));
       if (kind === 'guardrail') return sdk((ops) => ops.raw.agents.agents_delete_guardrail({ path: { guardrail_id: recordId } }));
       // The service has no delete route for case and task types yet; refuse here instead of calling the document-type one.
       if (kind === 'case_type' || kind === 'task_type') return Promise.reject(new Error(`A ${kind.replace('_', ' ')} copy cannot be removed here yet.`));

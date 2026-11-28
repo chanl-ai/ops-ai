@@ -422,7 +422,7 @@ const DELETES: Record<string, ['agents' | 'documents' | 'kb', string, string]> =
   skill: ['agents', 'agents_delete_skill', 'skill_id'],
   workflow: ['agents', 'workflows_delete_definition', 'workflow_id'],
   [DOCUMENT_TYPE]: ['documents', 'document_types_delete', 'type_id'],
-  knowledge_source: ['kb', 'sources_remove_source', 'source_id'],
+  knowledge_source: ['kb', 'sources_remove', 'source_id'],
 };
 
 /** The agents, skills, workflows, document types and knowledge sources an app brings, each added to the team as a copy. */

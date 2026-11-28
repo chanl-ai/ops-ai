@@ -72,7 +72,7 @@ export const useSyncRun = (id: string | null) =>
 export const useItemPieces = (id: string | undefined, search: string, enabled: boolean) =>
   useServerList(
     ['item-pieces', id],
-    (ask) => sdk((ops) => ops.raw.kb.items_list_item_chunks({ path: { item_id: id ?? '' }, query: ask })),
+    (ask) => sdk((ops) => ops.raw.kb.items_list_chunks({ path: { item_id: id ?? '' }, query: ask })),
     { search, enabled: enabled && !!id, pageSize: 50 },
   );
 export const useItem = (id: string | null) =>
@@ -165,7 +165,7 @@ export const useKnowledgeBaseNames = (ids: string[]) => {
     queryFn: async () => {
       const found: KbName[] = [];
       for (let page = 1; ; page++) {
-        const res = await sdk((ops) => ops.raw.kb.knowledge_bases_list_knowledge_bases({ query: { ids: wanted, page, pageSize: 50 } }));
+        const res = await sdk((ops) => ops.raw.kb.knowledge_bases_list({ query: { ids: wanted, page, pageSize: 50 } }));
         found.push(...res.data.map((k) => ({ id: k.id, name: k.name, color: k.color })));
         if (!res.pagination.hasNext) return found;
       }
@@ -184,7 +184,7 @@ export const useKnowledgeBaseSearch = (search: string, enabled = true, within?: 
     enabled: enabled && (!within || within.length > 0),
     placeholderData: keepPreviousData,
     queryFn: async (): Promise<KbName[]> => {
-      const res = await sdk((ops) => ops.raw.kb.knowledge_bases_list_knowledge_bases({ query: { search: text || undefined, ids: within, pageSize: 20 } }));
+      const res = await sdk((ops) => ops.raw.kb.knowledge_bases_list({ query: { search: text || undefined, ids: within, pageSize: 20 } }));
       return res.data.map((k) => ({ id: k.id, name: k.name, color: k.color }));
     },
   });

@@ -95,10 +95,10 @@ export async function addKnowledgeBase(
   ops: OpsAI,
   { name, owner, items, made }: { name: string; owner: string; items: { name: string; title?: string; text: string }[]; made?: Made },
 ): Promise<{ kbId: string; sourceId: string }> {
-  const base = (await ops.raw.kb.knowledge_bases_create_knowledge_base({ body: { name, owner } as never })) as { id: string };
-  made?.add(`knowledge base ${name}`, () => ops.raw.kb.knowledge_bases_remove_knowledge_base({ path: { kb_id: base.id } }));
-  const source = (await ops.raw.kb.sources_create_source({ body: { type: 'push', name: `${name} feed`, kbIds: [base.id] } as never })) as { id: string };
-  made?.add(`source of ${name}`, () => ops.raw.kb.sources_remove_source({ path: { source_id: source.id } }));
+  const base = (await ops.raw.kb.knowledge_bases_create({ body: { name, owner } as never })) as { id: string };
+  made?.add(`knowledge base ${name}`, () => ops.raw.kb.knowledge_bases_remove({ path: { kb_id: base.id } }));
+  const source = (await ops.raw.kb.sources_create({ body: { type: 'push', name: `${name} feed`, kbIds: [base.id] } as never })) as { id: string };
+  made?.add(`source of ${name}`, () => ops.raw.kb.sources_remove({ path: { source_id: source.id } }));
   for (const item of items) await ops.raw.kb.sources_put_item({ path: { source_id: source.id }, body: item as never });
   return { kbId: base.id, sourceId: source.id };
 }

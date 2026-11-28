@@ -55,21 +55,21 @@ CONFLUENCE=(--plugin opsai.confluence --source spaces)
 The owner types "human" into the sites picker and gets the Human Resources site. Picking it lists its two libraries.
 
 ```python tab="Python" tab-group="language"
-sites = ops.raw.kb.sources_source_scopes({**SHAREPOINT, "query": "human"})
+sites = ops.raw.kb.sources_scopes({**SHAREPOINT, "query": "human"})
 assert [s["title"] for s in sites["scopes"]] == ["Human Resources"]
 site = sites["scopes"][0]["id"]
 
-libraries = ops.raw.kb.sources_source_scopes({**SHAREPOINT, "parent": site})
+libraries = ops.raw.kb.sources_scopes({**SHAREPOINT, "parent": site})
 assert len(libraries["scopes"]) == 2
 assert all(s["kind"] == "library" and s["parent"] == site for s in libraries["scopes"])
 ```
 
 ```ts tab="TypeScript"
-const sites = (await ops.raw.kb.sources_source_scopes({ body: { ...SHAREPOINT, query: 'human' } as never })) as any;
+const sites = (await ops.raw.kb.sources_scopes({ body: { ...SHAREPOINT, query: 'human' } as never })) as any;
 assert.deepEqual(sites.scopes.map((s: any) => s.title), ['Human Resources']);
 const site: string = sites.scopes[0].id;
 
-const libraries = (await ops.raw.kb.sources_source_scopes({ body: { ...SHAREPOINT, parent: site } as never })) as any;
+const libraries = (await ops.raw.kb.sources_scopes({ body: { ...SHAREPOINT, parent: site } as never })) as any;
 assert.equal(libraries.scopes.length, 2);
 assert.ok(libraries.scopes.every((s: any) => s.kind === 'library' && s.parent === site));
 ```
@@ -87,18 +87,18 @@ Expected: one site, then its two libraries, each under the site.
 A search nothing matches answers an empty list. When SharePoint is unavailable the answer is an error that says so.
 
 ```python tab="Python" tab-group="language"
-assert ops.raw.kb.sources_source_scopes({**SHAREPOINT, "query": "zebra"})["scopes"] == []
+assert ops.raw.kb.sources_scopes({**SHAREPOINT, "query": "zebra"})["scopes"] == []
 
 with pytest.raises(OpsError) as down:
-    ops.raw.kb.sources_source_scopes({**SHAREPOINT, "query": "outage"})
+    ops.raw.kb.sources_scopes({**SHAREPOINT, "query": "outage"})
 assert down.value.code == "scopes_failed" and "503" in str(down.value)
 ```
 
 ```ts tab="TypeScript"
-const none = (await ops.raw.kb.sources_source_scopes({ body: { ...SHAREPOINT, query: 'zebra' } as never })) as any;
+const none = (await ops.raw.kb.sources_scopes({ body: { ...SHAREPOINT, query: 'zebra' } as never })) as any;
 assert.deepEqual(none.scopes, []);
 
-await assert.rejects(ops.raw.kb.sources_source_scopes({ body: { ...SHAREPOINT, query: 'outage' } as never }), (e: any) => {
+await assert.rejects(ops.raw.kb.sources_scopes({ body: { ...SHAREPOINT, query: 'outage' } as never }), (e: any) => {
   assert.equal(e.code, 'scopes_failed');
   assert.match(String(e.message), /503/);
   return true;
@@ -125,7 +125,7 @@ files = ops.knowledge.add_source(
     type="tool",
     config={**{"plugin": "opsai.sharepoint", "source": "files"}, "values": {"sites": [site], "libraries": [s["id"] for s in libraries["scopes"]]}},
 )
-assert ops.raw.kb.sources_sync_source(files["id"], {"full": False})["status"] == "success"
+assert ops.raw.kb.sources_sync(files["id"], {"full": False})["status"] == "success"
 
 taken = {i["title"]: i["status"] for i in ops.raw.kb.sources_list_items(files["id"], page_size=100)["data"]}
 assert taken["leave.md"] == "indexed" and taken["expenses.txt"] == "indexed"
@@ -140,7 +140,7 @@ const files = await ops.knowledge.addSource('HR libraries', [policies.id], {
   type: 'tool',
   config: { ...SHAREPOINT, values: { sites: [site], libraries: libraries.scopes.map((s: any) => s.id) } },
 } as never);
-assert.equal(((await ops.raw.kb.sources_sync_source({ path: { source_id: files.id }, body: { full: false } as never })) as any).status, 'success');
+assert.equal(((await ops.raw.kb.sources_sync({ path: { source_id: files.id }, body: { full: false } as never })) as any).status, 'success');
 
 const rows = ((await ops.raw.kb.sources_list_items({ path: { source_id: files.id }, query: { pageSize: 100 } })) as any).data;
 const taken = Object.fromEntries(rows.map((r: any) => [r.title, r.status]));
@@ -167,22 +167,22 @@ Expected: the sync succeeds; `leave.md` and `expenses.txt` are indexed; the pass
 ### 4. Pick a Confluence space and search its pages
 
 ```python tab="Python" tab-group="language"
-spaces = ops.raw.kb.sources_source_scopes({**CONFLUENCE, "query": "eng"})
+spaces = ops.raw.kb.sources_scopes({**CONFLUENCE, "query": "eng"})
 assert [(s["id"], s["title"]) for s in spaces["scopes"]] == [("ENG", "Engineering")]
 
 wiki = ops.knowledge.add_source("Engineering space", [policies["id"]], type="tool", config={**CONFLUENCE, "values": {"spaces": ["ENG"]}})
-assert ops.raw.kb.sources_sync_source(wiki["id"], {"full": False})["status"] == "success"
+assert ops.raw.kb.sources_sync(wiki["id"], {"full": False})["status"] == "success"
 
 deploy = ops.knowledge.search({"kbIds": [policies["id"]], "question": "deploy pipeline"})
 assert any("pipeline" in p["text"] and p["title"] for p in deploy["passages"])
 ```
 
 ```ts tab="TypeScript"
-const spaces = (await ops.raw.kb.sources_source_scopes({ body: { ...CONFLUENCE, query: 'eng' } as never })) as any;
+const spaces = (await ops.raw.kb.sources_scopes({ body: { ...CONFLUENCE, query: 'eng' } as never })) as any;
 assert.deepEqual(spaces.scopes.map((s: any) => [s.id, s.title]), [['ENG', 'Engineering']]);
 
 const wiki = await ops.knowledge.addSource('Engineering space', [policies.id], { type: 'tool', config: { ...CONFLUENCE, values: { spaces: ['ENG'] } } } as never);
-assert.equal(((await ops.raw.kb.sources_sync_source({ path: { source_id: wiki.id }, body: { full: false } as never })) as any).status, 'success');
+assert.equal(((await ops.raw.kb.sources_sync({ path: { source_id: wiki.id }, body: { full: false } as never })) as any).status, 'success');
 
 const deploy = (await ops.knowledge.search({ kbIds: [policies.id], question: 'deploy pipeline' })) as any;
 assert.ok(deploy.passages.some((p: any) => p.text.includes('pipeline') && p.title));

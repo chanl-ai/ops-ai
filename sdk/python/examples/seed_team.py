@@ -137,12 +137,12 @@ def main() -> int:
     kb = lead.knowledge.create(
         {"name": f"Dispute handbook {stamp}", "description": "Card dispute rules.", "owner": a.email}
     )
-    source = lead.raw.kb.sources_create_source(
+    source = lead.raw.kb.sources_create(
         {"type": "file", "name": "Handbook", "kbIds": [kb["id"]], "sensitivity": "internal"}
     )
     file = lead.upload("disputes.md", HANDBOOK.encode(), mime="text/markdown", purpose="knowledge_source")
     lead.raw.kb.sources_add_files(source["id"], {"fileIds": [file["id"]]})
-    lead.raw.kb.sources_sync_source(source["id"], {})
+    lead.raw.kb.sources_sync(source["id"], {})
     say("knowledge base", f"{kb['name']} ({kb['id']}), 1 document")
 
     agent = lead.agents.create(

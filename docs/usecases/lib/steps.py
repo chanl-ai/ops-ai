@@ -121,12 +121,12 @@ def add_knowledge_base(
 ) -> tuple[str, str]:
     """A knowledge base with one push source holding `items` (each indexed before this returns, as the push route
     does). `owner` is the email of the person who answers for it. Returns (knowledge base id, source id)."""
-    base = ops.raw.kb.knowledge_bases_create_knowledge_base({"name": name, "owner": owner})
+    base = ops.raw.kb.knowledge_bases_create({"name": name, "owner": owner})
     if made:
-        made.add(f"knowledge base {name}", lambda: ops.raw.kb.knowledge_bases_remove_knowledge_base(base["id"]))
-    source = ops.raw.kb.sources_create_source({"type": "push", "name": f"{name} feed", "kbIds": [base["id"]]})
+        made.add(f"knowledge base {name}", lambda: ops.raw.kb.knowledge_bases_remove(base["id"]))
+    source = ops.raw.kb.sources_create({"type": "push", "name": f"{name} feed", "kbIds": [base["id"]]})
     if made:
-        made.add(f"source of {name}", lambda: ops.raw.kb.sources_remove_source(source["id"]))
+        made.add(f"source of {name}", lambda: ops.raw.kb.sources_remove(source["id"]))
     for item in items:
         ops.raw.kb.sources_put_item(source["id"], item)
     return base["id"], source["id"]

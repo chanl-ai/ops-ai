@@ -92,9 +92,9 @@ NOUNS: dict[str, Noun] = {
     "tools": Noun("tools", list="tool_modules_list_modules", get="tool_modules_get_module"),
     "knowledge": Noun(
         "kb",
-        list="knowledge_bases_list_knowledge_bases",
-        get="knowledge_bases_get_knowledge_base",
-        create="knowledge_bases_create_knowledge_base",
+        list="knowledge_bases_list",
+        get="knowledge_bases_get",
+        create="knowledge_bases_create",
     ),
     "files": Noun("files", list="files_list", get="files_get"),
     "runs": Noun("agents", list="workflows_list_engine_runs", get="workflows_get_engine_run"),
@@ -429,16 +429,16 @@ def _without_none(body: dict[str, Any]) -> dict[str, Any]:
 
 class Knowledge(Resource):
     def search(self, body: dict[str, Any]) -> Any:
-        return self._raw.kb.knowledge_bases_search_knowledge(body)
+        return self._raw.kb.knowledge_bases_search(body)
 
     def add_base(self, name: str, *, owner: str | None = None, **fields: Any) -> Any:
         """A knowledge base, as Knowledge > New knowledge base makes one."""
         body = _without_none({"name": name, "owner": owner, **fields})
-        return self._raw.kb.knowledge_bases_create_knowledge_base(body)
+        return self._raw.kb.knowledge_bases_create(body)
 
     def add_source(self, name: str, kb_ids: list[str], *, type: str = "push", **fields: Any) -> Any:
         """A source feeding the given knowledge bases. A `push` source takes items through `push`."""
-        return self._raw.kb.sources_create_source({"type": type, "name": name, "kbIds": kb_ids, **fields})
+        return self._raw.kb.sources_create({"type": type, "name": name, "kbIds": kb_ids, **fields})
 
     def add_page(self, kb_id: str, title: str, text: str) -> Any:
         """A written page; the same title saves a new version."""
@@ -451,15 +451,13 @@ class Knowledge(Resource):
 
 class AsyncKnowledge(AsyncResource):
     async def search(self, body: dict[str, Any]) -> Any:
-        return await self._raw.kb.knowledge_bases_search_knowledge(body)
+        return await self._raw.kb.knowledge_bases_search(body)
 
     async def add_base(self, name: str, *, owner: str | None = None, **fields: Any) -> Any:
-        return await self._raw.kb.knowledge_bases_create_knowledge_base(
-            _without_none({"name": name, "owner": owner, **fields})
-        )
+        return await self._raw.kb.knowledge_bases_create(_without_none({"name": name, "owner": owner, **fields}))
 
     async def add_source(self, name: str, kb_ids: list[str], *, type: str = "push", **fields: Any) -> Any:
-        return await self._raw.kb.sources_create_source({"type": type, "name": name, "kbIds": kb_ids, **fields})
+        return await self._raw.kb.sources_create({"type": type, "name": name, "kbIds": kb_ids, **fields})
 
     async def add_page(self, kb_id: str, title: str, text: str) -> Any:
         return await self._raw.kb.knowledge_bases_add_page(kb_id, {"title": title, "text": text})
