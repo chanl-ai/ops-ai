@@ -135,6 +135,7 @@ const columns: ColumnDef<Row>[] = [
   {
     id: 'agent',
     header: 'Agent',
+    meta: { kind: 'name' },
     cell: ({ row: { original: h } }) => (
       <div className="flex min-w-0 flex-col" data-testid={`agent-helper-${h.id}`}>
         {h.hidden || h.missing ? (
@@ -174,6 +175,7 @@ const columns: ColumnDef<Row>[] = [
   {
     id: 'version',
     header: 'Version',
+    meta: { kind: 'status' },
     cell: ({ row: { original: h } }) =>
       h.missing ? (
         <Badge variant="destructive">Missing</Badge>
@@ -188,6 +190,8 @@ const columns: ColumnDef<Row>[] = [
   {
     id: 'remove',
     header: () => <span className="sr-only">Remove</span>,
+    // On a phone Remove stays at the right edge while Used as and Version scroll under it.
+    meta: { kind: 'actions' },
     cell: ({ row: { original: h } }) => (
       <Button variant="ghost" size="icon" onClick={h.onRemove} disabled={!h.canEdit} aria-label={`Remove ${labelOf(h)}`} data-testid={`agent-helper-remove-${h.id}`}>
         <Trash2 className="size-4" />

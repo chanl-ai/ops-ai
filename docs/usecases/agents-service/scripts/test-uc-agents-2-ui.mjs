@@ -97,7 +97,12 @@ await withUiStack(
       const rowShown = await seen(page.getByTestId(`agent-helper-${helper.id}`));
       const named = (await readSpec()).spec.agents ?? [];
       await shoot('agent-helpers');
-      check('10 under a loop with no helpers Add is off with the reason; otherwise Helpers shows its empty state, and adding an agent is one PUT /spec naming it as a tool, shown as a row', noHelpersReason && addOffUnderSingle && empty && hres?.status() === 200 && hbody.baseVersion === base.version && named.length === 1 && named[0].id === helper.id && named[0].use === 'tool' && rowShown && !sent.some(([m]) => m === 'PATCH'), { noHelpersReason, addOffUnderSingle, empty, status: hres?.status(), named, rowShown, said: hres && hres.status() !== 200 ? (await hres.text()).slice(0, 400) : undefined });
+      // On a phone the row's Remove stays on screen without scrolling the table sideways.
+      await page.setViewportSize({ width: 390, height: 844 });
+      const removeBox = await page.getByTestId(`agent-helper-remove-${helper.id}`).boundingBox();
+      const removeInReach = !!removeBox && removeBox.x >= 0 && removeBox.x + removeBox.width <= 390;
+      await page.setViewportSize({ width: 1440, height: 900 });
+      check('10 under a loop with no helpers Add is off with the reason; otherwise Helpers shows its empty state, and adding an agent is one PUT /spec naming it as a tool, shown as a row whose Remove is in reach at 390', noHelpersReason && addOffUnderSingle && empty && hres?.status() === 200 && hbody.baseVersion === base.version && named.length === 1 && named[0].id === helper.id && named[0].use === 'tool' && rowShown && removeInReach && !sent.some(([m]) => m === 'PATCH'), { noHelpersReason, addOffUnderSingle, empty, status: hres?.status(), named, rowShown, removeBox, said: hres && hres.status() !== 200 ? (await hres.text()).slice(0, 400) : undefined });
 
       // 11 A save made from a copy someone else replaced is refused, and the page says so instead of writing over it.
       await page.goto(`${consoleUrl}/build/agents/${agent.id}/loop`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
