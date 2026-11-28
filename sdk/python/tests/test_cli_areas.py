@@ -105,6 +105,10 @@ def test_chat_say_streams_the_reply_and_prints_the_connect_card(
         {"type": "tool_end", "call": refused},
         {"type": "text", "delta": "Please "},
         {"type": "text", "delta": "connect."},
+        {
+            "type": "citations",
+            "citations": [{"n": 1, "title": "Case handling", "section": "Escalation", "snippet": "x"}],
+        },
     )
 
     def answer(r: httpx.Request) -> httpx.Response:
@@ -124,6 +128,7 @@ def test_chat_say_streams_the_reply_and_prints_the_connect_card(
     assert send.headers["accept"] == "text/event-stream"
     assert "CARD Connect Salesforce" in out and "https://sf.example/authorize?x=1" in out
     assert "agent > Please connect." in out
+    assert "  source [1] Case handling, Escalation" in out, out
 
 
 def test_chat_say_sends_a_picked_skill_part_with_its_inputs_on_the_first_message(

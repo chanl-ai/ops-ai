@@ -701,3 +701,4 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/models-service/a-provider-type-added-as-a.md` | uc-791: A provider type added as a file shows in the add list |
 | `usecases/models-service/an-admin-connects-anthropic-and-an.md` | uc-792: An admin connects Anthropic and an agent's model settings reach its chat |
 | `usecases/agents-service/a-test-chat-streams-typed-events.md` | uc-950: A test chat streams typed events and a turn can be stopped |
+| `usecases/agents-service/a-chat-answer-from-a-code.md` | uc-951: A chat answer from a code tool draws and reloads |

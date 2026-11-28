@@ -340,7 +340,9 @@ class AssistantBuilder:
                     part = WidgetPart.model_validate({**json_object(json_object(view)["part"]), "id": f"wp_{call.id}"})
                     m.parts = [*(p for p in m.parts or [] if p.id != part.id), part]
                     out.append(PartEvent(part=part))
-                elif view and json_object(data).get("status") == "ok":
+                elif view and json_object(data).get("status") == "ok" and "fields" in json_object(view):
+                    # Only a record card is read as one: a stored call with another view (a code tool's run trace)
+                    # reloads as its tool card.
                     widget = RecordWidget.model_validate(
                         {
                             **json_object(view),

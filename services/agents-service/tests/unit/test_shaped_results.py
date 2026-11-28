@@ -135,3 +135,18 @@ def test_a_question_or_read_back_with_quick_replies_drops_its_reads_tables() -> 
         "tool_call", {"id": "c2", "tool": "present", "server": "kernel", "input": {}, "status": "ok", "view": chips}
     )
     assert not builder.message.parts and builder.message.follow_ups == chips["followUps"], builder.message
+
+
+async def test_a_code_tools_run_trace_draws_its_output_and_a_stored_one_still_reloads() -> None:
+    """A code tool answers with its run trace as `view` ({"run": ...}); read as a record card it failed validation,
+    so the reply dropped its connection and every reload of the thread answered 500."""
+    run: dict[str, Any] = {"log": "", "calls": 0, "createMs": 3, "executeMs": 221, "trace": []}
+    invoice = [{"id": "INV-2", "amount": 1500}]
+    out = await GatewayToolExecutor(Gateway({"ok": True, "output": invoice, "view": {"run": run}}), None).execute(  # type: ignore[arg-type]
+        "get_invoice", {}, key="k", approval_token=None
+    )
+    assert out.view is not None and "part" in out.view
+    stored: dict[str, Any] = {"id": "c1", "tool": "get_invoice", "server": "AP", "input": {}, "status": "ok"}
+    builder = AssistantBuilder(load_catalog(SEED), ChatMessage(id="m1", role="assistant", content="", at="t"))
+    builder.apply("tool_call", {**stored, "output": invoice, "view": {"run": run}})
+    assert [c.id for c in builder.message.tool_calls or []] == ["c1"] and not builder.message.widgets

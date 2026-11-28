@@ -242,7 +242,9 @@ def turn(ns: argparse.Namespace, ops: OpsAI, thread: str, text: str, **pick: Any
     """One message and its streamed reply, printed as the chat shows it; answers what a script checks. `pick` is
     `say`'s skill, part and inputs."""
     line(ns, f"\nyou > {text}")
-    seen: dict[str, Any] = {"tools": [], "cards": [], "widgets": [], "text": "", "error": None, "phases": []}
+    seen: dict[str, Any] = {
+        "tools": [], "cards": [], "widgets": [], "citations": [], "text": "", "error": None, "phases": []
+    }  # fmt: skip
     for e in ops.chat.say(thread, text, **pick):
         kind = e.get("type")
         if kind == "status":
@@ -273,12 +275,23 @@ def turn(ns: argparse.Namespace, ops: OpsAI, thread: str, text: str, **pick: Any
             seen["text"] += e.get("delta", "")
         elif kind == "replace":
             seen["text"] = e.get("text", "")
+        elif kind == "citations":
+            seen["citations"] = list(e.get("citations") or [])
         elif kind == "error":
             seen["error"] = e.get("code") or e.get("message")
         elif kind == "done":
-            seen["text"] = (e.get("message") or {}).get("content") or seen["text"]
+            stored = e.get("message") or {}
+            seen["text"] = stored.get("content") or seen["text"]
+            seen["citations"] = stored.get("citations") or seen["citations"]
     line(ns, f"agent > {seen['text'].strip()}" + (f"\n  ERROR {seen['error']}" if seen["error"] else ""))
+    for c in seen["citations"]:
+        line(ns, _source(c))
     return seen
+
+
+def _source(c: dict[str, Any]) -> str:
+    """One citation as the chat lists its sources: number, document and section."""
+    return f"  source [{c.get('n')}] " + ", ".join(str(x) for x in (c.get("title"), c.get("section")) if x)
 
 
 def calls(ops: OpsAI, thread: str) -> list[dict[str, Any]]:
@@ -302,6 +315,7 @@ def _show(ns: argparse.Namespace, thread: dict[str, Any]) -> int:
             lines.append(f"       → {short(c.get('output'))}")
         for w in m.get("widgets") or []:
             lines.append(f"  widget {w.get('id')} {w.get('kind')} {w.get('state', '')}")
+        lines.extend(_source(c) for c in m.get("citations") or [])
     return emit(ns, thread, text="\n".join(lines) or "(no messages)")
 
 
