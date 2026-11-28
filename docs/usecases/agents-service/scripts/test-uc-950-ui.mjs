@@ -110,13 +110,17 @@ await withUiStack(
       // Pressed as soon as Stop shows, often before the first frame names the run: that press is kept and sent then.
       await stop.waitFor({ timeout: 60_000 });
       await stop.click();
+      // The press shows at once: the stopped frame can take seconds, and a page still reading "Replying" gets pressed again.
+      const stopping = page.getByRole('button', { name: 'Stopping…' });
+      const pressShown = (await seen(stopping, 1_000)) && (await stopping.isDisabled().catch(() => false)) && /Stopping…/.test(await page.getByTestId('running-line').innerText().catch(() => ''));
       await stop.click({ timeout: 2_000 }).catch(() => undefined);
       await replyDone(await sent, 120_000);
       const notice = await seen(page.getByText(/Stopped\. The answer above is what arrived before you stopped it\./), 30_000);
       const stored = await last(stoppable);
       const tools = (stored?.parts ?? []).filter((p) => p.type === 'tool' || p.type === 'tool_call');
       await page.screenshot({ path: join(SHOTS, 'stopped.png') });
-      check('9 two presses of Stop cancel the run once, the reply ends stopped, and no tool step runs after it', cancels.length === 1 && notice && stored?.stopped === true && tools.length === 0 && !(stored?.toolCalls?.length), {
+      check('9 two presses of Stop cancel the run once, the button reads Stopping at once, the reply ends stopped, and no tool step runs after it', pressShown && cancels.length === 1 && notice && stored?.stopped === true && tools.length === 0 && !(stored?.toolCalls?.length), {
+        pressShown,
         cancels: cancels.length,
         notice,
         stopped: stored?.stopped,

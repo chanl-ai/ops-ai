@@ -422,6 +422,7 @@ function ThreadView({
             mentionExcept={t.agentId}
             onMention={(a) => handTo(a)}
             streaming={streaming}
+            stopping={live?.stopping}
             runningLine={runningLine(live)}
             onStop={onStop}
             onSend={(text, files, skill) => onSend({ content: text, attachments: files.length ? files : undefined, skill })}

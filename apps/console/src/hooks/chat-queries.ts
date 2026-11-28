@@ -174,6 +174,8 @@ async function run(qc: QueryClient, threadId: string, input: SendInput, cutFrom?
     }
     if (!ctrl.signal.aborted && !started) {
       patch(threadId, (t) => ({ ...t, streaming: false, failed: { message: (e as Error).message, input } }));
+      // The server may have stored the question before failing; read it back so the thread shows it once.
+      await qc.invalidateQueries({ queryKey: ['chat'] });
       return;
     }
   } finally {

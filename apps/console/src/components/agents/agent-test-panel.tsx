@@ -155,6 +155,7 @@ export function AgentTestPanel({
           draftKey={threadId ?? `test-${agentId}`}
           placeholder={`Message ${agentName}… Type / for a skill.`}
           streaming={streaming || create.isPending}
+          stopping={live?.stopping}
           runningLine={runningLine(live)}
           onStop={() => threadId && chat.stop(threadId)}
           onSend={(text, files, skill) => void send({ content: text, attachments: files.length ? files : undefined, skill })}

@@ -54,7 +54,7 @@ scripted model and the seeded fraud assistant (`ag_fraud`).
 | 6 | Maya opens a chat on the fraud assistant in the console and sends "Hold wire W-48213 please", then reloads | The reply shows the plan, each step with its state (Done, In progress, Not started), before and after the reload |
 | 7 | Maya sends a message that makes the team's default agent ask the disputes agent, then follows "See Card Dispute Resolver's steps" | The helper block links to `/chat/{thread}/runs/{run}`, and that page shows the helper's run. A reader who may not view the helper sees why instead; its trace answers 404 (`test_team_default_agent.py`, helper steps test) |
 | 8 | The branch agent becomes a swarm that may hand to the disputes agent; Maya sends a hand-over | A divider reads "Handed over to Card Dispute Resolver · it answers from here", and the reply after it is credited to that agent |
-| 9 | Maya sends a wire hold whose model call is held 8 seconds ("(hold 8 seconds)" in the message holds the scripted model), and presses Stop twice | One `POST /v1/threads/{id}/runs/{runId}/cancel`; the reply reads "Stopped." and is stored with `stopped: true` and no tool call |
+| 9 | Maya sends a wire hold whose model call is held 8 seconds ("(hold 8 seconds)" in the message holds the scripted model), and presses Stop twice | Within a second of the first press the button reads "Stopping…" and is disabled; one `POST /v1/threads/{id}/runs/{runId}/cancel`; the reply reads "Stopped." and is stored with `stopped: true` and no tool call |
 
 ## Acceptance layers
 

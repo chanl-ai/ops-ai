@@ -133,6 +133,7 @@ export function ChatPrompt({
   onSubmit,
   canSubmit,
   streaming,
+  stopping,
   onStop,
   placeholder,
   autoFocus,
@@ -146,6 +147,8 @@ export function ChatPrompt({
   onSubmit: () => void;
   canSubmit: boolean;
   streaming: boolean;
+  /** Stop was pressed and the stopped frame has not arrived: the button says so and takes no second press. */
+  stopping?: boolean;
   onStop: () => void;
   placeholder: string;
   autoFocus?: boolean;
@@ -161,7 +164,9 @@ export function ChatPrompt({
   return (
     <PromptInput
       onSubmit={() => {
-        if (streaming) onStop();
+        if (streaming) {
+          if (!stopping) onStop();
+        }
         else if (canSubmit) onSubmit();
       }}
     >
@@ -177,8 +182,8 @@ export function ChatPrompt({
           )}
           {status}
           {streaming ? (
-            <PromptInputSubmit status="streaming" size="sm" aria-label="Stop" className="gap-1.5 px-2.5">
-              <Square className="size-3.5" aria-hidden /> Stop
+            <PromptInputSubmit status="streaming" size="sm" aria-label={stopping ? 'Stopping…' : 'Stop'} disabled={stopping} className="gap-1.5 px-2.5">
+              <Square className="size-3.5" aria-hidden /> {stopping ? 'Stopping…' : 'Stop'}
             </PromptInputSubmit>
           ) : (
             <PromptInputSubmit disabled={!canSubmit} aria-label="Send" />
