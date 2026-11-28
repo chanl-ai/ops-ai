@@ -20,8 +20,15 @@ If you skip the list step, nothing fails. The script keeps running on the first 
 ## Lists answer a page of at most 50 rows
 
 Every list route answers `{data, pagination, facets}`, where `facets` counts rows per filter value. The default page is 20 rows and the largest is 50, and a larger
-`pageSize` is answered at 50. A caller that read one page, or asked for 100 or 200 rows, now misses rows without an error.
-Follow `pagination.hasNext`, or use the nouns, which follow every page for you (`ops.agents.list()`, `ops.apps.list()`).
+`pageSize` is answered at 50.
+
+<!-- site: before-after caption="Reading a list of 120 agents before 1.0.0 and after, when a caller that does not page loses rows silently" -->
+- **Before 1.0.0**: One call with `pageSize` 200 returned every row.
+  - A caller that asked for 100 or 200 rows got them
+  - No paging code was needed
+- **From 1.0.0**: The same call answers 50 rows and no error.
+  - Rows 51 to 120 are never seen
+  - Follow `pagination.hasNext`, or use the nouns, which follow every page for you (`ops.agents.list()`, `ops.apps.list()`)
 
 Python:
 

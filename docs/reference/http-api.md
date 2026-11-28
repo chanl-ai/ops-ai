@@ -13,9 +13,11 @@ anything you can do in the product you can do from any language, under the same 
 2. **Send it.** Put the key in `X-Api-Key` and the team in `X-Team-Id` on each request.
 3. **Read the reply.** A list's rows are in `data.data`, because the reply's own `data` holds the page. Follow `pagination.hasNext` when a list has more rows.
 
-List the team's agents with a key. `ops.example.com` is a placeholder for your install's address, and `team_claims` for your team's id:
+List the team's agents with a key. `ops.example.com` is a placeholder for your install's address, and `team_claims` for
+your team's id. You get a page of agents, with the paging fields beside it.
 
-```bash
+<!-- site: exchange caption="Listing two agents with a key: the rows sit one level down, beside the paging fields" -->
+```bash title="List the team's agents"
 export OPS_API_KEY=ok_...
 export OPS_TEAM=team_claims
 curl "https://ops.example.com/api/agents/v1/agents?pageSize=2" \
@@ -23,9 +25,7 @@ curl "https://ops.example.com/api/agents/v1/agents?pageSize=2" \
   -H "X-Team-Id: $OPS_TEAM"
 ```
 
-You get a page of agents, with the paging fields beside it:
-
-```json
+```json status="200 OK"
 {"success": true, "data": {"data": [{"id": "agt_...", "name": "Dispute intake"}, {"id": "agt_...", "name": "Fee refunds"}],
   "pagination": {"page": 1, "pageSize": 2, "total": 5, "totalPages": 3, "hasNext": true, "hasPrev": false},
   "facets": {}}}

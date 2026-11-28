@@ -33,9 +33,16 @@ if (run.taskId) {
 console.log(run.status, run.outcome);
 ```
 
-A run that worked prints `succeeded` and the outcome the workflow's End step set. A run that stopped at a task has a
-`taskId`, which the person on the task, or a service acting as that person, decides. `for await (const event of
-ops.runs.stream(runId))` gives the run's events as they happen.
+The code above follows the path below. A run that worked prints `succeeded` and the outcome the workflow's End step set.
+
+<!-- site: sequence caption="A claims service starts a run, decides its Human task as the person on it, and reads how it ended" -->
+1. **Service → Ops AI**: Starts the run with a run key
+   - A second start with the same key is the same run.
+2. **Ops AI → Service**: `wait` resolves when the run stops at a Human task, with its `taskId`
+3. **Service → Ops AI**: Decides the task, as the person on it or a service acting as that person
+4. **Ops AI → Service**: The second `wait` resolves with `succeeded` and the outcome
+
+`for await (const event of ops.runs.stream(runId))` gives the run's events as they happen.
 
 `runs.start` starts a live run unless you pass `mode: 'test'`, so code that is still being tried out should say `test` as
 above. `opsai runs start` and `workflows.run` default to a test run instead.

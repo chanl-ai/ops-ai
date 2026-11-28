@@ -33,9 +33,16 @@ if run.get("taskId"):
 print(run["status"], run.get("outcome"))
 ```
 
-A run that worked prints `succeeded` and the outcome the workflow's End step set. A run that stopped at a task has a
-`taskId`, which the person on the task, or a script acting as that person, decides. `runs.stream(run_id)` gives the run's
-events as they happen instead of polling.
+The script above follows the path below. A run that worked prints `succeeded` and the outcome the workflow's End step set.
+
+<!-- site: sequence caption="A nightly dispute job starts a run, decides its Human task as the person on it, and reads how it ended" -->
+1. **Script → Ops AI**: Starts the run with a run key
+   - A second start with the same key is the same run.
+2. **Ops AI → Script**: `wait` returns when the run stops at a Human task, with its `taskId`
+3. **Script → Ops AI**: Decides the task, as the person on it or a script acting as that person
+4. **Ops AI → Script**: The second `wait` returns `succeeded` and the outcome
+
+`runs.stream(run_id)` gives the run's events as they happen instead of polling.
 
 `runs.start` starts a live run unless you pass `mode="test"`, so a script that is still being tried out should say
 `test` as above. `opsai runs start` and `workflows.run` default to a test run instead.
