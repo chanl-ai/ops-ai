@@ -1,12 +1,13 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
 import { Route } from 'lucide-react';
 
 import { ChatToolCall } from '@/components/shared/chat-blocks';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
-import type { TurnBlocks, TurnHandoff, TurnMode } from '@/lib/types/chat';
+import type { TurnBlocks, TurnHandoff, TurnHelper, TurnMode } from '@/lib/types/chat';
 import type { KindNode } from '@/lib/types/widgets';
 
 import { KindView } from './widgets/kind-view';
@@ -29,11 +30,23 @@ function planNode(plan: NonNullable<TurnBlocks['plan']>, stopped: boolean): Extr
   };
 }
 
-/** How the turn worked, above its reply: the mode and why, the plan with each step's status, and each helper asked. */
+/** Where a helper's own steps are: its trace for a reader who may open them, else why they are not shown. */
+function helperSteps(h: TurnHelper): React.ReactNode {
+  if (h.threadId && h.runId)
+    return (
+      <Link href={`/chat/${h.threadId}/runs/${h.runId}`} className="underline-offset-4 hover:text-foreground hover:underline" data-testid="helper-steps">
+        See {h.agentName}&apos;s steps
+      </Link>
+    );
+  if (h.stepsHidden) return <span data-testid="helper-steps-hidden">Its steps are hidden: opening {h.agentName} needs View on Agents in its team.</span>;
+  return undefined;
+}
+
+/** How the turn worked, above its reply: the mode and why (not for a direct answer), the plan, and each helper asked. */
 export function TurnBlocksView({ turn, stopped }: { turn: TurnBlocks; stopped: boolean }) {
   return (
     <>
-      {turn.mode && (
+      {turn.mode && turn.mode.mode !== 'direct' && (
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground" data-testid="turn-mode" data-mode={turn.mode.mode}>
           <Badge variant="outline" className="text-foreground">
             <Route aria-hidden /> {MODE_LABEL[turn.mode.mode]}
@@ -49,6 +62,7 @@ export function TurnBlocksView({ turn, stopped }: { turn: TurnBlocks; stopped: b
           state={h.status === 'finished' ? 'success' : 'running'}
           input={h.question}
           output={h.summary}
+          detail={helperSteps(h)}
         />
       ))}
     </>

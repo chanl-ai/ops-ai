@@ -123,6 +123,7 @@ export function AssistantMessage({
   onWidgetAction,
   onReply,
   onOpenTrace,
+  runTraceHref,
   budgetCard,
   byline,
   onOpenMemory,
@@ -148,6 +149,8 @@ export function AssistantMessage({
   onReply?: (text: string) => void;
   /** Opens how the cited passages were found: queries, filters, scores and precedence. */
   onOpenTrace?: (trace: NonNullable<ChatMessage['trace']>) => void;
+  /** This turn's run trace: every step it took, its time and its cost. */
+  runTraceHref?: string;
   /** The conversation's budget card when this turn paused on it; the page decides who may answer. */
   budgetCard?: React.ReactNode;
   /** Names the agent that wrote this reply, shown once a conversation has had more than one agent. */
@@ -250,6 +253,12 @@ export function AssistantMessage({
           <ListTree className="size-3" /> How this was found · {message.trace.candidates.filter((c) => c.outcome === 'returned').length} of {message.trace.searched} passages
           {message.trace.precedence.length ? ` · ${message.trace.precedence.length} precedence ${message.trace.precedence.length === 1 ? 'decision' : 'decisions'}` : ''}
         </button>
+      )}
+
+      {settled && runTraceHref && (
+        <Link href={runTraceHref} className="flex w-fit items-center gap-1 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" data-testid="run-trace">
+          <ListTree className="size-3" /> Run trace
+        </Link>
       )}
 
       {settled && onReply && !readOnly && !!followUps?.length && (

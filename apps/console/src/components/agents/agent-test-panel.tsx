@@ -1,8 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import Link from 'next/link';
-import { FlaskConical, ListTree, RotateCcw } from 'lucide-react';
+import { FlaskConical, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { type HeldTool, ShowSteps } from '@/components/agents/test-why';
@@ -19,7 +18,6 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useChatThread, useCreateThread, useLiveTurn, useSendMessage } from '@/hooks/chat-queries';
-import { useThreadRuns } from '@/hooks/trace-queries';
 import type { SendInput } from '@/lib/types/chat';
 import type { RetrievalTrace } from '@/lib/types/knowledge-retrieval';
 
@@ -50,7 +48,6 @@ export function AgentTestPanel({
   const live = useLiveTurn(threadId);
   const chat = useSendMessage();
   const create = useCreateThread();
-  const runs = useThreadRuns(threadId);
   const actions = useThreadActions(threadId, thread);
   const [docId, setDocId] = React.useState<string | null>(null);
   const [docPage, setDocPage] = React.useState<number | undefined>();
@@ -59,7 +56,6 @@ export function AgentTestPanel({
   const t = thread.data && thread.data.id === threadId ? thread.data : undefined;
   const messages = visibleMessages(t, live);
   const streaming = !!live?.streaming;
-  const newestRun = [...(runs.data ?? [])].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
 
   // One test chat per press: Connectors and the first message both ask for it, and a second ask while it is being made
   // gets the same one.
@@ -114,13 +110,6 @@ export function AgentTestPanel({
           <FlaskConical className="size-3" /> Test
         </Badge>
         <span className="min-w-0 flex-1">Newest draft · not counted or remembered</span>
-        {threadId && newestRun && (
-          <Button variant="outline" size="sm" className="shrink-0" asChild data-testid="run-trace">
-            <Link href={`/chat/${threadId}/runs/${newestRun.runId}`}>
-              <ListTree className="size-4" /> Run trace
-            </Link>
-          </Button>
-        )}
         {threadId && (
           <Button variant="ghost" size="sm" className="shrink-0" disabled={streaming} onClick={() => onThreadIdChange(undefined)} data-testid="new-test">
             <RotateCcw className="size-4" /> New test

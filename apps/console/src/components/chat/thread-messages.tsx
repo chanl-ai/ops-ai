@@ -12,7 +12,6 @@ import { ChatConversation } from '@/components/shared/chat-blocks';
 import { type LiveTurn, useAnswerBudget } from '@/hooks/chat-queries';
 import { useCan } from '@/hooks/me-queries';
 import { endedInReply, newestRun } from '@/lib/skill-run';
-import { keptTurnBlocks } from '@/lib/turn-blocks';
 import type { ChatMessage, ChatThread, MessageFeedback, SendInput, WidgetAction } from '@/lib/types/chat';
 import type { RetrievalTrace } from '@/lib/types/knowledge-retrieval';
 
@@ -61,10 +60,7 @@ export function UsedSkills({ skills }: { skills: NonNullable<ChatMessage['skills
 
 /** Thread history with an in-flight turn spliced in: messages being replaced are hidden, the live ones appended. */
 export function visibleMessages(thread: ChatThread | undefined, live: LiveTurn | undefined): ChatMessage[] {
-  const base = (thread?.messages ?? []).map((m) => {
-    const kept = m.turn ? undefined : keptTurnBlocks(m.id);
-    return kept ? { ...m, turn: kept } : m;
-  });
+  const base = thread?.messages ?? [];
   if (!live) return base;
   const cut = live.cutFrom ? base.findIndex((m) => m.id === live.cutFrom) : -1;
   const kept = (cut >= 0 ? base.slice(0, cut) : base).filter((m) => m.id !== live.userMessage?.id && m.id !== live.assistant.id);
@@ -157,6 +153,7 @@ export function ThreadMessages({
               }
               onOpenDocument={onOpenDocument}
               onOpenTrace={onOpenTrace}
+              runTraceHref={m.runId ? `/chat/${threadId}/runs/${m.runId}` : undefined}
               onCopy={(text) => onCopy(text)}
               onRegenerate={m.id === lastAssistant?.id && !streaming ? () => onSend({ content: '', regenerate: m.id }, m.id) : undefined}
               onFeedback={(fb) => onFeedback(m.id, fb)}

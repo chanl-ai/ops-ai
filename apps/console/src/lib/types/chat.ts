@@ -276,16 +276,30 @@ export interface ChatMessage {
   budget?: BudgetPause;
   /** How the turn worked (mode, plan, helpers, hand-overs), from the stream; client-side only. */
   turn?: TurnBlocks;
+  /** The run that wrote this reply; its trace is /chat/<thread>/runs/<runId>. */
+  runId?: string;
 }
 
 /** One way of working a turn used, as the stream's `mode` frame names it. */
-export type TurnMode = { mode: 'direct' | 'plan' | 'helpers' | 'sandbox'; reason: string; fixed: boolean };
+export type TurnMode = { mode: 'direct' | 'plan' | 'helpers' | 'sandbox'; reason: string; fixed: boolean; atStep?: number };
 
 /** A turn's plan as the stream's `plan` frame sends it, whole each time it changes. */
 export type TurnPlan = { title: string; steps: { id: string; text: string; status: 'pending' | 'doing' | 'done' | 'skipped'; note?: string }[]; revision: number };
 
 /** A helper agent the turn asked: the question, and its answer once it finished. */
-export type TurnHelper = { callId: string; agentId: string; agentName: string; question: string; status: 'started' | 'finished'; summary?: string };
+export type TurnHelper = {
+  callId: string;
+  agentId: string;
+  agentName: string;
+  question: string;
+  status: 'started' | 'finished';
+  summary?: string;
+  /** The helper's own thread and run, sent only to a reader who may open its steps; else `stepsHidden`. */
+  threadId?: string | null;
+  runId?: string | null;
+  stepsHidden?: boolean | null;
+  teamId?: string | null;
+};
 
 /** A hand-over inside the reply: `at` is how many characters of the reply came before it. */
 export type TurnHandoff = { to: string; toName: string; message: string; at: number };
@@ -541,6 +555,10 @@ export type ChatStreamEvent =
       status: 'started' | 'finished';
       summary?: string;
       callId: string;
+      threadId?: string | null;
+      runId?: string | null;
+      stepsHidden?: boolean | null;
+      teamId?: string | null;
     }
   /** The conversation was handed to another agent. */
   | { type: 'handoff'; to: string; toName: string; message: string }
