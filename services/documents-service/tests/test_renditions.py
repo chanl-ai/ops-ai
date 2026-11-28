@@ -10,6 +10,7 @@ import asyncio
 import io
 from typing import Any
 
+import httpx
 import pytest
 from docx import Document
 from PIL import Image
@@ -20,8 +21,10 @@ from reportlab.pdfgen.canvas import Canvas
 
 from ops_documents import renditions
 from ops_documents.picture_reading import PictureReading
-from ops_documents.renditions import DOCX, PPTX, ConverterError, Renditions
+from ops_documents.renditions import DOCX, PPTX, ConverterError, HttpConverter, Renditions
 from ops_files_client import FileNotFound
+from ops_identity import ServiceClient
+from ops_service_kit.settings import Settings
 
 from .conftest import OPS, Make
 from .test_picture_reading import DIAGRAM, Policy, Seeing, read_all
@@ -201,3 +204,23 @@ async def test_the_same_file_in_two_teams_gets_a_drawing_each_that_the_other_can
     assert s.files.files[b["renditionId"]]["team"] == "team_cards"
     with pytest.raises(FileNotFound):
         await s.files.client(service="documents", scopes=["files:view"]).get(s.tenant, "team_cards", a["renditionId"])
+
+
+async def test_the_converter_is_called_on_its_endpoint_with_no_token_and_a_bad_answer_is_text_only() -> None:
+    # The worker holds no keys, so a token sent to it is a credential handed to a sandbox for nothing.
+    seen: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, content=b"<html>a proxy page</html>")
+
+    settings = Settings(environment="dev", documents_converter_url="http://127.0.0.1:9")
+    assert settings.endpoint("documents_converter").timeout_s == 120.0
+    mocked = httpx.AsyncClient(transport=httpx.MockTransport(answer), base_url="http://converter")
+    worker = ServiceClient.for_settings(settings, mocked, service="documents", audience="documents_converter")
+    with pytest.raises(ConverterError, match="answered 200"):
+        await HttpConverter(worker).to_pdf(b"PK", name="Q3 plan.docx")
+    assert seen[0].url.params["name"] == "Q3 plan.docx" and "authorization" not in seen[0].headers
+    unreachable = ServiceClient.for_settings(settings, service="documents", audience="documents_converter")
+    with pytest.raises(ConverterError, match="could not be reached"):
+        await HttpConverter(unreachable).to_pdf(b"PK", name="Q3 plan.docx")
