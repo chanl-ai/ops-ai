@@ -1113,7 +1113,7 @@ def local(admin: Session) -> bool:
 
 def ensure_fake_aliases(fakes: dict[str, Any], admin: Session) -> None:
     """The alias the team's agents name, served by the stack's fake model (its committed rules answer each alias by
-    name), through models-service's own admin routes with a dev service token. The aliases the guardrail checks,
+    name), through models-service's own admin routes as the signed-in admin. The aliases the guardrail checks,
     memory and document reads use join it only when MODEL is `fake` (make sample-team passes make up's DEMO_MODEL), so
     a stack whose reads run on a real model keeps them there."""
     model = os.environ.get("MODEL") or "fake"
