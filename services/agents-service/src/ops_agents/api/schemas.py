@@ -630,6 +630,8 @@ class ModelAlias(Out):
     cleared_sensitivity: str | None = None
     input_per_million: str | None = None
     output_per_million: str | None = None
+    # The install's shared alias, served because the account has no alias of this name of its own.
+    shared: bool = False
 
 
 class ModelAliasKnobs(Out):
