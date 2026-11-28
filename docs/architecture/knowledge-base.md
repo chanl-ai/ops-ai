@@ -29,7 +29,7 @@ and this page links to it instead of repeating them. Table layout is in [data](d
 | Plugin contract: list, get, changes, deleted, scopes, preview, allowed | Built | `packages/ops_plugin_sdk/src/ops_plugin_sdk/manifest.py:343-345`; the loop in `packages/ops_sources`, kb's state in `tool_sources.py` |
 | Contract test any knowledge-source plugin must pass | Built | `packages/ops_plugin_sdk/src/ops_plugin_sdk/testing.py:179` |
 | Website, SharePoint and Confluence plugins | Built, not run against a real tenant | pinned in `deploy/plugins.json` |
-| An agent searches only its own bases, unless its "all team knowledge bases" option is on | Built | `packages/ops_agent_kernel/src/ops_agent_kernel/kernel.py:83`, `:631-635` |
+| An agent searches only its own bases, unless its "all team knowledge bases" option is on; an eval case's bases are cut to the agent's too | Built | `packages/ops_agent_kernel/src/ops_agent_kernel/kernel.py` (`_own_knowledge`), `services/agents-service/src/ops_agents/api/agent_test.py` (`_given`) |
 | A base's settings in five sections, each patched alone and checked whole; presets fill them all | Built | `schemas.py` (`RetrievalSettings` to `SourceDefaults`); `service.py` (`settings_of`, `settled`, `PRESETS`); migration `0024_base_settings.py` |
 | A pushed item's `url`, cited by search | Built | `schemas.py` (`WrittenItemIn.url`); `service.py` (`put_item`) |
 | The base's answer settings read by the kernel | Built | every search answer carries each base's `answer` section; the kernel replaces an uncited answer, or a turn that found nothing, with the first withholding base's no-answer message, unless a system call brought a result in the same turn or the person attached a file whose text the turn holds (`packages/ops_agent_kernel/src/ops_agent_kernel/kernel.py` `_base_withholds`); a pieces-only base never withholds |
@@ -276,8 +276,8 @@ Embedding settings, one model per environment:
 | `OPS_EMBEDDING_ALIAS` | `bank-embed` | Every unit embedded with it |
 | `OPS_EMBEDDING_WIDTH` | 1536 | Refused at start above 1,998 (`settings.py:39`, `:483-488`), the pgvector HNSW limit |
 
-A model or width change embeds every unit again and reads no file again. Units a sync could not embed are picked up
-by the `kb_embed` background process (`embedding.py:119`).
+A model or width change embeds every unit again and reads no file again, in the background. Vectors record the model that served them (models-service names it in each embeddings reply), so a new version of the alias on another model (Settings, Model aliases) counts as a change too; the first search or embedding pass after the move gets a reply naming the new model, and the next `kb_embed` beat embeds every unit again. Vectors stored before replies named the model are keyed by the alias name and are embedded again at the first beat (or reseed). Units a sync could not embed are picked up
+by the `kb_embed` background process (`embed_all` in `embedding.py`).
 
 Answers are written by the kernel. While a search runs, the kernel sends a `retrieving` status
 (`kernel.py:977`) that voice and chat agents speak as "checking our documents". Every caller gets one passage shape:

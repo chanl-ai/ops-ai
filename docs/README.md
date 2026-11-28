@@ -209,10 +209,10 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `guide/agents.md` | Author, publish and chat with agents from the SDK and `opsai agents` |
 | `guide/examples/README.md` | Examples for builders: who each page is for, how to connect, and how to read the examples |
 | `guide/examples/agents.md` | Agent examples per surface: create and publish, chat, knowledge, tools, test a draft, run modes, scoring with cases |
-| `guide/examples/skills.md` | Skill examples per surface: write and publish, attach to an agent, pick for one reply; skill verbs marked upcoming |
+| `guide/examples/skills.md` | Skill examples per surface: write and publish, attach to an agent, pick for one reply, and the skill verbs |
 | `guide/examples/workflows.md` | Workflow examples per surface: check, publish and run, a person's decision, an agent step, reading a run, refused starts |
-| `guide/examples/step-by-step-skills.md` | Upcoming: skills with numbered steps, rule checks, exits, approvals and sub-skills |
-| `guide/examples/coming-from-other-frameworks.md` | 22 agent patterns from LangChain and LangGraph, the OpenAI Agents SDK and Strands, each with the Ops AI way and the upcoming features |
+| `guide/examples/step-by-step-skills.md` | Skills with numbered steps, rule checks, exits, approvals and sub-skills, and the skill written as text |
+| `guide/examples/coming-from-other-frameworks.md` | 22 agent patterns from LangChain and LangGraph, the OpenAI Agents SDK and Strands, each with the Ops AI way and the features that are still upcoming |
 | `guide/workflow-example-coverage.md` | Generated: every built node type and the Example that teaches it |
 | `guide/agent-example-coverage.md` | Generated: every Agent Example and the capabilities it teaches |
 | `guide/developer-surface-coverage.md` | Generated: API, Python, TypeScript, CLI and UI proof per lifecycle operation |
@@ -443,7 +443,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/platform-service/oidc-sign-in-creates-a-chat-user.md` | uc-161: a first OIDC sign-in makes one chat-only member; the console offers SSO for the email |
 | `usecases/platform-service/saml-sign-in-and-step-up.md` | uc-162: SAML sign-in, and a step-up at the same provider that must ask again |
 | `usecases/platform-service/saml-group-grants-and-removal.md` | uc-711: leaving a provider group ends only the membership that group gave |
-| `usecases/platform-service/a-new-workspace-chats-and-writes.md` | uc-751: a new workspace chats and writes with no extra setup; the first admin is asked for a model key |
+| `usecases/platform-service/a-new-workspace-chats-and-writes.md` | uc-949: a new workspace chats and writes with no extra setup; the first admin is asked for a model key |
 | `usecases/platform-service/company-sign-in-required-and-break-glass.md` | uc-712: company sign-in required, with a break-glass Security admin |
 | `usecases/platform-service/saml-test-sign-in.md` | uc-713: an admin tests a company provider before anyone signs in through it |
 | `usecases/platform-service/mcp-company-sign-in.md` | uc-733: a person connects an assistant to a team's MCP address with their company sign-in; a console token, another address and a person who left the team are refused |

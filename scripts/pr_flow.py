@@ -3,39 +3,35 @@
 
   verify --branch B     `make gha-verify`: start verify-full.yml on B, watch it, print each failed job's first error
   failures --run ID     each failed job of a run with its first error line
-  ready                 ci.yml job `ready`: fails when the branch is behind develop, CodeQL is red or a job is red
-  sync-prs [--only N]   keep-current.yml: merge develop into every open pull request behind it (never a rebase);
-                        a conflict gets the label needs-merge and a comment naming the files
+  ready                 ci.yml job `ready`: fails when CodeQL or a job is red; in the merge queue also when a pull
+                        request of the group has no valid `reviewed` label (review_problems)
   queue-failure         queue-retry.yml: a failed merge queue run reruns its failed jobs once; a second failure
                         comments each failed job and its first error line; a green rerun queues the request again
+  auto-queue --pr N     auto-queue.yml: arms or disarms the merge queue for one pull request into develop by its labels
+                        (`reviewed` arms it, `hold` or a draft, a fork or a stacked base keeps it out); a push takes
+                        `reviewed` off and disarms. A convenience: the queue's `ready` is what enforces the review
   --self-test           every decision below on planted input
 
-The decisions are pure functions (first_error, ready_reasons, to_sync, queue_step); the commands around them only read
-and write GitHub. `--dry-run` on sync-prs and queue-failure prints what would be done and changes nothing.
+The decisions are pure functions (first_error, ready_reasons, queue_step); the commands around them only read
+and write GitHub. `--dry-run` on queue-failure prints what would be done and changes nothing.
 """
 
 from __future__ import annotations
 
 import argparse
-import contextlib
-import io
 import json
 import os
 import re
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 
 WORKFLOW = "verify-full.yml"
-LABEL = "needs-merge"
 RED = ("failure", "cancelled", "timed_out")
 STAMP = re.compile(r"^\S*\d{4}-\d\d-\d\dT[\d:.]+Z ?")
-# keep-current.yml has a 20 minute job timeout. Ten pushes at once started ten PR runs together and four of them lost
-# DNS on the runners, so pushes go out in small batches and the next batch waits for the last one's checks to start.
-SYNC_BATCH = 3
-SYNC_POLL_SECONDS = 10
-SYNC_WAIT_CAP_SECONDS = 15 * 60
-CI_STARTED = ("in_progress", "completed")
+WRITERS = ("admin", "maintain", "write")
+WORKFLOW_AUTHOR = "github-actions[bot]"
 QUEUE_BRANCH = re.compile(r"^gh-readonly-queue/[^/]+(?:/.+)?/pr-(\d+)-[0-9a-f]+$")
 
 
@@ -60,43 +56,13 @@ def first_error(log: str) -> str:
     return line.replace("##[error]", "").strip(" -")[:300]
 
 
-def ready_reasons(needs: dict[str, dict[str, str]], behind: int, codeql: dict[str, str]) -> list[str]:
+def ready_reasons(needs: dict[str, dict[str, str]], codeql: dict[str, str]) -> list[str]:
     """Why a pull request is not ready for the queue; empty when it is."""
     reasons = [f"job {name} is {job.get('result')}" for name, job in sorted(needs.items()) if job.get("result") in RED]
-    if behind > 0:
-        reasons.append(
-            f"the branch is {behind} commit(s) behind develop; keep-current.yml merges develop in, or update it"
-        )
     reasons += [
-        f"CodeQL {name} is {result}"
-        for name, result in sorted(codeql.items())
-        if result not in ("success", "neutral", "skipped")
+        f"CodeQL {name} is {result}" for name, result in sorted(codeql.items()) if result not in ("success", "neutral")
     ]
     return reasons
-
-
-def to_sync(prs: list[dict], behind: set[int]) -> list[int]:
-    """The pull requests develop is merged into: open, not a draft, from this repository, behind, and not in the queue
-    (a push to a queued pull request takes it out, and every queue merge moves develop). Dependabot keeps its own
-    branches current and stops once another author pushes to one."""
-    return [
-        p["number"]
-        for p in prs
-        if p["number"] in behind
-        and not p.get("isDraft")
-        and not p.get("isCrossRepository")
-        and not p.get("isInMergeQueue")
-        and not str(p.get("headRefName", "")).startswith("dependabot/")
-    ]
-
-
-def batches(numbers: list[int], size: int = SYNC_BATCH) -> list[list[int]]:
-    return [numbers[k : k + size] for k in range(0, len(numbers), size)]
-
-
-def ci_started(check_runs: list[dict]) -> bool:
-    """A push has started CI once any of its check runs is running or finished; queued runs hold no runner yet."""
-    return any(c.get("status") in CI_STARTED for c in check_runs)
 
 
 def queue_step(attempt: int, conclusion: str) -> str:
@@ -113,6 +79,21 @@ def queue_pr(branch: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
+def auto_queue_step(pr: dict) -> str:
+    """What the kanban asks of one pull request: `arm`, `disarm` or `nothing`. Armed is ready for the merge queue: not
+    a draft, labelled `reviewed` (the reviewer's label; approvals cannot be used, one account authors every pull
+    request), without `hold`, into develop, from this repository. The release workflow arms its own merge-back."""
+    if str(pr["head"]).startswith("merge-back/"):
+        return "nothing"
+    labels = set(pr["labels"])
+    ok = (
+        pr["base"] == "develop" and not pr["draft"] and not pr["fork"] and "reviewed" in labels and "hold" not in labels
+    )
+    if ok and not pr["armed"]:
+        return "arm"
+    return "disarm" if pr["armed"] and not ok else "nothing"
+
+
 def failure_comment(failed: list[tuple[str, str]], url: str) -> str:
     rows = "\n".join(f"- `{name}`: {line}" for name, line in failed) or "- no failed job could be read"
     head = f"The merge queue run failed twice ({url}), so this pull request is out of the queue."
@@ -124,10 +105,6 @@ def gh(*args: str, check: bool = True, stdin: str | None = None) -> str:
     if check and r.returncode != 0:
         sys.exit(f"gh {' '.join(args[:4])}: {r.stderr.strip() or r.stdout.strip()}")
     return r.stdout
-
-
-def git(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["git", *args], capture_output=True, text=True, check=check)
 
 
 def repo() -> str:
@@ -216,18 +193,101 @@ def cmd_verify(branch: str) -> int:
     return 1
 
 
+def review_problems(pr: dict, events: list[dict], pushed_at: str, permission: Callable[[str], str]) -> list[str]:
+    """Why a pull request into develop may not enter the merge queue; empty when it may. It needs a `reviewed` label
+    that was given after its head was pushed (the last `labeled` or `unlabeled` event of that label decides), by
+    someone with write access, and no `hold`. The merge-back that release-finish.yml opens (its author is the
+    workflow's) is the one exemption. Times are the API's UTC `...Z` strings, which sort as text."""
+    if "hold" in pr["labels"]:
+        return ["it carries `hold`"]
+    if pr["head"].startswith("merge-back/") and pr["author"] == WORKFLOW_AUTHOR and not pr["fork"]:
+        return []
+    marks = sorted(
+        (e for e in events if e["event"] in ("labeled", "unlabeled") and e["label"] == "reviewed"),
+        key=lambda e: e["at"],
+    )
+    last = marks[-1] if marks else None
+    if last is None or last["event"] != "labeled" or "reviewed" not in pr["labels"]:
+        return ["it has no `reviewed` label given by a person (or the label was taken off)"]
+    out = []
+    if last["at"] <= pushed_at:
+        out.append(f"`reviewed` was given at {last['at']}, not after the head was pushed at {pushed_at}")
+    access = permission(last["actor"])
+    if access not in WRITERS:
+        out.append(f"{last['actor']} gave `reviewed` with {access or 'no'} access, not write")
+    return out
+
+
+def permission_of(actor: str) -> str:
+    done = subprocess.run(
+        ["gh", "api", f"repos/{repo()}/collaborators/{actor}/permission", "--jq", ".permission"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def pushed_at(branch: str, sha: str) -> str:
+    """When `sha` was pushed to `branch`: the timestamp of the newest repository activity entry for that branch whose
+    `after` is the sha (GET /repos/{owner}/{repo}/activity lists pushes newest first, force pushes included). A commit
+    first pushed to a side branch counts from its push to this one. No entry for the sha, or any API error, raises."""
+    raw = gh(
+        "api", f"repos/{repo()}/activity?ref=refs/heads/{branch}&per_page=100", "--jq", "[.[] | {after, timestamp}]"
+    )
+    for entry in json.loads(raw):
+        if entry["after"] == sha:
+            return str(entry["timestamp"])
+    raise ValueError(f"no push of {sha[:8]} to {branch} among its latest 100")
+
+
+def review_facts(number: int) -> tuple[dict, list[dict], str]:
+    """One pull request's facts: the pull request, the timeline events of the `reviewed` label, and when its head was
+    pushed to its branch."""
+    info = json.loads(gh("api", f"repos/{repo()}/pulls/{number}"))
+    raw = gh(
+        "api",
+        "--paginate",
+        f"repos/{repo()}/issues/{number}/timeline?per_page=100",
+        "--jq",
+        '[.[] | select(.event | IN("labeled","unlabeled"))'
+        ' | {event, label: (.label.name // ""), actor: (.actor.login // ""), at: .created_at}]',
+    )
+    events = [e for line in raw.splitlines() if line.strip() for e in json.loads(line)]
+    pr = {
+        "base": info["base"]["ref"],
+        "labels": [x["name"] for x in info["labels"]],
+        "head": info["head"]["ref"],
+        "author": info["user"]["login"],
+        "fork": info["head"]["repo"] is None or info["head"]["repo"]["full_name"] != info["base"]["repo"]["full_name"],
+    }
+    return pr, events, pushed_at(info["head"]["ref"], info["head"]["sha"])
+
+
+def queue_review_reasons() -> list[str]:
+    """In a queue entry's run, the pull request that entry is (named by its branch, gh-readonly-queue/develop/pr-N-sha)
+    must hold a valid review. Every entry of a group has its own run and the queue merges only when each is green, so
+    judging only the named pull request covers the group. A failure to read any of it fails. A pull request's own run
+    cannot judge this: a label starts no run, so it would stay red until a push."""
+    try:
+        number = queue_pr(os.environ.get("GROUP_REF", "").removeprefix("refs/heads/"))
+        if number is None:
+            return ["the queue branch names no pull request"]
+        pr, events, pushed = review_facts(number)
+        reasons = [] if pr["base"] == "develop" else [f"its base is {pr['base']}, not develop"]
+        reasons += review_problems(pr, events, pushed, permission_of)
+        return [f"#{number}: {why}" for why in reasons]
+    except (SystemExit, KeyError, ValueError, TypeError) as err:
+        return [f"the review could not be checked ({err}); the queue run fails closed"]
+
+
 def cmd_ready() -> int:
     needs = json.loads(os.environ.get("NEEDS") or "{}")
-    sha, base, event = (
-        os.environ.get("HEAD_SHA", ""),
-        os.environ.get("BASE_REF", ""),
-        os.environ.get("GITHUB_EVENT_NAME", ""),
-    )
-    behind, codeql = 0, {}
-    # A queue group and a push are built on develop already, and CodeQL reports on pull requests (codeql.yml).
-    if event == "pull_request" and sha:
-        if base == "develop":
-            behind = int(gh("api", f"repos/{repo()}/compare/develop...{sha}", "--jq", ".behind_by").strip() or 0)
+    sha, event = os.environ.get("HEAD_SHA", ""), os.environ.get("GITHUB_EVENT_NAME", "")
+    codeql = {}
+    # The merge queue tests a pull request on develop's tip, so a stale base is not checked here; CodeQL
+    # reports on pull requests only (codeql.yml). A pull request that changes no file runs no CodeQL (TRIVIAL).
+    if event == "pull_request" and sha and os.environ.get("TRIVIAL") != "true":
         deadline = time.time() + int(os.environ.get("CODEQL_WAIT", "2400"))
         while True:
             runs = json.loads(
@@ -244,122 +304,13 @@ def cmd_ready() -> int:
             time.sleep(20)
         if not codeql:
             codeql = {"analysis": "missing"}
-    reasons = ready_reasons(needs, behind, codeql)
+    reasons = ready_reasons(needs, codeql)
+    if event == "merge_group":
+        reasons += queue_review_reasons()
     for r in reasons:
         print(f"::error title=Not ready::{r}")
-    print("ready: " + ("no, see above" if reasons else "every job passed, CodeQL is green, the branch holds develop"))
+    print("ready: " + ("no, see above" if reasons else "every job passed, CodeQL is green"))
     return 1 if reasons else 0
-
-
-def open_prs() -> list[dict]:
-    owner, name = repo().split("/")
-    q = (
-        "query($o:String!,$n:String!){repository(owner:$o,name:$n){"
-        'pullRequests(states:OPEN,baseRefName:"develop",first:100){nodes{'
-        "number isDraft headRefName isCrossRepository isInMergeQueue labels(first:30){nodes{name}}}}}}"
-    )
-    return json.loads(gh("api", "graphql", "-f", f"query={q}", "-f", f"o={owner}", "-f", f"n={name}"))["data"][
-        "repository"
-    ]["pullRequests"]["nodes"]
-
-
-def cmd_sync(only: int | None, dry: bool) -> int:
-    prs = [p for p in open_prs() if only in (None, p["number"])]
-    git("fetch", "-q", "origin", "+refs/heads/*:refs/remotes/origin/*")
-    behind = {
-        p["number"]
-        for p in prs
-        if git("merge-base", "--is-ancestor", "origin/develop", f"origin/{p['headRefName']}", check=False).returncode
-        != 0
-    }
-    push_url = os.environ.get("PUSH_URL") or "origin"
-    todo = to_sync(prs, behind)
-    heads = {p["number"]: p for p in prs}
-    deadline = time.monotonic() + SYNC_WAIT_CAP_SECONDS
-    groups = batches(todo)
-    for k, group in enumerate(groups):
-        if dry:
-            print(f"batch {k + 1}: {' '.join(f'#{n}' for n in group)}")
-        pushed: dict[int, str] = {}
-        for n in group:
-            p = heads[n]
-            if dry:
-                print(f"#{n} {p['headRefName']}: would merge develop in")
-                continue
-            sha = sync_one(p, push_url)
-            if sha:
-                pushed[n] = sha
-        if dry or k == len(groups) - 1:
-            continue
-        if not wait_started(pushed, deadline):
-            left = [n for g in groups[k + 1 :] for n in g]
-            names = " ".join(f"#{n}" for n in left)
-            print(f"CI of the last batch had not started in time; left for the next run: {names}")
-            return 0
-    return 0
-
-
-def sync_one(p: dict, push_url: str) -> str | None:
-    """Merge develop into one pull request's branch and push it; the pushed commit, or None (conflict or refused)."""
-    n, head = p["number"], p["headRefName"]
-    labelled = LABEL in [x["name"] for x in p["labels"]["nodes"]]
-    git("checkout", "-q", "--detach", f"origin/{head}")
-    merge = git("merge", "--no-edit", "-m", f"Merge branch 'develop' into {head}", "origin/develop", check=False)
-    if merge.returncode != 0:
-        files = git("diff", "--name-only", "--diff-filter=U").stdout.split()
-        git("merge", "--abort", check=False)
-        print(f"#{n} {head}: conflicts in {' '.join(files)}")
-        if not labelled:
-            gh(
-                "label",
-                "create",
-                LABEL,
-                "--force",
-                "--color",
-                "B60205",
-                "--description",
-                "develop no longer merges cleanly into this branch",
-                check=False,
-            )
-            gh("pr", "edit", str(n), "--add-label", LABEL)
-            gh(
-                "pr",
-                "comment",
-                str(n),
-                "--body",
-                "develop no longer merges into this branch. Conflicting files:\n\n"
-                + "\n".join(f"- `{f}`" for f in files)
-                + "\n\nMerge develop in by hand (`git merge origin/develop`, never a rebase) and push.",
-            )
-        return None
-    pushed = git("push", "-q", push_url, f"HEAD:refs/heads/{head}", check=False)
-    if pushed.returncode != 0:
-        print(f"#{n} {head}: push refused: {pushed.stderr.strip()}")
-        return None
-    print(f"#{n} {head}: develop merged in")
-    if labelled:
-        gh("pr", "edit", str(n), "--remove-label", LABEL, check=False)
-    return git("rev-parse", "HEAD").stdout.strip()
-
-
-def wait_started(pushed: dict[int, str], deadline: float) -> bool:
-    """Poll each pushed commit's check runs until every one shows a started check; False when the deadline passes."""
-    waiting = dict(pushed)
-    while waiting:
-        for n, sha in list(waiting.items()):
-            out = gh("api", f"repos/{repo()}/commits/{sha}/check-runs", check=False)
-            try:
-                runs = json.loads(out)["check_runs"]
-            except (ValueError, KeyError):
-                runs = []
-            if ci_started(runs):
-                del waiting[n]
-        if not waiting:
-            return True
-        if time.monotonic() + SYNC_POLL_SECONDS > deadline:
-            return False
-        time.sleep(SYNC_POLL_SECONDS)
-    return True
 
 
 def cmd_queue_failure(run: str, attempt: int, conclusion: str, *, branch: str, url: str, dry: bool) -> int:
@@ -375,69 +326,107 @@ def cmd_queue_failure(run: str, attempt: int, conclusion: str, *, branch: str, u
         gh("run", "rerun", run, "--failed")
     elif step == "comment":
         gh("pr", "comment", str(pr), "--body", failure_comment(failures(run), url))
+        gh("pr", "edit", str(pr), "--add-label", "queue-failed")
     elif step == "requeue":
         gh("pr", "merge", str(pr), "--auto", "--merge")
     return 0
 
 
-def sync_trace(starts: bool) -> tuple[list[tuple[int, int]], int, list[str]]:
-    """Run cmd_sync on 7 behind pull requests with gh, git and the clock replaced. Returns, for each push, how many
-    pushes and how many started-CI answers came before it; the exit code; and what was printed."""
-    prs = [
-        {
-            "number": 10 + k,
-            "isDraft": False,
-            "headRefName": f"b{k}",
-            "isCrossRepository": False,
-            "isInMergeQueue": False,
-            "labels": {"nodes": []},
-        }
-        for k in range(7)
-    ]
-    seen: dict[str, int] = {}
-    trace: list[tuple[int, int]] = []
-    state = {"pushes": 0, "started": 0, "now": 0.0, "head": ""}
+def gh_ok(*args: str) -> bool:
+    return subprocess.run(["gh", *args], capture_output=True, text=True, check=False).returncode == 0
 
-    def fake_git(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-        out = ""
-        rc = 1 if args[0] == "merge-base" else 0
-        if args[0] == "checkout":
-            state["head"] = args[-1].removeprefix("origin/")
-        if args[0] == "push":
-            trace.append((state["pushes"], state["started"]))
-            state["pushes"] += 1
-        if args[0] == "rev-parse":
-            out = f"sha-{state['head']}"
-        return subprocess.CompletedProcess(args, rc, out, "")
 
-    def fake_gh(*args: str, check: bool = True, stdin: str | None = None) -> str:
-        sha = args[1].split("/")[4]
-        seen[sha] = seen.get(sha, 0) + 1
-        if starts and seen[sha] == 2:
-            state["started"] += 1
-            return json.dumps({"check_runs": [{"status": "in_progress"}]})
-        return json.dumps({"check_runs": [{"status": "queued"}]})
+def drop_review(number: int, dry: bool) -> int:
+    """Any push after the review takes `reviewed` off and disarms auto-merge, with no exception for a merge of develop.
+    The label comes off first and the disarm is tried whatever happened to it; a failure of either fails the job, so a
+    pull request is never left armed by a run that could not tell."""
+    print(f"#{number}: a push, so `reviewed` comes off and auto-merge is disarmed")
+    if dry:
+        return 0
+    removed = gh_ok("pr", "edit", str(number), "--remove-label", "reviewed")
+    disarmed = gh_ok("pr", "merge", str(number), "--disable-auto") or not armed(number)
+    if not (removed and disarmed):
+        print(f"::error title=Review not dropped::#{number}: could not remove `reviewed` or disarm; do it by hand")
+        return 1
+    return 0
 
-    def fake_sleep(seconds: float) -> None:
-        state["now"] += seconds
 
-    real = (globals()["git"], globals()["gh"], globals()["open_prs"], globals()["repo"], time.sleep, time.monotonic)
-    globals().update(git=fake_git, gh=fake_gh, open_prs=lambda: prs, repo=lambda: "o/r")
-    time.sleep, time.monotonic = fake_sleep, lambda: state["now"]
-    printed: list[str] = []
-    try:
-        with contextlib.redirect_stdout(io.StringIO()) as buf:
-            code = cmd_sync(None, False)
-        printed = buf.getvalue().splitlines()
-    finally:
-        globals().update(git=real[0], gh=real[1], open_prs=real[2], repo=real[3])
-        time.sleep, time.monotonic = real[4], real[5]
-    return trace, code, printed
+def armed(number: int) -> bool:
+    """Whether auto-merge is on; an unreadable answer counts as on."""
+    out = subprocess.run(
+        ["gh", "api", f"repos/{repo()}/pulls/{number}", "--jq", ".auto_merge != null"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return out.returncode != 0 or out.stdout.strip() == "true"
+
+
+def label_refused(number: int, actor: str, dry: bool) -> int | None:
+    """`reviewed` counts only from someone with write, maintain or admin rights. None when the label stands; otherwise
+    the label comes off with one comment and the answer is the exit code (1 when the removal failed)."""
+    if permission_of(actor) in WRITERS:
+        return None
+    print(f"#{number}: {actor} may not label a pull request `reviewed`")
+    if dry:
+        return 0
+    removed = gh_ok("pr", "edit", str(number), "--remove-label", "reviewed")
+    gh_ok(
+        "pr",
+        "comment",
+        str(number),
+        "--body",
+        "`reviewed` comes from a maintainer with write access; the label was removed.",
+    )
+    return 0 if removed else 1
+
+
+def cmd_auto_queue(number: int, action: str, dry: bool, *, label: str = "", actor: str = "") -> int:
+    """Only the API is called with the event's pull request number, never the pull request's code. `action` is
+    empty for a hand-started run, which judges a pull request into develop and leaves every other base alone."""
+    if action == "synchronize":
+        # The merge-back that release-finish.yml arms is pushed to once, by the workflow, and is exempt from review.
+        head = subprocess.run(
+            ["gh", "api", f"repos/{repo()}/pulls/{number}", "--jq", ".head.ref"],
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout.strip()
+        if head.startswith("merge-back/"):
+            print(f"#{number}: a merge-back, left armed")
+            return 0
+        return drop_review(number, dry)
+    info = json.loads(gh("api", f"repos/{repo()}/pulls/{number}"))
+    if not action and info["base"]["ref"] != "develop":
+        print(f"#{number}: base {info['base']['ref']}, not judged by hand")
+        return 0
+    labels = [x["name"] for x in info["labels"]]
+    if action == "labeled" and label == "reviewed" and "reviewed" in labels:
+        refused = label_refused(number, actor, dry)
+        if refused is not None:
+            return refused
+    pr = {
+        "base": info["base"]["ref"],
+        "head": info["head"]["ref"],
+        "draft": info["draft"],
+        "fork": info["head"]["repo"] is None or info["head"]["repo"]["full_name"] != info["base"]["repo"]["full_name"],
+        "labels": labels,
+        "armed": info.get("auto_merge") is not None,
+    }
+    step = auto_queue_step(pr)
+    print(f"#{number}: {step}")
+    if dry or step == "nothing":
+        return 0
+    if step == "arm":
+        gh("pr", "merge", str(number), "--auto", "--merge")
+        if "queue-failed" in labels:
+            gh("pr", "edit", str(number), "--remove-label", "queue-failed", check=False)
+    else:
+        gh("pr", "merge", str(number), "--disable-auto")
+    return 0
 
 
 def self_test() -> int:
-    trace, _, _ = sync_trace(starts=True)
-    stuck, stuck_code, stuck_out = sync_trace(starts=False)
     log = (
         "checks\tmake\t2026-11-26T10:00:00.1Z == ci-local-self-test\n"
         "checks\tmake\t2026-11-26T10:00:00.2Z ci-local: 2 jobs run, 1 failed, 0 skipped {'x: red': 'failed'}\n"
@@ -454,20 +443,6 @@ def self_test() -> int:
         "j\ts\t2026-11-26T10:00:00Z ##[error]  raise RuntimeError('x')\nj\ts\t2026-11-26T10:00:01Z FAILED a.py::t - no"
     )
     green = {"checks": {"result": "success"}, "docs": {"result": "skipped"}}
-    prs = [
-        {"number": 1, "isDraft": False, "isCrossRepository": False, "isInMergeQueue": False},
-        {"number": 2, "isDraft": True, "isCrossRepository": False, "isInMergeQueue": False},
-        {"number": 3, "isDraft": False, "isCrossRepository": True, "isInMergeQueue": False},
-        {"number": 4, "isDraft": False, "isCrossRepository": False, "isInMergeQueue": True},
-        {"number": 5, "isDraft": False, "isCrossRepository": False, "isInMergeQueue": False},
-        {
-            "number": 6,
-            "isDraft": False,
-            "isCrossRepository": False,
-            "isInMergeQueue": False,
-            "headRefName": "dependabot/npm/x",
-        },
-    ]
     cases = [
         (
             "the failed check is named, not a self-test's planted failure or the runner's exit line",
@@ -495,37 +470,21 @@ def self_test() -> int:
             first_error("j\ts\t2026-11-26T10:00:00Z ##[error]Staging not deployed"),
             "Staging not deployed",
         ),
-        ("a green, current pull request is ready", ready_reasons(green, 0, {"analyze python": "success"}), []),
-        ("a branch behind develop is not ready", len(ready_reasons(green, 2, {"analyze python": "success"})), 1),
+        ("a green, current pull request is ready", ready_reasons(green, {"analyze python": "success"}), []),
         (
             "a red CodeQL analysis is not ready",
-            ready_reasons(green, 0, {"analyze python": "failure"}),
+            ready_reasons(green, {"analyze python": "failure"}),
             ["CodeQL analyze python is failure"],
         ),
         (
             "a CodeQL analysis that never reported is not ready",
-            len(ready_reasons(green, 0, {"analysis": "missing"})),
+            len(ready_reasons(green, {"analysis": "missing"})),
             1,
         ),
         (
             "a red or cancelled job is not ready",
-            ready_reasons({"checks": {"result": "failure"}, "docs": {"result": "cancelled"}}, 0, {}),
+            ready_reasons({"checks": {"result": "failure"}, "docs": {"result": "cancelled"}}, {}),
             ["job checks is failure", "job docs is cancelled"],
-        ),
-        (
-            "drafts, forks, queued, dependabot and current pull requests are left alone",
-            to_sync(prs, {1, 2, 3, 4, 6}),
-            [1],
-        ),
-        (
-            "7 behind pull requests go in batches of 3, 3 and 1, each after the last batch's CI started",
-            trace,
-            [(0, 0), (1, 0), (2, 0), (3, 3), (4, 3), (5, 3), (6, 6)],
-        ),
-        (
-            "when CI never starts, pushing stops after one batch and the run still exits 0, naming what was left",
-            (len(stuck), stuck_code, any("#13 #14 #15 #16" in ln for ln in stuck_out)),
-            (3, 0, True),
         ),
         ("a first queue failure reruns the failed jobs", queue_step(1, "failure"), "rerun"),
         ("a second queue failure comments", queue_step(2, "failure"), "comment"),
@@ -539,6 +498,32 @@ def self_test() -> int:
             True,
         ),
     ]
+    base = {"base": "develop", "head": "fix/x", "draft": False, "fork": False, "labels": ["reviewed"], "armed": False}
+    cases += [
+        (
+            "a reviewed, ready pull request into develop is armed; hold, draft, fork, stacked base, no label are not",
+            [
+                auto_queue_step(base),
+                auto_queue_step({**base, "labels": ["reviewed", "hold"]}),
+                auto_queue_step({**base, "draft": True}),
+                auto_queue_step({**base, "fork": True}),
+                auto_queue_step({**base, "base": "feat/y"}),
+                auto_queue_step({**base, "labels": []}),
+            ],
+            ["arm", "nothing", "nothing", "nothing", "nothing", "nothing"],
+        ),
+        (
+            "an armed pull request that loses its label, goes draft or gets `hold` is disarmed; a merge-back is not",
+            [
+                auto_queue_step({**base, "armed": True, "labels": []}),
+                auto_queue_step({**base, "armed": True, "draft": True}),
+                auto_queue_step({**base, "armed": True, "labels": ["reviewed", "hold"]}),
+                auto_queue_step({**base, "armed": True}),
+                auto_queue_step({**base, "head": "merge-back/release-1.2.1", "labels": [], "armed": True}),
+            ],
+            ["disarm", "disarm", "disarm", "nothing", "nothing"],
+        ),
+    ]
     bad = [f"{name}: got {got!r}, expected {want!r}" for name, got, want in cases if got != want]
     for b in bad:
         print(f"pr_flow self-test FAILED: {b}")
@@ -549,15 +534,18 @@ def self_test() -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", nargs="?", choices=["verify", "failures", "ready", "sync-prs", "queue-failure"])
+    ap.add_argument("command", nargs="?", choices=["verify", "failures", "ready", "queue-failure", "auto-queue"])
     ap.add_argument("--self-test", action="store_true")
     ap.add_argument("--branch", default="")
     ap.add_argument("--run", default="")
     ap.add_argument("--attempt", type=int, default=1)
     ap.add_argument("--conclusion", default="failure")
     ap.add_argument("--url", default="")
-    ap.add_argument("--only", type=int)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--pr", type=int, default=0)
+    ap.add_argument("--action", default="")
+    ap.add_argument("--label", default="")
+    ap.add_argument("--actor", default="")
     a = ap.parse_args()
     if a.self_test:
         return self_test()
@@ -567,8 +555,10 @@ def main() -> int:
         return 1 if print_failures(a.run or sys.exit("usage: pr_flow.py failures --run <id>")) else 0
     if a.command == "ready":
         return cmd_ready()
-    if a.command == "sync-prs":
-        return cmd_sync(a.only, a.dry_run)
+    if a.command == "auto-queue":
+        return cmd_auto_queue(
+            a.pr or sys.exit("usage: pr_flow.py auto-queue --pr N"), a.action, a.dry_run, label=a.label, actor=a.actor
+        )
     if a.command == "queue-failure":
         return cmd_queue_failure(a.run, a.attempt, a.conclusion, branch=a.branch, url=a.url, dry=a.dry_run)
     ap.print_help()
