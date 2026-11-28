@@ -10,7 +10,7 @@ tools, knowledge and files as one person acting in one team.
 ## Start a workflow from a script
 
 <!-- site: steps -->
-1. **Install the package.** From a clone of the repository, run `python -m pip install ./sdk/python`. With a company package mirror, run `pip install ops-ai`. [Install the CLI](../guide/install-cli.md) shows both. The package is not on the public package index yet, which is planned.
+1. **Install the package.** With a company package mirror, run `pip install ops-ai`. To install from a clone of the repository instead, [Install the CLI](../guide/install-cli.md) shows how; it installs the same package. The package is not on the public package index yet, which is planned.
 2. **Create an API key.** In the console, open Settings › Team › API keys, in the team the script acts in, and give the
    key the `write` scope, because starting a run is a write.
 3. **Start a run and wait for it.** The run ends, or stops at a Human task, a step that waits for a person to decide.

@@ -10,7 +10,7 @@ It needs Node 20 or newer, and every operation's arguments and answer are typed 
 ## Start a workflow from your service
 
 <!-- site: steps -->
-1. **Install the package.** From a clone of the repository, run `npm install && npm run build` in `sdk/typescript`, then `npm install ./sdk/typescript` in your project. With a company registry, run `npm install @chanl-ai/ops-ai`. The package is not on the public npm registry yet, which is planned.
+1. **Install the package.** With a company registry, run `npm install @chanl-ai/ops-ai`. Without one, build the package from a clone of the repository and install the built folder in your project. The package is not on the public npm registry yet, which is planned.
 2. **Create an API key.** In the console, open Settings › Team › API keys, in the team the service acts in, and give the
    key the `write` scope, because starting a run is a write.
 3. **Start a run and wait for it.** The run ends, or stops at a Human task, a step that waits for a person to decide.
