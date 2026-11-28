@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterator
 from typing import Any, cast
 
+from ._generated.agents.models import RunTrace
 from ._transport import PAGE_MAX, Operation, iter_rows, iter_rows_async, page_items
 
 SERVICE = "agents"
@@ -57,6 +58,7 @@ OPERATIONS: dict[str, Operation] = {
     "budget": _op("POST", "/v1/chat/threads/{thread_id}/budget", "thread_id"),
     "connectors": _op("GET", "/v1/chat/threads/{thread_id}/connectors", "thread_id"),
     "set_connectors": _op("PUT", "/v1/chat/threads/{thread_id}/connectors", "thread_id"),
+    "trace": {**_op("GET", "/v1/threads/{thread_id}/runs/{run_id}/trace", "thread_id", "run_id"), "query": ["kind"]},
 }
 
 
@@ -175,6 +177,12 @@ class Chat:
         chat uses it and its state for the person, then the apps the team has off."""
         return list(cast(dict[str, Any], self._call("connectors", {"thread_id": thread}))["connectors"])
 
+    def trace(self, thread: str, run: str, *, kind: str | None = None) -> RunTrace:
+        """One reply's run, step by step (a reply's `runId`): its loop, version, usage and budget, and each step's
+        time, usage, input and output, masked where the agent masks personal data. `kind` keeps one kind of step."""
+        path = {"thread_id": thread, "run_id": run}
+        return cast(RunTrace, self._call("trace", path, **({"kind": kind} if kind else {})))
+
     def set_connectors(self, thread: str, *, off: list[str]) -> list[dict[str, Any]]:
         """Leaves these apps (by id) out of this chat; every other connector stays on. It only narrows."""
         made = self._call("set_connectors", {"thread_id": thread}, {"off": list(off)})
@@ -237,6 +245,10 @@ class AsyncChat:
 
     async def connectors(self, thread: str) -> list[dict[str, Any]]:
         return list(cast(dict[str, Any], await self._call("connectors", {"thread_id": thread}))["connectors"])
+
+    async def trace(self, thread: str, run: str, *, kind: str | None = None) -> RunTrace:
+        path = {"thread_id": thread, "run_id": run}
+        return cast(RunTrace, await self._call("trace", path, **({"kind": kind} if kind else {})))
 
     async def set_connectors(self, thread: str, *, off: list[str]) -> list[dict[str, Any]]:
         made = await self._call("set_connectors", {"thread_id": thread}, {"off": list(off)})

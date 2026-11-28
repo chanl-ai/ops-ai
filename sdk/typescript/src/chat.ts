@@ -7,7 +7,11 @@
  * whole text so far), `tool_end`, `widget`, `error` and `done` (the stored message). `say` waits for the whole reply
  * and returns its events; `stream` yields them as they arrive.
  */
+import type { components } from './generated/agents.js';
 import { type CallArgs, type Operation, PAGE_MAX, eachRow, pageItems, type Transport } from './transport.js';
+
+/** One reply's run as `trace` answers it. */
+export type RunTrace = components['schemas']['RunTrace'];
 
 type Obj = Record<string, any>;
 
@@ -43,6 +47,7 @@ const OPERATIONS = {
   ]),
   connectors: op('GET', '/v1/chat/threads/{thread_id}/connectors', T),
   set_connectors: op('PUT', '/v1/chat/threads/{thread_id}/connectors', T),
+  trace: { ...op('GET', '/v1/threads/{thread_id}/runs/{run_id}/trace', ['thread_id', 'run_id']), query: ['kind'] },
 } as const;
 
 /** New chat's body: no agent starts on the team's default; `test` is an agent page's Test panel. */
@@ -151,6 +156,14 @@ export class Chat {
 
   feedback(thread: string, message: string, feedback: string | null): Promise<unknown> {
     return this.call('feedback', { path: { thread_id: thread, message_id: message }, body: { feedback } });
+  }
+
+  /**
+   * One reply's run, step by step (a reply's `runId`): its loop, version, usage and budget, and each step's time,
+   * usage, input and output, masked where the agent masks personal data. `kind` keeps one kind of step.
+   */
+  trace(thread: string, run: string, options: { kind?: RunTrace['steps'][number]['kind'] } = {}): Promise<RunTrace> {
+    return this.call('trace', { path: { thread_id: thread, run_id: run }, query: options.kind ? { kind: options.kind } : {} });
   }
 
   /** The chat's connectors as its composer picker lists them. */
