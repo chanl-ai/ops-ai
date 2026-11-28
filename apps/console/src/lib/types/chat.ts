@@ -274,6 +274,31 @@ export interface ChatMessage {
   settings?: EffectiveSettings;
   /** The conversation's budget ran out at this turn; its numbers are the server's ledger. */
   budget?: BudgetPause;
+  /** How the turn worked (mode, plan, helpers, hand-overs), from the stream; client-side only. */
+  turn?: TurnBlocks;
+}
+
+/** One way of working a turn used, as the stream's `mode` frame names it. */
+export type TurnMode = { mode: 'direct' | 'plan' | 'helpers' | 'sandbox'; reason: string; fixed: boolean };
+
+/** A turn's plan as the stream's `plan` frame sends it, whole each time it changes. */
+export type TurnPlan = { title: string; steps: { id: string; text: string; status: 'pending' | 'doing' | 'done' | 'skipped'; note?: string }[]; revision: number };
+
+/** A helper agent the turn asked: the question, and its answer once it finished. */
+export type TurnHelper = { callId: string; agentId: string; agentName: string; question: string; status: 'started' | 'finished'; summary?: string };
+
+/** A hand-over inside the reply: `at` is how many characters of the reply came before it. */
+export type TurnHandoff = { to: string; toName: string; message: string; at: number };
+
+/**
+ * What the stream said about how the turn worked, kept beside the reply for the session. The service stores none of
+ * it on the message, so a reload shows the reply without these blocks.
+ */
+export interface TurnBlocks {
+  mode?: TurnMode;
+  plan?: TurnPlan;
+  helpers?: TurnHelper[];
+  handoffs?: TurnHandoff[];
 }
 
 export interface BudgetPause {

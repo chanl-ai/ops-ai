@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import type { ToolUIPart } from 'ai';
+import { Square } from 'lucide-react';
 import { defaultComponents, defaultRehypePlugins, type StreamdownProps } from 'streamdown';
 
 import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/conversation';
@@ -138,6 +139,7 @@ export function ChatPrompt({
   tools,
   status,
   header,
+  runningLine,
 }: {
   value: string;
   onChange: (text: string) => void;
@@ -153,6 +155,8 @@ export function ChatPrompt({
   status?: React.ReactNode;
   /** Inside the box above the text, e.g. the skill picked for this message. */
   header?: React.ReactNode;
+  /** While a reply runs, what it is doing, beside the Stop button ("Replying · step 2 of 3"). */
+  runningLine?: string;
 }) {
   return (
     <PromptInput
@@ -166,8 +170,19 @@ export function ChatPrompt({
       <PromptInputFooter>
         <PromptInputTools className="flex-wrap">{tools}</PromptInputTools>
         <span className="ml-auto flex items-center gap-2">
+          {streaming && runningLine && (
+            <span className="text-xs text-muted-foreground" role="status" data-testid="running-line">
+              {runningLine}
+            </span>
+          )}
           {status}
-          <PromptInputSubmit status={streaming ? 'streaming' : undefined} disabled={!streaming && !canSubmit} aria-label={streaming ? 'Stop' : 'Send'} />
+          {streaming ? (
+            <PromptInputSubmit status="streaming" size="sm" aria-label="Stop" className="gap-1.5 px-2.5">
+              <Square className="size-3.5" aria-hidden /> Stop
+            </PromptInputSubmit>
+          ) : (
+            <PromptInputSubmit disabled={!canSubmit} aria-label="Send" />
+          )}
         </span>
       </PromptInputFooter>
     </PromptInput>

@@ -158,10 +158,13 @@ export function Composer({
   onMention,
   draftKey,
   skillsFor,
+  runningLine,
 }: {
   onSend: (text: string, attachments: ChatAttachment[], skill?: SkillPick) => void;
   streaming: boolean;
   onStop: () => void;
+  /** What the running reply is doing, beside Stop (see `runningLine` in thread-messages). */
+  runningLine?: string;
   /** When set, the composer is read-only and says why. */
   disabledReason?: React.ReactNode;
   placeholder: string;
@@ -340,6 +343,7 @@ export function Composer({
       onSubmit={send}
       canSubmit={canSend}
       streaming={streaming}
+      runningLine={runningLine}
       onStop={onStop}
       placeholder={placeholder}
       autoFocus={autoFocus}

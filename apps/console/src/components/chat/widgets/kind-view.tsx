@@ -94,6 +94,9 @@ function ActionButtons({ actions, onReply, primaryLast = true }: { actions?: Kin
   );
 }
 
+/** The words StepIcon already gives as its labels, shown beside it so a state is not told by an icon alone. */
+const STEP_WORD: Record<StepStateKind, string> = { done: 'Done', active: 'In progress', failed: 'Failed', pending: 'Not started' };
+
 function StepIcon({ state }: { state: StepStateKind | 'done' | 'active' | 'pending' }) {
   if (state === 'done') return <Check className="size-4 shrink-0 text-success-text" aria-label="Done" />;
   if (state === 'active') return <Loader2 className="size-4 shrink-0 animate-spin text-primary motion-reduce:animate-none" aria-label="In progress" />;
@@ -357,9 +360,12 @@ function PlanKind({ node, onReply }: { node: Extract<KindNode, { type: 'plan' }>
           {node.steps.map((s, i) => (
             <li key={i} className="flex items-start gap-2">
               <StepIcon state={s.state} />
-              <span className={s.state === 'pending' ? 'text-muted-foreground' : ''}>
+              <span className={cn('min-w-0 flex-1', s.state === 'pending' && 'text-muted-foreground')}>
                 {s.label}
                 {s.detail && <span className="block text-xs text-muted-foreground">{s.detail}</span>}
+              </span>
+              <span className="shrink-0 text-xs text-muted-foreground" data-testid="plan-step-status">
+                {s.word ?? STEP_WORD[s.state]}
               </span>
             </li>
           ))}

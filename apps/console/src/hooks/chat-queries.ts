@@ -7,6 +7,7 @@ import { usePagedQuery } from '@/hooks/paged-query';
 import { api } from '@/lib/api';
 import { IdleTimeout, withIdleTimeout } from '@/lib/api/idle';
 import { withPart } from '@/lib/chat-parts';
+import { applyTurnFrame, keepTurnBlocks } from '@/lib/turn-blocks';
 import type { BudgetAnswer, ChatFilters, ChatMessage, ChatThreadListParams, ChatThreadInput, ChatThreadPatch, MessageFeedback, SendInput, WidgetAction } from '@/lib/types/chat';
 import type { ListParams } from '@/lib/types/query';
 import { teamKey, useTeamInfiniteQuery, useTeamQuery } from './team-query';
@@ -146,7 +147,14 @@ async function run(qc: QueryClient, threadId: string, input: SendInput, cutFrom?
       else if (ev.type === 'text') patch(threadId, (t) => ({ ...t, phase: 'writing', assistant: { ...t.assistant, content: t.assistant.content + ev.delta } }));
       else if (ev.type === 'replace') patch(threadId, (t) => ({ ...t, assistant: { ...t.assistant, content: ev.text } }));
       else if (ev.type === 'citations') patch(threadId, (t) => ({ ...t, assistant: { ...t.assistant, citations: ev.citations } }));
-      else if (ev.type === 'done') patch(threadId, (t) => ({ ...t, assistant: ev.message }));
+      else if (ev.type === 'mode' || ev.type === 'plan' || ev.type === 'agent_asked' || ev.type === 'handoff')
+        patch(threadId, (t) => ({ ...t, assistant: { ...t.assistant, turn: applyTurnFrame(t.assistant.turn, ev, t.assistant.content.length) } }));
+      else if (ev.type === 'done')
+        patch(threadId, (t) => {
+          // The stored message carries none of the turn's blocks; keep them with the reply for the session.
+          keepTurnBlocks(ev.message.id, t.assistant.turn);
+          return { ...t, assistant: { ...ev.message, turn: t.assistant.turn } };
+        });
       // The reply keeps the service's message and the refusal's code; the message view words the code for its reader.
       else if (ev.type === 'error') patch(threadId, (t) => ({ ...t, assistant: { ...ev.partial, error: ev.message, errorCode: ev.code ?? ev.partial?.errorCode, errorKind: ev.kind, errorRetryable: ev.retryable } }));
     }
