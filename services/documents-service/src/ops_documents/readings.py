@@ -299,16 +299,14 @@ class Readings:
     async def _run(self, row: ReadingRow) -> None:
         tries = await self.store.start(row, at=self.clock())
         if tries > MAX_TRIES:
-            await self.store.finish(
-                row, status="failed", at=self.clock(), error_code="too_many_tries", error=TOO_MANY_TRIES
-            )
+            await self._fail(row, "too_many_tries", TOO_MANY_TRIES)
             return
         who = Who(tenant_id=row.tenant_id, team=row.team, actor=row.actor)
         try:
             file = await self.files.readable(who, row.file_id)
             data = await self.files.read(who, file)
         except (FileMissingError, FileNotReadyError) as e:
-            await self.store.finish(row, status="failed", at=self.clock(), error_code="file_unavailable", error=str(e))
+            await self._fail(row, "file_unavailable", str(e))
             return
         settings = settings_of(*row.key.split(":", 1))
         started = time.perf_counter()
@@ -335,12 +333,10 @@ class Readings:
             done = await self.store.get(row.team, row.digest, row.version, row.key)
             await self.store.finish(done or row, status="done", at=self.clock(), duration_ms=took)
         except ReadingError as e:
-            await self.store.finish(row, status="failed", at=self.clock(), error_code=e.code, error=str(e))
+            await self._fail(row, e.code, str(e))
         except Exception as e:
             if tries >= MAX_TRIES:
-                await self.store.finish(
-                    row, status="failed", at=self.clock(), error_code="too_many_tries", error=f"{TOO_MANY_TRIES}: {e}"
-                )
+                await self._fail(row, "too_many_tries", f"{TOO_MANY_TRIES}: {e}")
             else:
                 again = await self.store.get(row.team, row.digest, row.version, row.key)
                 if again is not None:
@@ -348,6 +344,12 @@ class Readings:
             raise
         finally:
             stack.close()
+
+    async def _fail(self, row: ReadingRow, code: str, error: str) -> None:
+        """A background reading ended failed: kept with its reason and reported, and its code logged so an operator
+        sees why; the reason itself can name the file, so it stays on the reading."""
+        await self.store.finish(row, status="failed", at=self.clock(), error_code=code, error=error)
+        log.warning("reading_failed", team=row.team, digest=row.digest[:12], code=code)
 
     @staticmethod
     def _open(stack: ExitStack, data: bytes, file: FileInfo, settings: ReadingSettings) -> FileReader:

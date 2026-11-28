@@ -164,9 +164,10 @@ async def test_a_failed_reading_event_fails_its_item_with_the_reason_and_asks_no
         done = await client.post("/v1/events", json=event, headers=documents(tenant))
         again = await client.post("/v1/events", json=event, headers=documents(tenant))
         item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
+        viewed = data(await client.get(f"/v1/items/{item['id']}"))
     assert done.json()["data"]["items"] == 1 and again.json()["data"]["items"] == 0, (done.text, again.text)
-    assert failed_for_want_of_ocr(item), item
-    assert len(readings.asks) == asked, "settling a failed reading must not ask documents-service to read it again"
+    assert failed_for_want_of_ocr(item) and viewed["reading"] is None, (item, viewed.get("reading"))
+    assert len(readings.asks) == asked, "settling or viewing a failed item must not ask for its reading again"
 
 
 async def test_the_schedule_fails_an_item_whose_reading_failed_once_and_asks_nothing_again(
