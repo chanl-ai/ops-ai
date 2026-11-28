@@ -42,6 +42,7 @@ const OPERATIONS = {
     'widget_id',
   ]),
   stop: op('POST', '/v1/threads/{thread_id}/runs/{run_id}/cancel', [...T, 'run_id']),
+  budget: op('POST', '/v1/chat/threads/{thread_id}/budget', T),
   connectors: op('GET', '/v1/chat/threads/{thread_id}/connectors', T),
   set_connectors: op('PUT', '/v1/chat/threads/{thread_id}/connectors', T),
 } as const;
@@ -153,6 +154,18 @@ export class Chat {
   /** Stops the reply `run` (the `runId` of its start frame) while it runs: no further model or tool call. */
   stop(thread: string, run: string): Promise<Obj> {
     return this.call('stop', { path: { thread_id: thread, run_id: run } });
+  }
+
+  /**
+   * Answers a conversation paused on its budget: `continue` (its owner) adds one more allotment, `raise` (who holds
+   * chat.manage in its team) sets new caps. The paused turn runs and the conversation comes back with its reply.
+   */
+  budget(thread: string, action: 'continue' | 'raise', o: { pause?: string; maxCalls?: number; maxCost?: number } = {}): Promise<Obj> {
+    const body: Obj = { action };
+    if (o.pause !== undefined) body.pauseId = o.pause;
+    if (o.maxCalls !== undefined) body.maxCalls = o.maxCalls;
+    if (o.maxCost !== undefined) body.maxCost = o.maxCost;
+    return this.call('budget', { path: { thread_id: thread }, body });
   }
 
   feedback(thread: string, message: string, feedback: string | null): Promise<unknown> {
