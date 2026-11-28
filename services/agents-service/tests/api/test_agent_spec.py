@@ -215,3 +215,18 @@ async def test_a_brief_saved_through_the_spec_is_the_prompt_the_runtime_reads(da
         assert "Opens a dispute for a card charge." in prompt and "Plain and short." in prompt, prompt
         back = _ok(await client.get(f"/v1/agents/{aid}/spec", headers=who))
         assert back["spec"]["brief"] == brief and back["spec"]["promptMode"] == "brief"
+        # A brief the console wrote reads back as sections, and saves back unchanged.
+        console = {"purpose": "Answers card questions.", "never": ["Never quote a fee"], "sections": []}
+        cur = _ok(await client.get(f"/v1/agents/{aid}", headers=who))
+        patch = {"brief": console, "baseVersion": cur["version"], "baseDigest": cur["digest"]}
+        _ok(await client.patch(f"/v1/agents/{aid}", json=patch, headers=who))
+        read = _ok(await client.get(f"/v1/agents/{aid}/spec", headers=who))
+        assert [(s["kind"], s["text"]) for s in read["spec"]["brief"]["sections"]] == [("never", "Never quote a fee")]
+        assert "instructions" not in read["spec"], read["spec"]
+        again = _ok(await _apply(client, who, read, read["spec"]))
+        assert _ok(await client.get(f"/v1/agents/{aid}", headers=who))["brief"]["never"] == ["Never quote a fee"]
+        assert again["spec"]["brief"] == read["spec"]["brief"]
+        # Validate refuses what the save would: a goal longer than the brief holds, at its section.
+        long_goal = {**spec, "brief": {"sections": [{"kind": "goal", "heading": "Goal", "text": "x" * 700}]}}
+        checked = _ok(await client.post("/v1/agents/spec/validate", json={"spec": long_goal}, headers=who))
+        assert [(p["path"], p["code"]) for p in checked["problems"]] == [("/brief/sections/0", "brief_section")]

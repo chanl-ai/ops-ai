@@ -17,11 +17,14 @@ from ops_agents.domain.agent_spec import (
     LoopWorkflow,
     Problem,
     SkillRef,
+    brief_problems,
     document_problems,
     parse,
     pointer,
 )
 from ops_service_kit.http import Json
+
+from .instruction_sections import SectionList, headings
 
 
 @dataclass(frozen=True)
@@ -48,6 +51,7 @@ class SpecRecords(Protocol):
     async def guardrails(self, guardrail_ids: list[str]) -> dict[str, Versions]: ...
     async def agent(self, agent_id: str) -> HelperFacts | None: ...
     async def aliases(self) -> set[str]: ...
+    async def sections(self) -> SectionList: ...
 
 
 @dataclass(frozen=True)
@@ -70,8 +74,10 @@ async def check(
     if spec is None:
         return Checked(None, problems)
     own = agent_id or spec.id
+    listing = await records.sections() if spec.brief is not None else None
     out = [
         *document_problems(spec),
+        *brief_problems(spec, headings(listing) if listing else (), listing.custom_max if listing else 0),
         *await _reference_problems(spec, records, team_id=team_id, agent_id=own, aliases=aliases),
     ]
     return Checked(spec, out)

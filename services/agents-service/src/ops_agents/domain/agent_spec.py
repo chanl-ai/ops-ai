@@ -21,7 +21,7 @@ from typing import Annotated, Final, Literal, cast
 from pydantic import Field, ValidationError, model_validator
 
 from ops_agent_kernel.layout import LayoutError, check_schema
-from ops_agent_kernel.prompt_writer import DEFAULT_HEADINGS, Brief, BriefSection, Heading, head
+from ops_agent_kernel.prompt_writer import DEFAULT_HEADINGS, Brief, BriefSection, Heading, head, section_problem
 from ops_service_kit.http import In, Json, JsonValue
 from ops_service_kit.ids import canonical_json
 from ops_service_kit.names import Name, Name80
@@ -507,6 +507,31 @@ BRIEF_TEXT: Final = frozenset({"purpose", "goal", "how_to_answer", "examples"})
 BRIEF_LISTS: Final = frozenset({"hand_off", "never", "success"})
 
 
+def brief_problems(spec: AgentSpec, headings: tuple[Heading, ...], custom_max: int) -> list[Problem]:
+    """What the brief breaks as the runtime stores it, each at the section that breaks it: a fixed heading named twice,
+    a section longer than its field holds, a menu section the workspace's list lacks; and brief mode with no brief."""
+    if spec.brief is None:
+        if spec.prompt_mode == "brief":
+            return [Problem("/promptMode", "brief_missing", "Brief mode needs a brief; add one or use full.")]
+        return []
+    kinds = [s.kind for s in spec.brief.sections]
+    for i, k in enumerate(kinds):
+        if (k in BRIEF_TEXT or k in BRIEF_LISTS) and k in kinds[:i]:
+            return [Problem(f"/brief/sections/{i}", "brief_section", f"The brief has {k} twice. Keep one.")]
+    try:
+        brief = stored_brief(spec)
+    except ValidationError as exc:
+        error = exc.errors()[0]
+        loc = [str(part) for part in error["loc"]]
+        own = [i for i, k in enumerate(kinds) if k not in BRIEF_TEXT and k not in BRIEF_LISTS]
+        at = own[int(loc[1])] if loc[0] == "sections" and len(loc) > 1 else kinds.index(loc[0])
+        return [Problem(f"/brief/sections/{at}", "brief_section", str(error["msg"]))]
+    assert brief is not None
+    if problem := section_problem(brief.sections, headings, custom_max):
+        return [Problem("/brief/sections", "brief_section", problem)]
+    return []
+
+
 def stored_brief(spec: AgentSpec) -> Brief | None:
     """The brief the runtime reads for the document's: each fixed heading in its field, every other section as a
     section of the brief. The purpose is the role when no section holds it."""
@@ -661,7 +686,7 @@ FIELDS: Final = (
     "evals",
 )
 # Kept only in the document: today's version has no key for them.
-DOCUMENT_ONLY: Final = frozenset({"brief", "promptMode", "agents", "sandbox", "hooks", "output", "evals"})
+DOCUMENT_ONLY: Final = frozenset({"agents", "sandbox", "hooks", "output", "evals"})
 
 
 def _digest(value: JsonValue) -> str:
@@ -717,7 +742,31 @@ def canonical(stored: Mapping[str, JsonValue]) -> Json:
     for key in DOCUMENT_ONLY:
         if key in doc:
             out[key] = doc[key]
+    if stored.get("promptMode") in ("brief", "full"):
+        out["promptMode"] = stored["promptMode"]
+    if stored.get("promptMode") == "brief" and isinstance(stored.get("brief"), dict):
+        # In brief mode the prompt is written from the brief, so the document gives the brief and not its text.
+        out["brief"] = spec_brief(cast(Json, stored["brief"]), str(stored.get("role") or ""))
+        out.pop("instructions", None)
     return out
+
+
+_FIXED_TITLES: Final = {h.id: h.label for h in DEFAULT_HEADINGS if h.kind == "fixed"} | {"success": "Success checks"}
+
+
+def spec_brief(stored: Json, role: str) -> Json:
+    """A stored brief as the document's sections, the inverse of `stored_brief`: each fixed heading that holds text,
+    in the brief's order, then the added sections. The purpose is left out when it is the role."""
+    sections: list[JsonValue] = []
+    for kind in ("purpose", "goal", "how_to_answer", "hand_off", "examples", "never", "success"):
+        value = stored.get(kind)
+        text = "\n".join(str(v) for v in cast(list[JsonValue], value)) if isinstance(value, list) else str(value or "")
+        if text.strip() and not (kind == "purpose" and text == role):
+            sections.append({"kind": kind, "heading": _FIXED_TITLES[kind], "text": text})
+    for added in cast(list[Json], stored.get("sections") or []):
+        kind = str(added.get("kind") or "custom")
+        sections.append({"kind": kind, "heading": str(added.get("name") or kind), "text": str(added.get("text") or "")})
+    return {"sections": sections}
 
 
 def _limits_of(limits: Json) -> Json:

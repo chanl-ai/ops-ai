@@ -15,14 +15,13 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 
 from ops_agent_kernel import loop_kinds
-from ops_agent_kernel.prompt_writer import section_problem
 from ops_agents.activities.agent_limits import check_limits, limits_of
 from ops_agents.activities.knowledge import KnowledgeUnavailable
 from ops_agents.activities.tool_directory import ToolsUnavailable
 from ops_agents.app import agent_spec as checks
 from ops_agents.app import instruction_sections
 from ops_agents.app.agent_spec import HelperFacts, Versions
-from ops_agents.app.instruction_sections import headings
+from ops_agents.app.instruction_sections import SectionList, headings
 from ops_agents.domain import agent_spec as doc
 from ops_contracts.loops import LoopKindOut, Requirement
 from ops_identity.fastapi import Tx
@@ -98,6 +97,9 @@ class RouteRecords:
         held = doc.exported((await reg.version(agent_id, served)).spec, agent_id).get("agents") or []
         helpers = frozenset(str(cast(Json, h)["id"]) for h in cast(JsonList, held))
         return HelperFacts(team_id=row.team_id, published=row.published_version is not None, helpers=helpers)
+
+    async def sections(self) -> SectionList:
+        return await instruction_sections.effective(InstructionSections(self.rt.db))
 
     async def aliases(self) -> set[str]:
         assert self.rt.model_aliases is not None
@@ -212,10 +214,6 @@ async def _stored_from(rt: Runtime, me: Principal, spec: doc.AgentSpec, raw: Jso
         skill_pins=skill_pins, guardrail_pins=cast(list[Json], guardrail_pins), widget_pins=widget_pins
     )
     listing = await instruction_sections.effective(InstructionSections(rt.db))
-    if (brief := doc.stored_brief(spec)) is not None and (
-        problem := section_problem(brief.sections, headings(listing), listing.custom_max)
-    ):
-        raise _refuse([doc.Problem("/brief/sections", "brief_section", problem)])
     stored = doc.to_stored(spec, raw, resolved, kept=held, headings=headings(listing))
     if "limits" in stored:
         check_limits(limits_of(stored), stored)
