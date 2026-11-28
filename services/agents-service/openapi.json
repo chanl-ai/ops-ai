@@ -1785,7 +1785,7 @@
             "type": "array"
           },
           "usage": {
-            "$ref": "#/components/schemas/TurnUsage"
+            "$ref": "#/components/schemas/StepUsage"
           },
           "wouldPause": {
             "anyOf": [
@@ -6433,35 +6433,6 @@
           "detachedAt"
         ],
         "title": "CopyRef",
-        "type": "object"
-      },
-      "CostTotals": {
-        "additionalProperties": false,
-        "properties": {
-          "calls": {
-            "title": "Calls",
-            "type": "integer"
-          },
-          "cost": {
-            "title": "Cost",
-            "type": "string"
-          },
-          "inputTokens": {
-            "title": "Inputtokens",
-            "type": "integer"
-          },
-          "outputTokens": {
-            "title": "Outputtokens",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "calls",
-          "inputTokens",
-          "outputTokens",
-          "cost"
-        ],
-        "title": "CostTotals",
         "type": "object"
       },
       "CustomerRef": {
@@ -19731,7 +19702,7 @@
           "cost": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CostTotals"
+                "$ref": "#/components/schemas/StepUsage"
               },
               {
                 "type": "null"
@@ -24756,6 +24727,67 @@
         "title": "StepUpToken",
         "type": "object"
       },
+      "StepUsage": {
+        "additionalProperties": false,
+        "description": "What a run, a reply, a test turn or a trace step spent, one shape for all of them: model calls and tokens from\nthe model call records. Cost is set where the gateway's call log prices it (a reply, a thread, a run), seconds on\na reply from its run starting to finishing, model on a test turn as the alias it ran on.",
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "inputTokens": {
+            "title": "Inputtokens",
+            "type": "integer"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "outputTokens": {
+            "title": "Outputtokens",
+            "type": "integer"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds"
+          }
+        },
+        "required": [
+          "calls",
+          "inputTokens",
+          "outputTokens",
+          "cost",
+          "seconds",
+          "model"
+        ],
+        "title": "StepUsage",
+        "type": "object"
+      },
       "Stopped": {
         "additionalProperties": false,
         "properties": {
@@ -27081,7 +27113,7 @@
           "cost": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CostTotals"
+                "$ref": "#/components/schemas/StepUsage"
               },
               {
                 "type": "null"
@@ -28166,31 +28198,6 @@
           "paths"
         ],
         "title": "TryTargets",
-        "type": "object"
-      },
-      "TurnUsage": {
-        "additionalProperties": false,
-        "description": "Tokens one test turn spent, on the alias it ran on.",
-        "properties": {
-          "inputTokens": {
-            "title": "Inputtokens",
-            "type": "integer"
-          },
-          "model": {
-            "title": "Model",
-            "type": "string"
-          },
-          "outputTokens": {
-            "title": "Outputtokens",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "inputTokens",
-          "outputTokens",
-          "model"
-        ],
-        "title": "TurnUsage",
         "type": "object"
       },
       "TypeRef": {

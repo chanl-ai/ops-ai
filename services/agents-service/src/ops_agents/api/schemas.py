@@ -18,6 +18,7 @@ from pydantic.alias_generators import to_camel
 from ops_agent_kernel.prompt_writer import titled
 from ops_agent_kernel.steps import IfNot, Jump, Ref, ReturnField, StepCheck
 from ops_agents.activities.agent_limits import AgentLimits
+from ops_contracts.chat import StepUsage
 
 # The envelope models live in ops_service_kit.http; the routers keep importing them from here.
 from ops_service_kit.http import (
@@ -453,14 +454,6 @@ class LoadedSkill(Out):
     inputs: dict[str, str] | None = None
 
 
-class TurnUsage(Out):
-    """Tokens one test turn spent, on the alias it ran on."""
-
-    input_tokens: int
-    output_tokens: int
-    model: str
-
-
 class AgentTestTurn(Out):
     reply: str
     tool_calls: list[ToolCallView]
@@ -468,7 +461,8 @@ class AgentTestTurn(Out):
     took_ms: int
     # The model alias the turn ran on: the agent's, or the runtime's when the agent names none.
     model: str
-    usage: TurnUsage
+    # Calls and tokens the turn spent, and the alias it ran on.
+    usage: StepUsage
     would_pause: WouldPause | None = None
     # What the reply could use and did: the bases it searched, the tools it holds, and the skills and
     # guardrails the turn loaded and checked.
@@ -1111,13 +1105,6 @@ class Sla(Out):
     events: list[SlaEvent]
 
 
-class CostTotals(Out):
-    calls: int
-    input_tokens: int
-    output_tokens: int
-    cost: str
-
-
 class BudgetCaps(Out):
     max_calls: int | None
     max_tokens: int | None
@@ -1134,7 +1121,7 @@ class ThreadState(Out):
     next: list[str]
     interrupt: dict[str, JsonValue] | None
     sla: Sla | None
-    cost: CostTotals | None
+    cost: StepUsage | None
     budget: BudgetCaps | None
 
 
@@ -1156,7 +1143,7 @@ class RunJournalEntry(Out):
     owner: str | None
     generation: int | None
     crashed: dict[str, JsonValue] | None
-    cost: CostTotals | None
+    cost: StepUsage | None
 
 
 class Migrated(Out):

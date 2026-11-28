@@ -4805,7 +4805,7 @@ export interface components {
             toolCalls: components["schemas"]["ToolCallView"][];
             /** Tools */
             tools?: components["schemas"]["HeldTool"][];
-            usage: components["schemas"]["TurnUsage"];
+            usage: components["schemas"]["StepUsage"];
             wouldPause?: components["schemas"]["WouldPause"] | null;
         };
         /**
@@ -6280,17 +6280,6 @@ export interface components {
             templateId: string;
             /** Version */
             version: number;
-        };
-        /** CostTotals */
-        CostTotals: {
-            /** Calls */
-            calls: number;
-            /** Cost */
-            cost: string;
-            /** Inputtokens */
-            inputTokens: number;
-            /** Outputtokens */
-            outputTokens: number;
         };
         /** CustomerRef */
         CustomerRef: {
@@ -11149,7 +11138,7 @@ export interface components {
         };
         /** RunJournalEntry */
         RunJournalEntry: {
-            cost: components["schemas"]["CostTotals"] | null;
+            cost: components["schemas"]["StepUsage"] | null;
             /** Crashed */
             crashed: {
                 [key: string]: components["schemas"]["JsonValue"];
@@ -12821,6 +12810,26 @@ export interface components {
             /** Token */
             token: string;
         };
+        /**
+         * StepUsage
+         * @description What a run, a reply, a test turn or a trace step spent, one shape for all of them: model calls and tokens from
+         *     the model call records. Cost is set where the gateway's call log prices it (a reply, a thread, a run), seconds on
+         *     a reply from its run starting to finishing, model on a test turn as the alias it ran on.
+         */
+        StepUsage: {
+            /** Calls */
+            calls: number;
+            /** Cost */
+            cost: string | null;
+            /** Inputtokens */
+            inputTokens: number;
+            /** Model */
+            model: string | null;
+            /** Outputtokens */
+            outputTokens: number;
+            /** Seconds */
+            seconds: number | null;
+        };
         /** Stopped */
         Stopped: {
             /** At */
@@ -13535,7 +13544,7 @@ export interface components {
         /** ThreadState */
         ThreadState: {
             budget: components["schemas"]["BudgetCaps"] | null;
-            cost: components["schemas"]["CostTotals"] | null;
+            cost: components["schemas"]["StepUsage"] | null;
             /** Digest */
             digest: string | null;
             /** Graph */
@@ -13904,18 +13913,6 @@ export interface components {
             name: string;
             /** Paths */
             paths: components["schemas"]["TryPath"][];
-        };
-        /**
-         * TurnUsage
-         * @description Tokens one test turn spent, on the alias it ran on.
-         */
-        TurnUsage: {
-            /** Inputtokens */
-            inputTokens: number;
-            /** Model */
-            model: string;
-            /** Outputtokens */
-            outputTokens: number;
         };
         /** TypeRef */
         TypeRef: {

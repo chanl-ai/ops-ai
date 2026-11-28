@@ -49,9 +49,9 @@ from ops_contracts.chat import (
     RecordWidget,
     RememberedItem,
     ReplaceEvent,
-    ReplyUsage,
     SignedIn,
     StatusEvent,
+    StepUsage,
     TextEvent,
     ToolCall,
     ToolEndEvent,
@@ -565,7 +565,7 @@ async def _with_usage(rt: Runtime, thread_id: str, runs: list[RunRow], messages:
             if started and finished
             else None
         )
-        m.usage = ReplyUsage(
+        m.usage = StepUsage(
             calls=spent.calls,
             input_tokens=spent.input_tokens,
             output_tokens=spent.output_tokens,

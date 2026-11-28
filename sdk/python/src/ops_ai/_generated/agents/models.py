@@ -528,13 +528,6 @@ class CopyRef(TypedDict, closed=True):
     version: int
 
 
-class CostTotals(TypedDict, closed=True):
-    calls: int
-    cost: str
-    inputTokens: int
-    outputTokens: int
-
-
 class CustomerRef(TypedDict, closed=True):
     href: str
     id: str
@@ -1826,19 +1819,6 @@ class RunInput(TypedDict, closed=True):
     runId: NotRequired[str | None]
 
 
-class RunJournalEntry(TypedDict, closed=True):
-    cost: CostTotals | None
-    crashed: dict[str, JsonValue] | None
-    createdAt: str
-    finishedAt: str | None
-    generation: int | None
-    kind: str
-    nodes: list[str]
-    owner: str | None
-    runId: str
-    status: str
-
-
 class RunLink(TypedDict, closed=True):
     href: str
     id: str
@@ -2326,6 +2306,15 @@ class StepUpToken(TypedDict, closed=True):
     token: str
 
 
+class StepUsage(TypedDict, closed=True):
+    calls: int
+    cost: str | None
+    inputTokens: int
+    model: str | None
+    outputTokens: int
+    seconds: float | None
+
+
 class Stopped(TypedDict, closed=True):
     at: str
     reason: str
@@ -2687,12 +2676,6 @@ class TryStep(TypedDict, closed=True):
     sampleFrom: NotRequired[Literal["last_run", "schema", "none"]]
     test: NotRequired[str | None]
     tool: NotRequired[str | None]
-
-
-class TurnUsage(TypedDict, closed=True):
-    inputTokens: int
-    model: str
-    outputTokens: int
 
 
 class TypeRef(TypedDict, closed=True):
@@ -3091,7 +3074,7 @@ class AgentTestTurn(TypedDict, closed=True):
     tookMs: int
     toolCalls: list[ToolCallView]
     tools: NotRequired[list[HeldTool]]
-    usage: TurnUsage
+    usage: StepUsage
     wouldPause: NotRequired[WouldPause | None]
 
 
@@ -3746,11 +3729,6 @@ class EnvelopeListPromptVariable(TypedDict, closed=True):
     success: Literal[True]
 
 
-class EnvelopeListRunJournalEntry(TypedDict, closed=True):
-    data: list[RunJournalEntry]
-    success: Literal[True]
-
-
 class EnvelopeListVersion(TypedDict, closed=True):
     data: list[Version]
     success: Literal[True]
@@ -4162,6 +4140,19 @@ class RunDecision(TypedDict, closed=True):
     reviewId: str
 
 
+class RunJournalEntry(TypedDict, closed=True):
+    cost: StepUsage | None
+    crashed: dict[str, JsonValue] | None
+    createdAt: str
+    finishedAt: str | None
+    generation: int | None
+    kind: str
+    nodes: list[str]
+    owner: str | None
+    runId: str
+    status: str
+
+
 class RunList(TypedDict, closed=True):
     data: list[AssuranceRun]
     facets: dict[str, dict[str, int]]
@@ -4424,7 +4415,7 @@ class ThreadEventResult(TypedDict, closed=True):
 
 class ThreadState(TypedDict, closed=True):
     budget: BudgetCaps | None
-    cost: CostTotals | None
+    cost: StepUsage | None
     digest: str | None
     graph: str
     interrupt: dict[str, JsonValue] | None
@@ -5013,6 +5004,11 @@ class EnvelopeListGraphInfo(TypedDict, closed=True):
 
 class EnvelopeListNodeTypeView(TypedDict, closed=True):
     data: list[NodeTypeView]
+    success: Literal[True]
+
+
+class EnvelopeListRunJournalEntry(TypedDict, closed=True):
+    data: list[RunJournalEntry]
     success: Literal[True]
 
 
