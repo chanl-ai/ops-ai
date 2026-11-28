@@ -2424,6 +2424,15 @@ class SpecSummary(TypedDict, closed=True):
     tools: int
 
 
+class SpecView(TypedDict, closed=True):
+    agentId: str
+    canEdit: bool
+    digest: str
+    spec: dict[str, JsonValue]
+    status: Literal["draft", "published"]
+    version: int
+
+
 class SsoStepUpInput(TypedDict, closed=True):
     code: str
 
@@ -3842,6 +3851,11 @@ class EnvelopeSkillRendered(TypedDict, closed=True):
 
 class EnvelopeSpecDiff(TypedDict, closed=True):
     data: SpecDiff
+    success: Literal[True]
+
+
+class EnvelopeSpecView(TypedDict, closed=True):
+    data: SpecView
     success: Literal[True]
 
 
@@ -5716,15 +5730,6 @@ class SkillDetail(TypedDict, closed=True):
     versions: list[SkillVersion]
 
 
-class SpecView(TypedDict, closed=True):
-    agentId: str
-    canEdit: bool
-    digest: str
-    spec: AgentSpec
-    status: Literal["draft", "published"]
-    version: int
-
-
 class ToolList(TypedDict, closed=True):
     appNames: dict[str, str]
     data: list[ToolRow]
@@ -5767,11 +5772,6 @@ class EnvelopeReviewList(TypedDict, closed=True):
 
 class EnvelopeSkillDetail(TypedDict, closed=True):
     data: SkillDetail
-    success: Literal[True]
-
-
-class EnvelopeSpecView(TypedDict, closed=True):
-    data: SpecView
     success: Literal[True]
 
 

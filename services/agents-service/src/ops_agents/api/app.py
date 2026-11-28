@@ -28,6 +28,7 @@ from ops_agents.activities.knowledge import KbService, Knowledge, NoKnowledgeSer
 from ops_agents.activities.tool_directory import CatalogTools, ToolDirectory, ToolsApps, ToolsOperations
 from ops_agents.activities.tools import LocalReplySender, LocalToolExecutor, ReplySender
 from ops_agents.api.error_words import WordedTools
+from ops_agents.domain.agent_spec import AgentSpec
 from ops_agents.graphs import agent_wrapper
 from ops_agents.graphs.checkpointer import open_checkpointer
 from ops_agents.graphs.common import GraphDeps
@@ -39,7 +40,7 @@ from ops_contracts.thread_events import StreamFrame
 from ops_documents_client import DocumentsClient
 from ops_files_client import FilesClient
 from ops_identity import Auth, ServiceClient, install_auth
-from ops_service_kit.http import declare_streams, operation_id
+from ops_service_kit.http import declare_documents, declare_streams, operation_id
 from ops_service_kit.ids import now_iso
 from ops_service_kit.logging import get_logger
 from ops_service_kit.settings import Settings
@@ -547,6 +548,8 @@ def create_app(
     install_auth(app, auth or Auth.from_settings(settings, audience="agents"))
     # The thread stream's events, typed in the document (ops_contracts.thread_events) so each SDK reads them typed.
     declare_streams(app, {"threads_stream_run": StreamFrame})
+    # The spec routes carry the document as stored JSON; its shape is still typed for the SDKs and the console.
+    declare_documents(app, [AgentSpec])
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

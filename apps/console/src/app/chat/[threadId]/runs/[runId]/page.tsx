@@ -67,7 +67,7 @@ export default function RunTracePage() {
           <StatCardGrid columns={4}>
             <StatCard label="Loop" value={trace?.loop ? words(trace.loop) : '—'} loading={query.isPending} />
             <StatCard label="Stopped because" value={trace ? (trace.stopReason ? words(trace.stopReason) : 'Still running') : '—'} loading={query.isPending} />
-            <StatCard label="Cost" value={trace?.usage ? trace.usage.cost : '—'} description={trace?.usage ? usageLine(trace.usage) : undefined} loading={query.isPending} />
+            <StatCard label="Cost" value={trace?.usage?.cost ?? '—'} description={trace?.usage ? usageLine(trace.usage) : undefined} loading={query.isPending} />
             <StatCard label="Budget" value={trace?.budgetUsd != null ? `$${trace.budgetUsd}` : 'None set'} loading={query.isPending} />
           </StatCardGrid>
           {!trace ? (

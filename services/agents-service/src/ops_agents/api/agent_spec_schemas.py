@@ -11,7 +11,6 @@ from typing import Literal
 
 from pydantic import Field
 
-from ops_agents.domain.agent_spec import AgentSpec
 from ops_service_kit.http import In, JsonValue, Out
 
 Document = dict[str, JsonValue]
@@ -53,7 +52,10 @@ class SpecCheck(Out):
     summary: SpecSummary | None = None
 
 
-class _SpecViewBase(Out):
+class SpecView(Out):
+    """The spec routes' reply: the document as stored, not checked again, so a version saved before a rule was added
+    still reads. Its shape is the `AgentSpec` component the document declares (app.py, declare_documents)."""
+
     agent_id: str
     version: int
     # SHA-256 of the stored version, the value a save names as `baseDigest` (the same digest GET /v1/agents/{id}
@@ -61,18 +63,6 @@ class _SpecViewBase(Out):
     digest: str
     status: Literal["draft", "published"]
     can_edit: bool
-
-
-class SpecView(_SpecViewBase):
-    """The spec routes' reply as documented: the document typed by `AgentSpec`, so both SDKs type each part."""
-
-    spec: AgentSpec
-
-
-class SpecReply(_SpecViewBase):
-    """The same reply as the route builds it: the document as stored, not checked again. A version saved before a rule
-    was added still reads; validating it on the way out would turn that read into a 500."""
-
     spec: Document
 
 

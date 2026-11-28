@@ -33,7 +33,7 @@ from ...store.agent_registry import AgentRow, digest_of, refuse_stale
 from ...store.instruction_sections import InstructionSections
 from ..agent_registry import AgentSpec as StoredSpec
 from ..agent_registry import registry
-from ..agent_spec_schemas import HelperView, SpecCheck, SpecDiff, SpecDiffIn, SpecIn, SpecReply, SpecSave, SpecView
+from ..agent_spec_schemas import HelperView, SpecCheck, SpecDiff, SpecDiffIn, SpecIn, SpecSave, SpecView
 from ..auth import Principal, caller, caller_in, reader_of
 from ..chat_threads import may_open_helper
 from ..deps import Runtime, runtime
@@ -128,13 +128,13 @@ async def spec_problems(rt: Runtime, row: AgentRow, stored: Json) -> list[doc.Pr
     return found.problems
 
 
-async def _view(rt: Runtime, me: Principal, agent_id: str, version: int | None = None) -> SpecReply:
+async def _view(rt: Runtime, me: Principal, agent_id: str, version: int | None = None) -> SpecView:
     reg = registry(rt)
     row = await reg.row(agent_id)
     n = version if version is not None else row.version
     v = await reg.version(agent_id, n)
     flags = await rights(lambda action: changeable(rt, me, agent_id, action))
-    return SpecReply(
+    return SpecView(
         agent_id=agent_id,
         version=n,
         digest=digest_of(v.spec),

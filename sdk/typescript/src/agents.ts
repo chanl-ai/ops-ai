@@ -1,7 +1,11 @@
 /** Agent lifecycle, chat and test over the generated agents operations. */
 /* Agents talks to raw.agents only, so this file does not import the client. */
 
+import type { components } from './generated/agents.js';
 import { eachPage, eachRow, pageItems } from './transport.js';
+
+/** An agent's spec document, typed from the service's AgentSpec model; the spec routes carry it as plain JSON. */
+export type AgentSpec = components['schemas']['AgentSpec'];
 
 export const PLANNED = 'This command is planned; the public API for it is not shipped.';
 

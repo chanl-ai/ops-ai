@@ -13266,7 +13266,8 @@ export interface components {
         };
         /**
          * SpecView
-         * @description The spec routes' reply as documented: the document typed by `AgentSpec`, so both SDKs type each part.
+         * @description The spec routes' reply: the document as stored, not checked again, so a version saved before a rule was added
+         *     still reads. Its shape is the `AgentSpec` component the document declares (app.py, declare_documents).
          */
         SpecView: {
             /** Agentid */
@@ -13275,7 +13276,10 @@ export interface components {
             canEdit: boolean;
             /** Digest */
             digest: string;
-            spec: components["schemas"]["AgentSpec"];
+            /** Spec */
+            spec: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
             /**
              * Status
              * @enum {string}

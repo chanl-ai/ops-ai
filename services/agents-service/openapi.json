@@ -26368,7 +26368,7 @@
       },
       "SpecView": {
         "additionalProperties": false,
-        "description": "The spec routes' reply as documented: the document typed by `AgentSpec`, so both SDKs type each part.",
+        "description": "The spec routes' reply: the document as stored, not checked again, so a version saved before a rule was added\nstill reads. Its shape is the `AgentSpec` component the document declares (app.py, declare_documents).",
         "properties": {
           "agentId": {
             "title": "Agentid",
@@ -26383,7 +26383,11 @@
             "type": "string"
           },
           "spec": {
-            "$ref": "#/components/schemas/AgentSpec"
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Spec",
+            "type": "object"
           },
           "status": {
             "enum": [

@@ -6,13 +6,14 @@ against them; `ops_service_kit.contract` closes that gap in each service's tests
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from types import UnionType
 from typing import Any, Generic, Literal, NotRequired, TypedDict, cast
 
 from fastapi import FastAPI, Request
 from fastapi.dependencies.models import Dependant
 from fastapi.exceptions import RequestValidationError
+from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute, iter_route_contexts
 from pydantic import BaseModel, ConfigDict, TypeAdapter
@@ -196,6 +197,28 @@ def declare_streams(app: FastAPI, streams: Mapping[str, UnionType]) -> None:
                 components.update(_doc_part(schema.pop("$defs", {})))
                 ok = _doc_part(_doc_part(_doc_part(op)["responses"])["200"])
                 ok["content"] = {"text/event-stream": {"schema": schema}}
+        return doc
+
+    app.openapi = openapi
+
+
+def declare_documents(app: FastAPI, documents: Sequence[type[BaseModel]]) -> None:
+    """Adds each model's schema to `app`'s document components, for a document a route carries as plain JSON (so a
+    stored copy saved before a rule was added still reads) whose shape the generated SDKs still type. The model stays
+    the one source: the committed document, and the SDK layer generated from it, drift when it changes."""
+    build = app.openapi
+
+    async def _shape() -> None: ...
+
+    # FastAPI's own document writer, on one throwaway route per model, so each schema reads exactly as a route's
+    # reply model would (FastAPI drops a `default: null` that pydantic's own schema keeps).
+    shapes = [APIRoute(f"/{m.__name__}", _shape, response_model=m) for m in documents]
+
+    def openapi() -> Json:
+        doc = cast(Json, build())
+        components = _doc_part(_doc_part(doc.setdefault("components", {})).setdefault("schemas", {}))
+        made = cast(Json, get_openapi(title="documents", version="0", routes=shapes))
+        components.update(_doc_part(_doc_part(made.get("components", {})).get("schemas", {})))
         return doc
 
     app.openapi = openapi
