@@ -15,7 +15,7 @@ Python:
 
 ```python
 # before: rows beyond the first 200 were never seen once the cap fell to 50
-rows = ops.raw.agents.agents_list_agents(page_size=200)["data"]
+rows = ops.raw.agents.agents_list(page_size=200)["data"]
 
 # after: the noun follows every page at 50 rows a page
 rows = list(ops.agents.list(search="support"))
@@ -23,7 +23,7 @@ rows = list(ops.agents.list(search="support"))
 # after, with a generated call: follow hasNext yourself
 rows, page = [], 1
 while True:
-    answer = ops.raw.agents.agents_list_agents(page=page, page_size=50, search="support")
+    answer = ops.raw.agents.agents_list(page=page, page_size=50, search="support")
     rows += answer["data"]
     if not answer["pagination"]["hasNext"]:
         break

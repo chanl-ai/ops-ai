@@ -35,7 +35,7 @@ export function signInAs(email: string, { team = 'team_ops', password = PASSWORD
 }
 
 /**
- * Everything a run made, so a script can remove it at the end: `made.add('agent a1', () => ops.raw.agents.agents_delete_agent(...))`,
+ * Everything a run made, so a script can remove it at the end: `made.add('agent a1', () => ops.raw.agents.agents_delete(...))`,
  * then `await made.cleanUp()`. Cleanup runs in reverse order and every failure is reported together.
  */
 export function madeThings() {
@@ -115,7 +115,7 @@ export async function publishAgent(
   const alias = model ?? ((await ops.raw.agents.agents_list_model_aliases({})) as { name: string }[])[0]?.name;
   if (!alias) throw new Error('the stack offers no model alias to give the agent');
   const agent = (await ops.agents.create({ name, role, model: alias, instructions })) as { id: string; version?: number; draftVersion?: number };
-  made?.add(`agent ${name}`, () => ops.raw.agents.agents_delete_agent({ path: { agent_id: agent.id } }));
+  made?.add(`agent ${name}`, () => ops.raw.agents.agents_delete({ path: { agent_id: agent.id } }));
   let version = agent.draftVersion ?? agent.version ?? 1;
   if (toolIds?.length) {
     const saved = (await ops.agents.update(agent.id, { toolIds })) as { version?: number };

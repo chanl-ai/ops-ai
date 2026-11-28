@@ -71,11 +71,11 @@ every page. A `raw` operation returns one page as a dictionary with `data`, `pag
 `pagination["hasNext"]` to go on. The query and the reply are described on the [HTTP API](../reference/http-api.md#how-it-works) page.
 
 ```python
-page = ops.raw.agents.agents_list_agents(page=1, page_size=20, sort_by="name", sort_order="asc", search="claims")
+page = ops.raw.agents.agents_list(page=1, page_size=20, sort_by="name", sort_order="asc", search="claims")
 for agent in page["data"]:
     print(agent["name"])
 if page["pagination"]["hasNext"]:
-    more = ops.raw.agents.agents_list_agents(page=2, page_size=20, sort_by="name", sort_order="asc", search="claims")
+    more = ops.raw.agents.agents_list(page=2, page_size=20, sort_by="name", sort_order="asc", search="claims")
 ```
 
 The Apps area uses the words on the Apps page. An app is named by its id there (`plugin:<id>`, `builtin:<name>`, or a

@@ -29,11 +29,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Health Background
+         * Health
          * @description This service's processes and their state, for `make health`. No request transaction: it has no caller, so no
          *     tenant to hold one in, and its one read is the heartbeat table.
          */
-        get: operations["background_health_background"];
+        get: operations["background_health"];
         put?: never;
         post?: never;
         delete?: never;
@@ -50,7 +50,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Reviews
+         * List
          * @description Human Tasks: one page of every review the team may see, with counts per view, facets and stats. The page is cut
          *     after merging three sources in Python (hitl_facade.list_reviews): graph threads waiting on a person, agent and
          *     workflow publish requests, and workflow runs waiting on a review step. They live in different tables (a thread's
@@ -61,7 +61,7 @@ export interface paths {
          *     two transactions, 2 by design: one to read what the reviews name, then, once tools-service has answered with none
          *     open, one to build the list.
          */
-        get: operations["reviews_list_reviews"];
+        get: operations["tasks_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -85,7 +85,7 @@ export interface paths {
          *     assigns it; assigning routes the review and changes nothing about who may decide it. Someone whose role decides
          *     no reviews in the team they act in is refused outright (403); anyone else gets a result per id.
          */
-        post: operations["reviews_assign"];
+        post: operations["tasks_assign"];
         delete?: never;
         options?: never;
         head?: never;
@@ -108,7 +108,7 @@ export interface paths {
          *     of these (an ask-the-person asker answers their own) is refused (403), as a single decision refuses them; anyone
          *     else gets a result per id.
          */
-        post: operations["reviews_bulk_decide"];
+        post: operations["tasks_bulk_decide"];
         delete?: never;
         options?: never;
         head?: never;
@@ -123,12 +123,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Review By Run Key
+         * Get By Run
          * @description The review of the run a service event started in its handler, by its run key `<event>:<key>`: the step
          *     it waits on, else its latest decision. A service links to it before the run exists, so it names the key, not the
          *     step; a team that cannot see the run gets not found, as for the step itself.
          */
-        get: operations["reviews_get_review_by_run_key"];
+        get: operations["tasks_get_by_run"];
         put?: never;
         post?: never;
         delete?: never;
@@ -149,7 +149,7 @@ export interface paths {
          * @description Where the review sits in a Human Tasks view (open by default): position, total and the reviews either side;
          *     `group=case` in the order the queue grouped by case lists them.
          */
-        get: operations["reviews_get_queue_place"];
+        get: operations["tasks_get_queue_place"];
         put?: never;
         post?: never;
         delete?: never;
@@ -166,7 +166,7 @@ export interface paths {
             cookie?: never;
         };
         /** Get Review */
-        get: operations["reviews_get_review"];
+        get: operations["tasks_get_review"];
         put?: never;
         post?: never;
         delete?: never;
@@ -185,7 +185,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Decide */
-        post: operations["reviews_decide"];
+        post: operations["tasks_decide"];
         delete?: never;
         options?: never;
         head?: never;
@@ -202,11 +202,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Run As Team Account
+         * Run As Team
          * @description Run as the team account: a run waiting for a person's own account of an app goes on with the app's team account,
          *     for a person who may use it (connections.run), on an app that has one.
          */
-        post: operations["reviews_run_as_team_account"];
+        post: operations["tasks_run_as_team"];
         delete?: never;
         options?: never;
         head?: never;
@@ -276,14 +276,14 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Activity
+         * List
          * @description What happened, newest first, a page at a time, in the selected team (`team=all`: every team the caller is in).
          *     Each kind is read where the caller may view its area, and a chat only where they may read it: their own while the
          *     workspace keeps chats private. `facets.kind` and `facets.status` count the rows under the other filters. The list
          *     is activity.view (roles grid: not a viewer). Background jobs repeat the runs they start, so they are listed only
          *     when the kind filter asks for them; their facet still counts them.
          */
-        get: operations["activity_list_activity"];
+        get: operations["activity_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -329,15 +329,15 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Agents
+         * List
          * @description One page of the team's agents on the shared list contract, by name: `search` matches the name, role and slug;
          *     `sortBy` is one of name, updatedAt, tasks24h, version, teamId and availability; the filters `availability`,
          *     `teamId` and `templateId` narrow the page, and the first two are counted in `facets`.
          */
-        get: operations["agents_list_agents"];
+        get: operations["agents_list"];
         put?: never;
-        /** Create Agent */
-        post: operations["agents_create_agent"];
+        /** Create */
+        post: operations["agents_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -393,26 +393,26 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Agent */
-        get: operations["agents_get_agent"];
+        /** Get */
+        get: operations["agents_get"];
         put?: never;
         post?: never;
         /**
-         * Delete Agent
+         * Delete
          * @description Deletes the agent. 409 `in_use` while a workflow of the team runs it, naming each in `details.usedBy`, so the
          *     person changes or removes those first.
          */
-        delete: operations["agents_delete_agent"];
+        delete: operations["agents_delete"];
         options?: never;
         head?: never;
         /**
-         * Update Agent
+         * Update
          * @description Saves the patched spec as the agent's draft; what is live does not change until it is published.
          *
          *     409 `stale_base` when `baseVersion` and `baseDigest` are not the newest copy (its details name who saved it and
          *     when): read the agent again and repeat the change.
          */
-        patch: operations["agents_update_agent"];
+        patch: operations["agents_update"];
         trace?: never;
     };
     "/v1/agents/{agent_id}/brief-draft": {
@@ -425,11 +425,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Draft Agent Brief
+         * Draft Brief
          * @description A proposed text per brief heading from a description, written by the deployment's model and naming only the
          *     tools and knowledge the newest version holds. Nothing is saved; 503 `model_unavailable` with no model.
          */
-        post: operations["agents_draft_agent_brief"];
+        post: operations["agents_draft_brief"];
         delete?: never;
         options?: never;
         head?: never;
@@ -444,21 +444,21 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Agent Cases
+         * Cases
          * @description The agent's saved cases: the active ones its runs use, and drafts proposed from reviews.
          */
-        get: operations["assurance_agent_cases"];
+        get: operations["agents_evals_cases"];
         /**
-         * Save Agent Cases
+         * Save Cases
          * @description Replaces the agent's active cases with these. An unknown check type is 422 and nothing changes.
          */
-        put: operations["assurance_save_agent_cases"];
+        put: operations["agents_evals_save_cases"];
         /**
-         * Add Agent Cases
+         * Add Cases
          * @description Adds these cases after the agent's last one and leaves the others, so two people adding at once each keep
          *     theirs; answers the saved set. No cases, or an unknown check type, is 422 and nothing changes.
          */
-        post: operations["assurance_add_agent_cases"];
+        post: operations["agents_evals_add_cases"];
         delete?: never;
         options?: never;
         head?: never;
@@ -473,11 +473,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Agent Eval Runs
+         * Runs List
          * @description The agent's kept runs on the shared list contract, newest first, then by id. A row leaves out the case
          *     results; `GET /v1/eval-runs/{id}` carries them.
          */
-        get: operations["assurance_agent_eval_runs"];
+        get: operations["agents_evals_runs_list"];
         put?: never;
         /**
          * Create Eval Run
@@ -562,11 +562,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Agent Prompt
+         * Prompt
          * @description The prompt a version gives the model (the newest when none is named), with each mention as the name the model
          *     knows it under and the never rules last. Nothing is changed.
          */
-        get: operations["agents_agent_prompt"];
+        get: operations["agents_prompt"];
         put?: never;
         post?: never;
         delete?: never;
@@ -692,8 +692,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Agent Skills */
-        get: operations["agents_get_agent_skills"];
+        /** Get */
+        get: operations["agents_skills_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -710,12 +710,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Agent Skill Options
+         * Options
          * @description The agent page's skill picker: published, live skills the agent does not hold, searched and limited in
          *     the query; one that needs a tool or knowledge base the agent lacks is offered disabled with the reason. `loading`
          *     keeps always-on or on-match skills, also in the query (the published version's mode is kept on the row).
          */
-        get: operations["agents_agent_skill_options"];
+        get: operations["agents_skills_options"];
         put?: never;
         post?: never;
         delete?: never;
@@ -733,14 +733,14 @@ export interface paths {
         };
         get?: never;
         /**
-         * Attach Skill
+         * Attach
          * @description Attaches the skill at `version`, or moves its pin there, as a new draft agent version; it serves once that
          *     version is published (spec 11 5.4).
          */
-        put: operations["agents_attach_skill"];
+        put: operations["agents_skills_attach"];
         post?: never;
-        /** Detach Skill */
-        delete: operations["agents_detach_skill"];
+        /** Detach */
+        delete: operations["agents_skills_detach"];
         options?: never;
         head?: never;
         patch?: never;
@@ -803,13 +803,13 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Test Agent
+         * Test
          * @description One kernel turn on the newest version, draft or not, with no thread kept: the single-turn harness API scripts
          *     and use cases drive. A write tool stops at its gate, so the reply says where production would pause instead of
          *     acting. The console tests on a real thread instead (POST /chat/threads with test: true); this
          *     route goes once the use cases that call it move there.
          */
-        post: operations["agents_test_agent"];
+        post: operations["agents_test"];
         delete?: never;
         options?: never;
         head?: never;
@@ -932,7 +932,7 @@ export interface paths {
          * @description The publish checks of the team's publish requests, newest request first: each step's result and whether the
          *     request is blocked. Filters: `tier`, `result` (blocked, ready, decided).
          */
-        get: operations["assurance_list_gates"];
+        get: operations["agents_evals_list_gates"];
         put?: never;
         post?: never;
         delete?: never;
@@ -953,7 +953,7 @@ export interface paths {
          * @description Every stored run of the team's agents and skills and every test run of its workflows, newest first, then by
          *     id. Filters: `kind`, `trigger`.
          */
-        get: operations["assurance_list_runs"];
+        get: operations["agents_evals_list_runs"];
         put?: never;
         post?: never;
         delete?: never;
@@ -975,7 +975,7 @@ export interface paths {
          *     result of each case, by asset name then kind and id. Filters: `kind`, `tier`, `result` (failing, passing,
          *     not_run); each facet counts under the search and the other filters. A page past the end answers the last page.
          */
-        get: operations["assurance_list_suites"];
+        get: operations["agents_evals_list_suites"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1030,11 +1030,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Background Processes
+         * Processes
          * @description Every listed process of every service and the latest jobs, for an account admin. No request transaction: the
          *     other services' /health/background are read between this service's reads, with none open.
          */
-        get: operations["background_background_processes"];
+        get: operations["background_processes"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1114,17 +1114,17 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Case Types
+         * List Types
          * @description Every case type of the team on the shared list contract: the seeded ones first, then the team's own, each by
          *     name, then by id; `search` matches the name and description and `ids` names types.
          */
-        get: operations["cases_list_case_types"];
+        get: operations["cases_list_types"];
         put?: never;
         /**
-         * Create Case Type
+         * Create Type
          * @description A team's case type as draft v1: from nothing, or a copy of another type's published version with edits.
          */
-        post: operations["cases_create_case_type"];
+        post: operations["cases_create_type"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1139,10 +1139,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Case Type
+         * Get Type
          * @description A case type with each of its versions, newest first.
          */
-        get: operations["cases_get_case_type"];
+        get: operations["cases_get_type"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1160,10 +1160,10 @@ export interface paths {
         };
         get?: never;
         /**
-         * Save Case Type
+         * Save Type
          * @description Saves the draft: edits it in place, or opens the next version over a published one.
          */
-        put: operations["cases_save_case_type"];
+        put: operations["cases_save_type"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1181,10 +1181,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Publish Case Type
+         * Publish Type
          * @description Publishes the newest draft. Cases already open keep the version they were opened with.
          */
-        post: operations["cases_publish_case_type"];
+        post: operations["cases_publish_type"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1199,19 +1199,19 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Cases
+         * List
          * @description The acting team's cases on the shared list contract, the soonest resolution deadline first, then by id.
          *     `search` keeps the cases holding every word in the subject, the customer's name or id; `status`, `priority`,
          *     `assignee` and `customerId` filter (declared here so a value outside a status or priority is refused); `overdue`
          *     keeps the open ones past their deadline, leaving out a case that waits on the customer.
          */
-        get: operations["cases_list_cases"];
+        get: operations["cases_list"];
         put?: never;
         /**
-         * Open Case
+         * Open
          * @description Opens a case in the acting team: 201, or 200 with the case a retry with the same producer key opened.
          */
-        post: operations["cases_open_case"];
+        post: operations["cases_open"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1226,7 +1226,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Case
+         * Get
          * @description The case assembled for its page: its timeline, oldest entry first, and who owns it, its clocks, what
          *     it waits on and the actions drafted there, its fields in its case type's order, what it links to, its newest
          *     activity and what the caller may do. Two transactions by design: the first reads the case, its runs and everything
@@ -1234,18 +1234,18 @@ export interface paths {
          *     masking policy, file names and the tools-service policy of each Human Task's calls are then asked with none open;
          *     the second builds the Human Task views, which need those policies.
          */
-        get: operations["cases_get_case"];
+        get: operations["cases_get"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
         /**
-         * Change Case
+         * Change
          * @description Changes the fields sent, each one a timeline entry. Moving to or from `closed` is `cases.manage` and a
          *     person's; leaving `waiting_on_customer` moves both deadlines on by the time it waited.
          */
-        patch: operations["cases_change_case"];
+        patch: operations["cases_change"];
         trace?: never;
     };
     "/v1/cases/{case_id}/events": {
@@ -1278,10 +1278,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Link Case
+         * Link
          * @description Links two cases of the acting team about one issue: an entry on each, naming the other.
          */
-        post: operations["cases_link_case"];
+        post: operations["cases_link"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1296,21 +1296,21 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Channels
+         * List
          * @description The channels of the selected team (`team=all`: every team the caller is in and may view channels of), filtered
          *     by type, health and a search over name and detail, in the list's order (email, chat, then API, each by name), a
          *     page at a time from one statement over the three (store.channel_list); a page past the end answers the last page.
          *     `facets` count by type and health under the other filters; `kinds` describes every channel type, built or not,
          *     over the caller's whole list.
          */
-        get: operations["channels_list_channels"];
+        get: operations["channels_list"];
         put?: never;
         /**
-         * Create Channel
+         * Create
          * @description Connects a chat channel: the agent pinned at its published version, answering on exact origins, in the
          *     caller's team (builders and admins of the agent's team).
          */
-        post: operations["channels_create_channel"];
+        post: operations["channels_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1417,13 +1417,13 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Update Channel
+         * Update
          * @description Renames, pauses or resumes a channel, or changes a chat channel's allowed websites or what it serves: a version,
          *     or Latest. A websites or serves change follows the team's publish-review setting: applied at once (200 with the
          *     row) or held for a review (202 with its id). An email channel serves the workflows whose trigger names its mailbox,
          *     so it changes there, not here.
          */
-        patch: operations["channels_update_channel"];
+        patch: operations["channels_update"];
         trace?: never;
     };
     "/v1/channels/{channel_id}/retire": {
@@ -1436,11 +1436,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Retire Channel
+         * Retire
          * @description Retires a chat channel for good: the embed answers no page again and cannot be changed. An email channel
          *     is removed on its mailbox's page, and an API channel is a key revoked in Settings.
          */
-        post: operations["channels_retire_channel"];
+        post: operations["channels_retire"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1457,10 +1457,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Put Deployment
+         * Put
          * @description Creates the deployment in the team acting, or changes one the caller's team owns; it keeps its owning team.
          */
-        post: operations["deployments_put_deployment"];
+        post: operations["deployments_put"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1480,8 +1480,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Pause Deployment */
-        patch: operations["deployments_pause_deployment"];
+        /** Pause */
+        patch: operations["deployments_pause"];
         trace?: never;
     };
     "/v1/document-type-uses": {
@@ -1492,11 +1492,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Document Type Uses
+         * Document Type Uses
          * @description `types` is a comma-separated list of document type ids; each comes back with the workflows that read it. A
          *     person with workflows.view in their team, or a service holding `workflows:view` for the team its token names.
          */
-        get: operations["workflows_list_document_type_uses"];
+        get: operations["workflows_document_type_uses"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1516,10 +1516,10 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Delete Eval Case
+         * Delete Case
          * @description Deletes one active case of an agent or a skill. Another team's case, a draft or one already gone is 404.
          */
-        delete: operations["assurance_delete_eval_case"];
+        delete: operations["agents_evals_delete_case"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1533,10 +1533,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Eval Run
+         * Run
          * @description One kept run of an agent with each case's result. Another team's run is 404.
          */
-        get: operations["assurance_eval_run"];
+        get: operations["agents_evals_run"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1574,8 +1574,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Public Form */
-        get: operations["forms_public_form"];
+        /** Public */
+        get: operations["workflows_forms_public"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1598,7 +1598,7 @@ export interface paths {
          * @description A file for one of the form's file fields, stored in Files in the form's team and scanned like any upload; the
          *     answer's `fileId` goes in that field's value.
          */
-        post: operations["forms_upload_public"];
+        post: operations["workflows_forms_upload_public"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1615,7 +1615,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Submit Public */
-        post: operations["forms_submit_public"];
+        post: operations["workflows_forms_submit_public"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1635,8 +1635,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Update Form */
-        patch: operations["forms_update_form"];
+        /** Update */
+        patch: operations["workflows_forms_update"];
         trace?: never;
     };
     "/v1/forms/{form_id}/rotate": {
@@ -1649,10 +1649,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Rotate Form
+         * Rotate
          * @description A new link for the form; the old one stops working at once.
          */
-        post: operations["forms_rotate_form"];
+        post: operations["workflows_forms_rotate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1666,11 +1666,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Member Form */
-        get: operations["forms_member_form"];
+        /** Member */
+        get: operations["workflows_forms_member"];
         put?: never;
         /** Submit Member */
-        post: operations["forms_submit_member"];
+        post: operations["workflows_forms_submit_member"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1685,10 +1685,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Graphs
+         * List
          * @description Every graph the caller's tenant can run, with the input each needs.
          */
-        get: operations["graphs_list_graphs"];
+        get: operations["graphs_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1733,15 +1733,15 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Guardrails
+         * List
          * @description One page of the guardrails the caller sees on the shared list contract, by name then id: `search` matches the
          *     name or owner, `ids` names guardrails exactly, whatever their state. The page and its count are queried, not
          *     sliced.
          */
-        get: operations["agents_list_guardrails"];
+        get: operations["guardrails_list"];
         put?: never;
-        /** Create Guardrail */
-        post: operations["agents_create_guardrail"];
+        /** Create */
+        post: operations["guardrails_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1756,11 +1756,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Guardrail Options
+         * Options
          * @description The agent page's guardrail picker: live guardrails with a published version, by name, searched and
          *     limited in the query; `ids` labels pins already held, whatever their state.
          */
-        get: operations["agents_guardrail_options"];
+        get: operations["guardrails_options"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1776,24 +1776,24 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Guardrail */
-        get: operations["agents_get_guardrail"];
+        /** Get */
+        get: operations["guardrails_get"];
         put?: never;
         post?: never;
         /**
-         * Delete Guardrail
+         * Delete
          * @description Refused (403) unless the caller created the guardrail or is an admin of its team, and (409) while it is
          *     pinned. Who deleted it is logged; this write records no audit entry yet.
          */
-        delete: operations["agents_delete_guardrail"];
+        delete: operations["guardrails_delete"];
         options?: never;
         head?: never;
         /**
-         * Update Guardrail
+         * Update
          * @description Saves into the open draft, or opens the next version when the newest is published or under review; agents keep
          *     the version they pin until a publish and a re-pin.
          */
-        patch: operations["agents_update_guardrail"];
+        patch: operations["guardrails_update"];
         trace?: never;
     };
     "/v1/guardrails/{guardrail_id}/publish-requests": {
@@ -1806,12 +1806,12 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Request Guardrail Publish
+         * Request Publish
          * @description Opens a publish request for the newest draft; approved at once under the dev auto-approve setting. Off the
          *     request transaction: the team's publish-review policy is read from platform-service between the reads and the
          *     writes.
          */
-        post: operations["agents_request_guardrail_publish"];
+        post: operations["guardrails_request_publish"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1827,8 +1827,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Decide Guardrail Publish */
-        post: operations["agents_decide_guardrail_publish"];
+        /** Decide Publish */
+        post: operations["guardrails_decide_publish"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1845,10 +1845,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Set Guardrail Status
+         * Set Status
          * @description Deprecated: no new pins; agents that pin it keep enforcing the version they pin.
          */
-        post: operations["agents_set_guardrail_status"];
+        post: operations["guardrails_set_status"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1928,18 +1928,18 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Forget Memory
+         * Forget
          * @description Forgets one memory at once: it is no longer used or listed, and is erased with its earlier versions after 30
          *     days unless taken back; recorded with who and when.
          */
-        delete: operations["memory_forget_memory"];
+        delete: operations["memory_forget"];
         options?: never;
         head?: never;
         /**
-         * Correct Memory
+         * Correct
          * @description Replaces a memory's value with the caller's own; the old value is kept as superseded and is no longer loaded.
          */
-        patch: operations["memory_correct_memory"];
+        patch: operations["memory_correct"];
         trace?: never;
     };
     "/v1/me/memories/{memory_id}/confirm": {
@@ -1952,12 +1952,12 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Confirm Memory
+         * Confirm
          * @description Keeps a suggested memory: the person said yes under the reply that suggested it, or on the Memory page. It is
          *     in use from the next turn and replaces the memory it changes. 404 when nothing of the caller's waits under that
          *     id; saying no is /undo.
          */
-        post: operations["memory_confirm_memory"];
+        post: operations["memory_confirm"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1974,10 +1974,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Erase Memory
+         * Erase
          * @description Erases a memory now, with every earlier version; it cannot be taken back.
          */
-        post: operations["memory_erase_memory"];
+        post: operations["memory_erase"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1994,11 +1994,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Undo Memory
+         * Undo
          * @description Takes back a memory: one forgotten in the last 30 days is in use again; one a reply just saved is forgotten,
          *     and the memory it replaced, if any, is in use again.
          */
-        post: operations["memory_undo_memory"];
+        post: operations["memory_undo"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2013,11 +2013,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Model Alias Uses
+         * Model Alias Uses
          * @description `aliases` is a comma-separated list of alias names; each comes back with how many agents name it. A person
          *     with agents.view counts their team's agents; a service holding `agents:view` with no team counts the tenant's.
          */
-        get: operations["agents_list_model_alias_uses"];
+        get: operations["agents_model_alias_uses"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2109,13 +2109,13 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Open Publish Request
+         * Open
          * @description A tool module review. Opened by tools-service for the person publishing: their credentials name who
          *     asked and the team, and tools-service's token in `X-Service-Authorization` vouches for the version and changes. Or
          *     opened by tools-service alone with its token scoped to the module's team, naming in `requestedBy` the person who
          *     asked (its seed); the review then says tools-service opened it on their behalf.
          */
-        post: operations["reviews_open_publish_request"];
+        post: operations["publish_requests_open"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2132,12 +2132,12 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Open Egress Host Request
+         * Open Egress Host
          * @description A host held for Security, opened by tools-service for the person setting an app's address: their
          *     credentials name who asked and the team, and tools-service's token in `X-Service-Authorization` vouches for the
          *     host. 201 with a new request; 200 with the one still waiting for the host, or with its latest refusal.
          */
-        post: operations["reviews_open_egress_host_request"];
+        post: operations["publish_requests_open_egress_host"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2151,8 +2151,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Publish Request */
-        get: operations["reviews_get_publish_request"];
+        /** Get */
+        get: operations["publish_requests_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2170,8 +2170,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Decide Publish Request */
-        post: operations["reviews_decide_publish_request"];
+        /** Decide */
+        post: operations["publish_requests_decide"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2188,11 +2188,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Withdraw Publish Request
+         * Withdraw
          * @description The requester takes back their waiting request, so the version can be changed and sent again (a new request
          *     with `follows` naming this one). 403 `not_requester` for anyone else; 409 `already_decided` once decided.
          */
-        post: operations["reviews_withdraw_publish_request"];
+        post: operations["publish_requests_withdraw"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2237,12 +2237,12 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Plan Resources
+         * Plan
          * @description The preview of Add selected: each ticked resource and each one it brings with it, the ones the team already
          *     holds (used as they are), the tools each uses, the bindings to fill, and anything the caller would be refused, in
          *     the order the adds run (document types and skills, then agents, then workflows). Nothing is made.
          */
-        post: operations["resources_plan_resources"];
+        post: operations["resources_plan"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2334,7 +2334,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Engine Runs
+         * List Engine
          * @description The selected team's runs on the shared list contract, newest first, then by id; `workflowId` and `status`
          *     repeat to keep several; `facets.status` and `facets.workflowId` count the runs per status
          *     and per workflow under the other filters, and `labels.workflowId` names each counted workflow, so the workflow
@@ -2342,17 +2342,17 @@ export interface paths {
          *     One transaction for the runs, outcomes and actors read; people's names and the masking policy come from
          *     platform-service with none open.
          */
-        get: operations["workflows_list_engine_runs"];
+        get: operations["runs_list_engine"];
         put?: never;
         /**
-         * Start Engine Run
+         * Start Engine
          * @description Writes the run and its start work row in one transaction and returns at once: a worker runs it. With no worker
          *     running the run stays queued. A live run is refused (409) unless it pins the live version: `not_live` before a
          *     version is approved or for another version, `workflow_paused` while the workflow is paused. An API key scoped to
          *     one workflow starts that one only, on the version it pins when it pins one.
          *     No request transaction: the run and its work row keep start_run's own transaction, which a worker claims from.
          */
-        post: operations["workflows_start_engine_run"];
+        post: operations["runs_start_engine"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2369,13 +2369,13 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Bulk Engine Runs
+         * Bulk Engine
          * @description Redrives every Failed or Stuck run, or cancels every unfinished one, of the acting team that the filter
          *     matches, oldest first and at most BULK_LIMIT in one call. Each run is checked as its single route checks it: one
          *     the caller may not cancel is skipped and listed, never acted on.
          *     No request transaction: each run is changed in its own, as the single routes change it.
          */
-        post: operations["workflows_bulk_engine_runs"];
+        post: operations["runs_bulk_engine"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2392,14 +2392,14 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Run Set Aside Email
+         * Set Aside Email
          * @description Run again on an email the mailbox listener set aside: its run starts on the workflow's live version under
          *     the email's own run key, as the person, and the kept copy of the email is dropped. Who may start the workflow may
          *     run it; 404 when there is no such email in the team or it already ran, 503 when Files did not store an attachment
          *     (the email stays set aside).
          *     No request transaction: the email's attachments are stored in files-service between its reads and its write.
          */
-        post: operations["workflows_run_set_aside_email"];
+        post: operations["runs_set_aside_email"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2424,7 +2424,7 @@ export interface paths {
          *     only its source starts, `email_filtered` for a test email the trigger's filters would skip.
          *     No request transaction: a test email's attachments go to files-service between its reads and its writes.
          */
-        post: operations["workflows_start_by_hand"];
+        post: operations["runs_start_by_hand"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2439,13 +2439,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Engine Run
+         * Get Engine
          * @description The run with every step from the journal: per node its input, output, port, attempts and errors.
          *     No request transaction. One transaction reads the run (a run the caller may not see is not found before any other
          *     service is asked) and what it is told from; names, the masking policy and file names come from platform-service and
          *     files-service with none open; the reply is then built from those answers.
          */
-        get: operations["workflows_get_engine_run"];
+        get: operations["runs_get_engine"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2464,13 +2464,13 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Cancel Engine Run
+         * Cancel Engine
          * @description Cancels a run that has not ended: a queued run never starts, a waiting run's review leaves Reviews, a running
          *     pass finishes and journals the step under way and begins no other. Cancelling a cancelled run returns it; a run
          *     that succeeded or failed is refused (409).
          *     No request transaction: the masking policy (platform-service) is asked after the writes, with none open.
          */
-        post: operations["workflows_cancel_engine_run"];
+        post: operations["runs_cancel_engine"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2485,12 +2485,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Engine Run Events
+         * Engine Events
          * @description The run's events with `seq` above `after`; the SSE `id` is the seq to resume from. With `follow` it keeps
          *     polling until the run ends or waits for a person.
          *     No request transaction: the masking policy comes from platform-service, and each frame's read opens its own.
          */
-        get: operations["workflows_engine_run_events"];
+        get: operations["runs_engine_events"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2509,14 +2509,14 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Redrive Engine Run
+         * Redrive Engine
          * @description Queues a Failed or Stuck run again from its failed step, on the version the run pinned: steps it recorded are
          *     not run again. A failed write is sent again, on its earlier approval, only when its answer proves it did nothing
          *     (refused, never sent, or refused before acting); any other is reconciled by its key at the gateway first. Who may
          *     cancel the run may redrive it; a run neither Failed nor Stuck is refused (409 run_not_redrivable).
          *     No request transaction: the masking policy (platform-service) is asked after the write, with none open.
          */
-        post: operations["workflows_redrive_engine_run"];
+        post: operations["runs_redrive_engine"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2533,13 +2533,13 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Retry Engine Run
+         * Retry Engine
          * @description Queues a Stuck run again from its last recorded step: recorded steps are not run again and a write
          *     with a record at the gateway is never sent again. Who may cancel the run may retry it; a run that is not Stuck is
          *     refused (409 run_not_stuck).
          *     No request transaction: the masking policy (platform-service) is asked after the write, with none open.
          */
-        post: operations["workflows_retry_engine_run"];
+        post: operations["runs_retry_engine"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2561,7 +2561,7 @@ export interface paths {
          *     transaction: resuming queues the run for the worker, and folding that commit into the request's would change when
          *     the worker sees it.
          */
-        post: operations["workflows_resume_step"];
+        post: operations["runs_resume_step"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2576,10 +2576,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Schedule Kinds
+         * Kinds
          * @description Every rule kind a schedule may be written in, with its label and the JSON Schema of its own fields.
          */
-        get: operations["schedules_schedule_kinds"];
+        get: operations["workflows_schedules_kinds"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2598,11 +2598,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Preview Schedule
+         * Preview
          * @description The rule as it would be saved, in words, with its next three runs. 422 naming the field for a rule a save would
          *     refuse, including one under the install's shortest interval.
          */
-        post: operations["schedules_preview_schedule"];
+        post: operations["workflows_schedules_preview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2617,11 +2617,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Schedule Zones
+         * Zones
          * @description The time zones a rule's `tz` may name, searched by a case-blind part of the name and paged: the same zone data
          *     the save checks against, so a zone listed here is never refused.
          */
-        get: operations["schedules_schedule_zones"];
+        get: operations["workflows_schedules_zones"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2638,7 +2638,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Skills
+         * List
          * @description One page of the team's skills on the shared list contract, by name then id: `search` matches the name, use-when
          *     or slug, `ids` names skills exactly. `view=published` rows describe the published version, its inputs and parts,
          *     which is what chat and the MCP prompts use; every other view describes the newest version an editor sees. `status`,
@@ -2651,14 +2651,14 @@ export interface paths {
          *     a tool or knowledge base the agent lacks as `locked`, naming them in `needs`. Each row's `ownerTeamName` and the
          *     filter's `teamNames` are asked of platform-service once the transaction has closed.
          */
-        get: operations["agents_list_skills"];
+        get: operations["skills_list"];
         put?: never;
         /**
-         * Create Skill
+         * Create
          * @description The tools the body names are checked against tools-service's directory before the transaction opens. With
          *     `requestReview` the publish request follows the commit, as `POST .../publish-requests` does.
          */
-        post: operations["agents_create_skill"];
+        post: operations["skills_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2673,12 +2673,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Skill Options
+         * Options
          * @description What a skill may name: the tools the directory offers, the knowledge bases agents hold, and the teams the
          *     caller may create skills in (`skills.create` held there). The directory is read from tools-service first, with
          *     nothing open, then the rows in one transaction.
          */
-        get: operations["agents_skill_options"];
+        get: operations["skills_options"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2695,20 +2695,20 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Skill
+         * Get
          * @description The skill with its instructions and every version: skills: view in the skill's team (403 `forbidden`), the same
          *     right render asks for, so a person who may only chat never reads a skill's text. The owner team's name is asked
          *     of platform-service once the transaction has closed.
          */
-        get: operations["agents_get_skill"];
+        get: operations["skills_get"];
         put?: never;
         post?: never;
         /**
-         * Delete Skill
+         * Delete
          * @description Refused (403) unless the caller created the skill or is an admin of its team, and (409) while it is pinned.
          *     Who deleted it is logged; this write records no audit entry yet.
          */
-        delete: operations["agents_delete_skill"];
+        delete: operations["skills_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2723,8 +2723,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Deprecate Skill */
-        post: operations["agents_deprecate_skill"];
+        /** Deprecate */
+        post: operations["skills_deprecate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2740,13 +2740,13 @@ export interface paths {
         };
         get?: never;
         /**
-         * Save Skill Draft
+         * Save Draft
          * @description Edits the newest draft, or opens the next version on top of the published one. 409 `stale_base` when
          *     `baseVersion` and `baseDigest` are not the newest copy (its details name who saved it and when); 409 too when the
          *     skill is deprecated or in review. The checks run again in the transaction that writes, after the tools are checked
          *     against tools-service with nothing open, so a save landing in between answers `stale_base`.
          */
-        put: operations["agents_save_skill_draft"];
+        put: operations["skills_save_draft"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2762,9 +2762,9 @@ export interface paths {
             cookie?: never;
         };
         /** Skill Cases */
-        get: operations["assurance_skill_cases"];
+        get: operations["agents_evals_skill_cases"];
         /** Save Skill Cases */
-        put: operations["assurance_save_skill_cases"];
+        put: operations["agents_evals_save_skill_cases"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2782,12 +2782,12 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Request Skill Publish
+         * Request Publish
          * @description Opens a publish request for the newest draft, decided like an agent publish (by someone other than who asked
          *     or saved it); approved at once under the dev auto-approve setting. Off the request transaction: the team's
          *     publish-review policy is read from platform-service between the reads and the writes.
          */
-        post: operations["agents_request_skill_publish"];
+        post: operations["skills_request_publish"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2804,13 +2804,13 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Render Skill
+         * Render
          * @description The published version's text with the inputs filled in, for one part when the skill has parts. A read: it
          *     takes a service token holding skills:view in the skill's team, as the MCP prompts call it; a person needs
          *     skills: view there too (403 `forbidden`). 422 `skill_not_published`, `part_required`, `unknown_part`,
          *     `unknown_input` or `missing_input`.
          */
-        post: operations["agents_render_skill"];
+        post: operations["skills_render"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2827,12 +2827,12 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Read Skill Text
+         * Read Text
          * @description How a text reads as this skill's steps, without saving it: the hints on its lines, the mentions of things
          *     that no longer exist, what it uses, how each condition is decided and what each mentioned tool returns. The same
          *     reader a save runs. skills: view in the skill's team (403 `forbidden`).
          */
-        post: operations["agents_read_skill_text"];
+        post: operations["skills_read_text"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2847,17 +2847,17 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Task Types
+         * List Types
          * @description Every task type of the team on the shared list contract: the seeded ones first, then the team's own, each by
          *     name, then by id; `search` matches the name and description and `ids` names types.
          */
-        get: operations["reviews_list_task_types"];
+        get: operations["tasks_list_types"];
         put?: never;
         /**
-         * Create Task Type
+         * Create Type
          * @description A team's type as draft v1: from nothing, or a copy of another type's published version with edits.
          */
-        post: operations["reviews_create_task_type"];
+        post: operations["tasks_create_type"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2872,10 +2872,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Task Type
+         * Get Type
          * @description A type with each of its versions, newest first.
          */
-        get: operations["reviews_get_task_type"];
+        get: operations["tasks_get_type"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2893,10 +2893,10 @@ export interface paths {
         };
         get?: never;
         /**
-         * Save Task Type
+         * Save Type
          * @description Saves the draft: edits it in place, or opens the next version over a published one.
          */
-        put: operations["reviews_save_task_type"];
+        put: operations["tasks_save_type"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2914,10 +2914,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Publish Task Type
+         * Publish Type
          * @description Publishes the newest draft. Tasks already open keep the version they were opened with.
          */
-        post: operations["reviews_publish_task_type"];
+        post: operations["tasks_publish_type"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2934,11 +2934,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Create Task
+         * Create
          * @description Opens a task of a type for a person to decide in Human Tasks; 422 when a value is of the wrong kind. A post
          *     repeated with the same Idempotency-Key, by the same caller, answers with the task the first one opened.
          */
-        post: operations["reviews_create_task"];
+        post: operations["tasks_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2953,11 +2953,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Task
+         * Get
          * @description The task's status and, once decided, the action, reason, values and decider; the reason and values masked for a
          *     person who may not decide it (`hitl_facade.sees_real_values`), as the task's own page shows them.
          */
-        get: operations["reviews_get_task"];
+        get: operations["tasks_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2976,11 +2976,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Give Assistant App Tools
+         * Give Assistant Tools
          * @description Gives the team's assistant an app's read tools, as a new version recorded as the caller's: someone who may edit
          *     the team's agents. Says whether it was published at once, waits on a review, or waits on someone's draft.
          */
-        post: operations["agents_give_assistant_app_tools"];
+        post: operations["agents_give_assistant_tools"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3036,19 +3036,19 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Threads
+         * List
          * @description The threads the caller may read on the shared list contract, of one graph when `graph` is given: newest update
          *     first (`sortBy` updatedAt), then by id. Who reads which thread (`may_read_thread`) is decided in the
          *     list's SQL (`store.thread_list`), so the page and its total count only readable threads.
          */
-        get: operations["threads_list_threads"];
+        get: operations["threads_list"];
         put?: never;
         /**
-         * Create Thread
+         * Create
          * @description A thread and its budget, written in the request transaction, so a failure between the two leaves no thread
          *     without its budget. Nothing here calls another service: the key admission port answers in this process.
          */
-        post: operations["threads_create_thread"];
+        post: operations["threads_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3082,13 +3082,13 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Thread Event
+         * Event
          * @description A channel event, as the mailbox adapter delivers it: a builder or admin of the thread's team, the role the
          *     inbox route takes, since restarting an SLA clock changes when the case escalates. No request transaction: the
          *     re-armed timers are rows the poller claims, and folding their commit into the request's would change when they
          *     fire.
          */
-        post: operations["threads_thread_event"];
+        post: operations["threads_event"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3173,10 +3173,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Thread Runs
+         * Runs
          * @description The thread's run journal: each run's kind (input, resume, recovery), status and node sequence.
          */
-        get: operations["threads_thread_runs"];
+        get: operations["threads_runs"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3259,12 +3259,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Thread State
+         * State
          * @description One transaction for the thread, its checkpoint, timers and usage. The tool directory is asked after it, with
          *     nothing open, for the wording of a refused call and of a step's options; a step with options then reads its
          *     workflow version in a second.
          */
-        get: operations["threads_thread_state"];
+        get: operations["threads_state"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3408,16 +3408,16 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Widgets
+         * List
          * @description One page of the seeded library, then the caller's teams' widgets, newest version each, by name, on the shared
          *     list contract: `search` matches the name and `ids` names widgets exactly. The seeded library is a fixed handful
          *     held in memory (seed/widgets.json), so its matches are cut to the page here; the registry's page and count are
          *     queried, not sliced.
          */
-        get: operations["agents_list_widgets"];
+        get: operations["widgets_list"];
         put?: never;
-        /** Create Widget */
-        post: operations["agents_create_widget"];
+        /** Create */
+        post: operations["widgets_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3432,13 +3432,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Widget Options
+         * Options
          * @description The agent page's widget picker: the seeded library's matches first, then the caller's teams' published,
          *     unretired widgets with the content of the version a pin takes, searched and limited in one query. A widget whose
          *     buttons need a tool outside `granted` (the draft's tools) is offered disabled with the reason, as a pin of it is
          *     refused.
          */
-        get: operations["agents_widget_options"];
+        get: operations["widgets_options"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3455,21 +3455,21 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Widget
+         * Get
          * @description The rows and the caller's rights in one transaction; platform-service names the team after.
          */
-        get: operations["agents_get_widget"];
+        get: operations["widgets_get"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
         /**
-         * Save Widget
+         * Save
          * @description Edits the newest draft, or opens the next version on top of the published one. 409 while retired or in
          *     review.
          */
-        patch: operations["agents_save_widget"];
+        patch: operations["widgets_save"];
         trace?: never;
     };
     "/v1/widgets/{widget_id}/publish-requests": {
@@ -3482,12 +3482,12 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Request Widget Publish
+         * Request Publish
          * @description Opens a publish request for the newest draft; 409 when it is already published, in review or retired. Off the
          *     request transaction: the team's publish-review policy is read from platform-service between the reads and the
          *     writes.
          */
-        post: operations["agents_request_widget_publish"];
+        post: operations["widgets_request_publish"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3504,10 +3504,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Retire Widget
+         * Retire
          * @description Terminal: new pins are refused, and agents that pin it keep the version they pinned.
          */
-        post: operations["agents_retire_widget"];
+        post: operations["widgets_retire"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3522,12 +3522,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Workflow Refs
+         * Refs
          * @description Workflows by id, name and owning team: every one for a service holding `workflows:view` that governs calls on
          *     their behalf, the team's for a person with workflows.view. The registry is not yet partitioned by
          *     tenant (identity-and-tenancy.md); the route still requires a tenant, so callers key what they keep by it.
          */
-        get: operations["workflows_workflow_refs"];
+        get: operations["workflows_refs"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3544,20 +3544,20 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Workflows
+         * List
          * @description The team's workflows of both engines, a page at a time, from one statement over both (store.workflow_list).
          *     `startable` keeps those a person starts by hand (Start run), `takesFiles` those whose start form takes a file
          *     (Files' "Start a workflow with this file"); each row's `start` says how it starts. `engine=current` leaves out the
          *     earlier engine's workflows, since the console no longer shows them. Sorted by the sort column (name unless one of
          *     SORTS), then by engine and id; a page past the end answers the last page.
          */
-        get: operations["workflows_list_workflows"];
+        get: operations["workflows_list"];
         put?: never;
         /**
-         * Create Workflow
+         * Create
          * @description Creates the row with the template's graph as its draft. The id is a new graph name.
          */
-        post: operations["workflows_create_workflow"];
+        post: operations["workflows_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3851,26 +3851,26 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Schedule
+         * Get
          * @description The schedule saved on the trigger step, in words, with its next runs, last outcome and why it is idle when it
          *     is. 403 without the right to view the team's workflows; 404 when none is saved.
          */
-        get: operations["workflows_get_schedule"];
+        get: operations["workflows_schedules_get"];
         /**
-         * Save Schedule
+         * Save
          * @description Saves the schedule; it applies at once to the live version, with no publish, and first runs at its next slot.
          *     403 without the rights to pause the workflow and put it on a channel; 422 naming the field for a bad rule, a rule
          *     under the shortest interval, an input schema that needs more than dueAt, or a workflow with no team.
          */
-        put: operations["workflows_save_schedule"];
+        put: operations["workflows_schedules_save"];
         post?: never;
         /**
-         * Clear Schedule
+         * Clear
          * @description Clears the schedule: nothing more ticks. Needs the same rights as a save and nothing else, so a schedule whose
          *     step a newer version dropped, or whose newest version needs an input, can still be cleared. 404 when none was
          *     saved.
          */
-        delete: operations["workflows_clear_schedule"];
+        delete: operations["workflows_schedules_clear"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3997,15 +3997,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Workflow */
-        get: operations["workflows_get_workflow"];
+        /** Get */
+        get: operations["workflows_get"];
         put?: never;
         post?: never;
         /**
-         * Delete Workflow
+         * Delete
          * @description Marks the row deleted: it leaves the list and new threads refuse the id; threads already running keep going.
          */
-        delete: operations["workflows_delete_workflow"];
+        delete: operations["workflows_delete"];
         options?: never;
         head?: never;
         /** Update Settings */
@@ -4060,18 +4060,18 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Workflow Forms
+         * Get
          * @description The workflow's forms in the caller's team on the shared list contract: newest first, then by id; `search`
          *     matches the title and slug, `ids` names forms.
          */
-        get: operations["forms_workflow_forms"];
+        get: operations["workflows_forms_get"];
         put?: never;
         /**
-         * Create Form
+         * Create
          * @description Shares the workflow's live start form as a page: a signed link that expires, or a members-only page. The token
          *     is shown once, here and on Rotate.
          */
-        post: operations["forms_create_form"];
+        post: operations["workflows_forms_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -14670,7 +14670,7 @@ export interface operations {
             };
         };
     };
-    background_health_background: {
+    background_health: {
         parameters: {
             query?: never;
             header?: never;
@@ -14771,7 +14771,7 @@ export interface operations {
             };
         };
     };
-    reviews_list_reviews: {
+    tasks_list: {
         parameters: {
             query?: {
                 view?: string;
@@ -14883,7 +14883,7 @@ export interface operations {
             };
         };
     };
-    reviews_assign: {
+    tasks_assign: {
         parameters: {
             query?: never;
             header?: never;
@@ -14988,7 +14988,7 @@ export interface operations {
             };
         };
     };
-    reviews_bulk_decide: {
+    tasks_bulk_decide: {
         parameters: {
             query?: never;
             header?: never;
@@ -15093,7 +15093,7 @@ export interface operations {
             };
         };
     };
-    reviews_get_review_by_run_key: {
+    tasks_get_by_run: {
         parameters: {
             query?: never;
             header?: never;
@@ -15196,7 +15196,7 @@ export interface operations {
             };
         };
     };
-    reviews_get_queue_place: {
+    tasks_get_queue_place: {
         parameters: {
             query?: {
                 view?: string;
@@ -15302,7 +15302,7 @@ export interface operations {
             };
         };
     };
-    reviews_get_review: {
+    tasks_get_review: {
         parameters: {
             query?: never;
             header?: never;
@@ -15405,7 +15405,7 @@ export interface operations {
             };
         };
     };
-    reviews_decide: {
+    tasks_decide: {
         parameters: {
             query?: never;
             header?: never;
@@ -15512,7 +15512,7 @@ export interface operations {
             };
         };
     };
-    reviews_run_as_team_account: {
+    tasks_run_as_team: {
         parameters: {
             query?: never;
             header?: never;
@@ -15932,7 +15932,7 @@ export interface operations {
             };
         };
     };
-    activity_list_activity: {
+    activity_list: {
         parameters: {
             query?: {
                 kind?: ("workflow_run" | "agent_run" | "chat" | "email" | "form" | "decision" | "tool_call" | "case" | "system_workflow" | "reminder" | "background")[];
@@ -16350,7 +16350,7 @@ export interface operations {
             };
         };
     };
-    agents_list_agents: {
+    agents_list: {
         parameters: {
             query?: {
                 availability?: string[] | null;
@@ -16460,7 +16460,7 @@ export interface operations {
             };
         };
     };
-    agents_create_agent: {
+    agents_create: {
         parameters: {
             query?: never;
             header?: {
@@ -16773,7 +16773,7 @@ export interface operations {
             };
         };
     };
-    agents_get_agent: {
+    agents_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -16876,7 +16876,7 @@ export interface operations {
             };
         };
     };
-    agents_delete_agent: {
+    agents_delete: {
         parameters: {
             query?: never;
             header?: never;
@@ -16977,7 +16977,7 @@ export interface operations {
             };
         };
     };
-    agents_update_agent: {
+    agents_update: {
         parameters: {
             query?: never;
             header?: never;
@@ -17084,7 +17084,7 @@ export interface operations {
             };
         };
     };
-    agents_draft_agent_brief: {
+    agents_draft_brief: {
         parameters: {
             query?: never;
             header?: never;
@@ -17191,7 +17191,7 @@ export interface operations {
             };
         };
     };
-    assurance_agent_cases: {
+    agents_evals_cases: {
         parameters: {
             query?: never;
             header?: never;
@@ -17294,7 +17294,7 @@ export interface operations {
             };
         };
     };
-    assurance_save_agent_cases: {
+    agents_evals_save_cases: {
         parameters: {
             query?: never;
             header?: never;
@@ -17401,7 +17401,7 @@ export interface operations {
             };
         };
     };
-    assurance_add_agent_cases: {
+    agents_evals_add_cases: {
         parameters: {
             query?: never;
             header?: never;
@@ -17508,7 +17508,7 @@ export interface operations {
             };
         };
     };
-    assurance_agent_eval_runs: {
+    agents_evals_runs_list: {
         parameters: {
             query?: {
                 page?: number;
@@ -18042,7 +18042,7 @@ export interface operations {
             };
         };
     };
-    agents_agent_prompt: {
+    agents_prompt: {
         parameters: {
             query?: {
                 version?: number | null;
@@ -18676,7 +18676,7 @@ export interface operations {
             };
         };
     };
-    agents_get_agent_skills: {
+    agents_skills_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -18779,7 +18779,7 @@ export interface operations {
             };
         };
     };
-    agents_agent_skill_options: {
+    agents_skills_options: {
         parameters: {
             query?: {
                 search?: string;
@@ -18888,7 +18888,7 @@ export interface operations {
             };
         };
     };
-    agents_attach_skill: {
+    agents_skills_attach: {
         parameters: {
             query?: never;
             header?: never;
@@ -18996,7 +18996,7 @@ export interface operations {
             };
         };
     };
-    agents_detach_skill: {
+    agents_skills_detach: {
         parameters: {
             query?: never;
             header?: never;
@@ -19419,7 +19419,7 @@ export interface operations {
             };
         };
     };
-    agents_test_agent: {
+    agents_test: {
         parameters: {
             query?: never;
             header?: never;
@@ -20057,7 +20057,7 @@ export interface operations {
             };
         };
     };
-    assurance_list_gates: {
+    agents_evals_list_gates: {
         parameters: {
             query?: {
                 page?: number;
@@ -20164,7 +20164,7 @@ export interface operations {
             };
         };
     };
-    assurance_list_runs: {
+    agents_evals_list_runs: {
         parameters: {
             query?: {
                 page?: number;
@@ -20271,7 +20271,7 @@ export interface operations {
             };
         };
     };
-    assurance_list_suites: {
+    agents_evals_list_suites: {
         parameters: {
             query?: {
                 page?: number;
@@ -20589,7 +20589,7 @@ export interface operations {
             };
         };
     };
-    background_background_processes: {
+    background_processes: {
         parameters: {
             query?: never;
             header?: never;
@@ -20999,7 +20999,7 @@ export interface operations {
             };
         };
     };
-    cases_list_case_types: {
+    cases_list_types: {
         parameters: {
             query?: {
                 page?: number;
@@ -21107,7 +21107,7 @@ export interface operations {
             };
         };
     };
-    cases_create_case_type: {
+    cases_create_type: {
         parameters: {
             query?: never;
             header?: never;
@@ -21212,7 +21212,7 @@ export interface operations {
             };
         };
     };
-    cases_get_case_type: {
+    cases_get_type: {
         parameters: {
             query?: never;
             header?: never;
@@ -21315,7 +21315,7 @@ export interface operations {
             };
         };
     };
-    cases_save_case_type: {
+    cases_save_type: {
         parameters: {
             query?: never;
             header?: never;
@@ -21422,7 +21422,7 @@ export interface operations {
             };
         };
     };
-    cases_publish_case_type: {
+    cases_publish_type: {
         parameters: {
             query?: never;
             header?: never;
@@ -21529,7 +21529,7 @@ export interface operations {
             };
         };
     };
-    cases_list_cases: {
+    cases_list: {
         parameters: {
             query?: {
                 status?: ("open" | "waiting_on_customer" | "waiting_on_us" | "resolved" | "closed")[] | null;
@@ -21642,7 +21642,7 @@ export interface operations {
             };
         };
     };
-    cases_open_case: {
+    cases_open: {
         parameters: {
             query?: never;
             header?: never;
@@ -21747,7 +21747,7 @@ export interface operations {
             };
         };
     };
-    cases_get_case: {
+    cases_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -21850,7 +21850,7 @@ export interface operations {
             };
         };
     };
-    cases_change_case: {
+    cases_change: {
         parameters: {
             query?: never;
             header?: never;
@@ -22064,7 +22064,7 @@ export interface operations {
             };
         };
     };
-    cases_link_case: {
+    cases_link: {
         parameters: {
             query?: never;
             header?: never;
@@ -22171,7 +22171,7 @@ export interface operations {
             };
         };
     };
-    channels_list_channels: {
+    channels_list: {
         parameters: {
             query?: {
                 type?: ("email" | "chat" | "api" | "mcp" | "slack" | "teams")[];
@@ -22281,7 +22281,7 @@ export interface operations {
             };
         };
     };
-    channels_create_channel: {
+    channels_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -23013,7 +23013,7 @@ export interface operations {
             };
         };
     };
-    channels_update_channel: {
+    channels_update: {
         parameters: {
             query?: never;
             header?: never;
@@ -23129,7 +23129,7 @@ export interface operations {
             };
         };
     };
-    channels_retire_channel: {
+    channels_retire: {
         parameters: {
             query?: never;
             header?: never;
@@ -23232,7 +23232,7 @@ export interface operations {
             };
         };
     };
-    deployments_put_deployment: {
+    deployments_put: {
         parameters: {
             query?: never;
             header?: never;
@@ -23337,7 +23337,7 @@ export interface operations {
             };
         };
     };
-    deployments_pause_deployment: {
+    deployments_pause: {
         parameters: {
             query?: never;
             header?: never;
@@ -23444,7 +23444,7 @@ export interface operations {
             };
         };
     };
-    workflows_list_document_type_uses: {
+    workflows_document_type_uses: {
         parameters: {
             query: {
                 types: string;
@@ -23547,7 +23547,7 @@ export interface operations {
             };
         };
     };
-    assurance_delete_eval_case: {
+    agents_evals_delete_case: {
         parameters: {
             query?: never;
             header?: never;
@@ -23648,7 +23648,7 @@ export interface operations {
             };
         };
     };
-    assurance_eval_run: {
+    agents_evals_run: {
         parameters: {
             query?: never;
             header?: never;
@@ -23856,7 +23856,7 @@ export interface operations {
             };
         };
     };
-    forms_public_form: {
+    workflows_forms_public: {
         parameters: {
             query?: {
                 t?: string;
@@ -23961,7 +23961,7 @@ export interface operations {
             };
         };
     };
-    forms_upload_public: {
+    workflows_forms_upload_public: {
         parameters: {
             query?: {
                 t?: string;
@@ -24067,7 +24067,7 @@ export interface operations {
             };
         };
     };
-    forms_submit_public: {
+    workflows_forms_submit_public: {
         parameters: {
             query?: {
                 t?: string;
@@ -24176,7 +24176,7 @@ export interface operations {
             };
         };
     };
-    forms_update_form: {
+    workflows_forms_update: {
         parameters: {
             query?: never;
             header?: never;
@@ -24283,7 +24283,7 @@ export interface operations {
             };
         };
     };
-    forms_rotate_form: {
+    workflows_forms_rotate: {
         parameters: {
             query?: never;
             header?: never;
@@ -24386,7 +24386,7 @@ export interface operations {
             };
         };
     };
-    forms_member_form: {
+    workflows_forms_member: {
         parameters: {
             query?: never;
             header?: never;
@@ -24489,7 +24489,7 @@ export interface operations {
             };
         };
     };
-    forms_submit_member: {
+    workflows_forms_submit_member: {
         parameters: {
             query?: never;
             header?: never;
@@ -24596,7 +24596,7 @@ export interface operations {
             };
         };
     };
-    graphs_list_graphs: {
+    graphs_list: {
         parameters: {
             query?: never;
             header?: never;
@@ -24907,7 +24907,7 @@ export interface operations {
             };
         };
     };
-    agents_list_guardrails: {
+    guardrails_list: {
         parameters: {
             query?: {
                 page?: number;
@@ -25015,7 +25015,7 @@ export interface operations {
             };
         };
     };
-    agents_create_guardrail: {
+    guardrails_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -25120,7 +25120,7 @@ export interface operations {
             };
         };
     };
-    agents_guardrail_options: {
+    guardrails_options: {
         parameters: {
             query?: {
                 search?: string;
@@ -25226,7 +25226,7 @@ export interface operations {
             };
         };
     };
-    agents_get_guardrail: {
+    guardrails_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -25329,7 +25329,7 @@ export interface operations {
             };
         };
     };
-    agents_delete_guardrail: {
+    guardrails_delete: {
         parameters: {
             query?: never;
             header?: never;
@@ -25430,7 +25430,7 @@ export interface operations {
             };
         };
     };
-    agents_update_guardrail: {
+    guardrails_update: {
         parameters: {
             query?: never;
             header?: never;
@@ -25537,7 +25537,7 @@ export interface operations {
             };
         };
     };
-    agents_request_guardrail_publish: {
+    guardrails_request_publish: {
         parameters: {
             query?: never;
             header?: never;
@@ -25644,7 +25644,7 @@ export interface operations {
             };
         };
     };
-    agents_decide_guardrail_publish: {
+    guardrails_decide_publish: {
         parameters: {
             query?: never;
             header?: never;
@@ -25752,7 +25752,7 @@ export interface operations {
             };
         };
     };
-    agents_set_guardrail_status: {
+    guardrails_set_status: {
         parameters: {
             query?: never;
             header?: never;
@@ -26276,7 +26276,7 @@ export interface operations {
             };
         };
     };
-    memory_forget_memory: {
+    memory_forget: {
         parameters: {
             query?: never;
             header?: never;
@@ -26377,7 +26377,7 @@ export interface operations {
             };
         };
     };
-    memory_correct_memory: {
+    memory_correct: {
         parameters: {
             query?: never;
             header?: never;
@@ -26484,7 +26484,7 @@ export interface operations {
             };
         };
     };
-    memory_confirm_memory: {
+    memory_confirm: {
         parameters: {
             query?: never;
             header?: never;
@@ -26587,7 +26587,7 @@ export interface operations {
             };
         };
     };
-    memory_erase_memory: {
+    memory_erase: {
         parameters: {
             query?: never;
             header?: never;
@@ -26688,7 +26688,7 @@ export interface operations {
             };
         };
     };
-    memory_undo_memory: {
+    memory_undo: {
         parameters: {
             query?: never;
             header?: never;
@@ -26789,7 +26789,7 @@ export interface operations {
             };
         };
     };
-    agents_list_model_alias_uses: {
+    agents_model_alias_uses: {
         parameters: {
             query: {
                 aliases: string;
@@ -27298,7 +27298,7 @@ export interface operations {
             };
         };
     };
-    reviews_open_publish_request: {
+    publish_requests_open: {
         parameters: {
             query?: never;
             header?: {
@@ -27405,7 +27405,7 @@ export interface operations {
             };
         };
     };
-    reviews_open_egress_host_request: {
+    publish_requests_open_egress_host: {
         parameters: {
             query?: never;
             header?: {
@@ -27521,7 +27521,7 @@ export interface operations {
             };
         };
     };
-    reviews_get_publish_request: {
+    publish_requests_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -27624,7 +27624,7 @@ export interface operations {
             };
         };
     };
-    reviews_decide_publish_request: {
+    publish_requests_decide: {
         parameters: {
             query?: never;
             header?: never;
@@ -27731,7 +27731,7 @@ export interface operations {
             };
         };
     };
-    reviews_withdraw_publish_request: {
+    publish_requests_withdraw: {
         parameters: {
             query?: never;
             header?: never;
@@ -27943,7 +27943,7 @@ export interface operations {
             };
         };
     };
-    resources_plan_resources: {
+    resources_plan: {
         parameters: {
             query?: never;
             header?: never;
@@ -28482,7 +28482,7 @@ export interface operations {
             };
         };
     };
-    workflows_list_engine_runs: {
+    runs_list_engine: {
         parameters: {
             query?: {
                 workflowId?: string[] | null;
@@ -28592,7 +28592,7 @@ export interface operations {
             };
         };
     };
-    workflows_start_engine_run: {
+    runs_start_engine: {
         parameters: {
             query?: never;
             header?: {
@@ -28708,7 +28708,7 @@ export interface operations {
             };
         };
     };
-    workflows_bulk_engine_runs: {
+    runs_bulk_engine: {
         parameters: {
             query?: never;
             header?: never;
@@ -28813,7 +28813,7 @@ export interface operations {
             };
         };
     };
-    workflows_run_set_aside_email: {
+    runs_set_aside_email: {
         parameters: {
             query?: never;
             header?: never;
@@ -28925,7 +28925,7 @@ export interface operations {
             };
         };
     };
-    workflows_start_by_hand: {
+    runs_start_by_hand: {
         parameters: {
             query?: never;
             header?: never;
@@ -29030,7 +29030,7 @@ export interface operations {
             };
         };
     };
-    workflows_get_engine_run: {
+    runs_get_engine: {
         parameters: {
             query?: never;
             header?: never;
@@ -29133,7 +29133,7 @@ export interface operations {
             };
         };
     };
-    workflows_cancel_engine_run: {
+    runs_cancel_engine: {
         parameters: {
             query?: never;
             header?: never;
@@ -29236,7 +29236,7 @@ export interface operations {
             };
         };
     };
-    workflows_engine_run_events: {
+    runs_engine_events: {
         parameters: {
             query?: {
                 after?: number;
@@ -29343,7 +29343,7 @@ export interface operations {
             };
         };
     };
-    workflows_redrive_engine_run: {
+    runs_redrive_engine: {
         parameters: {
             query?: never;
             header?: never;
@@ -29446,7 +29446,7 @@ export interface operations {
             };
         };
     };
-    workflows_retry_engine_run: {
+    runs_retry_engine: {
         parameters: {
             query?: never;
             header?: never;
@@ -29549,7 +29549,7 @@ export interface operations {
             };
         };
     };
-    workflows_resume_step: {
+    runs_resume_step: {
         parameters: {
             query?: never;
             header?: never;
@@ -29657,7 +29657,7 @@ export interface operations {
             };
         };
     };
-    schedules_schedule_kinds: {
+    workflows_schedules_kinds: {
         parameters: {
             query?: never;
             header?: never;
@@ -29758,7 +29758,7 @@ export interface operations {
             };
         };
     };
-    schedules_preview_schedule: {
+    workflows_schedules_preview: {
         parameters: {
             query?: never;
             header?: never;
@@ -29863,7 +29863,7 @@ export interface operations {
             };
         };
     };
-    schedules_schedule_zones: {
+    workflows_schedules_zones: {
         parameters: {
             query?: {
                 search?: string;
@@ -29968,7 +29968,7 @@ export interface operations {
             };
         };
     };
-    agents_list_skills: {
+    skills_list: {
         parameters: {
             query?: {
                 view?: "all" | "published" | "always" | "drafts" | "in_review" | "deprecated" | "unused";
@@ -30084,7 +30084,7 @@ export interface operations {
             };
         };
     };
-    agents_create_skill: {
+    skills_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -30189,7 +30189,7 @@ export interface operations {
             };
         };
     };
-    agents_skill_options: {
+    skills_options: {
         parameters: {
             query?: never;
             header?: never;
@@ -30290,7 +30290,7 @@ export interface operations {
             };
         };
     };
-    agents_get_skill: {
+    skills_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -30393,7 +30393,7 @@ export interface operations {
             };
         };
     };
-    agents_delete_skill: {
+    skills_delete: {
         parameters: {
             query?: never;
             header?: never;
@@ -30494,7 +30494,7 @@ export interface operations {
             };
         };
     };
-    agents_deprecate_skill: {
+    skills_deprecate: {
         parameters: {
             query?: never;
             header?: never;
@@ -30601,7 +30601,7 @@ export interface operations {
             };
         };
     };
-    agents_save_skill_draft: {
+    skills_save_draft: {
         parameters: {
             query?: never;
             header?: never;
@@ -30708,7 +30708,7 @@ export interface operations {
             };
         };
     };
-    assurance_skill_cases: {
+    agents_evals_skill_cases: {
         parameters: {
             query?: never;
             header?: never;
@@ -30811,7 +30811,7 @@ export interface operations {
             };
         };
     };
-    assurance_save_skill_cases: {
+    agents_evals_save_skill_cases: {
         parameters: {
             query?: never;
             header?: never;
@@ -30918,7 +30918,7 @@ export interface operations {
             };
         };
     };
-    agents_request_skill_publish: {
+    skills_request_publish: {
         parameters: {
             query?: never;
             header?: never;
@@ -31025,7 +31025,7 @@ export interface operations {
             };
         };
     };
-    agents_render_skill: {
+    skills_render: {
         parameters: {
             query?: never;
             header?: never;
@@ -31132,7 +31132,7 @@ export interface operations {
             };
         };
     };
-    agents_read_skill_text: {
+    skills_read_text: {
         parameters: {
             query?: never;
             header?: never;
@@ -31239,7 +31239,7 @@ export interface operations {
             };
         };
     };
-    reviews_list_task_types: {
+    tasks_list_types: {
         parameters: {
             query?: {
                 page?: number;
@@ -31347,7 +31347,7 @@ export interface operations {
             };
         };
     };
-    reviews_create_task_type: {
+    tasks_create_type: {
         parameters: {
             query?: never;
             header?: never;
@@ -31452,7 +31452,7 @@ export interface operations {
             };
         };
     };
-    reviews_get_task_type: {
+    tasks_get_type: {
         parameters: {
             query?: never;
             header?: never;
@@ -31555,7 +31555,7 @@ export interface operations {
             };
         };
     };
-    reviews_save_task_type: {
+    tasks_save_type: {
         parameters: {
             query?: never;
             header?: never;
@@ -31662,7 +31662,7 @@ export interface operations {
             };
         };
     };
-    reviews_publish_task_type: {
+    tasks_publish_type: {
         parameters: {
             query?: never;
             header?: never;
@@ -31769,7 +31769,7 @@ export interface operations {
             };
         };
     };
-    reviews_create_task: {
+    tasks_create: {
         parameters: {
             query?: never;
             header?: {
@@ -31876,7 +31876,7 @@ export interface operations {
             };
         };
     };
-    reviews_get_task: {
+    tasks_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -31979,7 +31979,7 @@ export interface operations {
             };
         };
     };
-    agents_give_assistant_app_tools: {
+    agents_give_assistant_tools: {
         parameters: {
             query?: never;
             header?: never;
@@ -32295,7 +32295,7 @@ export interface operations {
             };
         };
     };
-    threads_list_threads: {
+    threads_list: {
         parameters: {
             query?: {
                 graph?: string | null;
@@ -32404,7 +32404,7 @@ export interface operations {
             };
         };
     };
-    threads_create_thread: {
+    threads_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -32625,7 +32625,7 @@ export interface operations {
             };
         };
     };
-    threads_thread_event: {
+    threads_event: {
         parameters: {
             query?: never;
             header?: never;
@@ -33156,7 +33156,7 @@ export interface operations {
             };
         };
     };
-    threads_thread_runs: {
+    threads_runs: {
         parameters: {
             query?: never;
             header?: never;
@@ -33579,7 +33579,7 @@ export interface operations {
             };
         };
     };
-    threads_thread_state: {
+    threads_state: {
         parameters: {
             query?: never;
             header?: never;
@@ -34310,7 +34310,7 @@ export interface operations {
             };
         };
     };
-    agents_list_widgets: {
+    widgets_list: {
         parameters: {
             query?: {
                 page?: number;
@@ -34418,7 +34418,7 @@ export interface operations {
             };
         };
     };
-    agents_create_widget: {
+    widgets_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -34523,7 +34523,7 @@ export interface operations {
             };
         };
     };
-    agents_widget_options: {
+    widgets_options: {
         parameters: {
             query?: {
                 search?: string;
@@ -34630,7 +34630,7 @@ export interface operations {
             };
         };
     };
-    agents_get_widget: {
+    widgets_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -34733,7 +34733,7 @@ export interface operations {
             };
         };
     };
-    agents_save_widget: {
+    widgets_save: {
         parameters: {
             query?: never;
             header?: never;
@@ -34840,7 +34840,7 @@ export interface operations {
             };
         };
     };
-    agents_request_widget_publish: {
+    widgets_request_publish: {
         parameters: {
             query?: never;
             header?: never;
@@ -34947,7 +34947,7 @@ export interface operations {
             };
         };
     };
-    agents_retire_widget: {
+    widgets_retire: {
         parameters: {
             query?: never;
             header?: never;
@@ -35054,7 +35054,7 @@ export interface operations {
             };
         };
     };
-    workflows_workflow_refs: {
+    workflows_refs: {
         parameters: {
             query?: never;
             header?: never;
@@ -35155,7 +35155,7 @@ export interface operations {
             };
         };
     };
-    workflows_list_workflows: {
+    workflows_list: {
         parameters: {
             query?: {
                 page?: number;
@@ -35267,7 +35267,7 @@ export interface operations {
             };
         };
     };
-    workflows_create_workflow: {
+    workflows_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -36843,7 +36843,7 @@ export interface operations {
             };
         };
     };
-    workflows_get_schedule: {
+    workflows_schedules_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -36947,7 +36947,7 @@ export interface operations {
             };
         };
     };
-    workflows_save_schedule: {
+    workflows_schedules_save: {
         parameters: {
             query?: never;
             header?: never;
@@ -37055,7 +37055,7 @@ export interface operations {
             };
         };
     };
-    workflows_clear_schedule: {
+    workflows_schedules_clear: {
         parameters: {
             query?: never;
             header?: never;
@@ -37673,7 +37673,7 @@ export interface operations {
             };
         };
     };
-    workflows_get_workflow: {
+    workflows_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -37776,7 +37776,7 @@ export interface operations {
             };
         };
     };
-    workflows_delete_workflow: {
+    workflows_delete: {
         parameters: {
             query?: never;
             header?: never;
@@ -38301,7 +38301,7 @@ export interface operations {
             };
         };
     };
-    forms_workflow_forms: {
+    workflows_forms_get: {
         parameters: {
             query?: {
                 page?: number;
@@ -38411,7 +38411,7 @@ export interface operations {
             };
         };
     };
-    forms_create_form: {
+    workflows_forms_create: {
         parameters: {
             query?: never;
             header?: never;

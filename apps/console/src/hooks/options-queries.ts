@@ -132,7 +132,7 @@ export const secretOptions: OptionSource = {
 export const guardrailOptions: OptionSource = {
   key: 'guardrail-options',
   fetch: async ({ search, cursor, limit = 25, ids }) => {
-    const res = await sdk((ops) => ops.raw.agents.agents_guardrail_options({ query: { search: ids?.length ? undefined : search || undefined, cursor: ids?.length ? undefined : cursor ?? undefined, limit: ids?.length ? Math.min(ids.length, 50) : limit, ids: ids?.length ? ids : undefined } }));
+    const res = await sdk((ops) => ops.raw.agents.guardrails_options({ query: { search: ids?.length ? undefined : search || undefined, cursor: ids?.length ? undefined : cursor ?? undefined, limit: ids?.length ? Math.min(ids.length, 50) : limit, ids: ids?.length ? ids : undefined } }));
     return { data: res.data.map((o) => ({ id: o.id, label: o.label, hint: o.hint ?? null, disabled: o.disabled ?? null })), nextCursor: res.nextCursor ?? null };
   },
 };

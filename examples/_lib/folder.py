@@ -277,7 +277,7 @@ def folder_bindings(folder: Path) -> dict[str, Any]:
 
 def find_skill(ops: OpsAI, name: str) -> dict[str, Any] | None:
     try:
-        page = ops.raw.agents.agents_list_skills(search=name, page_size=100)
+        page = ops.raw.agents.skills_list(search=name, page_size=100)
     except (NotFound, OpsError):
         return None
     for item in _listed(page):
@@ -288,7 +288,7 @@ def find_skill(ops: OpsAI, name: str) -> dict[str, Any] | None:
 
 def find_guardrail(ops: OpsAI, name: str) -> dict[str, Any] | None:
     try:
-        page = ops.raw.agents.agents_list_guardrails(search=name, page_size=100)
+        page = ops.raw.agents.guardrails_list(search=name, page_size=100)
     except (NotFound, OpsError):
         return None
     for item in _listed(page):
@@ -299,7 +299,7 @@ def find_guardrail(ops: OpsAI, name: str) -> dict[str, Any] | None:
 
 def agent_skill_pins(ops: OpsAI, agent_id: str) -> list[dict[str, Any]]:
     try:
-        detail = ops.raw.agents.agents_get_agent_skills(str(agent_id))
+        detail = ops.raw.agents.agents_skills_get(str(agent_id))
     except (NotFound, OpsError):
         return []
     pins = detail.get("pins") if isinstance(detail, dict) else None
@@ -473,7 +473,7 @@ def run_has_human_task(run: dict[str, Any]) -> bool:
 def chat_wait(ops: OpsAI, result: dict[str, Any]) -> dict[str, Any]:
     """The public thread state after a chat turn that paused for a write approval."""
     thread_id = str(result.get("threadId") or "")
-    state = ops.raw.agents.threads_thread_state(thread_id)
+    state = ops.raw.agents.threads_state(thread_id)
     payload = ((state.get("interrupt") or {}).get("payload") or {}) if isinstance(state, dict) else {}
     call = payload.get("call") if isinstance(payload, dict) else {}
     return {
@@ -511,7 +511,7 @@ def wait_thread_not_waiting(ops: OpsAI, thread_id: str, *, timeout: float = 30.0
     deadline = time.monotonic() + timeout
     last: dict[str, Any] = {}
     while time.monotonic() < deadline:
-        last = ops.raw.agents.threads_thread_state(thread_id) or {}
+        last = ops.raw.agents.threads_state(thread_id) or {}
         payload = ((last.get("interrupt") or {}).get("payload") or {}) if isinstance(last, dict) else {}
         if not (isinstance(payload, dict) and payload.get("kind") == "approval"):
             return last
@@ -692,7 +692,7 @@ def resume_wait(ops: OpsAI, run: dict[str, Any], body: dict[str, Any]) -> Any:
         services=ops.config.services,
     )
     try:
-        return caller.raw.agents.workflows_resume_step(run_id, node, body)
+        return caller.raw.agents.runs_resume_step(run_id, node, body)
     finally:
         caller.close()
 
@@ -721,7 +721,7 @@ def find_document_type(ops: OpsAI, *wanted: str) -> dict[str, Any] | None:
 def find_case_type(ops: OpsAI, *wanted: str) -> dict[str, Any] | None:
     names = {name.lower() for name in wanted}
     try:
-        items = _listed(ops.raw.agents.cases_list_case_types())
+        items = _listed(ops.raw.agents.cases_list_types())
     except (NotFound, OpsError):
         return None
     for item in items:
@@ -1086,7 +1086,7 @@ def _decide_publish(pending_id: str | None, note: str) -> None:
     last: OpsError | None = None
     for client in (_workspace_admin(), _security_ops()):
         try:
-            client.raw.agents.reviews_decide_publish_request(str(pending_id), body)
+            client.raw.agents.publish_requests_decide(str(pending_id), body)
             return
         except OpsError as exc:
             last = exc
@@ -1171,19 +1171,19 @@ def _ensure_published_skill(ops: OpsAI, spec: dict[str, Any], note: str) -> dict
         for key in ("useWhen", "loading", "refusal"):
             if spec.get(key):
                 body[key] = spec[key]
-        found = ops.raw.agents.agents_create_skill(body)
+        found = ops.raw.agents.skills_create(body)
     sid = str(found["id"])
-    detail = ops.raw.agents.agents_get_skill(sid)
+    detail = ops.raw.agents.skills_get(sid)
     if detail.get("publishedVersion") is not None:
         return detail
     try:
-        detail = ops.raw.agents.agents_request_skill_publish(sid, {"note": note})
+        detail = ops.raw.agents.skills_request_publish(sid, {"note": note})
     except OpsError as exc:
         if exc.code not in {"cannot_request", "review_open"}:
             raise
-        detail = ops.raw.agents.agents_get_skill(sid)
+        detail = ops.raw.agents.skills_get(sid)
     _decide_publish(detail.get("pendingReviewId"), note)
-    return ops.raw.agents.agents_get_skill(sid)
+    return ops.raw.agents.skills_get(sid)
 
 
 def _ensure_published_guardrail(ops: OpsAI, spec: dict[str, Any], note: str) -> dict[str, Any]:
@@ -1191,21 +1191,21 @@ def _ensure_published_guardrail(ops: OpsAI, spec: dict[str, Any], note: str) -> 
     found = find_guardrail(ops, name)
     if found is None:
         body = {key: spec[key] for key in ("name", "kind", "topics", "message", "scopes", "owner") if spec.get(key)}
-        found = ops.raw.agents.agents_create_guardrail(body)
+        found = ops.raw.agents.guardrails_create(body)
     gid = str(found["id"])
-    detail = ops.raw.agents.agents_get_guardrail(gid)
+    detail = ops.raw.agents.guardrails_get(gid)
     if detail.get("publishedVersion") is not None:
         return detail
     try:
-        detail = ops.raw.agents.agents_request_guardrail_publish(
+        detail = ops.raw.agents.guardrails_request_publish(
             gid, {"version": int(detail.get("version") or 1), "note": note}
         )
     except OpsError as exc:
         if exc.code not in {"cannot_request", "review_open"}:
             raise
-        detail = ops.raw.agents.agents_get_guardrail(gid)
+        detail = ops.raw.agents.guardrails_get(gid)
     _decide_publish(detail.get("pendingRequestId"), note)
-    return ops.raw.agents.agents_get_guardrail(gid)
+    return ops.raw.agents.guardrails_get(gid)
 
 
 def _pin_folder_controls(
@@ -1242,7 +1242,7 @@ def _pin_folder_controls(
             },
         )
     if bindings.get("skillId"):
-        ops.raw.agents.agents_attach_skill(
+        ops.raw.agents.agents_skills_attach(
             agent_id, str(bindings["skillId"]), {"version": int(bindings["skillVersion"])}
         )
     return 0
@@ -1331,7 +1331,7 @@ def _publish_tool_module(ops: OpsAI, module_id: str, note: str) -> None:
     review_id = str(waiting.get("reviewId") or waiting.get("review_id") or "")
     if not review_id:
         raise ValueError(f"tool module {module_id} review has no id")
-    _security_ops().raw.agents.reviews_decide_publish_request(review_id, {"decision": "approved", "reason": note})
+    _security_ops().raw.agents.publish_requests_decide(review_id, {"decision": "approved", "reason": note})
     published = ops.raw.tools.tool_modules_get(module_id)
     if published.get("status") != "published":
         raise ValueError(f"tool module {module_id} is {published.get('status')}, not published")

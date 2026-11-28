@@ -30413,7 +30413,7 @@
         },
         "summary": "Get",
         "tags": [
-          "Health"
+          "health"
         ],
         "x-ops-public": "sdk"
       }
@@ -30421,7 +30421,7 @@
     "/health/background": {
       "get": {
         "description": "This service's processes and their state, for `make health`. No request transaction: it has no caller, so no\ntenant to hold one in, and its one read is the heartbeat table.",
-        "operationId": "background_health_background",
+        "operationId": "background_health",
         "responses": {
           "200": {
             "content": {
@@ -30524,9 +30524,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Health Background",
+        "summary": "Health",
         "tags": [
-          "Background"
+          "background"
         ],
         "x-ops-public": "sdk"
       }
@@ -30534,7 +30534,7 @@
     "/reviews": {
       "get": {
         "description": "Human Tasks: one page of every review the team may see, with counts per view, facets and stats. The page is cut\nafter merging three sources in Python (hitl_facade.list_reviews): graph threads waiting on a person, agent and\nworkflow publish requests, and workflow runs waiting on a review step. They live in different tables (a thread's\npending step is in its checkpoint, not a column), so no one query can sort and count them together, and the counts\nand facets cover every row, not the page. Each source therefore reads at most `review_list_rows_per_source` rows\n(Settings), newest first, logging `review_source_capped` at the cap; the decisions and policies read are those of\nthe rows kept. The route stays off `Tx`: building a review asks tools-service for its write policy, so it holds\ntwo transactions, 2 by design: one to read what the reviews name, then, once tools-service has answered with none\nopen, one to build the list.",
-        "operationId": "reviews_list_reviews",
+        "operationId": "tasks_list",
         "parameters": [
           {
             "in": "query",
@@ -30825,9 +30825,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "List Reviews",
+        "summary": "List",
         "tags": [
-          "Reviews"
+          "tasks"
         ],
         "x-ops-public": "sdk"
       }
@@ -30835,7 +30835,7 @@
     "/reviews/assign": {
       "post": {
         "description": "Assigns each open review to `assignee`, the caller when left out. Only someone who may decide a review\nassigns it; assigning routes the review and changes nothing about who may decide it. Someone whose role decides\nno reviews in the team they act in is refused outright (403); anyone else gets a result per id.",
-        "operationId": "reviews_assign",
+        "operationId": "tasks_assign",
         "parameters": [
           {
             "in": "header",
@@ -31016,7 +31016,7 @@
         },
         "summary": "Assign",
         "tags": [
-          "Reviews"
+          "tasks"
         ],
         "x-ops-public": "sdk"
       }
@@ -31024,7 +31024,7 @@
     "/reviews/bulk-decision": {
       "post": {
         "description": "Decides each review as one decision would, each checked by that decision's own decider rule, so a reviewer\nof the review's team decides it whatever team they act in. Someone who decides reviews in no team and decided none\nof these (an ask-the-person asker answers their own) is refused (403), as a single decision refuses them; anyone\nelse gets a result per id.",
-        "operationId": "reviews_bulk_decide",
+        "operationId": "tasks_bulk_decide",
         "parameters": [
           {
             "in": "header",
@@ -31205,7 +31205,7 @@
         },
         "summary": "Bulk Decide",
         "tags": [
-          "Reviews"
+          "tasks"
         ],
         "x-ops-public": "sdk"
       }
@@ -31213,7 +31213,7 @@
     "/reviews/by-run-key/{run_key}": {
       "get": {
         "description": "The review of the run a service event started in its handler, by its run key `<event>:<key>`: the step\nit waits on, else its latest decision. A service links to it before the run exists, so it names the key, not the\nstep; a team that cannot see the run gets not found, as for the step itself.",
-        "operationId": "reviews_get_review_by_run_key",
+        "operationId": "tasks_get_by_run",
         "parameters": [
           {
             "in": "path",
@@ -31391,9 +31391,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Get Review By Run Key",
+        "summary": "Get By Run",
         "tags": [
-          "Reviews"
+          "tasks"
         ],
         "x-ops-public": "sdk"
       }
@@ -31401,7 +31401,7 @@
     "/reviews/{review_id}/place": {
       "get": {
         "description": "Where the review sits in a Human Tasks view (open by default): position, total and the reviews either side;\n`group=case` in the order the queue grouped by case lists them.",
-        "operationId": "reviews_get_queue_place",
+        "operationId": "tasks_get_queue_place",
         "parameters": [
           {
             "in": "path",
@@ -31607,14 +31607,14 @@
         },
         "summary": "Get Queue Place",
         "tags": [
-          "Reviews"
+          "tasks"
         ],
         "x-ops-public": "sdk"
       }
     },
     "/reviews/{thread_id}": {
       "get": {
-        "operationId": "reviews_get_review",
+        "operationId": "tasks_get_review",
         "parameters": [
           {
             "in": "path",
@@ -31794,14 +31794,14 @@
         },
         "summary": "Get Review",
         "tags": [
-          "Reviews"
+          "tasks"
         ],
         "x-ops-public": "sdk"
       }
     },
     "/reviews/{thread_id}/decision": {
       "post": {
-        "operationId": "reviews_decide",
+        "operationId": "tasks_decide",
         "parameters": [
           {
             "in": "path",
@@ -31991,7 +31991,7 @@
         },
         "summary": "Decide",
         "tags": [
-          "Reviews"
+          "tasks"
         ],
         "x-ops-public": "sdk"
       }
@@ -31999,7 +31999,7 @@
     "/reviews/{thread_id}/team-account": {
       "post": {
         "description": "Run as the team account: a run waiting for a person's own account of an app goes on with the app's team account,\nfor a person who may use it (connections.run), on an app that has one.",
-        "operationId": "reviews_run_as_team_account",
+        "operationId": "tasks_run_as_team",
         "parameters": [
           {
             "in": "path",
@@ -32177,9 +32177,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Run As Team Account",
+        "summary": "Run As Team",
         "tags": [
-          "Reviews"
+          "tasks"
         ],
         "x-ops-public": "sdk"
       }
@@ -32451,7 +32451,7 @@
         },
         "summary": "List Runs",
         "tags": [
-          "Cases"
+          "cases"
         ],
         "x-ops-public": "sdk"
       }
@@ -32638,7 +32638,7 @@
         },
         "summary": "Get Run",
         "tags": [
-          "Cases"
+          "cases"
         ],
         "x-ops-public": "sdk"
       }
@@ -32839,7 +32839,7 @@
         },
         "summary": "List Account Uses",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -32847,7 +32847,7 @@
     "/v1/activity": {
       "get": {
         "description": "What happened, newest first, a page at a time, in the selected team (`team=all`: every team the caller is in).\nEach kind is read where the caller may view its area, and a chat only where they may read it: their own while the\nworkspace keeps chats private. `facets.kind` and `facets.status` count the rows under the other filters. The list\nis activity.view (roles grid: not a viewer). Background jobs repeat the runs they start, so they are listed only\nwhen the kind filter asks for them; their facet still counts them.",
-        "operationId": "activity_list_activity",
+        "operationId": "activity_list",
         "parameters": [
           {
             "in": "query",
@@ -33159,9 +33159,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "List Activity",
+        "summary": "List",
         "tags": [
-          "Activity"
+          "activity"
         ],
         "x-ops-public": "sdk"
       }
@@ -33340,7 +33340,7 @@
         },
         "summary": "Reset Instruction Sections",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       },
@@ -33517,7 +33517,7 @@
         },
         "summary": "Get Instruction Sections",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       },
@@ -33704,7 +33704,7 @@
         },
         "summary": "Put Instruction Sections",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -33712,7 +33712,7 @@
     "/v1/agents": {
       "get": {
         "description": "One page of the team's agents on the shared list contract, by name: `search` matches the name, role and slug;\n`sortBy` is one of name, updatedAt, tasks24h, version, teamId and availability; the filters `availability`,\n`teamId` and `templateId` narrow the page, and the first two are counted in `facets`.",
-        "operationId": "agents_list_agents",
+        "operationId": "agents_list",
         "parameters": [
           {
             "in": "query",
@@ -34013,14 +34013,14 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "List Agents",
+        "summary": "List",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       },
       "post": {
-        "operationId": "agents_create_agent",
+        "operationId": "agents_create",
         "parameters": [
           {
             "in": "header",
@@ -34215,9 +34215,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Create Agent",
+        "summary": "Create",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -34396,7 +34396,7 @@
         },
         "summary": "List Loops",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -34585,7 +34585,7 @@
         },
         "summary": "Validate Spec",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -34593,7 +34593,7 @@
     "/v1/agents/{agent_id}": {
       "delete": {
         "description": "Deletes the agent. 409 `in_use` while a workflow of the team runs it, naming each in `details.usedBy`, so the\nperson changes or removes those first.",
-        "operationId": "agents_delete_agent",
+        "operationId": "agents_delete",
         "parameters": [
           {
             "in": "path",
@@ -34764,14 +34764,14 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Delete Agent",
+        "summary": "Delete",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       },
       "get": {
-        "operationId": "agents_get_agent",
+        "operationId": "agents_get",
         "parameters": [
           {
             "in": "path",
@@ -34949,15 +34949,15 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Get Agent",
+        "summary": "Get",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       },
       "patch": {
         "description": "Saves the patched spec as the agent's draft; what is live does not change until it is published.\n\n409 `stale_base` when `baseVersion` and `baseDigest` are not the newest copy (its details name who saved it and\nwhen): read the agent again and repeat the change.",
-        "operationId": "agents_update_agent",
+        "operationId": "agents_update",
         "parameters": [
           {
             "in": "path",
@@ -35145,9 +35145,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Update Agent",
+        "summary": "Update",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -35155,7 +35155,7 @@
     "/v1/agents/{agent_id}/brief-draft": {
       "post": {
         "description": "A proposed text per brief heading from a description, written by the deployment's model and naming only the\ntools and knowledge the newest version holds. Nothing is saved; 503 `model_unavailable` with no model.",
-        "operationId": "agents_draft_agent_brief",
+        "operationId": "agents_draft_brief",
         "parameters": [
           {
             "in": "path",
@@ -35343,9 +35343,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Draft Agent Brief",
+        "summary": "Draft Brief",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -35353,7 +35353,7 @@
     "/v1/agents/{agent_id}/eval-cases": {
       "get": {
         "description": "The agent's saved cases: the active ones its runs use, and drafts proposed from reviews.",
-        "operationId": "assurance_agent_cases",
+        "operationId": "agents_evals_cases",
         "parameters": [
           {
             "in": "path",
@@ -35531,15 +35531,15 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Agent Cases",
+        "summary": "Cases",
         "tags": [
-          "Assurance"
+          "agents.evals"
         ],
         "x-ops-public": "sdk"
       },
       "post": {
         "description": "Adds these cases after the agent's last one and leaves the others, so two people adding at once each keep\ntheirs; answers the saved set. No cases, or an unknown check type, is 422 and nothing changes.",
-        "operationId": "assurance_add_agent_cases",
+        "operationId": "agents_evals_add_cases",
         "parameters": [
           {
             "in": "path",
@@ -35727,15 +35727,15 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Add Agent Cases",
+        "summary": "Add Cases",
         "tags": [
-          "Assurance"
+          "agents.evals"
         ],
         "x-ops-public": "sdk"
       },
       "put": {
         "description": "Replaces the agent's active cases with these. An unknown check type is 422 and nothing changes.",
-        "operationId": "assurance_save_agent_cases",
+        "operationId": "agents_evals_save_cases",
         "parameters": [
           {
             "in": "path",
@@ -35923,9 +35923,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Save Agent Cases",
+        "summary": "Save Cases",
         "tags": [
-          "Assurance"
+          "agents.evals"
         ],
         "x-ops-public": "sdk"
       }
@@ -35933,7 +35933,7 @@
     "/v1/agents/{agent_id}/eval-runs": {
       "get": {
         "description": "The agent's kept runs on the shared list contract, newest first, then by id. A row leaves out the case\nresults; `GET /v1/eval-runs/{id}` carries them.",
-        "operationId": "assurance_agent_eval_runs",
+        "operationId": "agents_evals_runs_list",
         "parameters": [
           {
             "in": "path",
@@ -36205,9 +36205,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Agent Eval Runs",
+        "summary": "Runs List",
         "tags": [
-          "Assurance"
+          "agents.evals"
         ],
         "x-ops-public": "sdk"
       },
@@ -36402,7 +36402,7 @@
         },
         "summary": "Create Eval Run",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -36600,7 +36600,7 @@
         },
         "summary": "Create Job",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -36788,7 +36788,7 @@
         },
         "summary": "Agent Live",
         "tags": [
-          "Channels"
+          "channels"
         ],
         "x-ops-public": "sdk"
       }
@@ -36986,7 +36986,7 @@
         },
         "summary": "Set Paused",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -36994,7 +36994,7 @@
     "/v1/agents/{agent_id}/prompt": {
       "get": {
         "description": "The prompt a version gives the model (the newest when none is named), with each mention as the name the model\nknows it under and the never rules last. Nothing is changed.",
-        "operationId": "agents_agent_prompt",
+        "operationId": "agents_prompt",
         "parameters": [
           {
             "in": "path",
@@ -37188,9 +37188,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Agent Prompt",
+        "summary": "Prompt",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -37387,7 +37387,7 @@
         },
         "summary": "Publish Check",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -37584,7 +37584,7 @@
         },
         "summary": "Publish Preview",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -37782,7 +37782,7 @@
         },
         "summary": "Request Publish",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -37980,7 +37980,7 @@
         },
         "summary": "Add Reference",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -38180,14 +38180,14 @@
         },
         "summary": "Recent Runs",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
     },
     "/v1/agents/{agent_id}/skills": {
       "get": {
-        "operationId": "agents_get_agent_skills",
+        "operationId": "agents_skills_get",
         "parameters": [
           {
             "in": "path",
@@ -38365,9 +38365,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Get Agent Skills",
+        "summary": "Get",
         "tags": [
-          "Agents"
+          "agents.skills"
         ],
         "x-ops-public": "sdk"
       }
@@ -38375,7 +38375,7 @@
     "/v1/agents/{agent_id}/skills/options": {
       "get": {
         "description": "The agent page's skill picker: published, live skills the agent does not hold, searched and limited in\nthe query; one that needs a tool or knowledge base the agent lacks is offered disabled with the reason. `loading`\nkeeps always-on or on-match skills, also in the query (the published version's mode is kept on the row).",
-        "operationId": "agents_agent_skill_options",
+        "operationId": "agents_skills_options",
         "parameters": [
           {
             "in": "path",
@@ -38630,16 +38630,16 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Agent Skill Options",
+        "summary": "Options",
         "tags": [
-          "Agents"
+          "agents.skills"
         ],
         "x-ops-public": "sdk"
       }
     },
     "/v1/agents/{agent_id}/skills/{skill_id}": {
       "delete": {
-        "operationId": "agents_detach_skill",
+        "operationId": "agents_skills_detach",
         "parameters": [
           {
             "in": "path",
@@ -38826,15 +38826,15 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Detach Skill",
+        "summary": "Detach",
         "tags": [
-          "Agents"
+          "agents.skills"
         ],
         "x-ops-public": "sdk"
       },
       "put": {
         "description": "Attaches the skill at `version`, or moves its pin there, as a new draft agent version; it serves once that\nversion is published (spec 11 5.4).",
-        "operationId": "agents_attach_skill",
+        "operationId": "agents_skills_attach",
         "parameters": [
           {
             "in": "path",
@@ -39031,9 +39031,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Attach Skill",
+        "summary": "Attach",
         "tags": [
-          "Agents"
+          "agents.skills"
         ],
         "x-ops-public": "sdk"
       }
@@ -39238,7 +39238,7 @@
         },
         "summary": "Read Spec",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       },
@@ -39434,7 +39434,7 @@
         },
         "summary": "Save Spec",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -39632,7 +39632,7 @@
         },
         "summary": "Diff Spec",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -39640,7 +39640,7 @@
     "/v1/agents/{agent_id}/test": {
       "post": {
         "description": "One kernel turn on the newest version, draft or not, with no thread kept: the single-turn harness API scripts\nand use cases drive. A write tool stops at its gate, so the reply says where production would pause instead of\nacting. The console tests on a real thread instead (POST /chat/threads with test: true); this\nroute goes once the use cases that call it move there.",
-        "operationId": "agents_test_agent",
+        "operationId": "agents_test",
         "parameters": [
           {
             "in": "path",
@@ -39828,9 +39828,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Test Agent",
+        "summary": "Test",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -40073,7 +40073,7 @@
         },
         "summary": "Tool Apps",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -40325,7 +40325,7 @@
         },
         "summary": "App Tools",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -40512,7 +40512,7 @@
         },
         "summary": "List Versions",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -40709,7 +40709,7 @@
         },
         "summary": "Restore Version",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -40913,7 +40913,7 @@
         },
         "summary": "Run Ai Step",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -40921,7 +40921,7 @@
     "/v1/assurance/gates": {
       "get": {
         "description": "The publish checks of the team's publish requests, newest request first: each step's result and whether the\nrequest is blocked. Filters: `tier`, `result` (blocked, ready, decided).",
-        "operationId": "assurance_list_gates",
+        "operationId": "agents_evals_list_gates",
         "parameters": [
           {
             "in": "query",
@@ -41169,7 +41169,7 @@
         },
         "summary": "List Gates",
         "tags": [
-          "Assurance"
+          "agents.evals"
         ],
         "x-ops-public": "sdk"
       }
@@ -41177,7 +41177,7 @@
     "/v1/assurance/runs": {
       "get": {
         "description": "Every stored run of the team's agents and skills and every test run of its workflows, newest first, then by\nid. Filters: `kind`, `trigger`.",
-        "operationId": "assurance_list_runs",
+        "operationId": "agents_evals_list_runs",
         "parameters": [
           {
             "in": "query",
@@ -41425,7 +41425,7 @@
         },
         "summary": "List Runs",
         "tags": [
-          "Assurance"
+          "agents.evals"
         ],
         "x-ops-public": "sdk"
       }
@@ -41433,7 +41433,7 @@
     "/v1/assurance/suites": {
       "get": {
         "description": "One suite per agent, skill or workflow in the acting team that has saved cases or a run, with the latest\nresult of each case, by asset name then kind and id. Filters: `kind`, `tier`, `result` (failing, passing,\nnot_run); each facet counts under the search and the other filters. A page past the end answers the last page.",
-        "operationId": "assurance_list_suites",
+        "operationId": "agents_evals_list_suites",
         "parameters": [
           {
             "in": "query",
@@ -41700,7 +41700,7 @@
         },
         "summary": "List Suites",
         "tags": [
-          "Assurance"
+          "agents.evals"
         ],
         "x-ops-public": "sdk"
       }
@@ -41888,7 +41888,7 @@
         },
         "summary": "Step Up",
         "tags": [
-          "Auth"
+          "auth"
         ],
         "x-ops-public": "sdk"
       }
@@ -42077,7 +42077,7 @@
         },
         "summary": "Sso Step Up",
         "tags": [
-          "Auth"
+          "auth"
         ],
         "x-ops-public": "sdk"
       }
@@ -42085,7 +42085,7 @@
     "/v1/background": {
       "get": {
         "description": "Every listed process of every service and the latest jobs, for an account admin. No request transaction: the\nother services' /health/background are read between this service's reads, with none open.",
-        "operationId": "background_background_processes",
+        "operationId": "background_processes",
         "parameters": [
           {
             "in": "header",
@@ -42254,9 +42254,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Background Processes",
+        "summary": "Processes",
         "tags": [
-          "Background"
+          "background"
         ],
         "x-ops-public": "sdk"
       }
@@ -42444,7 +42444,6 @@
         },
         "summary": "Batch Page",
         "tags": [
-          "Batches",
           "batches"
         ],
         "x-ops-public": "sdk"
@@ -42633,7 +42632,6 @@
         },
         "summary": "Batch Results",
         "tags": [
-          "Batches",
           "batches"
         ],
         "x-ops-public": "sdk"
@@ -42822,7 +42820,6 @@
         },
         "summary": "Retry Batch",
         "tags": [
-          "Batches",
           "batches"
         ],
         "x-ops-public": "sdk"
@@ -42831,7 +42828,7 @@
     "/v1/case-types": {
       "get": {
         "description": "Every case type of the team on the shared list contract: the seeded ones first, then the team's own, each by\nname, then by id; `search` matches the name and description and `ids` names types.",
-        "operationId": "cases_list_case_types",
+        "operationId": "cases_list_types",
         "parameters": [
           {
             "in": "query",
@@ -43094,15 +43091,15 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "List Case Types",
+        "summary": "List Types",
         "tags": [
-          "Cases"
+          "cases"
         ],
         "x-ops-public": "sdk"
       },
       "post": {
         "description": "A team's case type as draft v1: from nothing, or a copy of another type's published version with edits.",
-        "operationId": "cases_create_case_type",
+        "operationId": "cases_create_type",
         "parameters": [
           {
             "in": "header",
@@ -43281,9 +43278,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Create Case Type",
+        "summary": "Create Type",
         "tags": [
-          "Cases"
+          "cases"
         ],
         "x-ops-public": "sdk"
       }
@@ -43291,7 +43288,7 @@
     "/v1/case-types/{type_id}": {
       "get": {
         "description": "A case type with each of its versions, newest first.",
-        "operationId": "cases_get_case_type",
+        "operationId": "cases_get_type",
         "parameters": [
           {
             "in": "path",
@@ -43469,9 +43466,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Get Case Type",
+        "summary": "Get Type",
         "tags": [
-          "Cases"
+          "cases"
         ],
         "x-ops-public": "sdk"
       }
@@ -43479,7 +43476,7 @@
     "/v1/case-types/{type_id}/draft": {
       "put": {
         "description": "Saves the draft: edits it in place, or opens the next version over a published one.",
-        "operationId": "cases_save_case_type",
+        "operationId": "cases_save_type",
         "parameters": [
           {
             "in": "path",
@@ -43667,9 +43664,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Save Case Type",
+        "summary": "Save Type",
         "tags": [
-          "Cases"
+          "cases"
         ],
         "x-ops-public": "sdk"
       }
@@ -43677,7 +43674,7 @@
     "/v1/case-types/{type_id}/publish": {
       "post": {
         "description": "Publishes the newest draft. Cases already open keep the version they were opened with.",
-        "operationId": "cases_publish_case_type",
+        "operationId": "cases_publish_type",
         "parameters": [
           {
             "in": "path",
@@ -43865,9 +43862,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Publish Case Type",
+        "summary": "Publish Type",
         "tags": [
-          "Cases"
+          "cases"
         ],
         "x-ops-public": "sdk"
       }
@@ -43875,7 +43872,7 @@
     "/v1/cases": {
       "get": {
         "description": "The acting team's cases on the shared list contract, the soonest resolution deadline first, then by id.\n`search` keeps the cases holding every word in the subject, the customer's name or id; `status`, `priority`,\n`assignee` and `customerId` filter (declared here so a value outside a status or priority is refused); `overdue`\nkeeps the open ones past their deadline, leaving out a case that waits on the customer.",
-        "operationId": "cases_list_cases",
+        "operationId": "cases_list",
         "parameters": [
           {
             "in": "query",
@@ -44231,15 +44228,15 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "List Cases",
+        "summary": "List",
         "tags": [
-          "Cases"
+          "cases"
         ],
         "x-ops-public": "sdk"
       },
       "post": {
         "description": "Opens a case in the acting team: 201, or 200 with the case a retry with the same producer key opened.",
-        "operationId": "cases_open_case",
+        "operationId": "cases_open",
         "parameters": [
           {
             "in": "header",
@@ -44418,9 +44415,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Open Case",
+        "summary": "Open",
         "tags": [
-          "Cases"
+          "cases"
         ],
         "x-ops-public": "sdk"
       }
@@ -44428,7 +44425,7 @@
     "/v1/cases/{case_id}": {
       "get": {
         "description": "The case assembled for its page: its timeline, oldest entry first, and who owns it, its clocks, what\nit waits on and the actions drafted there, its fields in its case type's order, what it links to, its newest\nactivity and what the caller may do. Two transactions by design: the first reads the case, its runs and everything\nthe page names (a case the caller may not see is not found before any other service is asked); people's names, the\nmasking policy, file names and the tools-service policy of each Human Task's calls are then asked with none open;\nthe second builds the Human Task views, which need those policies.",
-        "operationId": "cases_get_case",
+        "operationId": "cases_get",
         "parameters": [
           {
             "in": "path",
@@ -44606,15 +44603,15 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Get Case",
+        "summary": "Get",
         "tags": [
-          "Cases"
+          "cases"
         ],
         "x-ops-public": "sdk"
       },
       "patch": {
         "description": "Changes the fields sent, each one a timeline entry. Moving to or from `closed` is `cases.manage` and a\nperson's; leaving `waiting_on_customer` moves both deadlines on by the time it waited.",
-        "operationId": "cases_change_case",
+        "operationId": "cases_change",
         "parameters": [
           {
             "in": "path",
@@ -44802,9 +44799,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Change Case",
+        "summary": "Change",
         "tags": [
-          "Cases"
+          "cases"
         ],
         "x-ops-public": "sdk"
       }
@@ -45002,7 +44999,7 @@
         },
         "summary": "Add Event",
         "tags": [
-          "Cases"
+          "cases"
         ],
         "x-ops-public": "sdk"
       }
@@ -45010,7 +45007,7 @@
     "/v1/cases/{case_id}/links": {
       "post": {
         "description": "Links two cases of the acting team about one issue: an entry on each, naming the other.",
-        "operationId": "cases_link_case",
+        "operationId": "cases_link",
         "parameters": [
           {
             "in": "path",
@@ -45198,9 +45195,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Link Case",
+        "summary": "Link",
         "tags": [
-          "Cases"
+          "cases"
         ],
         "x-ops-public": "sdk"
       }
@@ -45208,7 +45205,7 @@
     "/v1/channels": {
       "get": {
         "description": "The channels of the selected team (`team=all`: every team the caller is in and may view channels of), filtered\nby type, health and a search over name and detail, in the list's order (email, chat, then API, each by name), a\npage at a time from one statement over the three (store.channel_list); a page past the end answers the last page.\n`facets` count by type and health under the other filters; `kinds` describes every channel type, built or not,\nover the caller's whole list.",
-        "operationId": "channels_list_channels",
+        "operationId": "channels_list",
         "parameters": [
           {
             "in": "query",
@@ -45496,15 +45493,15 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "List Channels",
+        "summary": "List",
         "tags": [
-          "Channels"
+          "channels"
         ],
         "x-ops-public": "sdk"
       },
       "post": {
         "description": "Connects a chat channel: the agent pinned at its published version, answering on exact origins, in the\ncaller's team (builders and admins of the agent's team).",
-        "operationId": "channels_create_channel",
+        "operationId": "channels_create",
         "parameters": [
           {
             "in": "header",
@@ -45683,9 +45680,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Create Channel",
+        "summary": "Create",
         "tags": [
-          "Channels"
+          "channels"
         ],
         "x-ops-public": "sdk"
       }
@@ -45890,7 +45887,7 @@
         },
         "summary": "List Mailboxes",
         "tags": [
-          "Channels"
+          "channels"
         ],
         "x-ops-public": "sdk"
       },
@@ -46077,7 +46074,7 @@
         },
         "summary": "Connect Mailbox",
         "tags": [
-          "Channels"
+          "channels"
         ],
         "x-ops-public": "sdk"
       }
@@ -46266,7 +46263,7 @@
         },
         "summary": "Test Unsaved Mailbox",
         "tags": [
-          "Channels"
+          "channels"
         ],
         "x-ops-public": "sdk"
       }
@@ -46453,7 +46450,7 @@
         },
         "summary": "Get Mailbox",
         "tags": [
-          "Channels"
+          "channels"
         ],
         "x-ops-public": "sdk"
       },
@@ -46649,7 +46646,7 @@
         },
         "summary": "Edit Mailbox",
         "tags": [
-          "Channels"
+          "channels"
         ],
         "x-ops-public": "sdk"
       }
@@ -46836,7 +46833,7 @@
         },
         "summary": "Test Mailbox",
         "tags": [
-          "Channels"
+          "channels"
         ],
         "x-ops-public": "sdk"
       }
@@ -46844,7 +46841,7 @@
     "/v1/channels/{channel_id}": {
       "patch": {
         "description": "Renames, pauses or resumes a channel, or changes a chat channel's allowed websites or what it serves: a version,\nor Latest. A websites or serves change follows the team's publish-review setting: applied at once (200 with the\nrow) or held for a review (202 with its id). An email channel serves the workflows whose trigger names its mailbox,\nso it changes there, not here.",
-        "operationId": "channels_update_channel",
+        "operationId": "channels_update",
         "parameters": [
           {
             "in": "path",
@@ -47042,9 +47039,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Update Channel",
+        "summary": "Update",
         "tags": [
-          "Channels"
+          "channels"
         ],
         "x-ops-public": "sdk"
       }
@@ -47052,7 +47049,7 @@
     "/v1/channels/{channel_id}/retire": {
       "post": {
         "description": "Retires a chat channel for good: the embed answers no page again and cannot be changed. An email channel\nis removed on its mailbox's page, and an API channel is a key revoked in Settings.",
-        "operationId": "channels_retire_channel",
+        "operationId": "channels_retire",
         "parameters": [
           {
             "in": "path",
@@ -47230,9 +47227,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Retire Channel",
+        "summary": "Retire",
         "tags": [
-          "Channels"
+          "channels"
         ],
         "x-ops-public": "sdk"
       }
@@ -47240,7 +47237,7 @@
     "/v1/deployments": {
       "post": {
         "description": "Creates the deployment in the team acting, or changes one the caller's team owns; it keeps its owning team.",
-        "operationId": "deployments_put_deployment",
+        "operationId": "deployments_put",
         "parameters": [
           {
             "in": "header",
@@ -47419,16 +47416,16 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Put Deployment",
+        "summary": "Put",
         "tags": [
-          "Deployments"
+          "deployments"
         ],
         "x-ops-public": "sdk"
       }
     },
     "/v1/deployments/{deployment_id}": {
       "patch": {
-        "operationId": "deployments_pause_deployment",
+        "operationId": "deployments_pause",
         "parameters": [
           {
             "in": "path",
@@ -47616,9 +47613,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Pause Deployment",
+        "summary": "Pause",
         "tags": [
-          "Deployments"
+          "deployments"
         ],
         "x-ops-public": "sdk"
       }
@@ -47626,7 +47623,7 @@
     "/v1/document-type-uses": {
       "get": {
         "description": "`types` is a comma-separated list of document type ids; each comes back with the workflows that read it. A\nperson with workflows.view in their team, or a service holding `workflows:view` for the team its token names.",
-        "operationId": "workflows_list_document_type_uses",
+        "operationId": "workflows_document_type_uses",
         "parameters": [
           {
             "in": "query",
@@ -47806,9 +47803,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "List Document Type Uses",
+        "summary": "Document Type Uses",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -47816,7 +47813,7 @@
     "/v1/eval-cases/{case_id}": {
       "delete": {
         "description": "Deletes one active case of an agent or a skill. Another team's case, a draft or one already gone is 404.",
-        "operationId": "assurance_delete_eval_case",
+        "operationId": "agents_evals_delete_case",
         "parameters": [
           {
             "in": "path",
@@ -47987,9 +47984,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Delete Eval Case",
+        "summary": "Delete Case",
         "tags": [
-          "Assurance"
+          "agents.evals"
         ],
         "x-ops-public": "sdk"
       }
@@ -47997,7 +47994,7 @@
     "/v1/eval-runs/{run_id}": {
       "get": {
         "description": "One kept run of an agent with each case's result. Another team's run is 404.",
-        "operationId": "assurance_eval_run",
+        "operationId": "agents_evals_run",
         "parameters": [
           {
             "in": "path",
@@ -48175,9 +48172,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Eval Run",
+        "summary": "Run",
         "tags": [
-          "Assurance"
+          "agents.evals"
         ],
         "x-ops-public": "sdk"
       }
@@ -48379,7 +48376,7 @@
         },
         "summary": "Team Stream",
         "tags": [
-          "Threads"
+          "threads"
         ],
         "x-ops-public": "sdk"
       },
@@ -48518,14 +48515,14 @@
         },
         "summary": "Emit Event",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "internal"
       }
     },
     "/v1/forms/public/{slug}": {
       "get": {
-        "operationId": "forms_public_form",
+        "operationId": "workflows_forms_public",
         "parameters": [
           {
             "in": "path",
@@ -48649,10 +48646,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Public Form",
+        "summary": "Public",
         "tags": [
-          "Forms",
-          "forms"
+          "workflows.forms"
         ],
         "x-ops-public": "sdk"
       }
@@ -48660,7 +48656,7 @@
     "/v1/forms/public/{slug}/files": {
       "post": {
         "description": "A file for one of the form's file fields, stored in Files in the form's team and scanned like any upload; the\nanswer's `fileId` goes in that field's value.",
-        "operationId": "forms_upload_public",
+        "operationId": "workflows_forms_upload_public",
         "parameters": [
           {
             "in": "path",
@@ -48796,15 +48792,14 @@
         },
         "summary": "Upload Public",
         "tags": [
-          "Forms",
-          "forms"
+          "workflows.forms"
         ],
         "x-ops-public": "sdk"
       }
     },
     "/v1/forms/public/{slug}/submit": {
       "post": {
-        "operationId": "forms_submit_public",
+        "operationId": "workflows_forms_submit_public",
         "parameters": [
           {
             "in": "path",
@@ -48940,15 +48935,14 @@
         },
         "summary": "Submit Public",
         "tags": [
-          "Forms",
-          "forms"
+          "workflows.forms"
         ],
         "x-ops-public": "sdk"
       }
     },
     "/v1/forms/{form_id}": {
       "patch": {
-        "operationId": "forms_update_form",
+        "operationId": "workflows_forms_update",
         "parameters": [
           {
             "in": "path",
@@ -49136,10 +49130,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Update Form",
+        "summary": "Update",
         "tags": [
-          "Forms",
-          "forms"
+          "workflows.forms"
         ],
         "x-ops-public": "sdk"
       }
@@ -49147,7 +49140,7 @@
     "/v1/forms/{form_id}/rotate": {
       "post": {
         "description": "A new link for the form; the old one stops working at once.",
-        "operationId": "forms_rotate_form",
+        "operationId": "workflows_forms_rotate",
         "parameters": [
           {
             "in": "path",
@@ -49325,17 +49318,16 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Rotate Form",
+        "summary": "Rotate",
         "tags": [
-          "Forms",
-          "forms"
+          "workflows.forms"
         ],
         "x-ops-public": "sdk"
       }
     },
     "/v1/forms/{slug}/members": {
       "get": {
-        "operationId": "forms_member_form",
+        "operationId": "workflows_forms_member",
         "parameters": [
           {
             "in": "path",
@@ -49513,15 +49505,14 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Member Form",
+        "summary": "Member",
         "tags": [
-          "Forms",
-          "forms"
+          "workflows.forms"
         ],
         "x-ops-public": "sdk"
       },
       "post": {
-        "operationId": "forms_submit_member",
+        "operationId": "workflows_forms_submit_member",
         "parameters": [
           {
             "in": "path",
@@ -49711,8 +49702,7 @@
         },
         "summary": "Submit Member",
         "tags": [
-          "Forms",
-          "forms"
+          "workflows.forms"
         ],
         "x-ops-public": "sdk"
       }
@@ -49720,7 +49710,7 @@
     "/v1/graphs": {
       "get": {
         "description": "Every graph the caller's tenant can run, with the input each needs.",
-        "operationId": "graphs_list_graphs",
+        "operationId": "graphs_list",
         "parameters": [
           {
             "in": "header",
@@ -49889,9 +49879,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "List Graphs",
+        "summary": "List",
         "tags": [
-          "Graphs"
+          "graphs"
         ],
         "x-ops-public": "sdk"
       }
@@ -50079,7 +50069,7 @@
         },
         "summary": "List Versions",
         "tags": [
-          "Graphs"
+          "graphs"
         ],
         "x-ops-public": "sdk"
       },
@@ -50275,7 +50265,7 @@
         },
         "summary": "Publish Version",
         "tags": [
-          "Graphs"
+          "graphs"
         ],
         "x-ops-public": "sdk"
       }
@@ -50283,7 +50273,7 @@
     "/v1/guardrails": {
       "get": {
         "description": "One page of the guardrails the caller sees on the shared list contract, by name then id: `search` matches the\nname or owner, `ids` names guardrails exactly, whatever their state. The page and its count are queried, not\nsliced.",
-        "operationId": "agents_list_guardrails",
+        "operationId": "guardrails_list",
         "parameters": [
           {
             "in": "query",
@@ -50546,14 +50536,14 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "List Guardrails",
+        "summary": "List",
         "tags": [
-          "Agents"
+          "guardrails"
         ],
         "x-ops-public": "sdk"
       },
       "post": {
-        "operationId": "agents_create_guardrail",
+        "operationId": "guardrails_create",
         "parameters": [
           {
             "in": "header",
@@ -50732,9 +50722,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Create Guardrail",
+        "summary": "Create",
         "tags": [
-          "Agents"
+          "guardrails"
         ],
         "x-ops-public": "sdk"
       }
@@ -50742,7 +50732,7 @@
     "/v1/guardrails/options": {
       "get": {
         "description": "The agent page's guardrail picker: live guardrails with a published version, by name, searched and\nlimited in the query; `ids` labels pins already held, whatever their state.",
-        "operationId": "agents_guardrail_options",
+        "operationId": "guardrails_options",
         "parameters": [
           {
             "in": "query",
@@ -50968,9 +50958,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Guardrail Options",
+        "summary": "Options",
         "tags": [
-          "Agents"
+          "guardrails"
         ],
         "x-ops-public": "sdk"
       }
@@ -50978,7 +50968,7 @@
     "/v1/guardrails/{guardrail_id}": {
       "delete": {
         "description": "Refused (403) unless the caller created the guardrail or is an admin of its team, and (409) while it is\npinned. Who deleted it is logged; this write records no audit entry yet.",
-        "operationId": "agents_delete_guardrail",
+        "operationId": "guardrails_delete",
         "parameters": [
           {
             "in": "path",
@@ -51149,14 +51139,14 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Delete Guardrail",
+        "summary": "Delete",
         "tags": [
-          "Agents"
+          "guardrails"
         ],
         "x-ops-public": "sdk"
       },
       "get": {
-        "operationId": "agents_get_guardrail",
+        "operationId": "guardrails_get",
         "parameters": [
           {
             "in": "path",
@@ -51334,15 +51324,15 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Get Guardrail",
+        "summary": "Get",
         "tags": [
-          "Agents"
+          "guardrails"
         ],
         "x-ops-public": "sdk"
       },
       "patch": {
         "description": "Saves into the open draft, or opens the next version when the newest is published or under review; agents keep\nthe version they pin until a publish and a re-pin.",
-        "operationId": "agents_update_guardrail",
+        "operationId": "guardrails_update",
         "parameters": [
           {
             "in": "path",
@@ -51530,9 +51520,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Update Guardrail",
+        "summary": "Update",
         "tags": [
-          "Agents"
+          "guardrails"
         ],
         "x-ops-public": "sdk"
       }
@@ -51540,7 +51530,7 @@
     "/v1/guardrails/{guardrail_id}/publish-requests": {
       "post": {
         "description": "Opens a publish request for the newest draft; approved at once under the dev auto-approve setting. Off the\nrequest transaction: the team's publish-review policy is read from platform-service between the reads and the\nwrites.",
-        "operationId": "agents_request_guardrail_publish",
+        "operationId": "guardrails_request_publish",
         "parameters": [
           {
             "in": "path",
@@ -51728,16 +51718,16 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Request Guardrail Publish",
+        "summary": "Request Publish",
         "tags": [
-          "Agents"
+          "guardrails"
         ],
         "x-ops-public": "sdk"
       }
     },
     "/v1/guardrails/{guardrail_id}/publish-requests/{request_id}/decision": {
       "post": {
-        "operationId": "agents_decide_guardrail_publish",
+        "operationId": "guardrails_decide_publish",
         "parameters": [
           {
             "in": "path",
@@ -51934,9 +51924,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Decide Guardrail Publish",
+        "summary": "Decide Publish",
         "tags": [
-          "Agents"
+          "guardrails"
         ],
         "x-ops-public": "sdk"
       }
@@ -51944,7 +51934,7 @@
     "/v1/guardrails/{guardrail_id}/status": {
       "post": {
         "description": "Deprecated: no new pins; agents that pin it keep enforcing the version they pin.",
-        "operationId": "agents_set_guardrail_status",
+        "operationId": "guardrails_set_status",
         "parameters": [
           {
             "in": "path",
@@ -52132,9 +52122,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Set Guardrail Status",
+        "summary": "Set Status",
         "tags": [
-          "Agents"
+          "guardrails"
         ],
         "x-ops-public": "sdk"
       }
@@ -52332,7 +52322,7 @@
         },
         "summary": "Knowledge Usage",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -52527,7 +52517,7 @@
         },
         "summary": "Forget Agent Memories",
         "tags": [
-          "Memory"
+          "memory"
         ],
         "x-ops-public": "sdk"
       },
@@ -52833,7 +52823,7 @@
         },
         "summary": "List Memories",
         "tags": [
-          "Memory"
+          "memory"
         ],
         "x-ops-public": "sdk"
       }
@@ -53012,7 +53002,7 @@
         },
         "summary": "Export Memories",
         "tags": [
-          "Memory"
+          "memory"
         ],
         "x-ops-public": "sdk"
       }
@@ -53020,7 +53010,7 @@
     "/v1/me/memories/{memory_id}": {
       "delete": {
         "description": "Forgets one memory at once: it is no longer used or listed, and is erased with its earlier versions after 30\ndays unless taken back; recorded with who and when.",
-        "operationId": "memory_forget_memory",
+        "operationId": "memory_forget",
         "parameters": [
           {
             "in": "path",
@@ -53191,15 +53181,15 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Forget Memory",
+        "summary": "Forget",
         "tags": [
-          "Memory"
+          "memory"
         ],
         "x-ops-public": "sdk"
       },
       "patch": {
         "description": "Replaces a memory's value with the caller's own; the old value is kept as superseded and is no longer loaded.",
-        "operationId": "memory_correct_memory",
+        "operationId": "memory_correct",
         "parameters": [
           {
             "in": "path",
@@ -53387,9 +53377,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Correct Memory",
+        "summary": "Correct",
         "tags": [
-          "Memory"
+          "memory"
         ],
         "x-ops-public": "sdk"
       }
@@ -53397,7 +53387,7 @@
     "/v1/me/memories/{memory_id}/confirm": {
       "post": {
         "description": "Keeps a suggested memory: the person said yes under the reply that suggested it, or on the Memory page. It is\nin use from the next turn and replaces the memory it changes. 404 when nothing of the caller's waits under that\nid; saying no is /undo.",
-        "operationId": "memory_confirm_memory",
+        "operationId": "memory_confirm",
         "parameters": [
           {
             "in": "path",
@@ -53575,9 +53565,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Confirm Memory",
+        "summary": "Confirm",
         "tags": [
-          "Memory"
+          "memory"
         ],
         "x-ops-public": "sdk"
       }
@@ -53585,7 +53575,7 @@
     "/v1/me/memories/{memory_id}/erase": {
       "post": {
         "description": "Erases a memory now, with every earlier version; it cannot be taken back.",
-        "operationId": "memory_erase_memory",
+        "operationId": "memory_erase",
         "parameters": [
           {
             "in": "path",
@@ -53756,9 +53746,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Erase Memory",
+        "summary": "Erase",
         "tags": [
-          "Memory"
+          "memory"
         ],
         "x-ops-public": "sdk"
       }
@@ -53766,7 +53756,7 @@
     "/v1/me/memories/{memory_id}/undo": {
       "post": {
         "description": "Takes back a memory: one forgotten in the last 30 days is in use again; one a reply just saved is forgotten,\nand the memory it replaced, if any, is in use again.",
-        "operationId": "memory_undo_memory",
+        "operationId": "memory_undo",
         "parameters": [
           {
             "in": "path",
@@ -53937,9 +53927,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Undo Memory",
+        "summary": "Undo",
         "tags": [
-          "Memory"
+          "memory"
         ],
         "x-ops-public": "sdk"
       }
@@ -53947,7 +53937,7 @@
     "/v1/model-alias-uses": {
       "get": {
         "description": "`aliases` is a comma-separated list of alias names; each comes back with how many agents name it. A person\nwith agents.view counts their team's agents; a service holding `agents:view` with no team counts the tenant's.",
-        "operationId": "agents_list_model_alias_uses",
+        "operationId": "agents_model_alias_uses",
         "parameters": [
           {
             "in": "query",
@@ -54127,9 +54117,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "List Model Alias Uses",
+        "summary": "Model Alias Uses",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -54307,7 +54297,7 @@
         },
         "summary": "List Model Aliases",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -54495,7 +54485,7 @@
         },
         "summary": "Model Alias Knobs",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -54673,7 +54663,7 @@
         },
         "summary": "Overview",
         "tags": [
-          "Cases"
+          "cases"
         ],
         "x-ops-public": "sdk"
       }
@@ -54814,7 +54804,7 @@
         },
         "summary": "Platform Event",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "internal"
       }
@@ -54992,7 +54982,7 @@
         },
         "summary": "List Prompt Variables",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -55000,7 +54990,7 @@
     "/v1/publish-requests": {
       "post": {
         "description": "A tool module review. Opened by tools-service for the person publishing: their credentials name who\nasked and the team, and tools-service's token in `X-Service-Authorization` vouches for the version and changes. Or\nopened by tools-service alone with its token scoped to the module's team, naming in `requestedBy` the person who\nasked (its seed); the review then says tools-service opened it on their behalf.",
-        "operationId": "reviews_open_publish_request",
+        "operationId": "publish_requests_open",
         "parameters": [
           {
             "in": "header",
@@ -55195,9 +55185,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Open Publish Request",
+        "summary": "Open",
         "tags": [
-          "Reviews"
+          "publish-requests"
         ],
         "x-ops-public": "sdk"
       }
@@ -55205,7 +55195,7 @@
     "/v1/publish-requests/egress-hosts": {
       "post": {
         "description": "A host held for Security, opened by tools-service for the person setting an app's address: their\ncredentials name who asked and the team, and tools-service's token in `X-Service-Authorization` vouches for the\nhost. 201 with a new request; 200 with the one still waiting for the host, or with its latest refusal.",
-        "operationId": "reviews_open_egress_host_request",
+        "operationId": "publish_requests_open_egress_host",
         "parameters": [
           {
             "in": "header",
@@ -55410,16 +55400,16 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Open Egress Host Request",
+        "summary": "Open Egress Host",
         "tags": [
-          "Reviews"
+          "publish-requests"
         ],
         "x-ops-public": "sdk"
       }
     },
     "/v1/publish-requests/{request_id}": {
       "get": {
-        "operationId": "reviews_get_publish_request",
+        "operationId": "publish_requests_get",
         "parameters": [
           {
             "in": "path",
@@ -55597,16 +55587,16 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Get Publish Request",
+        "summary": "Get",
         "tags": [
-          "Reviews"
+          "publish-requests"
         ],
         "x-ops-public": "sdk"
       }
     },
     "/v1/publish-requests/{request_id}/decision": {
       "post": {
-        "operationId": "reviews_decide_publish_request",
+        "operationId": "publish_requests_decide",
         "parameters": [
           {
             "in": "path",
@@ -55794,9 +55784,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Decide Publish Request",
+        "summary": "Decide",
         "tags": [
-          "Reviews"
+          "publish-requests"
         ],
         "x-ops-public": "sdk"
       }
@@ -55804,7 +55794,7 @@
     "/v1/publish-requests/{request_id}/withdraw": {
       "post": {
         "description": "The requester takes back their waiting request, so the version can be changed and sent again (a new request\nwith `follows` naming this one). 403 `not_requester` for anyone else; 409 `already_decided` once decided.",
-        "operationId": "reviews_withdraw_publish_request",
+        "operationId": "publish_requests_withdraw",
         "parameters": [
           {
             "in": "path",
@@ -55982,9 +55972,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Withdraw Publish Request",
+        "summary": "Withdraw",
         "tags": [
-          "Reviews"
+          "publish-requests"
         ],
         "x-ops-public": "sdk"
       }
@@ -56276,7 +56266,7 @@
         },
         "summary": "References Search",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -56284,7 +56274,7 @@
     "/v1/resources/plan": {
       "post": {
         "description": "The preview of Add selected: each ticked resource and each one it brings with it, the ones the team already\nholds (used as they are), the tools each uses, the bindings to fill, and anything the caller would be refused, in\nthe order the adds run (document types and skills, then agents, then workflows). Nothing is made.",
-        "operationId": "resources_plan_resources",
+        "operationId": "resources_plan",
         "parameters": [
           {
             "in": "header",
@@ -56463,9 +56453,8 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Plan Resources",
+        "summary": "Plan",
         "tags": [
-          "Resources",
           "resources"
         ],
         "x-ops-public": "sdk"
@@ -56690,7 +56679,6 @@
         },
         "summary": "Copy",
         "tags": [
-          "Resources",
           "resources"
         ],
         "x-ops-public": "sdk"
@@ -56888,7 +56876,6 @@
         },
         "summary": "Detach Copy",
         "tags": [
-          "Resources",
           "resources"
         ],
         "x-ops-public": "sdk"
@@ -57086,7 +57073,6 @@
         },
         "summary": "Review Update",
         "tags": [
-          "Resources",
           "resources"
         ],
         "x-ops-public": "sdk"
@@ -57292,7 +57278,6 @@
         },
         "summary": "Take Update",
         "tags": [
-          "Resources",
           "resources"
         ],
         "x-ops-public": "sdk"
@@ -57301,7 +57286,7 @@
     "/v1/runs": {
       "get": {
         "description": "The selected team's runs on the shared list contract, newest first, then by id; `workflowId` and `status`\nrepeat to keep several; `facets.status` and `facets.workflowId` count the runs per status\nand per workflow under the other filters, and `labels.workflowId` names each counted workflow, so the workflow\nfilter is filled from this reply. A scoped API key lists its own workflow's runs only.\nOne transaction for the runs, outcomes and actors read; people's names and the masking policy come from\nplatform-service with none open.",
-        "operationId": "workflows_list_engine_runs",
+        "operationId": "runs_list_engine",
         "parameters": [
           {
             "in": "query",
@@ -57602,15 +57587,15 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "List Engine Runs",
+        "summary": "List Engine",
         "tags": [
-          "Workflows"
+          "runs"
         ],
         "x-ops-public": "sdk"
       },
       "post": {
         "description": "Writes the run and its start work row in one transaction and returns at once: a worker runs it. With no worker\nrunning the run stays queued. A live run is refused (409) unless it pins the live version: `not_live` before a\nversion is approved or for another version, `workflow_paused` while the workflow is paused. An API key scoped to\none workflow starts that one only, on the version it pins when it pins one.\nNo request transaction: the run and its work row keep start_run's own transaction, which a worker claims from.",
-        "operationId": "workflows_start_engine_run",
+        "operationId": "runs_start_engine",
         "parameters": [
           {
             "in": "header",
@@ -57815,9 +57800,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Start Engine Run",
+        "summary": "Start Engine",
         "tags": [
-          "Workflows"
+          "runs"
         ],
         "x-ops-public": "sdk"
       }
@@ -57825,7 +57810,7 @@
     "/v1/runs/bulk": {
       "post": {
         "description": "Redrives every Failed or Stuck run, or cancels every unfinished one, of the acting team that the filter\nmatches, oldest first and at most BULK_LIMIT in one call. Each run is checked as its single route checks it: one\nthe caller may not cancel is skipped and listed, never acted on.\nNo request transaction: each run is changed in its own, as the single routes change it.",
-        "operationId": "workflows_bulk_engine_runs",
+        "operationId": "runs_bulk_engine",
         "parameters": [
           {
             "in": "header",
@@ -58004,9 +57989,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Bulk Engine Runs",
+        "summary": "Bulk Engine",
         "tags": [
-          "Workflows"
+          "runs"
         ],
         "x-ops-public": "sdk"
       }
@@ -58014,7 +57999,7 @@
     "/v1/runs/set-aside-emails/{event_id}/run": {
       "post": {
         "description": "Run again on an email the mailbox listener set aside: its run starts on the workflow's live version under\nthe email's own run key, as the person, and the kept copy of the email is dropped. Who may start the workflow may\nrun it; 404 when there is no such email in the team or it already ran, 503 when Files did not store an attachment\n(the email stays set aside).\nNo request transaction: the email's attachments are stored in files-service between its reads and its write.",
-        "operationId": "workflows_run_set_aside_email",
+        "operationId": "runs_set_aside_email",
         "parameters": [
           {
             "in": "path",
@@ -58202,9 +58187,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Run Set Aside Email",
+        "summary": "Set Aside Email",
         "tags": [
-          "Workflows"
+          "runs"
         ],
         "x-ops-public": "sdk"
       }
@@ -58212,7 +58197,7 @@
     "/v1/runs/start": {
       "post": {
         "description": "Starts a run from the start form its trigger declares (`startForm` on the definition), through the same entry\nthe trigger's real source uses: a test email goes through the mailbox listener's own start, so its run gets the\ninput and steps a mailbox email gets; a form's values become the input. The run records the person and how they\nstarted it (`startedBy.via`). The same callers may start it as for POST /v1/runs; 422 `no_start_form` for a trigger\nonly its source starts, `email_filtered` for a test email the trigger's filters would skip.\nNo request transaction: a test email's attachments go to files-service between its reads and its writes.",
-        "operationId": "workflows_start_by_hand",
+        "operationId": "runs_start_by_hand",
         "parameters": [
           {
             "in": "header",
@@ -58393,7 +58378,7 @@
         },
         "summary": "Start By Hand",
         "tags": [
-          "Workflows"
+          "runs"
         ],
         "x-ops-public": "sdk"
       }
@@ -58401,7 +58386,7 @@
     "/v1/runs/{run_id}": {
       "get": {
         "description": "The run with every step from the journal: per node its input, output, port, attempts and errors.\nNo request transaction. One transaction reads the run (a run the caller may not see is not found before any other\nservice is asked) and what it is told from; names, the masking policy and file names come from platform-service and\nfiles-service with none open; the reply is then built from those answers.",
-        "operationId": "workflows_get_engine_run",
+        "operationId": "runs_get_engine",
         "parameters": [
           {
             "in": "path",
@@ -58579,9 +58564,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Get Engine Run",
+        "summary": "Get Engine",
         "tags": [
-          "Workflows"
+          "runs"
         ],
         "x-ops-public": "sdk"
       }
@@ -58589,7 +58574,7 @@
     "/v1/runs/{run_id}/cancel": {
       "post": {
         "description": "Cancels a run that has not ended: a queued run never starts, a waiting run's review leaves Reviews, a running\npass finishes and journals the step under way and begins no other. Cancelling a cancelled run returns it; a run\nthat succeeded or failed is refused (409).\nNo request transaction: the masking policy (platform-service) is asked after the writes, with none open.",
-        "operationId": "workflows_cancel_engine_run",
+        "operationId": "runs_cancel_engine",
         "parameters": [
           {
             "in": "path",
@@ -58767,9 +58752,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Cancel Engine Run",
+        "summary": "Cancel Engine",
         "tags": [
-          "Workflows"
+          "runs"
         ],
         "x-ops-public": "sdk"
       }
@@ -58777,7 +58762,7 @@
     "/v1/runs/{run_id}/events": {
       "get": {
         "description": "The run's events with `seq` above `after`; the SSE `id` is the seq to resume from. With `follow` it keeps\npolling until the run ends or waits for a person.\nNo request transaction: the masking policy comes from platform-service, and each frame's read opens its own.",
-        "operationId": "workflows_engine_run_events",
+        "operationId": "runs_engine_events",
         "parameters": [
           {
             "in": "path",
@@ -58978,9 +58963,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Engine Run Events",
+        "summary": "Engine Events",
         "tags": [
-          "Workflows"
+          "runs"
         ],
         "x-ops-public": "sdk"
       }
@@ -58988,7 +58973,7 @@
     "/v1/runs/{run_id}/redrive": {
       "post": {
         "description": "Queues a Failed or Stuck run again from its failed step, on the version the run pinned: steps it recorded are\nnot run again. A failed write is sent again, on its earlier approval, only when its answer proves it did nothing\n(refused, never sent, or refused before acting); any other is reconciled by its key at the gateway first. Who may\ncancel the run may redrive it; a run neither Failed nor Stuck is refused (409 run_not_redrivable).\nNo request transaction: the masking policy (platform-service) is asked after the write, with none open.",
-        "operationId": "workflows_redrive_engine_run",
+        "operationId": "runs_redrive_engine",
         "parameters": [
           {
             "in": "path",
@@ -59166,9 +59151,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Redrive Engine Run",
+        "summary": "Redrive Engine",
         "tags": [
-          "Workflows"
+          "runs"
         ],
         "x-ops-public": "sdk"
       }
@@ -59176,7 +59161,7 @@
     "/v1/runs/{run_id}/retry": {
       "post": {
         "description": "Queues a Stuck run again from its last recorded step: recorded steps are not run again and a write\nwith a record at the gateway is never sent again. Who may cancel the run may retry it; a run that is not Stuck is\nrefused (409 run_not_stuck).\nNo request transaction: the masking policy (platform-service) is asked after the write, with none open.",
-        "operationId": "workflows_retry_engine_run",
+        "operationId": "runs_retry_engine",
         "parameters": [
           {
             "in": "path",
@@ -59354,9 +59339,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Retry Engine Run",
+        "summary": "Retry Engine",
         "tags": [
-          "Workflows"
+          "runs"
         ],
         "x-ops-public": "sdk"
       }
@@ -59364,7 +59349,7 @@
     "/v1/runs/{run_id}/steps/{step}/resume": {
       "post": {
         "description": "Resumes the step parked on outside work with the posted result, which the step goes on with. No request\ntransaction: resuming queues the run for the worker, and folding that commit into the request's would change when\nthe worker sees it.",
-        "operationId": "workflows_resume_step",
+        "operationId": "runs_resume_step",
         "parameters": [
           {
             "in": "path",
@@ -59515,7 +59500,7 @@
         },
         "summary": "Resume Step",
         "tags": [
-          "Workflows"
+          "runs"
         ],
         "x-ops-public": "sdk"
       }
@@ -59523,7 +59508,7 @@
     "/v1/schedules/kinds": {
       "get": {
         "description": "Every rule kind a schedule may be written in, with its label and the JSON Schema of its own fields.",
-        "operationId": "schedules_schedule_kinds",
+        "operationId": "workflows_schedules_kinds",
         "parameters": [
           {
             "in": "header",
@@ -59692,9 +59677,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Schedule Kinds",
+        "summary": "Kinds",
         "tags": [
-          "Schedules"
+          "workflows.schedules"
         ],
         "x-ops-public": "sdk"
       }
@@ -59702,7 +59687,7 @@
     "/v1/schedules/preview": {
       "post": {
         "description": "The rule as it would be saved, in words, with its next three runs. 422 naming the field for a rule a save would\nrefuse, including one under the install's shortest interval.",
-        "operationId": "schedules_preview_schedule",
+        "operationId": "workflows_schedules_preview",
         "parameters": [
           {
             "in": "header",
@@ -59881,9 +59866,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Preview Schedule",
+        "summary": "Preview",
         "tags": [
-          "Schedules"
+          "workflows.schedules"
         ],
         "x-ops-public": "sdk"
       }
@@ -59891,7 +59876,7 @@
     "/v1/schedules/zones": {
       "get": {
         "description": "The time zones a rule's `tz` may name, searched by a case-blind part of the name and paged: the same zone data\nthe save checks against, so a zone listed here is never refused.",
-        "operationId": "schedules_schedule_zones",
+        "operationId": "workflows_schedules_zones",
         "parameters": [
           {
             "in": "query",
@@ -60098,9 +60083,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Schedule Zones",
+        "summary": "Zones",
         "tags": [
-          "Schedules"
+          "workflows.schedules"
         ],
         "x-ops-public": "sdk"
       }
@@ -60108,7 +60093,7 @@
     "/v1/skills": {
       "get": {
         "description": "One page of the team's skills on the shared list contract, by name then id: `search` matches the name, use-when\nor slug, `ids` names skills exactly. `view=published` rows describe the published version, its inputs and parts,\nwhich is what chat and the MCP prompts use; every other view describes the newest version an editor sees. `status`,\n`ownerTeam`, `origin` and `loading` filter by facet; `knowledgeBases` keeps skills naming any base given. The view\ncounts and facets cover every skill the search leaves, before the view and the facet filters; the page, its counts\nand its facets are read in SQL (`store/skill_list.py`).\n\nEvery view needs skills: view in the acting team (403 `forbidden`); `usableBy=agent` is the chat / menu's list.\nWith `agentId` it keeps what that agent's skill menu setting offers (its newest version) and marks a skill needing\na tool or knowledge base the agent lacks as `locked`, naming them in `needs`. Each row's `ownerTeamName` and the\nfilter's `teamNames` are asked of platform-service once the transaction has closed.",
-        "operationId": "agents_list_skills",
+        "operationId": "skills_list",
         "parameters": [
           {
             "in": "query",
@@ -60518,15 +60503,15 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "List Skills",
+        "summary": "List",
         "tags": [
-          "Agents"
+          "skills"
         ],
         "x-ops-public": "sdk"
       },
       "post": {
         "description": "The tools the body names are checked against tools-service's directory before the transaction opens. With\n`requestReview` the publish request follows the commit, as `POST .../publish-requests` does.",
-        "operationId": "agents_create_skill",
+        "operationId": "skills_create",
         "parameters": [
           {
             "in": "header",
@@ -60705,9 +60690,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Create Skill",
+        "summary": "Create",
         "tags": [
-          "Agents"
+          "skills"
         ],
         "x-ops-public": "sdk"
       }
@@ -60715,7 +60700,7 @@
     "/v1/skills/options": {
       "get": {
         "description": "What a skill may name: the tools the directory offers, the knowledge bases agents hold, and the teams the\ncaller may create skills in (`skills.create` held there). The directory is read from tools-service first, with\nnothing open, then the rows in one transaction.",
-        "operationId": "agents_skill_options",
+        "operationId": "skills_options",
         "parameters": [
           {
             "in": "header",
@@ -60884,9 +60869,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Skill Options",
+        "summary": "Options",
         "tags": [
-          "Agents"
+          "skills"
         ],
         "x-ops-public": "sdk"
       }
@@ -60894,7 +60879,7 @@
     "/v1/skills/{skill_id}": {
       "delete": {
         "description": "Refused (403) unless the caller created the skill or is an admin of its team, and (409) while it is pinned.\nWho deleted it is logged; this write records no audit entry yet.",
-        "operationId": "agents_delete_skill",
+        "operationId": "skills_delete",
         "parameters": [
           {
             "in": "path",
@@ -61065,15 +61050,15 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Delete Skill",
+        "summary": "Delete",
         "tags": [
-          "Agents"
+          "skills"
         ],
         "x-ops-public": "sdk"
       },
       "get": {
         "description": "The skill with its instructions and every version: skills: view in the skill's team (403 `forbidden`), the same\nright render asks for, so a person who may only chat never reads a skill's text. The owner team's name is asked\nof platform-service once the transaction has closed.",
-        "operationId": "agents_get_skill",
+        "operationId": "skills_get",
         "parameters": [
           {
             "in": "path",
@@ -61251,16 +61236,16 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Get Skill",
+        "summary": "Get",
         "tags": [
-          "Agents"
+          "skills"
         ],
         "x-ops-public": "sdk"
       }
     },
     "/v1/skills/{skill_id}/deprecate": {
       "post": {
-        "operationId": "agents_deprecate_skill",
+        "operationId": "skills_deprecate",
         "parameters": [
           {
             "in": "path",
@@ -61448,9 +61433,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Deprecate Skill",
+        "summary": "Deprecate",
         "tags": [
-          "Agents"
+          "skills"
         ],
         "x-ops-public": "sdk"
       }
@@ -61458,7 +61443,7 @@
     "/v1/skills/{skill_id}/draft": {
       "put": {
         "description": "Edits the newest draft, or opens the next version on top of the published one. 409 `stale_base` when\n`baseVersion` and `baseDigest` are not the newest copy (its details name who saved it and when); 409 too when the\nskill is deprecated or in review. The checks run again in the transaction that writes, after the tools are checked\nagainst tools-service with nothing open, so a save landing in between answers `stale_base`.",
-        "operationId": "agents_save_skill_draft",
+        "operationId": "skills_save_draft",
         "parameters": [
           {
             "in": "path",
@@ -61646,16 +61631,16 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Save Skill Draft",
+        "summary": "Save Draft",
         "tags": [
-          "Agents"
+          "skills"
         ],
         "x-ops-public": "sdk"
       }
     },
     "/v1/skills/{skill_id}/eval-cases": {
       "get": {
-        "operationId": "assurance_skill_cases",
+        "operationId": "agents_evals_skill_cases",
         "parameters": [
           {
             "in": "path",
@@ -61835,12 +61820,12 @@
         },
         "summary": "Skill Cases",
         "tags": [
-          "Assurance"
+          "agents.evals"
         ],
         "x-ops-public": "sdk"
       },
       "put": {
-        "operationId": "assurance_save_skill_cases",
+        "operationId": "agents_evals_save_skill_cases",
         "parameters": [
           {
             "in": "path",
@@ -62030,7 +62015,7 @@
         },
         "summary": "Save Skill Cases",
         "tags": [
-          "Assurance"
+          "agents.evals"
         ],
         "x-ops-public": "sdk"
       }
@@ -62038,7 +62023,7 @@
     "/v1/skills/{skill_id}/publish-requests": {
       "post": {
         "description": "Opens a publish request for the newest draft, decided like an agent publish (by someone other than who asked\nor saved it); approved at once under the dev auto-approve setting. Off the request transaction: the team's\npublish-review policy is read from platform-service between the reads and the writes.",
-        "operationId": "agents_request_skill_publish",
+        "operationId": "skills_request_publish",
         "parameters": [
           {
             "in": "path",
@@ -62226,9 +62211,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Request Skill Publish",
+        "summary": "Request Publish",
         "tags": [
-          "Agents"
+          "skills"
         ],
         "x-ops-public": "sdk"
       }
@@ -62236,7 +62221,7 @@
     "/v1/skills/{skill_id}/render": {
       "post": {
         "description": "The published version's text with the inputs filled in, for one part when the skill has parts. A read: it\ntakes a service token holding skills:view in the skill's team, as the MCP prompts call it; a person needs\nskills: view there too (403 `forbidden`). 422 `skill_not_published`, `part_required`, `unknown_part`,\n`unknown_input` or `missing_input`.",
-        "operationId": "agents_render_skill",
+        "operationId": "skills_render",
         "parameters": [
           {
             "in": "path",
@@ -62424,9 +62409,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Render Skill",
+        "summary": "Render",
         "tags": [
-          "Agents"
+          "skills"
         ],
         "x-ops-public": "sdk"
       }
@@ -62434,7 +62419,7 @@
     "/v1/skills/{skill_id}/text": {
       "post": {
         "description": "How a text reads as this skill's steps, without saving it: the hints on its lines, the mentions of things\nthat no longer exist, what it uses, how each condition is decided and what each mentioned tool returns. The same\nreader a save runs. skills: view in the skill's team (403 `forbidden`).",
-        "operationId": "agents_read_skill_text",
+        "operationId": "skills_read_text",
         "parameters": [
           {
             "in": "path",
@@ -62622,9 +62607,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Read Skill Text",
+        "summary": "Read Text",
         "tags": [
-          "Agents"
+          "skills"
         ],
         "x-ops-public": "sdk"
       }
@@ -62632,7 +62617,7 @@
     "/v1/task-types": {
       "get": {
         "description": "Every task type of the team on the shared list contract: the seeded ones first, then the team's own, each by\nname, then by id; `search` matches the name and description and `ids` names types.",
-        "operationId": "reviews_list_task_types",
+        "operationId": "tasks_list_types",
         "parameters": [
           {
             "in": "query",
@@ -62895,15 +62880,15 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "List Task Types",
+        "summary": "List Types",
         "tags": [
-          "Reviews"
+          "tasks"
         ],
         "x-ops-public": "sdk"
       },
       "post": {
         "description": "A team's type as draft v1: from nothing, or a copy of another type's published version with edits.",
-        "operationId": "reviews_create_task_type",
+        "operationId": "tasks_create_type",
         "parameters": [
           {
             "in": "header",
@@ -63082,9 +63067,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Create Task Type",
+        "summary": "Create Type",
         "tags": [
-          "Reviews"
+          "tasks"
         ],
         "x-ops-public": "sdk"
       }
@@ -63092,7 +63077,7 @@
     "/v1/task-types/{type_id}": {
       "get": {
         "description": "A type with each of its versions, newest first.",
-        "operationId": "reviews_get_task_type",
+        "operationId": "tasks_get_type",
         "parameters": [
           {
             "in": "path",
@@ -63270,9 +63255,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Get Task Type",
+        "summary": "Get Type",
         "tags": [
-          "Reviews"
+          "tasks"
         ],
         "x-ops-public": "sdk"
       }
@@ -63280,7 +63265,7 @@
     "/v1/task-types/{type_id}/draft": {
       "put": {
         "description": "Saves the draft: edits it in place, or opens the next version over a published one.",
-        "operationId": "reviews_save_task_type",
+        "operationId": "tasks_save_type",
         "parameters": [
           {
             "in": "path",
@@ -63468,9 +63453,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Save Task Type",
+        "summary": "Save Type",
         "tags": [
-          "Reviews"
+          "tasks"
         ],
         "x-ops-public": "sdk"
       }
@@ -63478,7 +63463,7 @@
     "/v1/task-types/{type_id}/publish": {
       "post": {
         "description": "Publishes the newest draft. Tasks already open keep the version they were opened with.",
-        "operationId": "reviews_publish_task_type",
+        "operationId": "tasks_publish_type",
         "parameters": [
           {
             "in": "path",
@@ -63666,9 +63651,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Publish Task Type",
+        "summary": "Publish Type",
         "tags": [
-          "Reviews"
+          "tasks"
         ],
         "x-ops-public": "sdk"
       }
@@ -63676,7 +63661,7 @@
     "/v1/tasks": {
       "post": {
         "description": "Opens a task of a type for a person to decide in Human Tasks; 422 when a value is of the wrong kind. A post\nrepeated with the same Idempotency-Key, by the same caller, answers with the task the first one opened.",
-        "operationId": "reviews_create_task",
+        "operationId": "tasks_create",
         "parameters": [
           {
             "in": "header",
@@ -63873,9 +63858,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Create Task",
+        "summary": "Create",
         "tags": [
-          "Reviews"
+          "tasks"
         ],
         "x-ops-public": "sdk"
       }
@@ -63883,7 +63868,7 @@
     "/v1/tasks/{task_id}": {
       "get": {
         "description": "The task's status and, once decided, the action, reason, values and decider; the reason and values masked for a\nperson who may not decide it (`hitl_facade.sees_real_values`), as the task's own page shows them.",
-        "operationId": "reviews_get_task",
+        "operationId": "tasks_get",
         "parameters": [
           {
             "in": "path",
@@ -64061,9 +64046,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Get Task",
+        "summary": "Get",
         "tags": [
-          "Reviews"
+          "tasks"
         ],
         "x-ops-public": "sdk"
       }
@@ -64071,7 +64056,7 @@
     "/v1/team-assistant/app-tools": {
       "post": {
         "description": "Gives the team's assistant an app's read tools, as a new version recorded as the caller's: someone who may edit\nthe team's agents. Says whether it was published at once, waits on a review, or waits on someone's draft.",
-        "operationId": "agents_give_assistant_app_tools",
+        "operationId": "agents_give_assistant_tools",
         "parameters": [
           {
             "in": "header",
@@ -64250,9 +64235,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Give Assistant App Tools",
+        "summary": "Give Assistant Tools",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -64430,7 +64415,7 @@
         },
         "summary": "Team Usage",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -64744,7 +64729,6 @@
         },
         "summary": "List",
         "tags": [
-          "Templates",
           "templates"
         ],
         "x-ops-public": "sdk"
@@ -64753,7 +64737,7 @@
     "/v1/threads": {
       "get": {
         "description": "The threads the caller may read on the shared list contract, of one graph when `graph` is given: newest update\nfirst (`sortBy` updatedAt), then by id. Who reads which thread (`may_read_thread`) is decided in the\nlist's SQL (`store.thread_list`), so the page and its total count only readable threads.",
-        "operationId": "threads_list_threads",
+        "operationId": "threads_list",
         "parameters": [
           {
             "in": "query",
@@ -65032,15 +65016,15 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "List Threads",
+        "summary": "List",
         "tags": [
-          "Threads"
+          "threads"
         ],
         "x-ops-public": "sdk"
       },
       "post": {
         "description": "A thread and its budget, written in the request transaction, so a failure between the two leaves no thread\nwithout its budget. Nothing here calls another service: the key admission port answers in this process.",
-        "operationId": "threads_create_thread",
+        "operationId": "threads_create",
         "parameters": [
           {
             "in": "header",
@@ -65229,9 +65213,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Create Thread",
+        "summary": "Create",
         "tags": [
-          "Threads"
+          "threads"
         ],
         "x-ops-public": "sdk"
       }
@@ -65428,7 +65412,7 @@
         },
         "summary": "Approve",
         "tags": [
-          "Threads"
+          "threads"
         ],
         "x-ops-public": "sdk"
       }
@@ -65436,7 +65420,7 @@
     "/v1/threads/{thread_id}/events": {
       "post": {
         "description": "A channel event, as the mailbox adapter delivers it: a builder or admin of the thread's team, the role the\ninbox route takes, since restarting an SLA clock changes when the case escalates. No request transaction: the\nre-armed timers are rows the poller claims, and folding their commit into the request's would change when they\nfire.",
-        "operationId": "threads_thread_event",
+        "operationId": "threads_event",
         "parameters": [
           {
             "in": "path",
@@ -65624,9 +65608,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Thread Event",
+        "summary": "Event",
         "tags": [
-          "Threads"
+          "threads"
         ],
         "x-ops-public": "sdk"
       }
@@ -65814,7 +65798,7 @@
         },
         "summary": "Get Inbox",
         "tags": [
-          "Threads"
+          "threads"
         ],
         "x-ops-public": "sdk"
       },
@@ -66010,7 +65994,7 @@
         },
         "summary": "Post Inbox",
         "tags": [
-          "Threads"
+          "threads"
         ],
         "x-ops-public": "sdk"
       }
@@ -66208,7 +66192,7 @@
         },
         "summary": "Migrate",
         "tags": [
-          "Threads"
+          "threads"
         ],
         "x-ops-public": "sdk"
       }
@@ -66406,7 +66390,7 @@
         },
         "summary": "Route One",
         "tags": [
-          "Threads"
+          "threads"
         ],
         "x-ops-public": "sdk"
       }
@@ -66414,7 +66398,7 @@
     "/v1/threads/{thread_id}/runs": {
       "get": {
         "description": "The thread's run journal: each run's kind (input, resume, recovery), status and node sequence.",
-        "operationId": "threads_thread_runs",
+        "operationId": "threads_runs",
         "parameters": [
           {
             "in": "path",
@@ -66592,9 +66576,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Thread Runs",
+        "summary": "Runs",
         "tags": [
-          "Threads"
+          "threads"
         ],
         "x-ops-public": "sdk"
       }
@@ -66795,7 +66779,7 @@
         },
         "summary": "Stream Run",
         "tags": [
-          "Threads"
+          "threads"
         ],
         "x-ops-public": "sdk"
       }
@@ -67015,7 +66999,7 @@
         },
         "summary": "Reattach",
         "tags": [
-          "Threads"
+          "threads"
         ],
         "x-ops-public": "sdk"
       }
@@ -67212,7 +67196,7 @@
         },
         "summary": "Run Trace",
         "tags": [
-          "Threads"
+          "threads"
         ],
         "x-ops-public": "sdk"
       }
@@ -67220,7 +67204,7 @@
     "/v1/threads/{thread_id}/state": {
       "get": {
         "description": "One transaction for the thread, its checkpoint, timers and usage. The tool directory is asked after it, with\nnothing open, for the wording of a refused call and of a step's options; a step with options then reads its\nworkflow version in a second.",
-        "operationId": "threads_thread_state",
+        "operationId": "threads_state",
         "parameters": [
           {
             "in": "path",
@@ -67398,9 +67382,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Thread State",
+        "summary": "State",
         "tags": [
-          "Threads"
+          "threads"
         ],
         "x-ops-public": "sdk"
       }
@@ -67589,7 +67573,7 @@
         },
         "summary": "Route Version",
         "tags": [
-          "Threads"
+          "threads"
         ],
         "x-ops-public": "sdk"
       }
@@ -67779,7 +67763,7 @@
         },
         "summary": "List Tool Uses",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -67992,7 +67976,7 @@
         },
         "summary": "List Tools",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -68238,7 +68222,7 @@
         },
         "summary": "Tool Options",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -68426,7 +68410,7 @@
         },
         "summary": "Get Tool",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -68656,7 +68640,7 @@
         },
         "summary": "Try Targets",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }
@@ -68664,7 +68648,7 @@
     "/v1/widgets": {
       "get": {
         "description": "One page of the seeded library, then the caller's teams' widgets, newest version each, by name, on the shared\nlist contract: `search` matches the name and `ids` names widgets exactly. The seeded library is a fixed handful\nheld in memory (seed/widgets.json), so its matches are cut to the page here; the registry's page and count are\nqueried, not sliced.",
-        "operationId": "agents_list_widgets",
+        "operationId": "widgets_list",
         "parameters": [
           {
             "in": "query",
@@ -68927,14 +68911,14 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "List Widgets",
+        "summary": "List",
         "tags": [
-          "Agents"
+          "widgets"
         ],
         "x-ops-public": "sdk"
       },
       "post": {
-        "operationId": "agents_create_widget",
+        "operationId": "widgets_create",
         "parameters": [
           {
             "in": "header",
@@ -69113,9 +69097,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Create Widget",
+        "summary": "Create",
         "tags": [
-          "Agents"
+          "widgets"
         ],
         "x-ops-public": "sdk"
       }
@@ -69123,7 +69107,7 @@
     "/v1/widgets/options": {
       "get": {
         "description": "The agent page's widget picker: the seeded library's matches first, then the caller's teams' published,\nunretired widgets with the content of the version a pin takes, searched and limited in one query. A widget whose\nbuttons need a tool outside `granted` (the draft's tools) is offered disabled with the reason, as a pin of it is\nrefused.",
-        "operationId": "agents_widget_options",
+        "operationId": "widgets_options",
         "parameters": [
           {
             "in": "query",
@@ -69368,9 +69352,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Widget Options",
+        "summary": "Options",
         "tags": [
-          "Agents"
+          "widgets"
         ],
         "x-ops-public": "sdk"
       }
@@ -69378,7 +69362,7 @@
     "/v1/widgets/{widget_id}": {
       "get": {
         "description": "The rows and the caller's rights in one transaction; platform-service names the team after.",
-        "operationId": "agents_get_widget",
+        "operationId": "widgets_get",
         "parameters": [
           {
             "in": "path",
@@ -69556,15 +69540,15 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Get Widget",
+        "summary": "Get",
         "tags": [
-          "Agents"
+          "widgets"
         ],
         "x-ops-public": "sdk"
       },
       "patch": {
         "description": "Edits the newest draft, or opens the next version on top of the published one. 409 while retired or in\nreview.",
-        "operationId": "agents_save_widget",
+        "operationId": "widgets_save",
         "parameters": [
           {
             "in": "path",
@@ -69752,9 +69736,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Save Widget",
+        "summary": "Save",
         "tags": [
-          "Agents"
+          "widgets"
         ],
         "x-ops-public": "sdk"
       }
@@ -69762,7 +69746,7 @@
     "/v1/widgets/{widget_id}/publish-requests": {
       "post": {
         "description": "Opens a publish request for the newest draft; 409 when it is already published, in review or retired. Off the\nrequest transaction: the team's publish-review policy is read from platform-service between the reads and the\nwrites.",
-        "operationId": "agents_request_widget_publish",
+        "operationId": "widgets_request_publish",
         "parameters": [
           {
             "in": "path",
@@ -69950,9 +69934,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Request Widget Publish",
+        "summary": "Request Publish",
         "tags": [
-          "Agents"
+          "widgets"
         ],
         "x-ops-public": "sdk"
       }
@@ -69960,7 +69944,7 @@
     "/v1/widgets/{widget_id}/retire": {
       "post": {
         "description": "Terminal: new pins are refused, and agents that pin it keep the version they pinned.",
-        "operationId": "agents_retire_widget",
+        "operationId": "widgets_retire",
         "parameters": [
           {
             "in": "path",
@@ -70148,9 +70132,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Retire Widget",
+        "summary": "Retire",
         "tags": [
-          "Agents"
+          "widgets"
         ],
         "x-ops-public": "sdk"
       }
@@ -70158,7 +70142,7 @@
     "/v1/workflow-refs": {
       "get": {
         "description": "Workflows by id, name and owning team: every one for a service holding `workflows:view` that governs calls on\ntheir behalf, the team's for a person with workflows.view. The registry is not yet partitioned by\ntenant (identity-and-tenancy.md); the route still requires a tenant, so callers key what they keep by it.",
-        "operationId": "workflows_workflow_refs",
+        "operationId": "workflows_refs",
         "parameters": [
           {
             "in": "header",
@@ -70327,9 +70311,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Workflow Refs",
+        "summary": "Refs",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -70337,7 +70321,7 @@
     "/v1/workflows": {
       "get": {
         "description": "The team's workflows of both engines, a page at a time, from one statement over both (store.workflow_list).\n`startable` keeps those a person starts by hand (Start run), `takesFiles` those whose start form takes a file\n(Files' \"Start a workflow with this file\"); each row's `start` says how it starts. `engine=current` leaves out the\nearlier engine's workflows, since the console no longer shows them. Sorted by the sort column (name unless one of\nSORTS), then by engine and id; a page past the end answers the last page.",
-        "operationId": "workflows_list_workflows",
+        "operationId": "workflows_list",
         "parameters": [
           {
             "in": "query",
@@ -70641,15 +70625,15 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "List Workflows",
+        "summary": "List",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       },
       "post": {
         "description": "Creates the row with the template's graph as its draft. The id is a new graph name.",
-        "operationId": "workflows_create_workflow",
+        "operationId": "workflows_create",
         "parameters": [
           {
             "in": "header",
@@ -70828,9 +70812,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Create Workflow",
+        "summary": "Create",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -71122,7 +71106,7 @@
         },
         "summary": "List Definitions",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       },
@@ -71319,7 +71303,7 @@
         },
         "summary": "Create Definition",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -71520,7 +71504,7 @@
         },
         "summary": "Account Uses",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -71709,7 +71693,7 @@
         },
         "summary": "Validate Definition",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -71890,7 +71874,7 @@
         },
         "summary": "Delete Definition",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       },
@@ -72092,7 +72076,7 @@
         },
         "summary": "Get Definition",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -72280,7 +72264,7 @@
         },
         "summary": "Archive Definition",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -72488,7 +72472,7 @@
         },
         "summary": "Diff Definitions",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -72676,7 +72660,7 @@
         },
         "summary": "Pause Definition",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -72864,7 +72848,7 @@
         },
         "summary": "Publish Preview",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -73062,7 +73046,7 @@
         },
         "summary": "Request Definition Publish",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -73250,7 +73234,7 @@
         },
         "summary": "Restore Definition",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -73438,7 +73422,7 @@
         },
         "summary": "Resume Definition",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -73643,7 +73627,7 @@
         },
         "summary": "Definition Sample",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -73651,7 +73635,7 @@
     "/v1/workflows/definitions/{workflow_id}/triggers/{step}/schedule": {
       "delete": {
         "description": "Clears the schedule: nothing more ticks. Needs the same rights as a save and nothing else, so a schedule whose\nstep a newer version dropped, or whose newest version needs an input, can still be cleared. 404 when none was\nsaved.",
-        "operationId": "workflows_clear_schedule",
+        "operationId": "workflows_schedules_clear",
         "parameters": [
           {
             "in": "path",
@@ -73831,15 +73815,15 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Clear Schedule",
+        "summary": "Clear",
         "tags": [
-          "Workflows"
+          "workflows.schedules"
         ],
         "x-ops-public": "sdk"
       },
       "get": {
         "description": "The schedule saved on the trigger step, in words, with its next runs, last outcome and why it is idle when it\nis. 403 without the right to view the team's workflows; 404 when none is saved.",
-        "operationId": "workflows_get_schedule",
+        "operationId": "workflows_schedules_get",
         "parameters": [
           {
             "in": "path",
@@ -74026,15 +74010,15 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Get Schedule",
+        "summary": "Get",
         "tags": [
-          "Workflows"
+          "workflows.schedules"
         ],
         "x-ops-public": "sdk"
       },
       "put": {
         "description": "Saves the schedule; it applies at once to the live version, with no publish, and first runs at its next slot.\n403 without the rights to pause the workflow and put it on a channel; 422 naming the field for a bad rule, a rule\nunder the shortest interval, an input schema that needs more than dueAt, or a workflow with no team.",
-        "operationId": "workflows_save_schedule",
+        "operationId": "workflows_schedules_save",
         "parameters": [
           {
             "in": "path",
@@ -74231,9 +74215,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Save Schedule",
+        "summary": "Save",
         "tags": [
-          "Workflows"
+          "workflows.schedules"
         ],
         "x-ops-public": "sdk"
       }
@@ -74430,7 +74414,7 @@
         },
         "summary": "Definition Shapes",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -74628,7 +74612,7 @@
         },
         "summary": "Save Working Copy",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -74807,7 +74791,7 @@
         },
         "summary": "Node Types",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -75001,7 +74985,7 @@
         },
         "summary": "Option Sources",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -75180,7 +75164,7 @@
         },
         "summary": "Route Fields",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -75188,7 +75172,7 @@
     "/v1/workflows/{workflow_id}": {
       "delete": {
         "description": "Marks the row deleted: it leaves the list and new threads refuse the id; threads already running keep going.",
-        "operationId": "workflows_delete_workflow",
+        "operationId": "workflows_delete",
         "parameters": [
           {
             "in": "path",
@@ -75359,14 +75343,14 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Delete Workflow",
+        "summary": "Delete",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       },
       "get": {
-        "operationId": "workflows_get_workflow",
+        "operationId": "workflows_get",
         "parameters": [
           {
             "in": "path",
@@ -75544,9 +75528,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Get Workflow",
+        "summary": "Get",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       },
@@ -75741,7 +75725,7 @@
         },
         "summary": "Update Settings",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -75939,7 +75923,6 @@
         },
         "summary": "Start Batch",
         "tags": [
-          "Batches",
           "batches"
         ],
         "x-ops-public": "sdk"
@@ -76127,7 +76110,7 @@
         },
         "summary": "Discard Draft",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       },
@@ -76322,7 +76305,7 @@
         },
         "summary": "Save Draft",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -76330,7 +76313,7 @@
     "/v1/workflows/{workflow_id}/forms": {
       "get": {
         "description": "The workflow's forms in the caller's team on the shared list contract: newest first, then by id; `search`\nmatches the title and slug, `ids` names forms.",
-        "operationId": "forms_workflow_forms",
+        "operationId": "workflows_forms_get",
         "parameters": [
           {
             "in": "path",
@@ -76602,16 +76585,15 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Workflow Forms",
+        "summary": "Get",
         "tags": [
-          "Forms",
-          "forms"
+          "workflows.forms"
         ],
         "x-ops-public": "sdk"
       },
       "post": {
         "description": "Shares the workflow's live start form as a page: a signed link that expires, or a members-only page. The token\nis shown once, here and on Rotate.",
-        "operationId": "forms_create_form",
+        "operationId": "workflows_forms_create",
         "parameters": [
           {
             "in": "path",
@@ -76799,10 +76781,9 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Create Form",
+        "summary": "Create",
         "tags": [
-          "Forms",
-          "forms"
+          "workflows.forms"
         ],
         "x-ops-public": "sdk"
       }
@@ -76990,7 +76971,7 @@
         },
         "summary": "Workflow Live",
         "tags": [
-          "Channels"
+          "channels"
         ],
         "x-ops-public": "sdk"
       }
@@ -77188,7 +77169,7 @@
         },
         "summary": "Move Pointer",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -77386,7 +77367,7 @@
         },
         "summary": "Request Publish",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -77609,7 +77590,7 @@
         },
         "summary": "List Runs",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -77806,7 +77787,7 @@
         },
         "summary": "Set Status",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -78004,7 +77985,7 @@
         },
         "summary": "Test Run",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -78202,7 +78183,7 @@
         },
         "summary": "Validate Graph",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -78389,7 +78370,7 @@
         },
         "summary": "Last Validation",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -78576,7 +78557,7 @@
         },
         "summary": "List Versions",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }
@@ -78773,7 +78754,7 @@
         },
         "summary": "Restore Version",
         "tags": [
-          "Workflows"
+          "workflows"
         ],
         "x-ops-public": "sdk"
       }

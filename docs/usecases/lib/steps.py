@@ -151,7 +151,7 @@ def publish_agent(
         raise RuntimeError("the stack offers no model alias to give the agent")
     agent = ops.agents.create({"name": name, "role": role, "model": alias, "instructions": instructions})
     if made:
-        made.add(f"agent {name}", lambda: ops.raw.agents.agents_delete_agent(agent["id"]))
+        made.add(f"agent {name}", lambda: ops.raw.agents.agents_delete(agent["id"]))
     version = agent.get("draftVersion") or agent.get("version") or 1
     if tool_ids:
         version = ops.agents.apply({"id": agent["id"], "toolIds": tool_ids}).get("version") or version
@@ -174,7 +174,7 @@ def run_workflow(
 
 def list_skills(ops: OpsAI) -> list[dict[str, Any]]:
     """The team's skills. The route answers a page ({data, total, ...}); a bare list is accepted too."""
-    page = ops.raw.agents.agents_list_skills()
+    page = ops.raw.agents.skills_list()
     rows = page if isinstance(page, list) else (page or {}).get("data")
     if not isinstance(rows, list):
         raise RuntimeError(f"the skills list answered neither a list nor a page: {str(page)[:200]}")

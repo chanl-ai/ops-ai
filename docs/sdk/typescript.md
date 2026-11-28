@@ -58,10 +58,10 @@ returns one page with `data`, `pagination` and `facets`; read `pagination.hasNex
 are described on the [HTTP API](../reference/http-api.md#how-it-works) page.
 
 ```ts
-const page = await ops.raw.agents.agents_list_agents({ query: { page: 1, pageSize: 20, sortBy: 'name', sortOrder: 'asc', search: 'claims' } });
+const page = await ops.raw.agents.agents_list({ query: { page: 1, pageSize: 20, sortBy: 'name', sortOrder: 'asc', search: 'claims' } });
 for (const agent of page.data) console.log(agent.name);
 if (page.pagination.hasNext) {
-  const more = await ops.raw.agents.agents_list_agents({ query: { page: 2, pageSize: 20, sortBy: 'name', sortOrder: 'asc', search: 'claims' } });
+  const more = await ops.raw.agents.agents_list({ query: { page: 2, pageSize: 20, sortBy: 'name', sortOrder: 'asc', search: 'claims' } });
 }
 ```
 

@@ -91,14 +91,14 @@ with platform(), agents(env=AUTH):
 
     review = james.raw.agents.workflows_request_definition_publish(wf, {"note": "First release."})
     mine = {"decision": "approved", "reason": "Mine."}
-    own = refused(lambda: james.raw.agents.reviews_decide_publish_request(review["id"], mine))
+    own = refused(lambda: james.raw.agents.publish_requests_decide(review["id"], mine))
     check(
         "12 James asks for review and his own approval is refused (403)",
         review.get("status") == "pending" and own is not None and own.status == 403,
         {"review": review.get("status"), "own": own and own.status},
     )
 
-    maya.raw.agents.reviews_decide_publish_request(review["id"], {"decision": "approved", "reason": "Checked."})
+    maya.raw.agents.publish_requests_decide(review["id"], {"decision": "approved", "reason": "Checked."})
     stage = james.raw.agents.workflows_get_definition(wf).get("stage")
     check("13 Maya approves and the workflow is live", stage == "live", {"stage": stage})
 

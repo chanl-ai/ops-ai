@@ -161,6 +161,8 @@ def _thread_view(row: Json) -> Json:
 
 @router.post(
     "",
+    name="create",
+    tags=["threads"],
     response_model=Envelope[ThreadCreated],
     status_code=201,
     responses={200: {"model": Envelope[ThreadCreated], "description": "An existing thread with that external key"}},
@@ -263,7 +265,7 @@ async def _thread_for(rt: Runtime, me: Principal, thread_id: str) -> tuple[dict[
     return row, graph
 
 
-@router.get("", response_model=Envelope[ListResult[ThreadView]])
+@router.get("", name="list", tags=["threads"], response_model=Envelope[ListResult[ThreadView]])
 async def list_threads(rt: Rt, me: Me, _: Tx, q: ListQuery, graph: str | None = None) -> JSONResponse:
     """The threads the caller may read on the shared list contract, of one graph when `graph` is given: newest update
     first (`sortBy` updatedAt), then by id. Who reads which thread (`may_read_thread`) is decided in the
@@ -288,7 +290,7 @@ async def _worded_failure(rt: Runtime, values: Json) -> Json:
     return {**values, "tool_error": worded}
 
 
-@router.get("/{thread_id}/state", response_model=Envelope[ThreadState])
+@router.get("/{thread_id}/state", name="state", tags=["threads"], response_model=Envelope[ThreadState])
 async def thread_state(rt: Rt, me: Me, thread_id: str) -> JSONResponse:
     """One transaction for the thread, its checkpoint, timers and usage. The tool directory is asked after it, with
     nothing open, for the wording of a refused call and of a step's options; a step with options then reads its
@@ -466,7 +468,7 @@ async def stream_run(rt: Rt, me: Me, thread_id: str, body: RunInput) -> EventSou
     return EventSourceResponse(stream(), sep="\n", ping=15)
 
 
-@router.get("/{thread_id}/runs", response_model=Envelope[list[RunJournalEntry]])
+@router.get("/{thread_id}/runs", name="runs", tags=["threads"], response_model=Envelope[list[RunJournalEntry]])
 async def thread_runs(rt: Rt, me: Me, _: Tx, thread_id: str) -> JSONResponse:
     """The thread's run journal: each run's kind (input, resume, recovery), status and node sequence."""
     await _thread_for(rt, me, thread_id)

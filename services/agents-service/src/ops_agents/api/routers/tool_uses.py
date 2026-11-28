@@ -125,7 +125,9 @@ async def document_type_uses(rt: Runtime, types: list[str]) -> dict[str, list[di
     return out
 
 
-@document_type_router.get("", response_model=Envelope[dict[str, list[ToolUser]]])
+@document_type_router.get(
+    "", name="document_type_uses", tags=["workflows"], response_model=Envelope[dict[str, list[ToolUser]]]
+)
 async def list_document_type_uses(
     rt: Rt, caller: CurrentTenantCaller, _: Tx, types: Annotated[str, Query(min_length=1, max_length=8000)]
 ) -> JSONResponse:
@@ -175,7 +177,7 @@ async def model_alias_uses(rt: Runtime, team_id: str | None, aliases: list[str])
     return {a: len(ids) for a, ids in holders.items()}
 
 
-@model_alias_router.get("", response_model=Envelope[dict[str, int]])
+@model_alias_router.get("", name="model_alias_uses", tags=["agents"], response_model=Envelope[dict[str, int]])
 async def list_model_alias_uses(
     rt: Rt, caller: CurrentTenantCaller, _: Tx, aliases: Annotated[str, Query(min_length=1, max_length=8000)]
 ) -> JSONResponse:

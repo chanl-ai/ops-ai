@@ -77,13 +77,13 @@ class Agents:
         self._raw = raw
 
     def list(self, **query: Any) -> Iterator[Any]:
-        return iter_pages(self._raw.agents.agents_list_agents, **query)
+        return iter_pages(self._raw.agents.agents_list, **query)
 
     def get(self, id: str) -> Any:
-        return self._raw.agents.agents_get_agent(id)
+        return self._raw.agents.agents_get(id)
 
     def create(self, body: Any) -> Any:
-        return self._raw.agents.agents_create_agent(body)
+        return self._raw.agents.agents_create(body)
 
     def validate(self, definition: Definition) -> dict[str, Any]:
         """Local required-field checks. The service validates again on apply."""
@@ -112,7 +112,7 @@ class Agents:
     def update(self, id: str, fields: dict[str, Any], *, base: dict[str, Any] | None = None) -> Any:
         """Saves `fields` on the agent's draft. `base` is the agent as last read, naming the copy the change was made
         on; left out, the agent is read first. A save from an older copy is refused with `stale_base`."""
-        return self._raw.agents.agents_update_agent(id, based(fields, base if _read(base) else self.get(id)))
+        return self._raw.agents.agents_update(id, based(fields, base if _read(base) else self.get(id)))
 
     def apply(self, definition: Definition) -> Any:
         data = load_definition(definition)
@@ -127,7 +127,7 @@ class Agents:
             current = self._named(str(data["name"]))
         if current:
             return self.update(str(current["id"]), _update_body(data), base=current)
-        created = self._raw.agents.agents_create_agent(_agent_body(definition))
+        created = self._raw.agents.agents_create(_agent_body(definition))
         extra = _update_body(data)
         extra = {key: extra[key] for key in extra if key not in CREATE_KEYS}
         if extra and created.get("id"):
@@ -215,7 +215,7 @@ class Agents:
         """Starts the published agent on the existing thread routes. wait drains the stream, stream keeps events,
         background returns a run id and drains in another thread so the caller can re-attach."""
         if thread_id is None:
-            created = self._raw.agents.threads_create_thread({"graph": _agent_graph(id)})
+            created = self._raw.agents.threads_create({"graph": _agent_graph(id)})
             thread_id = created.get("threadId") or created.get("id")
         rid = run_id or f"run_{uuid.uuid4().hex[:16]}"
         body = {"input": {"message": message}, "runId": rid}
@@ -240,19 +240,19 @@ class Agents:
 
     def eval_cases(self, id: str) -> Any:
         """The agent's saved eval cases."""
-        return self._raw.agents.assurance_agent_cases(id)
+        return self._raw.agents.agents_evals_cases(id)
 
     def add_eval_cases(self, id: str, cases: Any) -> Any:
         """Adds cases to the agent's saved ones; `cases` is a list or `{"cases": [...]}`."""
-        return self._raw.agents.assurance_add_agent_cases(id, _eval_body(cases, None))
+        return self._raw.agents.agents_evals_add_cases(id, _eval_body(cases, None))
 
     def eval_runs(self, id: str, *, page: int = 1, page_size: int = 25) -> Any:
         """The agent's kept runs, newest first, as rows without the case results."""
-        return self._raw.agents.assurance_agent_eval_runs(id, page=page, page_size=page_size)
+        return self._raw.agents.agents_evals_runs_list(id, page=page, page_size=page_size)
 
     def eval_run(self, run_id: str) -> Any:
         """One kept run with its case results."""
-        return self._raw.agents.assurance_eval_run(run_id)
+        return self._raw.agents.agents_evals_run(run_id)
 
     def schedule(self, id: str, message: str, *, due_at: str | None = None, key: str = "job") -> Any:
         """Arm one due tick on the existing timer clock. A repeated key is one run."""
@@ -270,7 +270,7 @@ class Agents:
         )
 
     def test(self, id: str, message: str) -> Any:
-        return self._raw.agents.agents_test_agent(id, {"message": message})
+        return self._raw.agents.agents_test(id, {"message": message})
 
     def trace(self, id: str, *, limit: int = 20) -> Any:
         return self._raw.agents.agents_recent_runs(id, limit=limit)
@@ -281,13 +281,13 @@ class AsyncAgents:
         self._raw = raw
 
     def list(self, **query: Any) -> AsyncIterator[Any]:
-        return iter_pages_async(self._raw.agents.agents_list_agents, **query)
+        return iter_pages_async(self._raw.agents.agents_list, **query)
 
     async def get(self, id: str) -> Any:
-        return await self._raw.agents.agents_get_agent(id)
+        return await self._raw.agents.agents_get(id)
 
     async def create(self, body: Any) -> Any:
-        return await self._raw.agents.agents_create_agent(body)
+        return await self._raw.agents.agents_create(body)
 
     async def validate(self, definition: Definition) -> dict[str, Any]:
         data = load_definition(definition)
@@ -314,7 +314,7 @@ class AsyncAgents:
 
     async def update(self, id: str, fields: dict[str, Any], *, base: dict[str, Any] | None = None) -> Any:
         read = base if _read(base) else await self.get(id)
-        return await self._raw.agents.agents_update_agent(id, based(fields, read))
+        return await self._raw.agents.agents_update(id, based(fields, read))
 
     async def apply(self, definition: Definition) -> Any:
         data = load_definition(definition)
@@ -329,7 +329,7 @@ class AsyncAgents:
             current = await self._named(str(data["name"]))
         if current:
             return await self.update(str(current["id"]), _update_body(data), base=current)
-        created = await self._raw.agents.agents_create_agent(_agent_body(definition))
+        created = await self._raw.agents.agents_create(_agent_body(definition))
         extra = _update_body(data)
         extra = {key: extra[key] for key in extra if key not in CREATE_KEYS}
         if extra and created.get("id"):
@@ -409,7 +409,7 @@ class AsyncAgents:
         run_id: str | None = None,
     ) -> Any:
         if thread_id is None:
-            created = await self._raw.agents.threads_create_thread({"graph": _agent_graph(id)})
+            created = await self._raw.agents.threads_create({"graph": _agent_graph(id)})
             thread_id = created.get("threadId") or created.get("id")
         rid = run_id or f"run_{uuid.uuid4().hex[:16]}"
         body = {"input": {"message": message}, "runId": rid}
@@ -436,16 +436,16 @@ class AsyncAgents:
         return await self._raw.agents.agents_create_eval_run(id, _eval_body(cases, trigger))
 
     async def eval_cases(self, id: str) -> Any:
-        return await self._raw.agents.assurance_agent_cases(id)
+        return await self._raw.agents.agents_evals_cases(id)
 
     async def add_eval_cases(self, id: str, cases: Any) -> Any:
-        return await self._raw.agents.assurance_add_agent_cases(id, _eval_body(cases, None))
+        return await self._raw.agents.agents_evals_add_cases(id, _eval_body(cases, None))
 
     async def eval_runs(self, id: str, *, page: int = 1, page_size: int = 25) -> Any:
-        return await self._raw.agents.assurance_agent_eval_runs(id, page=page, page_size=page_size)
+        return await self._raw.agents.agents_evals_runs_list(id, page=page, page_size=page_size)
 
     async def eval_run(self, run_id: str) -> Any:
-        return await self._raw.agents.assurance_eval_run(run_id)
+        return await self._raw.agents.agents_evals_run(run_id)
 
     async def schedule(self, id: str, message: str, *, due_at: str | None = None, key: str = "job") -> Any:
         op = {
@@ -462,7 +462,7 @@ class AsyncAgents:
         )
 
     async def test(self, id: str, message: str) -> Any:
-        return await self._raw.agents.agents_test_agent(id, {"message": message})
+        return await self._raw.agents.agents_test(id, {"message": message})
 
     async def trace(self, id: str, *, limit: int = 20) -> Any:
         return await self._raw.agents.agents_recent_runs(id, limit=limit)

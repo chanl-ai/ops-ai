@@ -10,7 +10,7 @@ from .models import *  # noqa: F403
 
 SERVICE = "agents"
 OPERATIONS: dict[str, Operation] = {
-    "activity_list_activity": {
+    "activity_list": {
         "body": None,
         "headers": [],
         "method": "GET",
@@ -28,24 +28,6 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "agents_agent_prompt": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/agents/{agent_id}/prompt",
-        "pathParams": ["agent_id"],
-        "query": ["version"],
-        "stream": False,
-    },
-    "agents_agent_skill_options": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/agents/{agent_id}/skills/options",
-        "pathParams": ["agent_id"],
-        "query": ["search", "cursor", "limit", "ids", "loading"],
-        "stream": False,
-    },
     "agents_app_tools": {
         "body": None,
         "headers": [],
@@ -55,16 +37,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["search", "cursor", "limit", "granted"],
         "stream": False,
     },
-    "agents_attach_skill": {
-        "body": "json",
-        "headers": [],
-        "method": "PUT",
-        "path": "/v1/agents/{agent_id}/skills/{skill_id}",
-        "pathParams": ["agent_id", "skill_id"],
-        "query": [],
-        "stream": False,
-    },
-    "agents_create_agent": {
+    "agents_create": {
         "body": "json",
         "headers": ["x-acting-for"],
         "method": "POST",
@@ -82,15 +55,6 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "agents_create_guardrail": {
-        "body": "json",
-        "headers": [],
-        "method": "POST",
-        "path": "/v1/guardrails",
-        "pathParams": [],
-        "query": [],
-        "stream": False,
-    },
     "agents_create_job": {
         "body": "json",
         "headers": [],
@@ -100,75 +64,12 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "agents_create_skill": {
-        "body": "json",
-        "headers": [],
-        "method": "POST",
-        "path": "/v1/skills",
-        "pathParams": [],
-        "query": [],
-        "stream": False,
-    },
-    "agents_create_widget": {
-        "body": "json",
-        "headers": [],
-        "method": "POST",
-        "path": "/v1/widgets",
-        "pathParams": [],
-        "query": [],
-        "stream": False,
-    },
-    "agents_decide_guardrail_publish": {
-        "body": "json",
-        "headers": [],
-        "method": "POST",
-        "path": "/v1/guardrails/{guardrail_id}/publish-requests/{request_id}/decision",
-        "pathParams": ["guardrail_id", "request_id"],
-        "query": [],
-        "stream": False,
-    },
-    "agents_delete_agent": {
+    "agents_delete": {
         "body": None,
         "headers": [],
         "method": "DELETE",
         "path": "/v1/agents/{agent_id}",
         "pathParams": ["agent_id"],
-        "query": [],
-        "stream": False,
-    },
-    "agents_delete_guardrail": {
-        "body": None,
-        "headers": [],
-        "method": "DELETE",
-        "path": "/v1/guardrails/{guardrail_id}",
-        "pathParams": ["guardrail_id"],
-        "query": [],
-        "stream": False,
-    },
-    "agents_delete_skill": {
-        "body": None,
-        "headers": [],
-        "method": "DELETE",
-        "path": "/v1/skills/{skill_id}",
-        "pathParams": ["skill_id"],
-        "query": [],
-        "stream": False,
-    },
-    "agents_deprecate_skill": {
-        "body": "json",
-        "headers": [],
-        "method": "POST",
-        "path": "/v1/skills/{skill_id}/deprecate",
-        "pathParams": ["skill_id"],
-        "query": [],
-        "stream": False,
-    },
-    "agents_detach_skill": {
-        "body": None,
-        "headers": [],
-        "method": "DELETE",
-        "path": "/v1/agents/{agent_id}/skills/{skill_id}",
-        "pathParams": ["agent_id", "skill_id"],
         "query": [],
         "stream": False,
     },
@@ -181,7 +82,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "agents_draft_agent_brief": {
+    "agents_draft_brief": {
         "body": "json",
         "headers": [],
         "method": "POST",
@@ -190,30 +91,111 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "agents_get_agent": {
+    "agents_evals_add_cases": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/agents/{agent_id}/eval-cases",
+        "pathParams": ["agent_id"],
+        "query": [],
+        "stream": False,
+    },
+    "agents_evals_cases": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/agents/{agent_id}/eval-cases",
+        "pathParams": ["agent_id"],
+        "query": [],
+        "stream": False,
+    },
+    "agents_evals_delete_case": {
+        "body": None,
+        "headers": [],
+        "method": "DELETE",
+        "path": "/v1/eval-cases/{case_id}",
+        "pathParams": ["case_id"],
+        "query": [],
+        "stream": False,
+    },
+    "agents_evals_list_gates": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/assurance/gates",
+        "pathParams": [],
+        "query": ["page", "pageSize", "search", "tier", "result"],
+        "stream": False,
+    },
+    "agents_evals_list_runs": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/assurance/runs",
+        "pathParams": [],
+        "query": ["page", "pageSize", "search", "kind", "trigger"],
+        "stream": False,
+    },
+    "agents_evals_list_suites": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/assurance/suites",
+        "pathParams": [],
+        "query": ["page", "pageSize", "search", "kind", "tier", "result"],
+        "stream": False,
+    },
+    "agents_evals_run": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/eval-runs/{run_id}",
+        "pathParams": ["run_id"],
+        "query": [],
+        "stream": False,
+    },
+    "agents_evals_runs_list": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/agents/{agent_id}/eval-runs",
+        "pathParams": ["agent_id"],
+        "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
+        "stream": False,
+    },
+    "agents_evals_save_cases": {
+        "body": "json",
+        "headers": [],
+        "method": "PUT",
+        "path": "/v1/agents/{agent_id}/eval-cases",
+        "pathParams": ["agent_id"],
+        "query": [],
+        "stream": False,
+    },
+    "agents_evals_save_skill_cases": {
+        "body": "json",
+        "headers": [],
+        "method": "PUT",
+        "path": "/v1/skills/{skill_id}/eval-cases",
+        "pathParams": ["skill_id"],
+        "query": [],
+        "stream": False,
+    },
+    "agents_evals_skill_cases": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/skills/{skill_id}/eval-cases",
+        "pathParams": ["skill_id"],
+        "query": [],
+        "stream": False,
+    },
+    "agents_get": {
         "body": None,
         "headers": [],
         "method": "GET",
         "path": "/v1/agents/{agent_id}",
         "pathParams": ["agent_id"],
-        "query": [],
-        "stream": False,
-    },
-    "agents_get_agent_skills": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/agents/{agent_id}/skills",
-        "pathParams": ["agent_id"],
-        "query": [],
-        "stream": False,
-    },
-    "agents_get_guardrail": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/guardrails/{guardrail_id}",
-        "pathParams": ["guardrail_id"],
         "query": [],
         "stream": False,
     },
@@ -226,15 +208,6 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "agents_get_skill": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/skills/{skill_id}",
-        "pathParams": ["skill_id"],
-        "query": [],
-        "stream": False,
-    },
     "agents_get_tool": {
         "body": None,
         "headers": [],
@@ -244,31 +217,13 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "agents_get_widget": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/widgets/{widget_id}",
-        "pathParams": ["widget_id"],
-        "query": [],
-        "stream": False,
-    },
-    "agents_give_assistant_app_tools": {
+    "agents_give_assistant_tools": {
         "body": "json",
         "headers": [],
         "method": "POST",
         "path": "/v1/team-assistant/app-tools",
         "pathParams": [],
         "query": [],
-        "stream": False,
-    },
-    "agents_guardrail_options": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/guardrails/options",
-        "pathParams": [],
-        "query": ["search", "cursor", "limit", "ids"],
         "stream": False,
     },
     "agents_knowledge_usage": {
@@ -280,22 +235,13 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["ids"],
         "stream": False,
     },
-    "agents_list_agents": {
+    "agents_list": {
         "body": None,
         "headers": [],
         "method": "GET",
         "path": "/v1/agents",
         "pathParams": [],
         "query": ["availability", "teamId", "page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
-        "stream": False,
-    },
-    "agents_list_guardrails": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/guardrails",
-        "pathParams": [],
-        "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
         "stream": False,
     },
     "agents_list_loops": {
@@ -305,15 +251,6 @@ OPERATIONS: dict[str, Operation] = {
         "path": "/v1/agents/loops",
         "pathParams": [],
         "query": [],
-        "stream": False,
-    },
-    "agents_list_model_alias_uses": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/model-alias-uses",
-        "pathParams": [],
-        "query": ["aliases"],
         "stream": False,
     },
     "agents_list_model_aliases": {
@@ -332,30 +269,6 @@ OPERATIONS: dict[str, Operation] = {
         "path": "/v1/prompts/variables",
         "pathParams": [],
         "query": [],
-        "stream": False,
-    },
-    "agents_list_skills": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/skills",
-        "pathParams": [],
-        "query": [
-            "view",
-            "usableBy",
-            "agentId",
-            "status",
-            "ownerTeam",
-            "origin",
-            "loading",
-            "knowledgeBases",
-            "page",
-            "pageSize",
-            "search",
-            "sortBy",
-            "sortOrder",
-            "ids",
-        ],
         "stream": False,
     },
     "agents_list_tool_uses": {
@@ -385,15 +298,6 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "agents_list_widgets": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/widgets",
-        "pathParams": [],
-        "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
-        "stream": False,
-    },
     "agents_model_alias_knobs": {
         "body": None,
         "headers": [],
@@ -401,6 +305,24 @@ OPERATIONS: dict[str, Operation] = {
         "path": "/v1/model-aliases/{name}/knobs",
         "pathParams": ["name"],
         "query": [],
+        "stream": False,
+    },
+    "agents_model_alias_uses": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/model-alias-uses",
+        "pathParams": [],
+        "query": ["aliases"],
+        "stream": False,
+    },
+    "agents_prompt": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/agents/{agent_id}/prompt",
+        "pathParams": ["agent_id"],
+        "query": ["version"],
         "stream": False,
     },
     "agents_publish_check": {
@@ -427,15 +349,6 @@ OPERATIONS: dict[str, Operation] = {
         "method": "PUT",
         "path": "/v1/agent-instruction-sections",
         "pathParams": [],
-        "query": [],
-        "stream": False,
-    },
-    "agents_read_skill_text": {
-        "body": "json",
-        "headers": [],
-        "method": "POST",
-        "path": "/v1/skills/{skill_id}/text",
-        "pathParams": ["skill_id"],
         "query": [],
         "stream": False,
     },
@@ -466,48 +379,12 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["forAgent", "forSkill", "search", "kind", "cursor", "limit", "ids"],
         "stream": False,
     },
-    "agents_render_skill": {
-        "body": "json",
-        "headers": [],
-        "method": "POST",
-        "path": "/v1/skills/{skill_id}/render",
-        "pathParams": ["skill_id"],
-        "query": [],
-        "stream": False,
-    },
-    "agents_request_guardrail_publish": {
-        "body": "json",
-        "headers": [],
-        "method": "POST",
-        "path": "/v1/guardrails/{guardrail_id}/publish-requests",
-        "pathParams": ["guardrail_id"],
-        "query": [],
-        "stream": False,
-    },
     "agents_request_publish": {
         "body": "json",
         "headers": [],
         "method": "POST",
         "path": "/v1/agents/{agent_id}/publish-requests",
         "pathParams": ["agent_id"],
-        "query": [],
-        "stream": False,
-    },
-    "agents_request_skill_publish": {
-        "body": "json",
-        "headers": [],
-        "method": "POST",
-        "path": "/v1/skills/{skill_id}/publish-requests",
-        "pathParams": ["skill_id"],
-        "query": [],
-        "stream": False,
-    },
-    "agents_request_widget_publish": {
-        "body": "json",
-        "headers": [],
-        "method": "POST",
-        "path": "/v1/widgets/{widget_id}/publish-requests",
-        "pathParams": ["widget_id"],
         "query": [],
         "stream": False,
     },
@@ -529,48 +406,12 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "agents_retire_widget": {
-        "body": "json",
-        "headers": [],
-        "method": "POST",
-        "path": "/v1/widgets/{widget_id}/retire",
-        "pathParams": ["widget_id"],
-        "query": [],
-        "stream": False,
-    },
-    "agents_save_skill_draft": {
-        "body": "json",
-        "headers": [],
-        "method": "PUT",
-        "path": "/v1/skills/{skill_id}/draft",
-        "pathParams": ["skill_id"],
-        "query": [],
-        "stream": False,
-    },
     "agents_save_spec": {
         "body": "json",
         "headers": [],
         "method": "PUT",
         "path": "/v1/agents/{agent_id}/spec",
         "pathParams": ["agent_id"],
-        "query": [],
-        "stream": False,
-    },
-    "agents_save_widget": {
-        "body": "json",
-        "headers": [],
-        "method": "PATCH",
-        "path": "/v1/widgets/{widget_id}",
-        "pathParams": ["widget_id"],
-        "query": [],
-        "stream": False,
-    },
-    "agents_set_guardrail_status": {
-        "body": "json",
-        "headers": [],
-        "method": "POST",
-        "path": "/v1/guardrails/{guardrail_id}/status",
-        "pathParams": ["guardrail_id"],
         "query": [],
         "stream": False,
     },
@@ -583,16 +424,43 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "agents_skill_options": {
-        "body": None,
+    "agents_skills_attach": {
+        "body": "json",
         "headers": [],
-        "method": "GET",
-        "path": "/v1/skills/options",
-        "pathParams": [],
+        "method": "PUT",
+        "path": "/v1/agents/{agent_id}/skills/{skill_id}",
+        "pathParams": ["agent_id", "skill_id"],
         "query": [],
         "stream": False,
     },
-    "agents_test_agent": {
+    "agents_skills_detach": {
+        "body": None,
+        "headers": [],
+        "method": "DELETE",
+        "path": "/v1/agents/{agent_id}/skills/{skill_id}",
+        "pathParams": ["agent_id", "skill_id"],
+        "query": [],
+        "stream": False,
+    },
+    "agents_skills_get": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/agents/{agent_id}/skills",
+        "pathParams": ["agent_id"],
+        "query": [],
+        "stream": False,
+    },
+    "agents_skills_options": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/agents/{agent_id}/skills/options",
+        "pathParams": ["agent_id"],
+        "query": ["search", "cursor", "limit", "ids", "loading"],
+        "stream": False,
+    },
+    "agents_test": {
         "body": "json",
         "headers": [],
         "method": "POST",
@@ -628,21 +496,12 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["skill", "workflow", "step"],
         "stream": False,
     },
-    "agents_update_agent": {
+    "agents_update": {
         "body": "json",
         "headers": [],
         "method": "PATCH",
         "path": "/v1/agents/{agent_id}",
         "pathParams": ["agent_id"],
-        "query": [],
-        "stream": False,
-    },
-    "agents_update_guardrail": {
-        "body": "json",
-        "headers": [],
-        "method": "PATCH",
-        "path": "/v1/guardrails/{guardrail_id}",
-        "pathParams": ["guardrail_id"],
         "query": [],
         "stream": False,
     },
@@ -652,114 +511,6 @@ OPERATIONS: dict[str, Operation] = {
         "method": "POST",
         "path": "/v1/agents/spec/validate",
         "pathParams": [],
-        "query": [],
-        "stream": False,
-    },
-    "agents_widget_options": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/widgets/options",
-        "pathParams": [],
-        "query": ["search", "cursor", "limit", "ids", "granted"],
-        "stream": False,
-    },
-    "assurance_add_agent_cases": {
-        "body": "json",
-        "headers": [],
-        "method": "POST",
-        "path": "/v1/agents/{agent_id}/eval-cases",
-        "pathParams": ["agent_id"],
-        "query": [],
-        "stream": False,
-    },
-    "assurance_agent_cases": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/agents/{agent_id}/eval-cases",
-        "pathParams": ["agent_id"],
-        "query": [],
-        "stream": False,
-    },
-    "assurance_agent_eval_runs": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/agents/{agent_id}/eval-runs",
-        "pathParams": ["agent_id"],
-        "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
-        "stream": False,
-    },
-    "assurance_delete_eval_case": {
-        "body": None,
-        "headers": [],
-        "method": "DELETE",
-        "path": "/v1/eval-cases/{case_id}",
-        "pathParams": ["case_id"],
-        "query": [],
-        "stream": False,
-    },
-    "assurance_eval_run": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/eval-runs/{run_id}",
-        "pathParams": ["run_id"],
-        "query": [],
-        "stream": False,
-    },
-    "assurance_list_gates": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/assurance/gates",
-        "pathParams": [],
-        "query": ["page", "pageSize", "search", "tier", "result"],
-        "stream": False,
-    },
-    "assurance_list_runs": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/assurance/runs",
-        "pathParams": [],
-        "query": ["page", "pageSize", "search", "kind", "trigger"],
-        "stream": False,
-    },
-    "assurance_list_suites": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/assurance/suites",
-        "pathParams": [],
-        "query": ["page", "pageSize", "search", "kind", "tier", "result"],
-        "stream": False,
-    },
-    "assurance_save_agent_cases": {
-        "body": "json",
-        "headers": [],
-        "method": "PUT",
-        "path": "/v1/agents/{agent_id}/eval-cases",
-        "pathParams": ["agent_id"],
-        "query": [],
-        "stream": False,
-    },
-    "assurance_save_skill_cases": {
-        "body": "json",
-        "headers": [],
-        "method": "PUT",
-        "path": "/v1/skills/{skill_id}/eval-cases",
-        "pathParams": ["skill_id"],
-        "query": [],
-        "stream": False,
-    },
-    "assurance_skill_cases": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/skills/{skill_id}/eval-cases",
-        "pathParams": ["skill_id"],
         "query": [],
         "stream": False,
     },
@@ -781,20 +532,20 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "background_background_processes": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/background",
-        "pathParams": [],
-        "query": [],
-        "stream": False,
-    },
-    "background_health_background": {
+    "background_health": {
         "body": None,
         "headers": [],
         "method": "GET",
         "path": "/health/background",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "background_processes": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/background",
         "pathParams": [],
         "query": [],
         "stream": False,
@@ -844,7 +595,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "cases_change_case": {
+    "cases_change": {
         "body": "json",
         "headers": [],
         "method": "PATCH",
@@ -853,7 +604,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "cases_create_case_type": {
+    "cases_create_type": {
         "body": "json",
         "headers": [],
         "method": "POST",
@@ -862,21 +613,12 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "cases_get_case": {
+    "cases_get": {
         "body": None,
         "headers": [],
         "method": "GET",
         "path": "/v1/cases/{case_id}",
         "pathParams": ["case_id"],
-        "query": [],
-        "stream": False,
-    },
-    "cases_get_case_type": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/case-types/{type_id}",
-        "pathParams": ["type_id"],
         "query": [],
         "stream": False,
     },
@@ -889,7 +631,16 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "cases_link_case": {
+    "cases_get_type": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/case-types/{type_id}",
+        "pathParams": ["type_id"],
+        "query": [],
+        "stream": False,
+    },
+    "cases_link": {
         "body": "json",
         "headers": [],
         "method": "POST",
@@ -898,16 +649,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "cases_list_case_types": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/case-types",
-        "pathParams": [],
-        "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
-        "stream": False,
-    },
-    "cases_list_cases": {
+    "cases_list": {
         "body": None,
         "headers": [],
         "method": "GET",
@@ -937,7 +679,16 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["view", "page", "pageSize", "search", "workflowId", "state", "queue", "parent"],
         "stream": False,
     },
-    "cases_open_case": {
+    "cases_list_types": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/case-types",
+        "pathParams": [],
+        "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
+        "stream": False,
+    },
+    "cases_open": {
         "body": "json",
         "headers": [],
         "method": "POST",
@@ -955,7 +706,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "cases_publish_case_type": {
+    "cases_publish_type": {
         "body": "json",
         "headers": [],
         "method": "POST",
@@ -964,7 +715,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "cases_save_case_type": {
+    "cases_save_type": {
         "body": "json",
         "headers": [],
         "method": "PUT",
@@ -991,7 +742,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "channels_create_channel": {
+    "channels_create": {
         "body": "json",
         "headers": [],
         "method": "POST",
@@ -1018,7 +769,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "channels_list_channels": {
+    "channels_list": {
         "body": None,
         "headers": [],
         "method": "GET",
@@ -1036,7 +787,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["search", "address"],
         "stream": False,
     },
-    "channels_retire_channel": {
+    "channels_retire": {
         "body": None,
         "headers": [],
         "method": "POST",
@@ -1063,7 +814,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "channels_update_channel": {
+    "channels_update": {
         "body": "json",
         "headers": [],
         "method": "PATCH",
@@ -1081,7 +832,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "deployments_pause_deployment": {
+    "deployments_pause": {
         "body": "json",
         "headers": [],
         "method": "PATCH",
@@ -1090,7 +841,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "deployments_put_deployment": {
+    "deployments_put": {
         "body": "json",
         "headers": [],
         "method": "POST",
@@ -1099,88 +850,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "forms_create_form": {
-        "body": "json",
-        "headers": [],
-        "method": "POST",
-        "path": "/v1/workflows/{workflow_id}/forms",
-        "pathParams": ["workflow_id"],
-        "query": [],
-        "stream": False,
-    },
-    "forms_member_form": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/forms/{slug}/members",
-        "pathParams": ["slug"],
-        "query": [],
-        "stream": False,
-    },
-    "forms_public_form": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/forms/public/{slug}",
-        "pathParams": ["slug"],
-        "query": ["t"],
-        "stream": False,
-    },
-    "forms_rotate_form": {
-        "body": None,
-        "headers": [],
-        "method": "POST",
-        "path": "/v1/forms/{form_id}/rotate",
-        "pathParams": ["form_id"],
-        "query": [],
-        "stream": False,
-    },
-    "forms_submit_member": {
-        "body": "json",
-        "headers": [],
-        "method": "POST",
-        "path": "/v1/forms/{slug}/members",
-        "pathParams": ["slug"],
-        "query": [],
-        "stream": False,
-    },
-    "forms_submit_public": {
-        "body": "json",
-        "headers": [],
-        "method": "POST",
-        "path": "/v1/forms/public/{slug}/submit",
-        "pathParams": ["slug"],
-        "query": ["t"],
-        "stream": False,
-    },
-    "forms_update_form": {
-        "body": "json",
-        "headers": [],
-        "method": "PATCH",
-        "path": "/v1/forms/{form_id}",
-        "pathParams": ["form_id"],
-        "query": [],
-        "stream": False,
-    },
-    "forms_upload_public": {
-        "body": None,
-        "headers": [],
-        "method": "POST",
-        "path": "/v1/forms/public/{slug}/files",
-        "pathParams": ["slug"],
-        "query": ["t", "name"],
-        "stream": False,
-    },
-    "forms_workflow_forms": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/workflows/{workflow_id}/forms",
-        "pathParams": ["workflow_id"],
-        "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
-        "stream": False,
-    },
-    "graphs_list_graphs": {
+    "graphs_list": {
         "body": None,
         "headers": [],
         "method": "GET",
@@ -1207,6 +877,87 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "guardrails_create": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/guardrails",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "guardrails_decide_publish": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/guardrails/{guardrail_id}/publish-requests/{request_id}/decision",
+        "pathParams": ["guardrail_id", "request_id"],
+        "query": [],
+        "stream": False,
+    },
+    "guardrails_delete": {
+        "body": None,
+        "headers": [],
+        "method": "DELETE",
+        "path": "/v1/guardrails/{guardrail_id}",
+        "pathParams": ["guardrail_id"],
+        "query": [],
+        "stream": False,
+    },
+    "guardrails_get": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/guardrails/{guardrail_id}",
+        "pathParams": ["guardrail_id"],
+        "query": [],
+        "stream": False,
+    },
+    "guardrails_list": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/guardrails",
+        "pathParams": [],
+        "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
+        "stream": False,
+    },
+    "guardrails_options": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/guardrails/options",
+        "pathParams": [],
+        "query": ["search", "cursor", "limit", "ids"],
+        "stream": False,
+    },
+    "guardrails_request_publish": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/guardrails/{guardrail_id}/publish-requests",
+        "pathParams": ["guardrail_id"],
+        "query": [],
+        "stream": False,
+    },
+    "guardrails_set_status": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/guardrails/{guardrail_id}/status",
+        "pathParams": ["guardrail_id"],
+        "query": [],
+        "stream": False,
+    },
+    "guardrails_update": {
+        "body": "json",
+        "headers": [],
+        "method": "PATCH",
+        "path": "/v1/guardrails/{guardrail_id}",
+        "pathParams": ["guardrail_id"],
+        "query": [],
+        "stream": False,
+    },
     "health_get": {
         "body": None,
         "headers": [],
@@ -1216,7 +967,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "memory_confirm_memory": {
+    "memory_confirm": {
         "body": None,
         "headers": [],
         "method": "POST",
@@ -1225,7 +976,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "memory_correct_memory": {
+    "memory_correct": {
         "body": "json",
         "headers": [],
         "method": "PATCH",
@@ -1234,7 +985,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "memory_erase_memory": {
+    "memory_erase": {
         "body": None,
         "headers": [],
         "method": "POST",
@@ -1252,6 +1003,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "memory_forget": {
+        "body": None,
+        "headers": [],
+        "method": "DELETE",
+        "path": "/v1/me/memories/{memory_id}",
+        "pathParams": ["memory_id"],
+        "query": [],
+        "stream": False,
+    },
     "memory_forget_agent_memories": {
         "body": None,
         "headers": [],
@@ -1259,15 +1019,6 @@ OPERATIONS: dict[str, Operation] = {
         "path": "/v1/me/memories",
         "pathParams": [],
         "query": ["agentId"],
-        "stream": False,
-    },
-    "memory_forget_memory": {
-        "body": None,
-        "headers": [],
-        "method": "DELETE",
-        "path": "/v1/me/memories/{memory_id}",
-        "pathParams": ["memory_id"],
-        "query": [],
         "stream": False,
     },
     "memory_list_memories": {
@@ -1279,12 +1030,57 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["agentId", "kind", "page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
         "stream": False,
     },
-    "memory_undo_memory": {
+    "memory_undo": {
         "body": None,
         "headers": [],
         "method": "POST",
         "path": "/v1/me/memories/{memory_id}/undo",
         "pathParams": ["memory_id"],
+        "query": [],
+        "stream": False,
+    },
+    "publish_requests_decide": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/publish-requests/{request_id}/decision",
+        "pathParams": ["request_id"],
+        "query": [],
+        "stream": False,
+    },
+    "publish_requests_get": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/publish-requests/{request_id}",
+        "pathParams": ["request_id"],
+        "query": [],
+        "stream": False,
+    },
+    "publish_requests_open": {
+        "body": "json",
+        "headers": ["x-service-authorization"],
+        "method": "POST",
+        "path": "/v1/publish-requests",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "publish_requests_open_egress_host": {
+        "body": "json",
+        "headers": ["x-service-authorization"],
+        "method": "POST",
+        "path": "/v1/publish-requests/egress-hosts",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "publish_requests_withdraw": {
+        "body": None,
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/publish-requests/{request_id}/withdraw",
+        "pathParams": ["request_id"],
         "query": [],
         "stream": False,
     },
@@ -1306,7 +1102,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "resources_plan_resources": {
+    "resources_plan": {
         "body": "json",
         "headers": [],
         "method": "POST",
@@ -1333,7 +1129,211 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "reviews_assign": {
+    "runs_bulk_engine": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/runs/bulk",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "runs_cancel_engine": {
+        "body": None,
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/runs/{run_id}/cancel",
+        "pathParams": ["run_id"],
+        "query": [],
+        "stream": False,
+    },
+    "runs_engine_events": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/runs/{run_id}/events",
+        "pathParams": ["run_id"],
+        "query": ["after", "follow"],
+        "stream": True,
+    },
+    "runs_get_engine": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/runs/{run_id}",
+        "pathParams": ["run_id"],
+        "query": [],
+        "stream": False,
+    },
+    "runs_list_engine": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/runs",
+        "pathParams": [],
+        "query": ["workflowId", "status", "page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
+        "stream": False,
+    },
+    "runs_redrive_engine": {
+        "body": None,
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/runs/{run_id}/redrive",
+        "pathParams": ["run_id"],
+        "query": [],
+        "stream": False,
+    },
+    "runs_resume_step": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/runs/{run_id}/steps/{step}/resume",
+        "pathParams": ["run_id", "step"],
+        "query": [],
+        "stream": False,
+    },
+    "runs_retry_engine": {
+        "body": None,
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/runs/{run_id}/retry",
+        "pathParams": ["run_id"],
+        "query": [],
+        "stream": False,
+    },
+    "runs_set_aside_email": {
+        "body": None,
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/runs/set-aside-emails/{event_id}/run",
+        "pathParams": ["event_id"],
+        "query": [],
+        "stream": False,
+    },
+    "runs_start_by_hand": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/runs/start",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "runs_start_engine": {
+        "body": "json",
+        "headers": ["x-acting-for"],
+        "method": "POST",
+        "path": "/v1/runs",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "skills_create": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/skills",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "skills_delete": {
+        "body": None,
+        "headers": [],
+        "method": "DELETE",
+        "path": "/v1/skills/{skill_id}",
+        "pathParams": ["skill_id"],
+        "query": [],
+        "stream": False,
+    },
+    "skills_deprecate": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/skills/{skill_id}/deprecate",
+        "pathParams": ["skill_id"],
+        "query": [],
+        "stream": False,
+    },
+    "skills_get": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/skills/{skill_id}",
+        "pathParams": ["skill_id"],
+        "query": [],
+        "stream": False,
+    },
+    "skills_list": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/skills",
+        "pathParams": [],
+        "query": [
+            "view",
+            "usableBy",
+            "agentId",
+            "status",
+            "ownerTeam",
+            "origin",
+            "loading",
+            "knowledgeBases",
+            "page",
+            "pageSize",
+            "search",
+            "sortBy",
+            "sortOrder",
+            "ids",
+        ],
+        "stream": False,
+    },
+    "skills_options": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/skills/options",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "skills_read_text": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/skills/{skill_id}/text",
+        "pathParams": ["skill_id"],
+        "query": [],
+        "stream": False,
+    },
+    "skills_render": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/skills/{skill_id}/render",
+        "pathParams": ["skill_id"],
+        "query": [],
+        "stream": False,
+    },
+    "skills_request_publish": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/skills/{skill_id}/publish-requests",
+        "pathParams": ["skill_id"],
+        "query": [],
+        "stream": False,
+    },
+    "skills_save_draft": {
+        "body": "json",
+        "headers": [],
+        "method": "PUT",
+        "path": "/v1/skills/{skill_id}/draft",
+        "pathParams": ["skill_id"],
+        "query": [],
+        "stream": False,
+    },
+    "tasks_assign": {
         "body": "json",
         "headers": [],
         "method": "POST",
@@ -1342,7 +1342,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "reviews_bulk_decide": {
+    "tasks_bulk_decide": {
         "body": "json",
         "headers": [],
         "method": "POST",
@@ -1351,7 +1351,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "reviews_create_task": {
+    "tasks_create": {
         "body": "json",
         "headers": ["Idempotency-Key"],
         "method": "POST",
@@ -1360,7 +1360,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "reviews_create_task_type": {
+    "tasks_create_type": {
         "body": "json",
         "headers": [],
         "method": "POST",
@@ -1369,7 +1369,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "reviews_decide": {
+    "tasks_decide": {
         "body": "json",
         "headers": [],
         "method": "POST",
@@ -1378,52 +1378,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "reviews_decide_publish_request": {
-        "body": "json",
-        "headers": [],
-        "method": "POST",
-        "path": "/v1/publish-requests/{request_id}/decision",
-        "pathParams": ["request_id"],
-        "query": [],
-        "stream": False,
-    },
-    "reviews_get_publish_request": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/publish-requests/{request_id}",
-        "pathParams": ["request_id"],
-        "query": [],
-        "stream": False,
-    },
-    "reviews_get_queue_place": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/reviews/{review_id}/place",
-        "pathParams": ["review_id"],
-        "query": ["view", "group"],
-        "stream": False,
-    },
-    "reviews_get_review": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/reviews/{thread_id}",
-        "pathParams": ["thread_id"],
-        "query": [],
-        "stream": False,
-    },
-    "reviews_get_review_by_run_key": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/reviews/by-run-key/{run_key}",
-        "pathParams": ["run_key"],
-        "query": [],
-        "stream": False,
-    },
-    "reviews_get_task": {
+    "tasks_get": {
         "body": None,
         "headers": [],
         "method": "GET",
@@ -1432,7 +1387,34 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "reviews_get_task_type": {
+    "tasks_get_by_run": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/reviews/by-run-key/{run_key}",
+        "pathParams": ["run_key"],
+        "query": [],
+        "stream": False,
+    },
+    "tasks_get_queue_place": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/reviews/{review_id}/place",
+        "pathParams": ["review_id"],
+        "query": ["view", "group"],
+        "stream": False,
+    },
+    "tasks_get_review": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/reviews/{thread_id}",
+        "pathParams": ["thread_id"],
+        "query": [],
+        "stream": False,
+    },
+    "tasks_get_type": {
         "body": None,
         "headers": [],
         "method": "GET",
@@ -1441,7 +1423,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "reviews_list_reviews": {
+    "tasks_list": {
         "body": None,
         "headers": [],
         "method": "GET",
@@ -1450,7 +1432,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["view", "page", "pageSize", "search", "risk", "workflowId", "kind", "agentSlug", "status", "group"],
         "stream": False,
     },
-    "reviews_list_task_types": {
+    "tasks_list_types": {
         "body": None,
         "headers": [],
         "method": "GET",
@@ -1459,25 +1441,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
         "stream": False,
     },
-    "reviews_open_egress_host_request": {
-        "body": "json",
-        "headers": ["x-service-authorization"],
-        "method": "POST",
-        "path": "/v1/publish-requests/egress-hosts",
-        "pathParams": [],
-        "query": [],
-        "stream": False,
-    },
-    "reviews_open_publish_request": {
-        "body": "json",
-        "headers": ["x-service-authorization"],
-        "method": "POST",
-        "path": "/v1/publish-requests",
-        "pathParams": [],
-        "query": [],
-        "stream": False,
-    },
-    "reviews_publish_task_type": {
+    "tasks_publish_type": {
         "body": "json",
         "headers": [],
         "method": "POST",
@@ -1486,7 +1450,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "reviews_run_as_team_account": {
+    "tasks_run_as_team": {
         "body": None,
         "headers": [],
         "method": "POST",
@@ -1495,49 +1459,13 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "reviews_save_task_type": {
+    "tasks_save_type": {
         "body": "json",
         "headers": [],
         "method": "PUT",
         "path": "/v1/task-types/{type_id}/draft",
         "pathParams": ["type_id"],
         "query": [],
-        "stream": False,
-    },
-    "reviews_withdraw_publish_request": {
-        "body": None,
-        "headers": [],
-        "method": "POST",
-        "path": "/v1/publish-requests/{request_id}/withdraw",
-        "pathParams": ["request_id"],
-        "query": [],
-        "stream": False,
-    },
-    "schedules_preview_schedule": {
-        "body": "json",
-        "headers": [],
-        "method": "POST",
-        "path": "/v1/schedules/preview",
-        "pathParams": [],
-        "query": [],
-        "stream": False,
-    },
-    "schedules_schedule_kinds": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/schedules/kinds",
-        "pathParams": [],
-        "query": [],
-        "stream": False,
-    },
-    "schedules_schedule_zones": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/schedules/zones",
-        "pathParams": [],
-        "query": ["search", "cursor", "limit"],
         "stream": False,
     },
     "templates_list": {
@@ -1558,12 +1486,21 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "threads_create_thread": {
+    "threads_create": {
         "body": "json",
         "headers": [],
         "method": "POST",
         "path": "/v1/threads",
         "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "threads_event": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/threads/{thread_id}/events",
+        "pathParams": ["thread_id"],
         "query": [],
         "stream": False,
     },
@@ -1576,7 +1513,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "threads_list_threads": {
+    "threads_list": {
         "body": None,
         "headers": [],
         "method": "GET",
@@ -1639,6 +1576,24 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "threads_runs": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/threads/{thread_id}/runs",
+        "pathParams": ["thread_id"],
+        "query": [],
+        "stream": False,
+    },
+    "threads_state": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/threads/{thread_id}/state",
+        "pathParams": ["thread_id"],
+        "query": [],
+        "stream": False,
+    },
     "threads_stream_run": {
         "body": "json",
         "headers": [],
@@ -1657,30 +1612,66 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["after", "follow"],
         "stream": True,
     },
-    "threads_thread_event": {
+    "widgets_create": {
         "body": "json",
         "headers": [],
         "method": "POST",
-        "path": "/v1/threads/{thread_id}/events",
-        "pathParams": ["thread_id"],
+        "path": "/v1/widgets",
+        "pathParams": [],
         "query": [],
         "stream": False,
     },
-    "threads_thread_runs": {
+    "widgets_get": {
         "body": None,
         "headers": [],
         "method": "GET",
-        "path": "/v1/threads/{thread_id}/runs",
-        "pathParams": ["thread_id"],
+        "path": "/v1/widgets/{widget_id}",
+        "pathParams": ["widget_id"],
         "query": [],
         "stream": False,
     },
-    "threads_thread_state": {
+    "widgets_list": {
         "body": None,
         "headers": [],
         "method": "GET",
-        "path": "/v1/threads/{thread_id}/state",
-        "pathParams": ["thread_id"],
+        "path": "/v1/widgets",
+        "pathParams": [],
+        "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
+        "stream": False,
+    },
+    "widgets_options": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/widgets/options",
+        "pathParams": [],
+        "query": ["search", "cursor", "limit", "ids", "granted"],
+        "stream": False,
+    },
+    "widgets_request_publish": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/widgets/{widget_id}/publish-requests",
+        "pathParams": ["widget_id"],
+        "query": [],
+        "stream": False,
+    },
+    "widgets_retire": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/widgets/{widget_id}/retire",
+        "pathParams": ["widget_id"],
+        "query": [],
+        "stream": False,
+    },
+    "widgets_save": {
+        "body": "json",
+        "headers": [],
+        "method": "PATCH",
+        "path": "/v1/widgets/{widget_id}",
+        "pathParams": ["widget_id"],
         "query": [],
         "stream": False,
     },
@@ -1702,30 +1693,12 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "workflows_bulk_engine_runs": {
+    "workflows_create": {
         "body": "json",
         "headers": [],
         "method": "POST",
-        "path": "/v1/runs/bulk",
+        "path": "/v1/workflows",
         "pathParams": [],
-        "query": [],
-        "stream": False,
-    },
-    "workflows_cancel_engine_run": {
-        "body": None,
-        "headers": [],
-        "method": "POST",
-        "path": "/v1/runs/{run_id}/cancel",
-        "pathParams": ["run_id"],
-        "query": [],
-        "stream": False,
-    },
-    "workflows_clear_schedule": {
-        "body": None,
-        "headers": [],
-        "method": "DELETE",
-        "path": "/v1/workflows/definitions/{workflow_id}/triggers/{step}/schedule",
-        "pathParams": ["workflow_id", "step"],
         "query": [],
         "stream": False,
     },
@@ -1734,15 +1707,6 @@ OPERATIONS: dict[str, Operation] = {
         "headers": [],
         "method": "POST",
         "path": "/v1/workflows/definitions",
-        "pathParams": [],
-        "query": [],
-        "stream": False,
-    },
-    "workflows_create_workflow": {
-        "body": "json",
-        "headers": [],
-        "method": "POST",
-        "path": "/v1/workflows",
         "pathParams": [],
         "query": [],
         "stream": False,
@@ -1765,20 +1729,20 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "workflows_delete": {
+        "body": None,
+        "headers": [],
+        "method": "DELETE",
+        "path": "/v1/workflows/{workflow_id}",
+        "pathParams": ["workflow_id"],
+        "query": [],
+        "stream": False,
+    },
     "workflows_delete_definition": {
         "body": None,
         "headers": [],
         "method": "DELETE",
         "path": "/v1/workflows/definitions/{workflow_id}",
-        "pathParams": ["workflow_id"],
-        "query": [],
-        "stream": False,
-    },
-    "workflows_delete_workflow": {
-        "body": None,
-        "headers": [],
-        "method": "DELETE",
-        "path": "/v1/workflows/{workflow_id}",
         "pathParams": ["workflow_id"],
         "query": [],
         "stream": False,
@@ -1801,14 +1765,104 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "workflows_engine_run_events": {
+    "workflows_document_type_uses": {
         "body": None,
         "headers": [],
         "method": "GET",
-        "path": "/v1/runs/{run_id}/events",
-        "pathParams": ["run_id"],
-        "query": ["after", "follow"],
-        "stream": True,
+        "path": "/v1/document-type-uses",
+        "pathParams": [],
+        "query": ["types"],
+        "stream": False,
+    },
+    "workflows_forms_create": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/workflows/{workflow_id}/forms",
+        "pathParams": ["workflow_id"],
+        "query": [],
+        "stream": False,
+    },
+    "workflows_forms_get": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/workflows/{workflow_id}/forms",
+        "pathParams": ["workflow_id"],
+        "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
+        "stream": False,
+    },
+    "workflows_forms_member": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/forms/{slug}/members",
+        "pathParams": ["slug"],
+        "query": [],
+        "stream": False,
+    },
+    "workflows_forms_public": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/forms/public/{slug}",
+        "pathParams": ["slug"],
+        "query": ["t"],
+        "stream": False,
+    },
+    "workflows_forms_rotate": {
+        "body": None,
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/forms/{form_id}/rotate",
+        "pathParams": ["form_id"],
+        "query": [],
+        "stream": False,
+    },
+    "workflows_forms_submit_member": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/forms/{slug}/members",
+        "pathParams": ["slug"],
+        "query": [],
+        "stream": False,
+    },
+    "workflows_forms_submit_public": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/forms/public/{slug}/submit",
+        "pathParams": ["slug"],
+        "query": ["t"],
+        "stream": False,
+    },
+    "workflows_forms_update": {
+        "body": "json",
+        "headers": [],
+        "method": "PATCH",
+        "path": "/v1/forms/{form_id}",
+        "pathParams": ["form_id"],
+        "query": [],
+        "stream": False,
+    },
+    "workflows_forms_upload_public": {
+        "body": None,
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/forms/public/{slug}/files",
+        "pathParams": ["slug"],
+        "query": ["t", "name"],
+        "stream": False,
+    },
+    "workflows_get": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/workflows/{workflow_id}",
+        "pathParams": ["workflow_id"],
+        "query": [],
+        "stream": False,
     },
     "workflows_get_definition": {
         "body": None,
@@ -1819,33 +1873,6 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["version"],
         "stream": False,
     },
-    "workflows_get_engine_run": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/runs/{run_id}",
-        "pathParams": ["run_id"],
-        "query": [],
-        "stream": False,
-    },
-    "workflows_get_schedule": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/workflows/definitions/{workflow_id}/triggers/{step}/schedule",
-        "pathParams": ["workflow_id", "step"],
-        "query": [],
-        "stream": False,
-    },
-    "workflows_get_workflow": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/workflows/{workflow_id}",
-        "pathParams": ["workflow_id"],
-        "query": [],
-        "stream": False,
-    },
     "workflows_last_validation": {
         "body": None,
         "headers": [],
@@ -1853,6 +1880,26 @@ OPERATIONS: dict[str, Operation] = {
         "path": "/v1/workflows/{workflow_id}/validations/latest",
         "pathParams": ["workflow_id"],
         "query": [],
+        "stream": False,
+    },
+    "workflows_list": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/workflows",
+        "pathParams": [],
+        "query": [
+            "page",
+            "pageSize",
+            "search",
+            "sortBy",
+            "sortOrder",
+            "status",
+            "startable",
+            "takesFiles",
+            "engine",
+            "ids",
+        ],
         "stream": False,
     },
     "workflows_list_account_uses": {
@@ -1873,24 +1920,6 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["status", "page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
         "stream": False,
     },
-    "workflows_list_document_type_uses": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/document-type-uses",
-        "pathParams": [],
-        "query": ["types"],
-        "stream": False,
-    },
-    "workflows_list_engine_runs": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/runs",
-        "pathParams": [],
-        "query": ["workflowId", "status", "page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
-        "stream": False,
-    },
     "workflows_list_runs": {
         "body": None,
         "headers": [],
@@ -1907,26 +1936,6 @@ OPERATIONS: dict[str, Operation] = {
         "path": "/v1/workflows/{workflow_id}/versions",
         "pathParams": ["workflow_id"],
         "query": [],
-        "stream": False,
-    },
-    "workflows_list_workflows": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/workflows",
-        "pathParams": [],
-        "query": [
-            "page",
-            "pageSize",
-            "search",
-            "sortBy",
-            "sortOrder",
-            "status",
-            "startable",
-            "takesFiles",
-            "engine",
-            "ids",
-        ],
         "stream": False,
     },
     "workflows_move_pointer": {
@@ -1974,12 +1983,12 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "workflows_redrive_engine_run": {
+    "workflows_refs": {
         "body": None,
         "headers": [],
-        "method": "POST",
-        "path": "/v1/runs/{run_id}/redrive",
-        "pathParams": ["run_id"],
+        "method": "GET",
+        "path": "/v1/workflow-refs",
+        "pathParams": [],
         "query": [],
         "stream": False,
     },
@@ -2028,24 +2037,6 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "workflows_resume_step": {
-        "body": "json",
-        "headers": [],
-        "method": "POST",
-        "path": "/v1/runs/{run_id}/steps/{step}/resume",
-        "pathParams": ["run_id", "step"],
-        "query": [],
-        "stream": False,
-    },
-    "workflows_retry_engine_run": {
-        "body": None,
-        "headers": [],
-        "method": "POST",
-        "path": "/v1/runs/{run_id}/retry",
-        "pathParams": ["run_id"],
-        "query": [],
-        "stream": False,
-    },
     "workflows_route_fields": {
         "body": None,
         "headers": [],
@@ -2064,30 +2055,12 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "workflows_run_set_aside_email": {
-        "body": None,
-        "headers": [],
-        "method": "POST",
-        "path": "/v1/runs/set-aside-emails/{event_id}/run",
-        "pathParams": ["event_id"],
-        "query": [],
-        "stream": False,
-    },
     "workflows_save_draft": {
         "body": "json",
         "headers": [],
         "method": "PUT",
         "path": "/v1/workflows/{workflow_id}/draft",
         "pathParams": ["workflow_id"],
-        "query": [],
-        "stream": False,
-    },
-    "workflows_save_schedule": {
-        "body": "json",
-        "headers": [],
-        "method": "PUT",
-        "path": "/v1/workflows/definitions/{workflow_id}/triggers/{step}/schedule",
-        "pathParams": ["workflow_id", "step"],
         "query": [],
         "stream": False,
     },
@@ -2100,30 +2073,66 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "workflows_schedules_clear": {
+        "body": None,
+        "headers": [],
+        "method": "DELETE",
+        "path": "/v1/workflows/definitions/{workflow_id}/triggers/{step}/schedule",
+        "pathParams": ["workflow_id", "step"],
+        "query": [],
+        "stream": False,
+    },
+    "workflows_schedules_get": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/workflows/definitions/{workflow_id}/triggers/{step}/schedule",
+        "pathParams": ["workflow_id", "step"],
+        "query": [],
+        "stream": False,
+    },
+    "workflows_schedules_kinds": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/schedules/kinds",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "workflows_schedules_preview": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/schedules/preview",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "workflows_schedules_save": {
+        "body": "json",
+        "headers": [],
+        "method": "PUT",
+        "path": "/v1/workflows/definitions/{workflow_id}/triggers/{step}/schedule",
+        "pathParams": ["workflow_id", "step"],
+        "query": [],
+        "stream": False,
+    },
+    "workflows_schedules_zones": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/schedules/zones",
+        "pathParams": [],
+        "query": ["search", "cursor", "limit"],
+        "stream": False,
+    },
     "workflows_set_status": {
         "body": "json",
         "headers": [],
         "method": "POST",
         "path": "/v1/workflows/{workflow_id}/status",
         "pathParams": ["workflow_id"],
-        "query": [],
-        "stream": False,
-    },
-    "workflows_start_by_hand": {
-        "body": "json",
-        "headers": [],
-        "method": "POST",
-        "path": "/v1/runs/start",
-        "pathParams": [],
-        "query": [],
-        "stream": False,
-    },
-    "workflows_start_engine_run": {
-        "body": "json",
-        "headers": ["x-acting-for"],
-        "method": "POST",
-        "path": "/v1/runs",
-        "pathParams": [],
         "query": [],
         "stream": False,
     },
@@ -2172,15 +2181,6 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "workflows_workflow_refs": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/workflow-refs",
-        "pathParams": [],
-        "query": [],
-        "stream": False,
-    },
 }
 
 
@@ -2194,11 +2194,11 @@ class Operations:
         "Get"
         return self._t.call(SERVICE, OPERATIONS["health_get"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def background_health_background(self) -> BackgroundHealthOut:
-        "Health Background"
-        return self._t.call(SERVICE, OPERATIONS["background_health_background"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    def background_health(self) -> BackgroundHealthOut:
+        "Health"
+        return self._t.call(SERVICE, OPERATIONS["background_health"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def reviews_list_reviews(
+    def tasks_list(
         self,
         *,
         view: str | None = None,
@@ -2212,10 +2212,10 @@ class Operations:
         status: list[str] | None = None,
         group: str | None = None,
     ) -> ReviewList:
-        "List Reviews"
+        "List"
         return self._t.call(
             SERVICE,
-            OPERATIONS["reviews_list_reviews"],
+            OPERATIONS["tasks_list"],
             {},
             {
                 "view": view,
@@ -2233,42 +2233,40 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def reviews_assign(self, body: AssignInput) -> BulkResult:
+    def tasks_assign(self, body: AssignInput) -> BulkResult:
         "Assign"
-        return self._t.call(SERVICE, OPERATIONS["reviews_assign"], {}, {}, {}, body)  # type: ignore[no-any-return]
+        return self._t.call(SERVICE, OPERATIONS["tasks_assign"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def reviews_bulk_decide(self, body: BulkDecisionInput) -> BulkResult:
+    def tasks_bulk_decide(self, body: BulkDecisionInput) -> BulkResult:
         "Bulk Decide"
-        return self._t.call(SERVICE, OPERATIONS["reviews_bulk_decide"], {}, {}, {}, body)  # type: ignore[no-any-return]
+        return self._t.call(SERVICE, OPERATIONS["tasks_bulk_decide"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def reviews_get_review_by_run_key(self, run_key: str) -> Any:
-        "Get Review By Run Key"
-        return self._t.call(SERVICE, OPERATIONS["reviews_get_review_by_run_key"], {"run_key": run_key}, {}, {}, None)  # type: ignore[no-any-return]
+    def tasks_get_by_run(self, run_key: str) -> Any:
+        "Get By Run"
+        return self._t.call(SERVICE, OPERATIONS["tasks_get_by_run"], {"run_key": run_key}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def reviews_get_queue_place(
-        self, review_id: str, *, view: str | None = None, group: str | None = None
-    ) -> QueuePlace:
+    def tasks_get_queue_place(self, review_id: str, *, view: str | None = None, group: str | None = None) -> QueuePlace:
         "Get Queue Place"
         return self._t.call(
             SERVICE,
-            OPERATIONS["reviews_get_queue_place"],
+            OPERATIONS["tasks_get_queue_place"],
             {"review_id": review_id},
             {"view": view, "group": group},
             {},
             None,
         )  # type: ignore[no-any-return]
 
-    def reviews_get_review(self, thread_id: str) -> Any:
+    def tasks_get_review(self, thread_id: str) -> Any:
         "Get Review"
-        return self._t.call(SERVICE, OPERATIONS["reviews_get_review"], {"thread_id": thread_id}, {}, {}, None)  # type: ignore[no-any-return]
+        return self._t.call(SERVICE, OPERATIONS["tasks_get_review"], {"thread_id": thread_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def reviews_decide(self, thread_id: str, body: ReviewDecisionInput) -> Any:
+    def tasks_decide(self, thread_id: str, body: ReviewDecisionInput) -> Any:
         "Decide"
-        return self._t.call(SERVICE, OPERATIONS["reviews_decide"], {"thread_id": thread_id}, {}, {}, body)  # type: ignore[no-any-return]
+        return self._t.call(SERVICE, OPERATIONS["tasks_decide"], {"thread_id": thread_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def reviews_run_as_team_account(self, thread_id: str) -> Any:
-        "Run As Team Account"
-        return self._t.call(SERVICE, OPERATIONS["reviews_run_as_team_account"], {"thread_id": thread_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def tasks_run_as_team(self, thread_id: str) -> Any:
+        "Run As Team"
+        return self._t.call(SERVICE, OPERATIONS["tasks_run_as_team"], {"thread_id": thread_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     def cases_list_runs(
         self,
@@ -2311,7 +2309,7 @@ class Operations:
             SERVICE, OPERATIONS["workflows_list_account_uses"], {}, {"app": app, "name": name}, {}, None
         )  # type: ignore[no-any-return]
 
-    def activity_list_activity(
+    def activity_list(
         self,
         *,
         kind: list[str] | None = None,
@@ -2324,10 +2322,10 @@ class Operations:
         page: int | None = None,
         page_size: int | None = None,
     ) -> ListResultActivityRow:
-        "List Activity"
+        "List"
         return self._t.call(
             SERVICE,
-            OPERATIONS["activity_list_activity"],
+            OPERATIONS["activity_list"],
             {},
             {
                 "kind": kind,
@@ -2356,7 +2354,7 @@ class Operations:
         "Reset Instruction Sections"
         return self._t.call(SERVICE, OPERATIONS["agents_reset_instruction_sections"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def agents_list_agents(
+    def agents_list(
         self,
         *,
         availability: list[str] | None = None,
@@ -2368,10 +2366,10 @@ class Operations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> ListResultAgent:
-        "List Agents"
+        "List"
         return self._t.call(
             SERVICE,
-            OPERATIONS["agents_list_agents"],
+            OPERATIONS["agents_list"],
             {},
             {
                 "availability": availability,
@@ -2387,9 +2385,9 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def agents_create_agent(self, body: AgentInput, *, x_acting_for: str | None = None) -> Agent:
-        "Create Agent"
-        return self._t.call(SERVICE, OPERATIONS["agents_create_agent"], {}, {}, {"x-acting-for": x_acting_for}, body)  # type: ignore[no-any-return]
+    def agents_create(self, body: AgentInput, *, x_acting_for: str | None = None) -> Agent:
+        "Create"
+        return self._t.call(SERVICE, OPERATIONS["agents_create"], {}, {}, {"x-acting-for": x_acting_for}, body)  # type: ignore[no-any-return]
 
     def agents_list_loops(self) -> list[LoopKindOut]:
         "List Loops"
@@ -2399,35 +2397,35 @@ class Operations:
         "Validate Spec"
         return self._t.call(SERVICE, OPERATIONS["agents_validate_spec"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def agents_get_agent(self, agent_id: str) -> Agent:
-        "Get Agent"
-        return self._t.call(SERVICE, OPERATIONS["agents_get_agent"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def agents_get(self, agent_id: str) -> Agent:
+        "Get"
+        return self._t.call(SERVICE, OPERATIONS["agents_get"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def agents_update_agent(self, agent_id: str, body: AgentPatch) -> Agent:
-        "Update Agent"
-        return self._t.call(SERVICE, OPERATIONS["agents_update_agent"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
+    def agents_update(self, agent_id: str, body: AgentPatch) -> Agent:
+        "Update"
+        return self._t.call(SERVICE, OPERATIONS["agents_update"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def agents_delete_agent(self, agent_id: str) -> Any:
-        "Delete Agent"
-        return self._t.call(SERVICE, OPERATIONS["agents_delete_agent"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def agents_delete(self, agent_id: str) -> Any:
+        "Delete"
+        return self._t.call(SERVICE, OPERATIONS["agents_delete"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def agents_draft_agent_brief(self, agent_id: str, body: BriefDraftInput) -> BriefDraft:
-        "Draft Agent Brief"
-        return self._t.call(SERVICE, OPERATIONS["agents_draft_agent_brief"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
+    def agents_draft_brief(self, agent_id: str, body: BriefDraftInput) -> BriefDraft:
+        "Draft Brief"
+        return self._t.call(SERVICE, OPERATIONS["agents_draft_brief"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def assurance_agent_cases(self, agent_id: str) -> SavedCases:
-        "Agent Cases"
-        return self._t.call(SERVICE, OPERATIONS["assurance_agent_cases"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def agents_evals_cases(self, agent_id: str) -> SavedCases:
+        "Cases"
+        return self._t.call(SERVICE, OPERATIONS["agents_evals_cases"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def assurance_add_agent_cases(self, agent_id: str, body: EvalCasesInput) -> SavedCases:
-        "Add Agent Cases"
-        return self._t.call(SERVICE, OPERATIONS["assurance_add_agent_cases"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
+    def agents_evals_add_cases(self, agent_id: str, body: EvalCasesInput) -> SavedCases:
+        "Add Cases"
+        return self._t.call(SERVICE, OPERATIONS["agents_evals_add_cases"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def assurance_save_agent_cases(self, agent_id: str, body: EvalCasesInput) -> SavedCases:
-        "Save Agent Cases"
-        return self._t.call(SERVICE, OPERATIONS["assurance_save_agent_cases"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
+    def agents_evals_save_cases(self, agent_id: str, body: EvalCasesInput) -> SavedCases:
+        "Save Cases"
+        return self._t.call(SERVICE, OPERATIONS["agents_evals_save_cases"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def assurance_agent_eval_runs(
+    def agents_evals_runs_list(
         self,
         agent_id: str,
         *,
@@ -2438,10 +2436,10 @@ class Operations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> ListResultEvalRunRow:
-        "Agent Eval Runs"
+        "Runs List"
         return self._t.call(
             SERVICE,
-            OPERATIONS["assurance_agent_eval_runs"],
+            OPERATIONS["agents_evals_runs_list"],
             {"agent_id": agent_id},
             {
                 "page": page,
@@ -2471,10 +2469,10 @@ class Operations:
         "Set Paused"
         return self._t.call(SERVICE, OPERATIONS["agents_set_paused"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def agents_agent_prompt(self, agent_id: str, *, version: int | None = None) -> AgentPrompt:
-        "Agent Prompt"
+    def agents_prompt(self, agent_id: str, *, version: int | None = None) -> AgentPrompt:
+        "Prompt"
         return self._t.call(
-            SERVICE, OPERATIONS["agents_agent_prompt"], {"agent_id": agent_id}, {"version": version}, {}, None
+            SERVICE, OPERATIONS["agents_prompt"], {"agent_id": agent_id}, {"version": version}, {}, None
         )  # type: ignore[no-any-return]
 
     def agents_publish_check(self, agent_id: str, *, version: int | None = None) -> AgentPublishCheck:
@@ -2503,11 +2501,11 @@ class Operations:
             SERVICE, OPERATIONS["agents_recent_runs"], {"agent_id": agent_id}, {"limit": limit}, {}, None
         )  # type: ignore[no-any-return]
 
-    def agents_get_agent_skills(self, agent_id: str) -> AgentSkills:
-        "Get Agent Skills"
-        return self._t.call(SERVICE, OPERATIONS["agents_get_agent_skills"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def agents_skills_get(self, agent_id: str) -> AgentSkills:
+        "Get"
+        return self._t.call(SERVICE, OPERATIONS["agents_skills_get"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def agents_agent_skill_options(
+    def agents_skills_options(
         self,
         agent_id: str,
         *,
@@ -2517,26 +2515,26 @@ class Operations:
         ids: list[str] | None = None,
         loading: str | None = None,
     ) -> OptionsPage:
-        "Agent Skill Options"
+        "Options"
         return self._t.call(
             SERVICE,
-            OPERATIONS["agents_agent_skill_options"],
+            OPERATIONS["agents_skills_options"],
             {"agent_id": agent_id},
             {"search": search, "cursor": cursor, "limit": limit, "ids": ids, "loading": loading},
             {},
             None,
         )  # type: ignore[no-any-return]
 
-    def agents_attach_skill(self, agent_id: str, skill_id: str, body: AttachInput) -> AgentSkills:
-        "Attach Skill"
+    def agents_skills_attach(self, agent_id: str, skill_id: str, body: AttachInput) -> AgentSkills:
+        "Attach"
         return self._t.call(
-            SERVICE, OPERATIONS["agents_attach_skill"], {"agent_id": agent_id, "skill_id": skill_id}, {}, {}, body
+            SERVICE, OPERATIONS["agents_skills_attach"], {"agent_id": agent_id, "skill_id": skill_id}, {}, {}, body
         )  # type: ignore[no-any-return]
 
-    def agents_detach_skill(self, agent_id: str, skill_id: str) -> AgentSkills:
-        "Detach Skill"
+    def agents_skills_detach(self, agent_id: str, skill_id: str) -> AgentSkills:
+        "Detach"
         return self._t.call(
-            SERVICE, OPERATIONS["agents_detach_skill"], {"agent_id": agent_id, "skill_id": skill_id}, {}, {}, None
+            SERVICE, OPERATIONS["agents_skills_detach"], {"agent_id": agent_id, "skill_id": skill_id}, {}, {}, None
         )  # type: ignore[no-any-return]
 
     def agents_read_spec(self, agent_id: str, *, version: int | None = None) -> SpecView:
@@ -2553,9 +2551,9 @@ class Operations:
         "Diff Spec"
         return self._t.call(SERVICE, OPERATIONS["agents_diff_spec"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def agents_test_agent(self, agent_id: str, body: OpsAgentsApiRoutersAgentsTestInput) -> AgentTestTurn:
-        "Test Agent"
-        return self._t.call(SERVICE, OPERATIONS["agents_test_agent"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
+    def agents_test(self, agent_id: str, body: OpsAgentsApiRoutersAgentsTestInput) -> AgentTestTurn:
+        "Test"
+        return self._t.call(SERVICE, OPERATIONS["agents_test"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     def agents_tool_apps(
         self,
@@ -2610,7 +2608,7 @@ class Operations:
         "Run Ai Step"
         return self._t.call(SERVICE, OPERATIONS["workflows_run_ai_step"], {"step": step}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def assurance_list_gates(
+    def agents_evals_list_gates(
         self,
         *,
         page: int | None = None,
@@ -2622,14 +2620,14 @@ class Operations:
         "List Gates"
         return self._t.call(
             SERVICE,
-            OPERATIONS["assurance_list_gates"],
+            OPERATIONS["agents_evals_list_gates"],
             {},
             {"page": page, "pageSize": page_size, "search": search, "tier": tier, "result": result},
             {},
             None,
         )  # type: ignore[no-any-return]
 
-    def assurance_list_runs(
+    def agents_evals_list_runs(
         self,
         *,
         page: int | None = None,
@@ -2641,14 +2639,14 @@ class Operations:
         "List Runs"
         return self._t.call(
             SERVICE,
-            OPERATIONS["assurance_list_runs"],
+            OPERATIONS["agents_evals_list_runs"],
             {},
             {"page": page, "pageSize": page_size, "search": search, "kind": kind, "trigger": trigger},
             {},
             None,
         )  # type: ignore[no-any-return]
 
-    def assurance_list_suites(
+    def agents_evals_list_suites(
         self,
         *,
         page: int | None = None,
@@ -2661,7 +2659,7 @@ class Operations:
         "List Suites"
         return self._t.call(
             SERVICE,
-            OPERATIONS["assurance_list_suites"],
+            OPERATIONS["agents_evals_list_suites"],
             {},
             {"page": page, "pageSize": page_size, "search": search, "kind": kind, "tier": tier, "result": result},
             {},
@@ -2676,9 +2674,9 @@ class Operations:
         "Sso Step Up"
         return self._t.call(SERVICE, OPERATIONS["auth_sso_step_up"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def background_background_processes(self) -> BackgroundOut:
-        "Background Processes"
-        return self._t.call(SERVICE, OPERATIONS["background_background_processes"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    def background_processes(self) -> BackgroundOut:
+        "Processes"
+        return self._t.call(SERVICE, OPERATIONS["background_processes"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
     def batches_batch_page(self, batch_id: str) -> BatchView:
         "Batch Page"
@@ -2692,7 +2690,7 @@ class Operations:
         "Retry Batch"
         return self._t.call(SERVICE, OPERATIONS["batches_retry_batch"], {"batch_id": batch_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def cases_list_case_types(
+    def cases_list_types(
         self,
         *,
         page: int | None = None,
@@ -2702,10 +2700,10 @@ class Operations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> ListResultCaseTypeView:
-        "List Case Types"
+        "List Types"
         return self._t.call(
             SERVICE,
-            OPERATIONS["cases_list_case_types"],
+            OPERATIONS["cases_list_types"],
             {},
             {
                 "page": page,
@@ -2719,23 +2717,23 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def cases_create_case_type(self, body: OpsAgentsApiRoutersCaseTypesTypeIn) -> CaseTypeDetail:
-        "Create Case Type"
-        return self._t.call(SERVICE, OPERATIONS["cases_create_case_type"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    def cases_create_type(self, body: OpsAgentsApiRoutersCaseTypesTypeIn) -> CaseTypeDetail:
+        "Create Type"
+        return self._t.call(SERVICE, OPERATIONS["cases_create_type"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def cases_get_case_type(self, type_id: str) -> CaseTypeDetail:
-        "Get Case Type"
-        return self._t.call(SERVICE, OPERATIONS["cases_get_case_type"], {"type_id": type_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def cases_get_type(self, type_id: str) -> CaseTypeDetail:
+        "Get Type"
+        return self._t.call(SERVICE, OPERATIONS["cases_get_type"], {"type_id": type_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def cases_save_case_type(self, type_id: str, body: OpsAgentsApiRoutersCaseTypesDefinition) -> CaseTypeDetail:
-        "Save Case Type"
-        return self._t.call(SERVICE, OPERATIONS["cases_save_case_type"], {"type_id": type_id}, {}, {}, body)  # type: ignore[no-any-return]
+    def cases_save_type(self, type_id: str, body: OpsAgentsApiRoutersCaseTypesDefinition) -> CaseTypeDetail:
+        "Save Type"
+        return self._t.call(SERVICE, OPERATIONS["cases_save_type"], {"type_id": type_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def cases_publish_case_type(self, type_id: str, body: PublishIn) -> CaseTypeDetail:
-        "Publish Case Type"
-        return self._t.call(SERVICE, OPERATIONS["cases_publish_case_type"], {"type_id": type_id}, {}, {}, body)  # type: ignore[no-any-return]
+    def cases_publish_type(self, type_id: str, body: PublishIn) -> CaseTypeDetail:
+        "Publish Type"
+        return self._t.call(SERVICE, OPERATIONS["cases_publish_type"], {"type_id": type_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def cases_list_cases(
+    def cases_list(
         self,
         *,
         status: list[str] | None = None,
@@ -2750,10 +2748,10 @@ class Operations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> ListResultCaseRow:
-        "List Cases"
+        "List"
         return self._t.call(
             SERVICE,
-            OPERATIONS["cases_list_cases"],
+            OPERATIONS["cases_list"],
             {},
             {
                 "status": status,
@@ -2772,27 +2770,27 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def cases_open_case(self, body: CaseIn) -> CaseView:
-        "Open Case"
-        return self._t.call(SERVICE, OPERATIONS["cases_open_case"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    def cases_open(self, body: CaseIn) -> CaseView:
+        "Open"
+        return self._t.call(SERVICE, OPERATIONS["cases_open"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def cases_get_case(self, case_id: str) -> CasePage:
-        "Get Case"
-        return self._t.call(SERVICE, OPERATIONS["cases_get_case"], {"case_id": case_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def cases_get(self, case_id: str) -> CasePage:
+        "Get"
+        return self._t.call(SERVICE, OPERATIONS["cases_get"], {"case_id": case_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def cases_change_case(self, case_id: str, body: CasePatch) -> CaseDetail:
-        "Change Case"
-        return self._t.call(SERVICE, OPERATIONS["cases_change_case"], {"case_id": case_id}, {}, {}, body)  # type: ignore[no-any-return]
+    def cases_change(self, case_id: str, body: CasePatch) -> CaseDetail:
+        "Change"
+        return self._t.call(SERVICE, OPERATIONS["cases_change"], {"case_id": case_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     def cases_add_event(self, case_id: str, body: OpsAgentsApiRoutersCaseRecordsEventIn) -> CaseDetail:
         "Add Event"
         return self._t.call(SERVICE, OPERATIONS["cases_add_event"], {"case_id": case_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def cases_link_case(self, case_id: str, body: LinkIn) -> CaseDetail:
-        "Link Case"
-        return self._t.call(SERVICE, OPERATIONS["cases_link_case"], {"case_id": case_id}, {}, {}, body)  # type: ignore[no-any-return]
+    def cases_link(self, case_id: str, body: LinkIn) -> CaseDetail:
+        "Link"
+        return self._t.call(SERVICE, OPERATIONS["cases_link"], {"case_id": case_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def channels_list_channels(
+    def channels_list(
         self,
         *,
         type: list[str] | None = None,
@@ -2804,10 +2802,10 @@ class Operations:
         page: int | None = None,
         page_size: int | None = None,
     ) -> ChannelPage:
-        "List Channels"
+        "List"
         return self._t.call(
             SERVICE,
-            OPERATIONS["channels_list_channels"],
+            OPERATIONS["channels_list"],
             {},
             {
                 "type": type,
@@ -2823,9 +2821,9 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def channels_create_channel(self, body: ChannelIn) -> ChannelRow:
-        "Create Channel"
-        return self._t.call(SERVICE, OPERATIONS["channels_create_channel"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    def channels_create(self, body: ChannelIn) -> ChannelRow:
+        "Create"
+        return self._t.call(SERVICE, OPERATIONS["channels_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
     def channels_list_mailboxes(self, *, search: str | None = None, address: str | None = None) -> list[MailboxView]:
         "List Mailboxes"
@@ -2853,35 +2851,33 @@ class Operations:
         "Test Mailbox"
         return self._t.call(SERVICE, OPERATIONS["channels_test_mailbox"], {"mailbox_id": mailbox_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def channels_update_channel(self, channel_id: str, body: ChannelPatch) -> ChannelRow:
-        "Update Channel"
-        return self._t.call(SERVICE, OPERATIONS["channels_update_channel"], {"channel_id": channel_id}, {}, {}, body)  # type: ignore[no-any-return]
+    def channels_update(self, channel_id: str, body: ChannelPatch) -> ChannelRow:
+        "Update"
+        return self._t.call(SERVICE, OPERATIONS["channels_update"], {"channel_id": channel_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def channels_retire_channel(self, channel_id: str) -> Retired:
-        "Retire Channel"
-        return self._t.call(SERVICE, OPERATIONS["channels_retire_channel"], {"channel_id": channel_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def channels_retire(self, channel_id: str) -> Retired:
+        "Retire"
+        return self._t.call(SERVICE, OPERATIONS["channels_retire"], {"channel_id": channel_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def deployments_put_deployment(self, body: DeploymentInput) -> DeploymentView:
-        "Put Deployment"
-        return self._t.call(SERVICE, OPERATIONS["deployments_put_deployment"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    def deployments_put(self, body: DeploymentInput) -> DeploymentView:
+        "Put"
+        return self._t.call(SERVICE, OPERATIONS["deployments_put"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def deployments_pause_deployment(self, deployment_id: str, body: PauseInput) -> DeploymentPaused:
-        "Pause Deployment"
-        return self._t.call(
-            SERVICE, OPERATIONS["deployments_pause_deployment"], {"deployment_id": deployment_id}, {}, {}, body
-        )  # type: ignore[no-any-return]
+    def deployments_pause(self, deployment_id: str, body: PauseInput) -> DeploymentPaused:
+        "Pause"
+        return self._t.call(SERVICE, OPERATIONS["deployments_pause"], {"deployment_id": deployment_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def workflows_list_document_type_uses(self, *, types: str | None = None) -> Any:
-        "List Document Type Uses"
-        return self._t.call(SERVICE, OPERATIONS["workflows_list_document_type_uses"], {}, {"types": types}, {}, None)  # type: ignore[no-any-return]
+    def workflows_document_type_uses(self, *, types: str | None = None) -> Any:
+        "Document Type Uses"
+        return self._t.call(SERVICE, OPERATIONS["workflows_document_type_uses"], {}, {"types": types}, {}, None)  # type: ignore[no-any-return]
 
-    def assurance_delete_eval_case(self, case_id: str) -> Any:
-        "Delete Eval Case"
-        return self._t.call(SERVICE, OPERATIONS["assurance_delete_eval_case"], {"case_id": case_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def agents_evals_delete_case(self, case_id: str) -> Any:
+        "Delete Case"
+        return self._t.call(SERVICE, OPERATIONS["agents_evals_delete_case"], {"case_id": case_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def assurance_eval_run(self, run_id: str) -> EvalRunRecord:
-        "Eval Run"
-        return self._t.call(SERVICE, OPERATIONS["assurance_eval_run"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def agents_evals_run(self, run_id: str) -> EvalRunRecord:
+        "Run"
+        return self._t.call(SERVICE, OPERATIONS["agents_evals_run"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     def threads_team_stream(self, *, after: int | None = None, follow: bool | None = None) -> Any:
         "Team Stream"
@@ -2889,39 +2885,41 @@ class Operations:
             SERVICE, OPERATIONS["threads_team_stream"], {}, {"after": after, "follow": follow}, {}, None
         )  # type: ignore[no-any-return]
 
-    def forms_public_form(self, slug: str, *, t: str | None = None) -> PublicForm:
-        "Public Form"
-        return self._t.call(SERVICE, OPERATIONS["forms_public_form"], {"slug": slug}, {"t": t}, {}, None)  # type: ignore[no-any-return]
+    def workflows_forms_public(self, slug: str, *, t: str | None = None) -> PublicForm:
+        "Public"
+        return self._t.call(SERVICE, OPERATIONS["workflows_forms_public"], {"slug": slug}, {"t": t}, {}, None)  # type: ignore[no-any-return]
 
-    def forms_upload_public(self, slug: str, *, t: str | None = None, name: str | None = None) -> UploadedFile:
+    def workflows_forms_upload_public(
+        self, slug: str, *, t: str | None = None, name: str | None = None
+    ) -> UploadedFile:
         "Upload Public"
         return self._t.call(
-            SERVICE, OPERATIONS["forms_upload_public"], {"slug": slug}, {"t": t, "name": name}, {}, None
+            SERVICE, OPERATIONS["workflows_forms_upload_public"], {"slug": slug}, {"t": t, "name": name}, {}, None
         )  # type: ignore[no-any-return]
 
-    def forms_submit_public(self, slug: str, body: SubmitIn, *, t: str | None = None) -> Received:
+    def workflows_forms_submit_public(self, slug: str, body: SubmitIn, *, t: str | None = None) -> Received:
         "Submit Public"
-        return self._t.call(SERVICE, OPERATIONS["forms_submit_public"], {"slug": slug}, {"t": t}, {}, body)  # type: ignore[no-any-return]
+        return self._t.call(SERVICE, OPERATIONS["workflows_forms_submit_public"], {"slug": slug}, {"t": t}, {}, body)  # type: ignore[no-any-return]
 
-    def forms_update_form(self, form_id: str, body: FormPatch) -> FormView:
-        "Update Form"
-        return self._t.call(SERVICE, OPERATIONS["forms_update_form"], {"form_id": form_id}, {}, {}, body)  # type: ignore[no-any-return]
+    def workflows_forms_update(self, form_id: str, body: FormPatch) -> FormView:
+        "Update"
+        return self._t.call(SERVICE, OPERATIONS["workflows_forms_update"], {"form_id": form_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def forms_rotate_form(self, form_id: str) -> FormView:
-        "Rotate Form"
-        return self._t.call(SERVICE, OPERATIONS["forms_rotate_form"], {"form_id": form_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def workflows_forms_rotate(self, form_id: str) -> FormView:
+        "Rotate"
+        return self._t.call(SERVICE, OPERATIONS["workflows_forms_rotate"], {"form_id": form_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def forms_member_form(self, slug: str) -> PublicForm:
-        "Member Form"
-        return self._t.call(SERVICE, OPERATIONS["forms_member_form"], {"slug": slug}, {}, {}, None)  # type: ignore[no-any-return]
+    def workflows_forms_member(self, slug: str) -> PublicForm:
+        "Member"
+        return self._t.call(SERVICE, OPERATIONS["workflows_forms_member"], {"slug": slug}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def forms_submit_member(self, slug: str, body: SubmitIn) -> Received:
+    def workflows_forms_submit_member(self, slug: str, body: SubmitIn) -> Received:
         "Submit Member"
-        return self._t.call(SERVICE, OPERATIONS["forms_submit_member"], {"slug": slug}, {}, {}, body)  # type: ignore[no-any-return]
+        return self._t.call(SERVICE, OPERATIONS["workflows_forms_submit_member"], {"slug": slug}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def graphs_list_graphs(self) -> list[GraphInfo]:
-        "List Graphs"
-        return self._t.call(SERVICE, OPERATIONS["graphs_list_graphs"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    def graphs_list(self) -> list[GraphInfo]:
+        "List"
+        return self._t.call(SERVICE, OPERATIONS["graphs_list"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
     def graphs_list_versions(self, name: str) -> list[GraphVersion]:
         "List Versions"
@@ -2931,7 +2929,7 @@ class Operations:
         "Publish Version"
         return self._t.call(SERVICE, OPERATIONS["graphs_publish_version"], {"name": name}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def agents_list_guardrails(
+    def guardrails_list(
         self,
         *,
         page: int | None = None,
@@ -2941,10 +2939,10 @@ class Operations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> GuardrailList:
-        "List Guardrails"
+        "List"
         return self._t.call(
             SERVICE,
-            OPERATIONS["agents_list_guardrails"],
+            OPERATIONS["guardrails_list"],
             {},
             {
                 "page": page,
@@ -2958,11 +2956,11 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def agents_create_guardrail(self, body: GuardrailInput) -> Guardrail:
-        "Create Guardrail"
-        return self._t.call(SERVICE, OPERATIONS["agents_create_guardrail"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    def guardrails_create(self, body: GuardrailInput) -> Guardrail:
+        "Create"
+        return self._t.call(SERVICE, OPERATIONS["guardrails_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def agents_guardrail_options(
+    def guardrails_options(
         self,
         *,
         search: str | None = None,
@@ -2970,56 +2968,48 @@ class Operations:
         limit: int | None = None,
         ids: list[str] | None = None,
     ) -> OptionsPage:
-        "Guardrail Options"
+        "Options"
         return self._t.call(
             SERVICE,
-            OPERATIONS["agents_guardrail_options"],
+            OPERATIONS["guardrails_options"],
             {},
             {"search": search, "cursor": cursor, "limit": limit, "ids": ids},
             {},
             None,
         )  # type: ignore[no-any-return]
 
-    def agents_get_guardrail(self, guardrail_id: str) -> Guardrail:
-        "Get Guardrail"
-        return self._t.call(SERVICE, OPERATIONS["agents_get_guardrail"], {"guardrail_id": guardrail_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def guardrails_get(self, guardrail_id: str) -> Guardrail:
+        "Get"
+        return self._t.call(SERVICE, OPERATIONS["guardrails_get"], {"guardrail_id": guardrail_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def agents_update_guardrail(self, guardrail_id: str, body: GuardrailPatch) -> Guardrail:
-        "Update Guardrail"
+    def guardrails_update(self, guardrail_id: str, body: GuardrailPatch) -> Guardrail:
+        "Update"
+        return self._t.call(SERVICE, OPERATIONS["guardrails_update"], {"guardrail_id": guardrail_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def guardrails_delete(self, guardrail_id: str) -> Any:
+        "Delete"
+        return self._t.call(SERVICE, OPERATIONS["guardrails_delete"], {"guardrail_id": guardrail_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def guardrails_request_publish(self, guardrail_id: str, body: GuardrailPublishInput) -> Guardrail:
+        "Request Publish"
         return self._t.call(
-            SERVICE, OPERATIONS["agents_update_guardrail"], {"guardrail_id": guardrail_id}, {}, {}, body
+            SERVICE, OPERATIONS["guardrails_request_publish"], {"guardrail_id": guardrail_id}, {}, {}, body
         )  # type: ignore[no-any-return]
 
-    def agents_delete_guardrail(self, guardrail_id: str) -> Any:
-        "Delete Guardrail"
-        return self._t.call(
-            SERVICE, OPERATIONS["agents_delete_guardrail"], {"guardrail_id": guardrail_id}, {}, {}, None
-        )  # type: ignore[no-any-return]
-
-    def agents_request_guardrail_publish(self, guardrail_id: str, body: GuardrailPublishInput) -> Guardrail:
-        "Request Guardrail Publish"
-        return self._t.call(
-            SERVICE, OPERATIONS["agents_request_guardrail_publish"], {"guardrail_id": guardrail_id}, {}, {}, body
-        )  # type: ignore[no-any-return]
-
-    def agents_decide_guardrail_publish(
-        self, guardrail_id: str, request_id: str, body: GuardrailDecisionInput
-    ) -> Guardrail:
-        "Decide Guardrail Publish"
+    def guardrails_decide_publish(self, guardrail_id: str, request_id: str, body: GuardrailDecisionInput) -> Guardrail:
+        "Decide Publish"
         return self._t.call(
             SERVICE,
-            OPERATIONS["agents_decide_guardrail_publish"],
+            OPERATIONS["guardrails_decide_publish"],
             {"guardrail_id": guardrail_id, "request_id": request_id},
             {},
             {},
             body,
         )  # type: ignore[no-any-return]
 
-    def agents_set_guardrail_status(self, guardrail_id: str, body: GuardrailStatusInput) -> Guardrail:
-        "Set Guardrail Status"
-        return self._t.call(
-            SERVICE, OPERATIONS["agents_set_guardrail_status"], {"guardrail_id": guardrail_id}, {}, {}, body
-        )  # type: ignore[no-any-return]
+    def guardrails_set_status(self, guardrail_id: str, body: GuardrailStatusInput) -> Guardrail:
+        "Set Status"
+        return self._t.call(SERVICE, OPERATIONS["guardrails_set_status"], {"guardrail_id": guardrail_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     def agents_knowledge_usage(self, *, ids: list[str] | None = None) -> list[KnowledgeUsage]:
         "Knowledge Usage"
@@ -3064,29 +3054,29 @@ class Operations:
         "Export Memories"
         return self._t.call(SERVICE, OPERATIONS["memory_export_memories"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def memory_correct_memory(self, memory_id: str, body: MemoryCorrection) -> MemoryView:
-        "Correct Memory"
-        return self._t.call(SERVICE, OPERATIONS["memory_correct_memory"], {"memory_id": memory_id}, {}, {}, body)  # type: ignore[no-any-return]
+    def memory_correct(self, memory_id: str, body: MemoryCorrection) -> MemoryView:
+        "Correct"
+        return self._t.call(SERVICE, OPERATIONS["memory_correct"], {"memory_id": memory_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def memory_forget_memory(self, memory_id: str) -> Any:
-        "Forget Memory"
-        return self._t.call(SERVICE, OPERATIONS["memory_forget_memory"], {"memory_id": memory_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def memory_forget(self, memory_id: str) -> Any:
+        "Forget"
+        return self._t.call(SERVICE, OPERATIONS["memory_forget"], {"memory_id": memory_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def memory_confirm_memory(self, memory_id: str) -> MemoryView:
-        "Confirm Memory"
-        return self._t.call(SERVICE, OPERATIONS["memory_confirm_memory"], {"memory_id": memory_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def memory_confirm(self, memory_id: str) -> MemoryView:
+        "Confirm"
+        return self._t.call(SERVICE, OPERATIONS["memory_confirm"], {"memory_id": memory_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def memory_erase_memory(self, memory_id: str) -> Any:
-        "Erase Memory"
-        return self._t.call(SERVICE, OPERATIONS["memory_erase_memory"], {"memory_id": memory_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def memory_erase(self, memory_id: str) -> Any:
+        "Erase"
+        return self._t.call(SERVICE, OPERATIONS["memory_erase"], {"memory_id": memory_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def memory_undo_memory(self, memory_id: str) -> Any:
-        "Undo Memory"
-        return self._t.call(SERVICE, OPERATIONS["memory_undo_memory"], {"memory_id": memory_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def memory_undo(self, memory_id: str) -> Any:
+        "Undo"
+        return self._t.call(SERVICE, OPERATIONS["memory_undo"], {"memory_id": memory_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def agents_list_model_alias_uses(self, *, aliases: str | None = None) -> Any:
-        "List Model Alias Uses"
-        return self._t.call(SERVICE, OPERATIONS["agents_list_model_alias_uses"], {}, {"aliases": aliases}, {}, None)  # type: ignore[no-any-return]
+    def agents_model_alias_uses(self, *, aliases: str | None = None) -> Any:
+        "Model Alias Uses"
+        return self._t.call(SERVICE, OPERATIONS["agents_model_alias_uses"], {}, {"aliases": aliases}, {}, None)  # type: ignore[no-any-return]
 
     def agents_list_model_aliases(self) -> list[ModelAlias]:
         "List Model Aliases"
@@ -3104,49 +3094,43 @@ class Operations:
         "List Prompt Variables"
         return self._t.call(SERVICE, OPERATIONS["agents_list_prompt_variables"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def reviews_open_publish_request(
+    def publish_requests_open(
         self, body: ToolModuleReviewInput, *, x_service_authorization: str | None = None
     ) -> PublishReview:
-        "Open Publish Request"
+        "Open"
         return self._t.call(
             SERVICE,
-            OPERATIONS["reviews_open_publish_request"],
+            OPERATIONS["publish_requests_open"],
             {},
             {},
             {"x-service-authorization": x_service_authorization},
             body,
         )  # type: ignore[no-any-return]
 
-    def reviews_open_egress_host_request(
+    def publish_requests_open_egress_host(
         self, body: EgressHostReviewInput, *, x_service_authorization: str | None = None
     ) -> PublishReview:
-        "Open Egress Host Request"
+        "Open Egress Host"
         return self._t.call(
             SERVICE,
-            OPERATIONS["reviews_open_egress_host_request"],
+            OPERATIONS["publish_requests_open_egress_host"],
             {},
             {},
             {"x-service-authorization": x_service_authorization},
             body,
         )  # type: ignore[no-any-return]
 
-    def reviews_get_publish_request(self, request_id: str) -> PublishReview:
-        "Get Publish Request"
-        return self._t.call(
-            SERVICE, OPERATIONS["reviews_get_publish_request"], {"request_id": request_id}, {}, {}, None
-        )  # type: ignore[no-any-return]
+    def publish_requests_get(self, request_id: str) -> PublishReview:
+        "Get"
+        return self._t.call(SERVICE, OPERATIONS["publish_requests_get"], {"request_id": request_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def reviews_decide_publish_request(self, request_id: str, body: DecisionInput) -> PublishReview:
-        "Decide Publish Request"
-        return self._t.call(
-            SERVICE, OPERATIONS["reviews_decide_publish_request"], {"request_id": request_id}, {}, {}, body
-        )  # type: ignore[no-any-return]
+    def publish_requests_decide(self, request_id: str, body: DecisionInput) -> PublishReview:
+        "Decide"
+        return self._t.call(SERVICE, OPERATIONS["publish_requests_decide"], {"request_id": request_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def reviews_withdraw_publish_request(self, request_id: str) -> PublishReview:
-        "Withdraw Publish Request"
-        return self._t.call(
-            SERVICE, OPERATIONS["reviews_withdraw_publish_request"], {"request_id": request_id}, {}, {}, None
-        )  # type: ignore[no-any-return]
+    def publish_requests_withdraw(self, request_id: str) -> PublishReview:
+        "Withdraw"
+        return self._t.call(SERVICE, OPERATIONS["publish_requests_withdraw"], {"request_id": request_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     def agents_references_search(
         self,
@@ -3177,9 +3161,9 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def resources_plan_resources(self, body: PlanInput) -> Plan:
-        "Plan Resources"
-        return self._t.call(SERVICE, OPERATIONS["resources_plan_resources"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    def resources_plan(self, body: PlanInput) -> Plan:
+        "Plan"
+        return self._t.call(SERVICE, OPERATIONS["resources_plan"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
     def resources_copy(self, resource: str, body: InstallInput, *, x_acting_for: str | None = None) -> Installation:
         "Copy"
@@ -3205,7 +3189,7 @@ class Operations:
             SERVICE, OPERATIONS["resources_take_update"], {"resource": resource, "copy": copy}, {}, {}, body
         )  # type: ignore[no-any-return]
 
-    def workflows_list_engine_runs(
+    def runs_list_engine(
         self,
         *,
         workflow_id: list[str] | None = None,
@@ -3217,10 +3201,10 @@ class Operations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> LabelledListResultRunRow:
-        "List Engine Runs"
+        "List Engine"
         return self._t.call(
             SERVICE,
-            OPERATIONS["workflows_list_engine_runs"],
+            OPERATIONS["runs_list_engine"],
             {},
             {
                 "workflowId": workflow_id,
@@ -3236,79 +3220,70 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def workflows_start_engine_run(self, body: EngineRunInput, *, x_acting_for: str | None = None) -> RunStarted:
-        "Start Engine Run"
-        return self._t.call(
-            SERVICE, OPERATIONS["workflows_start_engine_run"], {}, {}, {"x-acting-for": x_acting_for}, body
-        )  # type: ignore[no-any-return]
+    def runs_start_engine(self, body: EngineRunInput, *, x_acting_for: str | None = None) -> RunStarted:
+        "Start Engine"
+        return self._t.call(SERVICE, OPERATIONS["runs_start_engine"], {}, {}, {"x-acting-for": x_acting_for}, body)  # type: ignore[no-any-return]
 
-    def workflows_bulk_engine_runs(self, body: BulkRunsRequest) -> BulkRunsResult:
-        "Bulk Engine Runs"
-        return self._t.call(SERVICE, OPERATIONS["workflows_bulk_engine_runs"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    def runs_bulk_engine(self, body: BulkRunsRequest) -> BulkRunsResult:
+        "Bulk Engine"
+        return self._t.call(SERVICE, OPERATIONS["runs_bulk_engine"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def workflows_run_set_aside_email(self, event_id: str) -> RunStarted:
-        "Run Set Aside Email"
-        return self._t.call(SERVICE, OPERATIONS["workflows_run_set_aside_email"], {"event_id": event_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def runs_set_aside_email(self, event_id: str) -> RunStarted:
+        "Set Aside Email"
+        return self._t.call(SERVICE, OPERATIONS["runs_set_aside_email"], {"event_id": event_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def workflows_start_by_hand(self, body: StartInput) -> RunStarted:
+    def runs_start_by_hand(self, body: StartInput) -> RunStarted:
         "Start By Hand"
-        return self._t.call(SERVICE, OPERATIONS["workflows_start_by_hand"], {}, {}, {}, body)  # type: ignore[no-any-return]
+        return self._t.call(SERVICE, OPERATIONS["runs_start_by_hand"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def workflows_get_engine_run(self, run_id: str) -> RunDetail:
-        "Get Engine Run"
-        return self._t.call(SERVICE, OPERATIONS["workflows_get_engine_run"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def runs_get_engine(self, run_id: str) -> RunDetail:
+        "Get Engine"
+        return self._t.call(SERVICE, OPERATIONS["runs_get_engine"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def workflows_cancel_engine_run(self, run_id: str) -> RunRow:
-        "Cancel Engine Run"
-        return self._t.call(SERVICE, OPERATIONS["workflows_cancel_engine_run"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def runs_cancel_engine(self, run_id: str) -> RunRow:
+        "Cancel Engine"
+        return self._t.call(SERVICE, OPERATIONS["runs_cancel_engine"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def workflows_engine_run_events(self, run_id: str, *, after: int | None = None, follow: bool | None = None) -> Any:
-        "Engine Run Events"
+    def runs_engine_events(self, run_id: str, *, after: int | None = None, follow: bool | None = None) -> Any:
+        "Engine Events"
         return self._t.call(
-            SERVICE,
-            OPERATIONS["workflows_engine_run_events"],
-            {"run_id": run_id},
-            {"after": after, "follow": follow},
-            {},
-            None,
+            SERVICE, OPERATIONS["runs_engine_events"], {"run_id": run_id}, {"after": after, "follow": follow}, {}, None
         )  # type: ignore[no-any-return]
 
-    def workflows_redrive_engine_run(self, run_id: str) -> RunRow:
-        "Redrive Engine Run"
-        return self._t.call(SERVICE, OPERATIONS["workflows_redrive_engine_run"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def runs_redrive_engine(self, run_id: str) -> RunRow:
+        "Redrive Engine"
+        return self._t.call(SERVICE, OPERATIONS["runs_redrive_engine"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def workflows_retry_engine_run(self, run_id: str) -> RunRow:
-        "Retry Engine Run"
-        return self._t.call(SERVICE, OPERATIONS["workflows_retry_engine_run"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def runs_retry_engine(self, run_id: str) -> RunRow:
+        "Retry Engine"
+        return self._t.call(SERVICE, OPERATIONS["runs_retry_engine"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def workflows_resume_step(self, run_id: str, step: str, body: ResumeBody) -> ResumeOut:
+    def runs_resume_step(self, run_id: str, step: str, body: ResumeBody) -> ResumeOut:
         "Resume Step"
-        return self._t.call(
-            SERVICE, OPERATIONS["workflows_resume_step"], {"run_id": run_id, "step": step}, {}, {}, body
-        )  # type: ignore[no-any-return]
+        return self._t.call(SERVICE, OPERATIONS["runs_resume_step"], {"run_id": run_id, "step": step}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def schedules_schedule_kinds(self) -> list[KindView]:
-        "Schedule Kinds"
-        return self._t.call(SERVICE, OPERATIONS["schedules_schedule_kinds"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    def workflows_schedules_kinds(self) -> list[KindView]:
+        "Kinds"
+        return self._t.call(SERVICE, OPERATIONS["workflows_schedules_kinds"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def schedules_preview_schedule(self, body: PreviewIn) -> PreviewView:
-        "Preview Schedule"
-        return self._t.call(SERVICE, OPERATIONS["schedules_preview_schedule"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    def workflows_schedules_preview(self, body: PreviewIn) -> PreviewView:
+        "Preview"
+        return self._t.call(SERVICE, OPERATIONS["workflows_schedules_preview"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def schedules_schedule_zones(
+    def workflows_schedules_zones(
         self, *, search: str | None = None, cursor: str | None = None, limit: int | None = None
     ) -> OptionsPage:
-        "Schedule Zones"
+        "Zones"
         return self._t.call(
             SERVICE,
-            OPERATIONS["schedules_schedule_zones"],
+            OPERATIONS["workflows_schedules_zones"],
             {},
             {"search": search, "cursor": cursor, "limit": limit},
             {},
             None,
         )  # type: ignore[no-any-return]
 
-    def agents_list_skills(
+    def skills_list(
         self,
         *,
         view: str | None = None,
@@ -3326,10 +3301,10 @@ class Operations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> SkillList:
-        "List Skills"
+        "List"
         return self._t.call(
             SERVICE,
-            OPERATIONS["agents_list_skills"],
+            OPERATIONS["skills_list"],
             {},
             {
                 "view": view,
@@ -3351,51 +3326,51 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def agents_create_skill(self, body: SkillCreateInput) -> SkillDetail:
-        "Create Skill"
-        return self._t.call(SERVICE, OPERATIONS["agents_create_skill"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    def skills_create(self, body: SkillCreateInput) -> SkillDetail:
+        "Create"
+        return self._t.call(SERVICE, OPERATIONS["skills_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def agents_skill_options(self) -> SkillOptions:
-        "Skill Options"
-        return self._t.call(SERVICE, OPERATIONS["agents_skill_options"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    def skills_options(self) -> SkillOptions:
+        "Options"
+        return self._t.call(SERVICE, OPERATIONS["skills_options"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def agents_get_skill(self, skill_id: str) -> SkillDetail:
-        "Get Skill"
-        return self._t.call(SERVICE, OPERATIONS["agents_get_skill"], {"skill_id": skill_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def skills_get(self, skill_id: str) -> SkillDetail:
+        "Get"
+        return self._t.call(SERVICE, OPERATIONS["skills_get"], {"skill_id": skill_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def agents_delete_skill(self, skill_id: str) -> Any:
-        "Delete Skill"
-        return self._t.call(SERVICE, OPERATIONS["agents_delete_skill"], {"skill_id": skill_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def skills_delete(self, skill_id: str) -> Any:
+        "Delete"
+        return self._t.call(SERVICE, OPERATIONS["skills_delete"], {"skill_id": skill_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def agents_deprecate_skill(self, skill_id: str, body: DeprecateInput) -> SkillDetail:
-        "Deprecate Skill"
-        return self._t.call(SERVICE, OPERATIONS["agents_deprecate_skill"], {"skill_id": skill_id}, {}, {}, body)  # type: ignore[no-any-return]
+    def skills_deprecate(self, skill_id: str, body: DeprecateInput) -> SkillDetail:
+        "Deprecate"
+        return self._t.call(SERVICE, OPERATIONS["skills_deprecate"], {"skill_id": skill_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def agents_save_skill_draft(self, skill_id: str, body: SkillDraftPatch) -> SkillDetail:
-        "Save Skill Draft"
-        return self._t.call(SERVICE, OPERATIONS["agents_save_skill_draft"], {"skill_id": skill_id}, {}, {}, body)  # type: ignore[no-any-return]
+    def skills_save_draft(self, skill_id: str, body: SkillDraftPatch) -> SkillDetail:
+        "Save Draft"
+        return self._t.call(SERVICE, OPERATIONS["skills_save_draft"], {"skill_id": skill_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def assurance_skill_cases(self, skill_id: str) -> SavedCases:
+    def agents_evals_skill_cases(self, skill_id: str) -> SavedCases:
         "Skill Cases"
-        return self._t.call(SERVICE, OPERATIONS["assurance_skill_cases"], {"skill_id": skill_id}, {}, {}, None)  # type: ignore[no-any-return]
+        return self._t.call(SERVICE, OPERATIONS["agents_evals_skill_cases"], {"skill_id": skill_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def assurance_save_skill_cases(self, skill_id: str, body: EvalCasesInput) -> SavedCases:
+    def agents_evals_save_skill_cases(self, skill_id: str, body: EvalCasesInput) -> SavedCases:
         "Save Skill Cases"
-        return self._t.call(SERVICE, OPERATIONS["assurance_save_skill_cases"], {"skill_id": skill_id}, {}, {}, body)  # type: ignore[no-any-return]
+        return self._t.call(SERVICE, OPERATIONS["agents_evals_save_skill_cases"], {"skill_id": skill_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def agents_request_skill_publish(self, skill_id: str, body: ReviewInput) -> SkillDetail:
-        "Request Skill Publish"
-        return self._t.call(SERVICE, OPERATIONS["agents_request_skill_publish"], {"skill_id": skill_id}, {}, {}, body)  # type: ignore[no-any-return]
+    def skills_request_publish(self, skill_id: str, body: ReviewInput) -> SkillDetail:
+        "Request Publish"
+        return self._t.call(SERVICE, OPERATIONS["skills_request_publish"], {"skill_id": skill_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def agents_render_skill(self, skill_id: str, body: SkillRenderInput) -> SkillRendered:
-        "Render Skill"
-        return self._t.call(SERVICE, OPERATIONS["agents_render_skill"], {"skill_id": skill_id}, {}, {}, body)  # type: ignore[no-any-return]
+    def skills_render(self, skill_id: str, body: SkillRenderInput) -> SkillRendered:
+        "Render"
+        return self._t.call(SERVICE, OPERATIONS["skills_render"], {"skill_id": skill_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def agents_read_skill_text(self, skill_id: str, body: SkillTextInput) -> SkillTextReading:
-        "Read Skill Text"
-        return self._t.call(SERVICE, OPERATIONS["agents_read_skill_text"], {"skill_id": skill_id}, {}, {}, body)  # type: ignore[no-any-return]
+    def skills_read_text(self, skill_id: str, body: SkillTextInput) -> SkillTextReading:
+        "Read Text"
+        return self._t.call(SERVICE, OPERATIONS["skills_read_text"], {"skill_id": skill_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def reviews_list_task_types(
+    def tasks_list_types(
         self,
         *,
         page: int | None = None,
@@ -3405,10 +3380,10 @@ class Operations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> ListResultTaskTypeView:
-        "List Task Types"
+        "List Types"
         return self._t.call(
             SERVICE,
-            OPERATIONS["reviews_list_task_types"],
+            OPERATIONS["tasks_list_types"],
             {},
             {
                 "page": page,
@@ -3422,35 +3397,33 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def reviews_create_task_type(self, body: OpsAgentsApiRoutersTaskTypesTypeIn) -> TaskTypeDetail:
-        "Create Task Type"
-        return self._t.call(SERVICE, OPERATIONS["reviews_create_task_type"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    def tasks_create_type(self, body: OpsAgentsApiRoutersTaskTypesTypeIn) -> TaskTypeDetail:
+        "Create Type"
+        return self._t.call(SERVICE, OPERATIONS["tasks_create_type"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def reviews_get_task_type(self, type_id: str) -> TaskTypeDetail:
-        "Get Task Type"
-        return self._t.call(SERVICE, OPERATIONS["reviews_get_task_type"], {"type_id": type_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def tasks_get_type(self, type_id: str) -> TaskTypeDetail:
+        "Get Type"
+        return self._t.call(SERVICE, OPERATIONS["tasks_get_type"], {"type_id": type_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def reviews_save_task_type(self, type_id: str, body: OpsAgentsApiRoutersTaskTypesDefinition) -> TaskTypeDetail:
-        "Save Task Type"
-        return self._t.call(SERVICE, OPERATIONS["reviews_save_task_type"], {"type_id": type_id}, {}, {}, body)  # type: ignore[no-any-return]
+    def tasks_save_type(self, type_id: str, body: OpsAgentsApiRoutersTaskTypesDefinition) -> TaskTypeDetail:
+        "Save Type"
+        return self._t.call(SERVICE, OPERATIONS["tasks_save_type"], {"type_id": type_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def reviews_publish_task_type(self, type_id: str, body: PublishIn) -> TaskTypeDetail:
-        "Publish Task Type"
-        return self._t.call(SERVICE, OPERATIONS["reviews_publish_task_type"], {"type_id": type_id}, {}, {}, body)  # type: ignore[no-any-return]
+    def tasks_publish_type(self, type_id: str, body: PublishIn) -> TaskTypeDetail:
+        "Publish Type"
+        return self._t.call(SERVICE, OPERATIONS["tasks_publish_type"], {"type_id": type_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def reviews_create_task(self, body: TaskIn, *, idempotency_key: str | None = None) -> TaskCreated:
-        "Create Task"
-        return self._t.call(
-            SERVICE, OPERATIONS["reviews_create_task"], {}, {}, {"Idempotency-Key": idempotency_key}, body
-        )  # type: ignore[no-any-return]
+    def tasks_create(self, body: TaskIn, *, idempotency_key: str | None = None) -> TaskCreated:
+        "Create"
+        return self._t.call(SERVICE, OPERATIONS["tasks_create"], {}, {}, {"Idempotency-Key": idempotency_key}, body)  # type: ignore[no-any-return]
 
-    def reviews_get_task(self, task_id: str) -> TaskState:
-        "Get Task"
-        return self._t.call(SERVICE, OPERATIONS["reviews_get_task"], {"task_id": task_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def tasks_get(self, task_id: str) -> TaskState:
+        "Get"
+        return self._t.call(SERVICE, OPERATIONS["tasks_get"], {"task_id": task_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def agents_give_assistant_app_tools(self, body: AppToolsIn) -> AppToolsGiven:
-        "Give Assistant App Tools"
-        return self._t.call(SERVICE, OPERATIONS["agents_give_assistant_app_tools"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    def agents_give_assistant_tools(self, body: AppToolsIn) -> AppToolsGiven:
+        "Give Assistant Tools"
+        return self._t.call(SERVICE, OPERATIONS["agents_give_assistant_tools"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
     def workflows_team_usage(self) -> TeamUsage:
         "Team Usage"
@@ -3487,7 +3460,7 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def threads_list_threads(
+    def threads_list(
         self,
         *,
         graph: str | None = None,
@@ -3498,10 +3471,10 @@ class Operations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> ListResultThreadView:
-        "List Threads"
+        "List"
         return self._t.call(
             SERVICE,
-            OPERATIONS["threads_list_threads"],
+            OPERATIONS["threads_list"],
             {},
             {
                 "graph": graph,
@@ -3516,17 +3489,17 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def threads_create_thread(self, body: ThreadInput) -> ThreadCreated:
-        "Create Thread"
-        return self._t.call(SERVICE, OPERATIONS["threads_create_thread"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    def threads_create(self, body: ThreadInput) -> ThreadCreated:
+        "Create"
+        return self._t.call(SERVICE, OPERATIONS["threads_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
     def threads_approve(self, thread_id: str, body: ApprovalInput) -> Approval:
         "Approve"
         return self._t.call(SERVICE, OPERATIONS["threads_approve"], {"thread_id": thread_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def threads_thread_event(self, thread_id: str, body: ThreadEvent) -> ThreadEventResult:
-        "Thread Event"
-        return self._t.call(SERVICE, OPERATIONS["threads_thread_event"], {"thread_id": thread_id}, {}, {}, body)  # type: ignore[no-any-return]
+    def threads_event(self, thread_id: str, body: ThreadEvent) -> ThreadEventResult:
+        "Event"
+        return self._t.call(SERVICE, OPERATIONS["threads_event"], {"thread_id": thread_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     def threads_get_inbox(self, thread_id: str) -> list[InboxItem]:
         "Get Inbox"
@@ -3544,9 +3517,9 @@ class Operations:
         "Route One"
         return self._t.call(SERVICE, OPERATIONS["threads_route_one"], {"thread_id": thread_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def threads_thread_runs(self, thread_id: str) -> list[RunJournalEntry]:
-        "Thread Runs"
-        return self._t.call(SERVICE, OPERATIONS["threads_thread_runs"], {"thread_id": thread_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def threads_runs(self, thread_id: str) -> list[RunJournalEntry]:
+        "Runs"
+        return self._t.call(SERVICE, OPERATIONS["threads_runs"], {"thread_id": thread_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     def threads_stream_run(self, thread_id: str, body: RunInput) -> Any:
         "Stream Run"
@@ -3571,9 +3544,9 @@ class Operations:
             SERVICE, OPERATIONS["threads_run_trace"], {"thread_id": thread_id, "run_id": run_id}, {}, {}, None
         )  # type: ignore[no-any-return]
 
-    def threads_thread_state(self, thread_id: str) -> ThreadState:
-        "Thread State"
-        return self._t.call(SERVICE, OPERATIONS["threads_thread_state"], {"thread_id": thread_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def threads_state(self, thread_id: str) -> ThreadState:
+        "State"
+        return self._t.call(SERVICE, OPERATIONS["threads_state"], {"thread_id": thread_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     def threads_route_version(self, body: RouteWorkflow) -> RoutedVersion:
         "Route Version"
@@ -3632,7 +3605,7 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def agents_list_widgets(
+    def widgets_list(
         self,
         *,
         page: int | None = None,
@@ -3642,10 +3615,10 @@ class Operations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> WidgetTemplateList:
-        "List Widgets"
+        "List"
         return self._t.call(
             SERVICE,
-            OPERATIONS["agents_list_widgets"],
+            OPERATIONS["widgets_list"],
             {},
             {
                 "page": page,
@@ -3659,11 +3632,11 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def agents_create_widget(self, body: WidgetInput) -> WidgetTemplateOut:
-        "Create Widget"
-        return self._t.call(SERVICE, OPERATIONS["agents_create_widget"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    def widgets_create(self, body: WidgetInput) -> WidgetTemplateOut:
+        "Create"
+        return self._t.call(SERVICE, OPERATIONS["widgets_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def agents_widget_options(
+    def widgets_options(
         self,
         *,
         search: str | None = None,
@@ -3672,39 +3645,37 @@ class Operations:
         ids: list[str] | None = None,
         granted: list[str] | None = None,
     ) -> OptionsPage:
-        "Widget Options"
+        "Options"
         return self._t.call(
             SERVICE,
-            OPERATIONS["agents_widget_options"],
+            OPERATIONS["widgets_options"],
             {},
             {"search": search, "cursor": cursor, "limit": limit, "ids": ids, "granted": granted},
             {},
             None,
         )  # type: ignore[no-any-return]
 
-    def agents_get_widget(self, widget_id: str) -> WidgetTemplateOut:
-        "Get Widget"
-        return self._t.call(SERVICE, OPERATIONS["agents_get_widget"], {"widget_id": widget_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def widgets_get(self, widget_id: str) -> WidgetTemplateOut:
+        "Get"
+        return self._t.call(SERVICE, OPERATIONS["widgets_get"], {"widget_id": widget_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def agents_save_widget(self, widget_id: str, body: WidgetInput) -> WidgetTemplateOut:
-        "Save Widget"
-        return self._t.call(SERVICE, OPERATIONS["agents_save_widget"], {"widget_id": widget_id}, {}, {}, body)  # type: ignore[no-any-return]
+    def widgets_save(self, widget_id: str, body: WidgetInput) -> WidgetTemplateOut:
+        "Save"
+        return self._t.call(SERVICE, OPERATIONS["widgets_save"], {"widget_id": widget_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def agents_request_widget_publish(self, widget_id: str, body: ReviewInput) -> WidgetTemplateOut:
-        "Request Widget Publish"
-        return self._t.call(
-            SERVICE, OPERATIONS["agents_request_widget_publish"], {"widget_id": widget_id}, {}, {}, body
-        )  # type: ignore[no-any-return]
+    def widgets_request_publish(self, widget_id: str, body: ReviewInput) -> WidgetTemplateOut:
+        "Request Publish"
+        return self._t.call(SERVICE, OPERATIONS["widgets_request_publish"], {"widget_id": widget_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def agents_retire_widget(self, widget_id: str, body: RetireInput) -> WidgetTemplateOut:
-        "Retire Widget"
-        return self._t.call(SERVICE, OPERATIONS["agents_retire_widget"], {"widget_id": widget_id}, {}, {}, body)  # type: ignore[no-any-return]
+    def widgets_retire(self, widget_id: str, body: RetireInput) -> WidgetTemplateOut:
+        "Retire"
+        return self._t.call(SERVICE, OPERATIONS["widgets_retire"], {"widget_id": widget_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def workflows_workflow_refs(self) -> list[OpsAgentsApiSchemasWorkflowRef]:
-        "Workflow Refs"
-        return self._t.call(SERVICE, OPERATIONS["workflows_workflow_refs"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    def workflows_refs(self) -> list[OpsAgentsApiSchemasWorkflowRef]:
+        "Refs"
+        return self._t.call(SERVICE, OPERATIONS["workflows_refs"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def workflows_list_workflows(
+    def workflows_list(
         self,
         *,
         page: int | None = None,
@@ -3718,10 +3689,10 @@ class Operations:
         engine: str | None = None,
         ids: list[str] | None = None,
     ) -> ListResultWorkflow:
-        "List Workflows"
+        "List"
         return self._t.call(
             SERVICE,
-            OPERATIONS["workflows_list_workflows"],
+            OPERATIONS["workflows_list"],
             {},
             {
                 "page": page,
@@ -3739,9 +3710,9 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def workflows_create_workflow(self, body: WorkflowInput) -> Workflow:
-        "Create Workflow"
-        return self._t.call(SERVICE, OPERATIONS["workflows_create_workflow"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    def workflows_create(self, body: WorkflowInput) -> Workflow:
+        "Create"
+        return self._t.call(SERVICE, OPERATIONS["workflows_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
     def workflows_list_definitions(
         self,
@@ -3856,22 +3827,22 @@ class Operations:
             SERVICE, OPERATIONS["workflows_definition_sample"], {"workflow_id": workflow_id}, {"step": step}, {}, None
         )  # type: ignore[no-any-return]
 
-    def workflows_get_schedule(self, workflow_id: str, step: str) -> ScheduleView:
-        "Get Schedule"
+    def workflows_schedules_get(self, workflow_id: str, step: str) -> ScheduleView:
+        "Get"
         return self._t.call(
-            SERVICE, OPERATIONS["workflows_get_schedule"], {"workflow_id": workflow_id, "step": step}, {}, {}, None
+            SERVICE, OPERATIONS["workflows_schedules_get"], {"workflow_id": workflow_id, "step": step}, {}, {}, None
         )  # type: ignore[no-any-return]
 
-    def workflows_save_schedule(self, workflow_id: str, step: str, body: RuleIn) -> ScheduleView:
-        "Save Schedule"
+    def workflows_schedules_save(self, workflow_id: str, step: str, body: RuleIn) -> ScheduleView:
+        "Save"
         return self._t.call(
-            SERVICE, OPERATIONS["workflows_save_schedule"], {"workflow_id": workflow_id, "step": step}, {}, {}, body
+            SERVICE, OPERATIONS["workflows_schedules_save"], {"workflow_id": workflow_id, "step": step}, {}, {}, body
         )  # type: ignore[no-any-return]
 
-    def workflows_clear_schedule(self, workflow_id: str, step: str) -> Any:
-        "Clear Schedule"
+    def workflows_schedules_clear(self, workflow_id: str, step: str) -> Any:
+        "Clear"
         return self._t.call(
-            SERVICE, OPERATIONS["workflows_clear_schedule"], {"workflow_id": workflow_id, "step": step}, {}, {}, None
+            SERVICE, OPERATIONS["workflows_schedules_clear"], {"workflow_id": workflow_id, "step": step}, {}, {}, None
         )  # type: ignore[no-any-return]
 
     def workflows_definition_shapes(self, workflow_id: str, version: int) -> DefinitionShapes:
@@ -3903,9 +3874,9 @@ class Operations:
         "Route Fields"
         return self._t.call(SERVICE, OPERATIONS["workflows_route_fields"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def workflows_get_workflow(self, workflow_id: str) -> WorkflowDetail:
-        "Get Workflow"
-        return self._t.call(SERVICE, OPERATIONS["workflows_get_workflow"], {"workflow_id": workflow_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def workflows_get(self, workflow_id: str) -> WorkflowDetail:
+        "Get"
+        return self._t.call(SERVICE, OPERATIONS["workflows_get"], {"workflow_id": workflow_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     def workflows_update_settings(self, workflow_id: str, body: SettingsInput) -> Workflow:
         "Update Settings"
@@ -3913,11 +3884,9 @@ class Operations:
             SERVICE, OPERATIONS["workflows_update_settings"], {"workflow_id": workflow_id}, {}, {}, body
         )  # type: ignore[no-any-return]
 
-    def workflows_delete_workflow(self, workflow_id: str) -> Any:
-        "Delete Workflow"
-        return self._t.call(
-            SERVICE, OPERATIONS["workflows_delete_workflow"], {"workflow_id": workflow_id}, {}, {}, None
-        )  # type: ignore[no-any-return]
+    def workflows_delete(self, workflow_id: str) -> Any:
+        "Delete"
+        return self._t.call(SERVICE, OPERATIONS["workflows_delete"], {"workflow_id": workflow_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     def batches_start_batch(self, workflow_id: str, body: BatchIn) -> Any:
         "Start Batch"
@@ -3931,7 +3900,7 @@ class Operations:
         "Discard Draft"
         return self._t.call(SERVICE, OPERATIONS["workflows_discard_draft"], {"workflow_id": workflow_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def forms_workflow_forms(
+    def workflows_forms_get(
         self,
         workflow_id: str,
         *,
@@ -3942,10 +3911,10 @@ class Operations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> ListResultFormView:
-        "Workflow Forms"
+        "Get"
         return self._t.call(
             SERVICE,
-            OPERATIONS["forms_workflow_forms"],
+            OPERATIONS["workflows_forms_get"],
             {"workflow_id": workflow_id},
             {
                 "page": page,
@@ -3959,9 +3928,9 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def forms_create_form(self, workflow_id: str, body: FormIn) -> FormView:
-        "Create Form"
-        return self._t.call(SERVICE, OPERATIONS["forms_create_form"], {"workflow_id": workflow_id}, {}, {}, body)  # type: ignore[no-any-return]
+    def workflows_forms_create(self, workflow_id: str, body: FormIn) -> FormView:
+        "Create"
+        return self._t.call(SERVICE, OPERATIONS["workflows_forms_create"], {"workflow_id": workflow_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     def channels_workflow_live(self, workflow_id: str) -> Live:
         "Workflow Live"
@@ -4041,11 +4010,11 @@ class AsyncOperations:
         "Get"
         return await self._t.call(SERVICE, OPERATIONS["health_get"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def background_health_background(self) -> BackgroundHealthOut:
-        "Health Background"
-        return await self._t.call(SERVICE, OPERATIONS["background_health_background"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    async def background_health(self) -> BackgroundHealthOut:
+        "Health"
+        return await self._t.call(SERVICE, OPERATIONS["background_health"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def reviews_list_reviews(
+    async def tasks_list(
         self,
         *,
         view: str | None = None,
@@ -4059,10 +4028,10 @@ class AsyncOperations:
         status: list[str] | None = None,
         group: str | None = None,
     ) -> ReviewList:
-        "List Reviews"
+        "List"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["reviews_list_reviews"],
+            OPERATIONS["tasks_list"],
             {},
             {
                 "view": view,
@@ -4080,46 +4049,42 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def reviews_assign(self, body: AssignInput) -> BulkResult:
+    async def tasks_assign(self, body: AssignInput) -> BulkResult:
         "Assign"
-        return await self._t.call(SERVICE, OPERATIONS["reviews_assign"], {}, {}, {}, body)  # type: ignore[no-any-return]
+        return await self._t.call(SERVICE, OPERATIONS["tasks_assign"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def reviews_bulk_decide(self, body: BulkDecisionInput) -> BulkResult:
+    async def tasks_bulk_decide(self, body: BulkDecisionInput) -> BulkResult:
         "Bulk Decide"
-        return await self._t.call(SERVICE, OPERATIONS["reviews_bulk_decide"], {}, {}, {}, body)  # type: ignore[no-any-return]
+        return await self._t.call(SERVICE, OPERATIONS["tasks_bulk_decide"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def reviews_get_review_by_run_key(self, run_key: str) -> Any:
-        "Get Review By Run Key"
-        return await self._t.call(
-            SERVICE, OPERATIONS["reviews_get_review_by_run_key"], {"run_key": run_key}, {}, {}, None
-        )  # type: ignore[no-any-return]
+    async def tasks_get_by_run(self, run_key: str) -> Any:
+        "Get By Run"
+        return await self._t.call(SERVICE, OPERATIONS["tasks_get_by_run"], {"run_key": run_key}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def reviews_get_queue_place(
+    async def tasks_get_queue_place(
         self, review_id: str, *, view: str | None = None, group: str | None = None
     ) -> QueuePlace:
         "Get Queue Place"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["reviews_get_queue_place"],
+            OPERATIONS["tasks_get_queue_place"],
             {"review_id": review_id},
             {"view": view, "group": group},
             {},
             None,
         )  # type: ignore[no-any-return]
 
-    async def reviews_get_review(self, thread_id: str) -> Any:
+    async def tasks_get_review(self, thread_id: str) -> Any:
         "Get Review"
-        return await self._t.call(SERVICE, OPERATIONS["reviews_get_review"], {"thread_id": thread_id}, {}, {}, None)  # type: ignore[no-any-return]
+        return await self._t.call(SERVICE, OPERATIONS["tasks_get_review"], {"thread_id": thread_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def reviews_decide(self, thread_id: str, body: ReviewDecisionInput) -> Any:
+    async def tasks_decide(self, thread_id: str, body: ReviewDecisionInput) -> Any:
         "Decide"
-        return await self._t.call(SERVICE, OPERATIONS["reviews_decide"], {"thread_id": thread_id}, {}, {}, body)  # type: ignore[no-any-return]
+        return await self._t.call(SERVICE, OPERATIONS["tasks_decide"], {"thread_id": thread_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def reviews_run_as_team_account(self, thread_id: str) -> Any:
-        "Run As Team Account"
-        return await self._t.call(
-            SERVICE, OPERATIONS["reviews_run_as_team_account"], {"thread_id": thread_id}, {}, {}, None
-        )  # type: ignore[no-any-return]
+    async def tasks_run_as_team(self, thread_id: str) -> Any:
+        "Run As Team"
+        return await self._t.call(SERVICE, OPERATIONS["tasks_run_as_team"], {"thread_id": thread_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def cases_list_runs(
         self,
@@ -4162,7 +4127,7 @@ class AsyncOperations:
             SERVICE, OPERATIONS["workflows_list_account_uses"], {}, {"app": app, "name": name}, {}, None
         )  # type: ignore[no-any-return]
 
-    async def activity_list_activity(
+    async def activity_list(
         self,
         *,
         kind: list[str] | None = None,
@@ -4175,10 +4140,10 @@ class AsyncOperations:
         page: int | None = None,
         page_size: int | None = None,
     ) -> ListResultActivityRow:
-        "List Activity"
+        "List"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["activity_list_activity"],
+            OPERATIONS["activity_list"],
             {},
             {
                 "kind": kind,
@@ -4207,7 +4172,7 @@ class AsyncOperations:
         "Reset Instruction Sections"
         return await self._t.call(SERVICE, OPERATIONS["agents_reset_instruction_sections"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def agents_list_agents(
+    async def agents_list(
         self,
         *,
         availability: list[str] | None = None,
@@ -4219,10 +4184,10 @@ class AsyncOperations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> ListResultAgent:
-        "List Agents"
+        "List"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["agents_list_agents"],
+            OPERATIONS["agents_list"],
             {},
             {
                 "availability": availability,
@@ -4238,11 +4203,9 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def agents_create_agent(self, body: AgentInput, *, x_acting_for: str | None = None) -> Agent:
-        "Create Agent"
-        return await self._t.call(
-            SERVICE, OPERATIONS["agents_create_agent"], {}, {}, {"x-acting-for": x_acting_for}, body
-        )  # type: ignore[no-any-return]
+    async def agents_create(self, body: AgentInput, *, x_acting_for: str | None = None) -> Agent:
+        "Create"
+        return await self._t.call(SERVICE, OPERATIONS["agents_create"], {}, {}, {"x-acting-for": x_acting_for}, body)  # type: ignore[no-any-return]
 
     async def agents_list_loops(self) -> list[LoopKindOut]:
         "List Loops"
@@ -4252,39 +4215,35 @@ class AsyncOperations:
         "Validate Spec"
         return await self._t.call(SERVICE, OPERATIONS["agents_validate_spec"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def agents_get_agent(self, agent_id: str) -> Agent:
-        "Get Agent"
-        return await self._t.call(SERVICE, OPERATIONS["agents_get_agent"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def agents_get(self, agent_id: str) -> Agent:
+        "Get"
+        return await self._t.call(SERVICE, OPERATIONS["agents_get"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def agents_update_agent(self, agent_id: str, body: AgentPatch) -> Agent:
-        "Update Agent"
-        return await self._t.call(SERVICE, OPERATIONS["agents_update_agent"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
+    async def agents_update(self, agent_id: str, body: AgentPatch) -> Agent:
+        "Update"
+        return await self._t.call(SERVICE, OPERATIONS["agents_update"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def agents_delete_agent(self, agent_id: str) -> Any:
-        "Delete Agent"
-        return await self._t.call(SERVICE, OPERATIONS["agents_delete_agent"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def agents_delete(self, agent_id: str) -> Any:
+        "Delete"
+        return await self._t.call(SERVICE, OPERATIONS["agents_delete"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def agents_draft_agent_brief(self, agent_id: str, body: BriefDraftInput) -> BriefDraft:
-        "Draft Agent Brief"
-        return await self._t.call(SERVICE, OPERATIONS["agents_draft_agent_brief"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
+    async def agents_draft_brief(self, agent_id: str, body: BriefDraftInput) -> BriefDraft:
+        "Draft Brief"
+        return await self._t.call(SERVICE, OPERATIONS["agents_draft_brief"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def assurance_agent_cases(self, agent_id: str) -> SavedCases:
-        "Agent Cases"
-        return await self._t.call(SERVICE, OPERATIONS["assurance_agent_cases"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def agents_evals_cases(self, agent_id: str) -> SavedCases:
+        "Cases"
+        return await self._t.call(SERVICE, OPERATIONS["agents_evals_cases"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def assurance_add_agent_cases(self, agent_id: str, body: EvalCasesInput) -> SavedCases:
-        "Add Agent Cases"
-        return await self._t.call(
-            SERVICE, OPERATIONS["assurance_add_agent_cases"], {"agent_id": agent_id}, {}, {}, body
-        )  # type: ignore[no-any-return]
+    async def agents_evals_add_cases(self, agent_id: str, body: EvalCasesInput) -> SavedCases:
+        "Add Cases"
+        return await self._t.call(SERVICE, OPERATIONS["agents_evals_add_cases"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def assurance_save_agent_cases(self, agent_id: str, body: EvalCasesInput) -> SavedCases:
-        "Save Agent Cases"
-        return await self._t.call(
-            SERVICE, OPERATIONS["assurance_save_agent_cases"], {"agent_id": agent_id}, {}, {}, body
-        )  # type: ignore[no-any-return]
+    async def agents_evals_save_cases(self, agent_id: str, body: EvalCasesInput) -> SavedCases:
+        "Save Cases"
+        return await self._t.call(SERVICE, OPERATIONS["agents_evals_save_cases"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def assurance_agent_eval_runs(
+    async def agents_evals_runs_list(
         self,
         agent_id: str,
         *,
@@ -4295,10 +4254,10 @@ class AsyncOperations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> ListResultEvalRunRow:
-        "Agent Eval Runs"
+        "Runs List"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["assurance_agent_eval_runs"],
+            OPERATIONS["agents_evals_runs_list"],
             {"agent_id": agent_id},
             {
                 "page": page,
@@ -4328,10 +4287,10 @@ class AsyncOperations:
         "Set Paused"
         return await self._t.call(SERVICE, OPERATIONS["agents_set_paused"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def agents_agent_prompt(self, agent_id: str, *, version: int | None = None) -> AgentPrompt:
-        "Agent Prompt"
+    async def agents_prompt(self, agent_id: str, *, version: int | None = None) -> AgentPrompt:
+        "Prompt"
         return await self._t.call(
-            SERVICE, OPERATIONS["agents_agent_prompt"], {"agent_id": agent_id}, {"version": version}, {}, None
+            SERVICE, OPERATIONS["agents_prompt"], {"agent_id": agent_id}, {"version": version}, {}, None
         )  # type: ignore[no-any-return]
 
     async def agents_publish_check(self, agent_id: str, *, version: int | None = None) -> AgentPublishCheck:
@@ -4360,11 +4319,11 @@ class AsyncOperations:
             SERVICE, OPERATIONS["agents_recent_runs"], {"agent_id": agent_id}, {"limit": limit}, {}, None
         )  # type: ignore[no-any-return]
 
-    async def agents_get_agent_skills(self, agent_id: str) -> AgentSkills:
-        "Get Agent Skills"
-        return await self._t.call(SERVICE, OPERATIONS["agents_get_agent_skills"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def agents_skills_get(self, agent_id: str) -> AgentSkills:
+        "Get"
+        return await self._t.call(SERVICE, OPERATIONS["agents_skills_get"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def agents_agent_skill_options(
+    async def agents_skills_options(
         self,
         agent_id: str,
         *,
@@ -4374,26 +4333,26 @@ class AsyncOperations:
         ids: list[str] | None = None,
         loading: str | None = None,
     ) -> OptionsPage:
-        "Agent Skill Options"
+        "Options"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["agents_agent_skill_options"],
+            OPERATIONS["agents_skills_options"],
             {"agent_id": agent_id},
             {"search": search, "cursor": cursor, "limit": limit, "ids": ids, "loading": loading},
             {},
             None,
         )  # type: ignore[no-any-return]
 
-    async def agents_attach_skill(self, agent_id: str, skill_id: str, body: AttachInput) -> AgentSkills:
-        "Attach Skill"
+    async def agents_skills_attach(self, agent_id: str, skill_id: str, body: AttachInput) -> AgentSkills:
+        "Attach"
         return await self._t.call(
-            SERVICE, OPERATIONS["agents_attach_skill"], {"agent_id": agent_id, "skill_id": skill_id}, {}, {}, body
+            SERVICE, OPERATIONS["agents_skills_attach"], {"agent_id": agent_id, "skill_id": skill_id}, {}, {}, body
         )  # type: ignore[no-any-return]
 
-    async def agents_detach_skill(self, agent_id: str, skill_id: str) -> AgentSkills:
-        "Detach Skill"
+    async def agents_skills_detach(self, agent_id: str, skill_id: str) -> AgentSkills:
+        "Detach"
         return await self._t.call(
-            SERVICE, OPERATIONS["agents_detach_skill"], {"agent_id": agent_id, "skill_id": skill_id}, {}, {}, None
+            SERVICE, OPERATIONS["agents_skills_detach"], {"agent_id": agent_id, "skill_id": skill_id}, {}, {}, None
         )  # type: ignore[no-any-return]
 
     async def agents_read_spec(self, agent_id: str, *, version: int | None = None) -> SpecView:
@@ -4410,9 +4369,9 @@ class AsyncOperations:
         "Diff Spec"
         return await self._t.call(SERVICE, OPERATIONS["agents_diff_spec"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def agents_test_agent(self, agent_id: str, body: OpsAgentsApiRoutersAgentsTestInput) -> AgentTestTurn:
-        "Test Agent"
-        return await self._t.call(SERVICE, OPERATIONS["agents_test_agent"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
+    async def agents_test(self, agent_id: str, body: OpsAgentsApiRoutersAgentsTestInput) -> AgentTestTurn:
+        "Test"
+        return await self._t.call(SERVICE, OPERATIONS["agents_test"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     async def agents_tool_apps(
         self,
@@ -4467,7 +4426,7 @@ class AsyncOperations:
         "Run Ai Step"
         return await self._t.call(SERVICE, OPERATIONS["workflows_run_ai_step"], {"step": step}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def assurance_list_gates(
+    async def agents_evals_list_gates(
         self,
         *,
         page: int | None = None,
@@ -4479,14 +4438,14 @@ class AsyncOperations:
         "List Gates"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["assurance_list_gates"],
+            OPERATIONS["agents_evals_list_gates"],
             {},
             {"page": page, "pageSize": page_size, "search": search, "tier": tier, "result": result},
             {},
             None,
         )  # type: ignore[no-any-return]
 
-    async def assurance_list_runs(
+    async def agents_evals_list_runs(
         self,
         *,
         page: int | None = None,
@@ -4498,14 +4457,14 @@ class AsyncOperations:
         "List Runs"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["assurance_list_runs"],
+            OPERATIONS["agents_evals_list_runs"],
             {},
             {"page": page, "pageSize": page_size, "search": search, "kind": kind, "trigger": trigger},
             {},
             None,
         )  # type: ignore[no-any-return]
 
-    async def assurance_list_suites(
+    async def agents_evals_list_suites(
         self,
         *,
         page: int | None = None,
@@ -4518,7 +4477,7 @@ class AsyncOperations:
         "List Suites"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["assurance_list_suites"],
+            OPERATIONS["agents_evals_list_suites"],
             {},
             {"page": page, "pageSize": page_size, "search": search, "kind": kind, "tier": tier, "result": result},
             {},
@@ -4533,9 +4492,9 @@ class AsyncOperations:
         "Sso Step Up"
         return await self._t.call(SERVICE, OPERATIONS["auth_sso_step_up"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def background_background_processes(self) -> BackgroundOut:
-        "Background Processes"
-        return await self._t.call(SERVICE, OPERATIONS["background_background_processes"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    async def background_processes(self) -> BackgroundOut:
+        "Processes"
+        return await self._t.call(SERVICE, OPERATIONS["background_processes"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def batches_batch_page(self, batch_id: str) -> BatchView:
         "Batch Page"
@@ -4549,7 +4508,7 @@ class AsyncOperations:
         "Retry Batch"
         return await self._t.call(SERVICE, OPERATIONS["batches_retry_batch"], {"batch_id": batch_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def cases_list_case_types(
+    async def cases_list_types(
         self,
         *,
         page: int | None = None,
@@ -4559,10 +4518,10 @@ class AsyncOperations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> ListResultCaseTypeView:
-        "List Case Types"
+        "List Types"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["cases_list_case_types"],
+            OPERATIONS["cases_list_types"],
             {},
             {
                 "page": page,
@@ -4576,23 +4535,23 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def cases_create_case_type(self, body: OpsAgentsApiRoutersCaseTypesTypeIn) -> CaseTypeDetail:
-        "Create Case Type"
-        return await self._t.call(SERVICE, OPERATIONS["cases_create_case_type"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    async def cases_create_type(self, body: OpsAgentsApiRoutersCaseTypesTypeIn) -> CaseTypeDetail:
+        "Create Type"
+        return await self._t.call(SERVICE, OPERATIONS["cases_create_type"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def cases_get_case_type(self, type_id: str) -> CaseTypeDetail:
-        "Get Case Type"
-        return await self._t.call(SERVICE, OPERATIONS["cases_get_case_type"], {"type_id": type_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def cases_get_type(self, type_id: str) -> CaseTypeDetail:
+        "Get Type"
+        return await self._t.call(SERVICE, OPERATIONS["cases_get_type"], {"type_id": type_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def cases_save_case_type(self, type_id: str, body: OpsAgentsApiRoutersCaseTypesDefinition) -> CaseTypeDetail:
-        "Save Case Type"
-        return await self._t.call(SERVICE, OPERATIONS["cases_save_case_type"], {"type_id": type_id}, {}, {}, body)  # type: ignore[no-any-return]
+    async def cases_save_type(self, type_id: str, body: OpsAgentsApiRoutersCaseTypesDefinition) -> CaseTypeDetail:
+        "Save Type"
+        return await self._t.call(SERVICE, OPERATIONS["cases_save_type"], {"type_id": type_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def cases_publish_case_type(self, type_id: str, body: PublishIn) -> CaseTypeDetail:
-        "Publish Case Type"
-        return await self._t.call(SERVICE, OPERATIONS["cases_publish_case_type"], {"type_id": type_id}, {}, {}, body)  # type: ignore[no-any-return]
+    async def cases_publish_type(self, type_id: str, body: PublishIn) -> CaseTypeDetail:
+        "Publish Type"
+        return await self._t.call(SERVICE, OPERATIONS["cases_publish_type"], {"type_id": type_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def cases_list_cases(
+    async def cases_list(
         self,
         *,
         status: list[str] | None = None,
@@ -4607,10 +4566,10 @@ class AsyncOperations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> ListResultCaseRow:
-        "List Cases"
+        "List"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["cases_list_cases"],
+            OPERATIONS["cases_list"],
             {},
             {
                 "status": status,
@@ -4629,27 +4588,27 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def cases_open_case(self, body: CaseIn) -> CaseView:
-        "Open Case"
-        return await self._t.call(SERVICE, OPERATIONS["cases_open_case"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    async def cases_open(self, body: CaseIn) -> CaseView:
+        "Open"
+        return await self._t.call(SERVICE, OPERATIONS["cases_open"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def cases_get_case(self, case_id: str) -> CasePage:
-        "Get Case"
-        return await self._t.call(SERVICE, OPERATIONS["cases_get_case"], {"case_id": case_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def cases_get(self, case_id: str) -> CasePage:
+        "Get"
+        return await self._t.call(SERVICE, OPERATIONS["cases_get"], {"case_id": case_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def cases_change_case(self, case_id: str, body: CasePatch) -> CaseDetail:
-        "Change Case"
-        return await self._t.call(SERVICE, OPERATIONS["cases_change_case"], {"case_id": case_id}, {}, {}, body)  # type: ignore[no-any-return]
+    async def cases_change(self, case_id: str, body: CasePatch) -> CaseDetail:
+        "Change"
+        return await self._t.call(SERVICE, OPERATIONS["cases_change"], {"case_id": case_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     async def cases_add_event(self, case_id: str, body: OpsAgentsApiRoutersCaseRecordsEventIn) -> CaseDetail:
         "Add Event"
         return await self._t.call(SERVICE, OPERATIONS["cases_add_event"], {"case_id": case_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def cases_link_case(self, case_id: str, body: LinkIn) -> CaseDetail:
-        "Link Case"
-        return await self._t.call(SERVICE, OPERATIONS["cases_link_case"], {"case_id": case_id}, {}, {}, body)  # type: ignore[no-any-return]
+    async def cases_link(self, case_id: str, body: LinkIn) -> CaseDetail:
+        "Link"
+        return await self._t.call(SERVICE, OPERATIONS["cases_link"], {"case_id": case_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def channels_list_channels(
+    async def channels_list(
         self,
         *,
         type: list[str] | None = None,
@@ -4661,10 +4620,10 @@ class AsyncOperations:
         page: int | None = None,
         page_size: int | None = None,
     ) -> ChannelPage:
-        "List Channels"
+        "List"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["channels_list_channels"],
+            OPERATIONS["channels_list"],
             {},
             {
                 "type": type,
@@ -4680,9 +4639,9 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def channels_create_channel(self, body: ChannelIn) -> ChannelRow:
-        "Create Channel"
-        return await self._t.call(SERVICE, OPERATIONS["channels_create_channel"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    async def channels_create(self, body: ChannelIn) -> ChannelRow:
+        "Create"
+        return await self._t.call(SERVICE, OPERATIONS["channels_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
     async def channels_list_mailboxes(
         self, *, search: str | None = None, address: str | None = None
@@ -4716,41 +4675,35 @@ class AsyncOperations:
             SERVICE, OPERATIONS["channels_test_mailbox"], {"mailbox_id": mailbox_id}, {}, {}, None
         )  # type: ignore[no-any-return]
 
-    async def channels_update_channel(self, channel_id: str, body: ChannelPatch) -> ChannelRow:
-        "Update Channel"
+    async def channels_update(self, channel_id: str, body: ChannelPatch) -> ChannelRow:
+        "Update"
+        return await self._t.call(SERVICE, OPERATIONS["channels_update"], {"channel_id": channel_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def channels_retire(self, channel_id: str) -> Retired:
+        "Retire"
+        return await self._t.call(SERVICE, OPERATIONS["channels_retire"], {"channel_id": channel_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def deployments_put(self, body: DeploymentInput) -> DeploymentView:
+        "Put"
+        return await self._t.call(SERVICE, OPERATIONS["deployments_put"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def deployments_pause(self, deployment_id: str, body: PauseInput) -> DeploymentPaused:
+        "Pause"
         return await self._t.call(
-            SERVICE, OPERATIONS["channels_update_channel"], {"channel_id": channel_id}, {}, {}, body
+            SERVICE, OPERATIONS["deployments_pause"], {"deployment_id": deployment_id}, {}, {}, body
         )  # type: ignore[no-any-return]
 
-    async def channels_retire_channel(self, channel_id: str) -> Retired:
-        "Retire Channel"
-        return await self._t.call(
-            SERVICE, OPERATIONS["channels_retire_channel"], {"channel_id": channel_id}, {}, {}, None
-        )  # type: ignore[no-any-return]
+    async def workflows_document_type_uses(self, *, types: str | None = None) -> Any:
+        "Document Type Uses"
+        return await self._t.call(SERVICE, OPERATIONS["workflows_document_type_uses"], {}, {"types": types}, {}, None)  # type: ignore[no-any-return]
 
-    async def deployments_put_deployment(self, body: DeploymentInput) -> DeploymentView:
-        "Put Deployment"
-        return await self._t.call(SERVICE, OPERATIONS["deployments_put_deployment"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    async def agents_evals_delete_case(self, case_id: str) -> Any:
+        "Delete Case"
+        return await self._t.call(SERVICE, OPERATIONS["agents_evals_delete_case"], {"case_id": case_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def deployments_pause_deployment(self, deployment_id: str, body: PauseInput) -> DeploymentPaused:
-        "Pause Deployment"
-        return await self._t.call(
-            SERVICE, OPERATIONS["deployments_pause_deployment"], {"deployment_id": deployment_id}, {}, {}, body
-        )  # type: ignore[no-any-return]
-
-    async def workflows_list_document_type_uses(self, *, types: str | None = None) -> Any:
-        "List Document Type Uses"
-        return await self._t.call(
-            SERVICE, OPERATIONS["workflows_list_document_type_uses"], {}, {"types": types}, {}, None
-        )  # type: ignore[no-any-return]
-
-    async def assurance_delete_eval_case(self, case_id: str) -> Any:
-        "Delete Eval Case"
-        return await self._t.call(SERVICE, OPERATIONS["assurance_delete_eval_case"], {"case_id": case_id}, {}, {}, None)  # type: ignore[no-any-return]
-
-    async def assurance_eval_run(self, run_id: str) -> EvalRunRecord:
-        "Eval Run"
-        return await self._t.call(SERVICE, OPERATIONS["assurance_eval_run"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def agents_evals_run(self, run_id: str) -> EvalRunRecord:
+        "Run"
+        return await self._t.call(SERVICE, OPERATIONS["agents_evals_run"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def threads_team_stream(self, *, after: int | None = None, follow: bool | None = None) -> Any:
         "Team Stream"
@@ -4758,39 +4711,43 @@ class AsyncOperations:
             SERVICE, OPERATIONS["threads_team_stream"], {}, {"after": after, "follow": follow}, {}, None
         )  # type: ignore[no-any-return]
 
-    async def forms_public_form(self, slug: str, *, t: str | None = None) -> PublicForm:
-        "Public Form"
-        return await self._t.call(SERVICE, OPERATIONS["forms_public_form"], {"slug": slug}, {"t": t}, {}, None)  # type: ignore[no-any-return]
+    async def workflows_forms_public(self, slug: str, *, t: str | None = None) -> PublicForm:
+        "Public"
+        return await self._t.call(SERVICE, OPERATIONS["workflows_forms_public"], {"slug": slug}, {"t": t}, {}, None)  # type: ignore[no-any-return]
 
-    async def forms_upload_public(self, slug: str, *, t: str | None = None, name: str | None = None) -> UploadedFile:
+    async def workflows_forms_upload_public(
+        self, slug: str, *, t: str | None = None, name: str | None = None
+    ) -> UploadedFile:
         "Upload Public"
         return await self._t.call(
-            SERVICE, OPERATIONS["forms_upload_public"], {"slug": slug}, {"t": t, "name": name}, {}, None
+            SERVICE, OPERATIONS["workflows_forms_upload_public"], {"slug": slug}, {"t": t, "name": name}, {}, None
         )  # type: ignore[no-any-return]
 
-    async def forms_submit_public(self, slug: str, body: SubmitIn, *, t: str | None = None) -> Received:
+    async def workflows_forms_submit_public(self, slug: str, body: SubmitIn, *, t: str | None = None) -> Received:
         "Submit Public"
-        return await self._t.call(SERVICE, OPERATIONS["forms_submit_public"], {"slug": slug}, {"t": t}, {}, body)  # type: ignore[no-any-return]
+        return await self._t.call(
+            SERVICE, OPERATIONS["workflows_forms_submit_public"], {"slug": slug}, {"t": t}, {}, body
+        )  # type: ignore[no-any-return]
 
-    async def forms_update_form(self, form_id: str, body: FormPatch) -> FormView:
-        "Update Form"
-        return await self._t.call(SERVICE, OPERATIONS["forms_update_form"], {"form_id": form_id}, {}, {}, body)  # type: ignore[no-any-return]
+    async def workflows_forms_update(self, form_id: str, body: FormPatch) -> FormView:
+        "Update"
+        return await self._t.call(SERVICE, OPERATIONS["workflows_forms_update"], {"form_id": form_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def forms_rotate_form(self, form_id: str) -> FormView:
-        "Rotate Form"
-        return await self._t.call(SERVICE, OPERATIONS["forms_rotate_form"], {"form_id": form_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def workflows_forms_rotate(self, form_id: str) -> FormView:
+        "Rotate"
+        return await self._t.call(SERVICE, OPERATIONS["workflows_forms_rotate"], {"form_id": form_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def forms_member_form(self, slug: str) -> PublicForm:
-        "Member Form"
-        return await self._t.call(SERVICE, OPERATIONS["forms_member_form"], {"slug": slug}, {}, {}, None)  # type: ignore[no-any-return]
+    async def workflows_forms_member(self, slug: str) -> PublicForm:
+        "Member"
+        return await self._t.call(SERVICE, OPERATIONS["workflows_forms_member"], {"slug": slug}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def forms_submit_member(self, slug: str, body: SubmitIn) -> Received:
+    async def workflows_forms_submit_member(self, slug: str, body: SubmitIn) -> Received:
         "Submit Member"
-        return await self._t.call(SERVICE, OPERATIONS["forms_submit_member"], {"slug": slug}, {}, {}, body)  # type: ignore[no-any-return]
+        return await self._t.call(SERVICE, OPERATIONS["workflows_forms_submit_member"], {"slug": slug}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def graphs_list_graphs(self) -> list[GraphInfo]:
-        "List Graphs"
-        return await self._t.call(SERVICE, OPERATIONS["graphs_list_graphs"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    async def graphs_list(self) -> list[GraphInfo]:
+        "List"
+        return await self._t.call(SERVICE, OPERATIONS["graphs_list"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def graphs_list_versions(self, name: str) -> list[GraphVersion]:
         "List Versions"
@@ -4800,7 +4757,7 @@ class AsyncOperations:
         "Publish Version"
         return await self._t.call(SERVICE, OPERATIONS["graphs_publish_version"], {"name": name}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def agents_list_guardrails(
+    async def guardrails_list(
         self,
         *,
         page: int | None = None,
@@ -4810,10 +4767,10 @@ class AsyncOperations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> GuardrailList:
-        "List Guardrails"
+        "List"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["agents_list_guardrails"],
+            OPERATIONS["guardrails_list"],
             {},
             {
                 "page": page,
@@ -4827,11 +4784,11 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def agents_create_guardrail(self, body: GuardrailInput) -> Guardrail:
-        "Create Guardrail"
-        return await self._t.call(SERVICE, OPERATIONS["agents_create_guardrail"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    async def guardrails_create(self, body: GuardrailInput) -> Guardrail:
+        "Create"
+        return await self._t.call(SERVICE, OPERATIONS["guardrails_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def agents_guardrail_options(
+    async def guardrails_options(
         self,
         *,
         search: str | None = None,
@@ -4839,57 +4796,55 @@ class AsyncOperations:
         limit: int | None = None,
         ids: list[str] | None = None,
     ) -> OptionsPage:
-        "Guardrail Options"
+        "Options"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["agents_guardrail_options"],
+            OPERATIONS["guardrails_options"],
             {},
             {"search": search, "cursor": cursor, "limit": limit, "ids": ids},
             {},
             None,
         )  # type: ignore[no-any-return]
 
-    async def agents_get_guardrail(self, guardrail_id: str) -> Guardrail:
-        "Get Guardrail"
+    async def guardrails_get(self, guardrail_id: str) -> Guardrail:
+        "Get"
+        return await self._t.call(SERVICE, OPERATIONS["guardrails_get"], {"guardrail_id": guardrail_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def guardrails_update(self, guardrail_id: str, body: GuardrailPatch) -> Guardrail:
+        "Update"
         return await self._t.call(
-            SERVICE, OPERATIONS["agents_get_guardrail"], {"guardrail_id": guardrail_id}, {}, {}, None
+            SERVICE, OPERATIONS["guardrails_update"], {"guardrail_id": guardrail_id}, {}, {}, body
         )  # type: ignore[no-any-return]
 
-    async def agents_update_guardrail(self, guardrail_id: str, body: GuardrailPatch) -> Guardrail:
-        "Update Guardrail"
+    async def guardrails_delete(self, guardrail_id: str) -> Any:
+        "Delete"
         return await self._t.call(
-            SERVICE, OPERATIONS["agents_update_guardrail"], {"guardrail_id": guardrail_id}, {}, {}, body
+            SERVICE, OPERATIONS["guardrails_delete"], {"guardrail_id": guardrail_id}, {}, {}, None
         )  # type: ignore[no-any-return]
 
-    async def agents_delete_guardrail(self, guardrail_id: str) -> Any:
-        "Delete Guardrail"
+    async def guardrails_request_publish(self, guardrail_id: str, body: GuardrailPublishInput) -> Guardrail:
+        "Request Publish"
         return await self._t.call(
-            SERVICE, OPERATIONS["agents_delete_guardrail"], {"guardrail_id": guardrail_id}, {}, {}, None
+            SERVICE, OPERATIONS["guardrails_request_publish"], {"guardrail_id": guardrail_id}, {}, {}, body
         )  # type: ignore[no-any-return]
 
-    async def agents_request_guardrail_publish(self, guardrail_id: str, body: GuardrailPublishInput) -> Guardrail:
-        "Request Guardrail Publish"
-        return await self._t.call(
-            SERVICE, OPERATIONS["agents_request_guardrail_publish"], {"guardrail_id": guardrail_id}, {}, {}, body
-        )  # type: ignore[no-any-return]
-
-    async def agents_decide_guardrail_publish(
+    async def guardrails_decide_publish(
         self, guardrail_id: str, request_id: str, body: GuardrailDecisionInput
     ) -> Guardrail:
-        "Decide Guardrail Publish"
+        "Decide Publish"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["agents_decide_guardrail_publish"],
+            OPERATIONS["guardrails_decide_publish"],
             {"guardrail_id": guardrail_id, "request_id": request_id},
             {},
             {},
             body,
         )  # type: ignore[no-any-return]
 
-    async def agents_set_guardrail_status(self, guardrail_id: str, body: GuardrailStatusInput) -> Guardrail:
-        "Set Guardrail Status"
+    async def guardrails_set_status(self, guardrail_id: str, body: GuardrailStatusInput) -> Guardrail:
+        "Set Status"
         return await self._t.call(
-            SERVICE, OPERATIONS["agents_set_guardrail_status"], {"guardrail_id": guardrail_id}, {}, {}, body
+            SERVICE, OPERATIONS["guardrails_set_status"], {"guardrail_id": guardrail_id}, {}, {}, body
         )  # type: ignore[no-any-return]
 
     async def agents_knowledge_usage(self, *, ids: list[str] | None = None) -> list[KnowledgeUsage]:
@@ -4937,31 +4892,29 @@ class AsyncOperations:
         "Export Memories"
         return await self._t.call(SERVICE, OPERATIONS["memory_export_memories"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def memory_correct_memory(self, memory_id: str, body: MemoryCorrection) -> MemoryView:
-        "Correct Memory"
-        return await self._t.call(SERVICE, OPERATIONS["memory_correct_memory"], {"memory_id": memory_id}, {}, {}, body)  # type: ignore[no-any-return]
+    async def memory_correct(self, memory_id: str, body: MemoryCorrection) -> MemoryView:
+        "Correct"
+        return await self._t.call(SERVICE, OPERATIONS["memory_correct"], {"memory_id": memory_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def memory_forget_memory(self, memory_id: str) -> Any:
-        "Forget Memory"
-        return await self._t.call(SERVICE, OPERATIONS["memory_forget_memory"], {"memory_id": memory_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def memory_forget(self, memory_id: str) -> Any:
+        "Forget"
+        return await self._t.call(SERVICE, OPERATIONS["memory_forget"], {"memory_id": memory_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def memory_confirm_memory(self, memory_id: str) -> MemoryView:
-        "Confirm Memory"
-        return await self._t.call(SERVICE, OPERATIONS["memory_confirm_memory"], {"memory_id": memory_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def memory_confirm(self, memory_id: str) -> MemoryView:
+        "Confirm"
+        return await self._t.call(SERVICE, OPERATIONS["memory_confirm"], {"memory_id": memory_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def memory_erase_memory(self, memory_id: str) -> Any:
-        "Erase Memory"
-        return await self._t.call(SERVICE, OPERATIONS["memory_erase_memory"], {"memory_id": memory_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def memory_erase(self, memory_id: str) -> Any:
+        "Erase"
+        return await self._t.call(SERVICE, OPERATIONS["memory_erase"], {"memory_id": memory_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def memory_undo_memory(self, memory_id: str) -> Any:
-        "Undo Memory"
-        return await self._t.call(SERVICE, OPERATIONS["memory_undo_memory"], {"memory_id": memory_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def memory_undo(self, memory_id: str) -> Any:
+        "Undo"
+        return await self._t.call(SERVICE, OPERATIONS["memory_undo"], {"memory_id": memory_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def agents_list_model_alias_uses(self, *, aliases: str | None = None) -> Any:
-        "List Model Alias Uses"
-        return await self._t.call(
-            SERVICE, OPERATIONS["agents_list_model_alias_uses"], {}, {"aliases": aliases}, {}, None
-        )  # type: ignore[no-any-return]
+    async def agents_model_alias_uses(self, *, aliases: str | None = None) -> Any:
+        "Model Alias Uses"
+        return await self._t.call(SERVICE, OPERATIONS["agents_model_alias_uses"], {}, {"aliases": aliases}, {}, None)  # type: ignore[no-any-return]
 
     async def agents_list_model_aliases(self) -> list[ModelAlias]:
         "List Model Aliases"
@@ -4979,48 +4932,46 @@ class AsyncOperations:
         "List Prompt Variables"
         return await self._t.call(SERVICE, OPERATIONS["agents_list_prompt_variables"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def reviews_open_publish_request(
+    async def publish_requests_open(
         self, body: ToolModuleReviewInput, *, x_service_authorization: str | None = None
     ) -> PublishReview:
-        "Open Publish Request"
+        "Open"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["reviews_open_publish_request"],
+            OPERATIONS["publish_requests_open"],
             {},
             {},
             {"x-service-authorization": x_service_authorization},
             body,
         )  # type: ignore[no-any-return]
 
-    async def reviews_open_egress_host_request(
+    async def publish_requests_open_egress_host(
         self, body: EgressHostReviewInput, *, x_service_authorization: str | None = None
     ) -> PublishReview:
-        "Open Egress Host Request"
+        "Open Egress Host"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["reviews_open_egress_host_request"],
+            OPERATIONS["publish_requests_open_egress_host"],
             {},
             {},
             {"x-service-authorization": x_service_authorization},
             body,
         )  # type: ignore[no-any-return]
 
-    async def reviews_get_publish_request(self, request_id: str) -> PublishReview:
-        "Get Publish Request"
+    async def publish_requests_get(self, request_id: str) -> PublishReview:
+        "Get"
+        return await self._t.call(SERVICE, OPERATIONS["publish_requests_get"], {"request_id": request_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def publish_requests_decide(self, request_id: str, body: DecisionInput) -> PublishReview:
+        "Decide"
         return await self._t.call(
-            SERVICE, OPERATIONS["reviews_get_publish_request"], {"request_id": request_id}, {}, {}, None
+            SERVICE, OPERATIONS["publish_requests_decide"], {"request_id": request_id}, {}, {}, body
         )  # type: ignore[no-any-return]
 
-    async def reviews_decide_publish_request(self, request_id: str, body: DecisionInput) -> PublishReview:
-        "Decide Publish Request"
+    async def publish_requests_withdraw(self, request_id: str) -> PublishReview:
+        "Withdraw"
         return await self._t.call(
-            SERVICE, OPERATIONS["reviews_decide_publish_request"], {"request_id": request_id}, {}, {}, body
-        )  # type: ignore[no-any-return]
-
-    async def reviews_withdraw_publish_request(self, request_id: str) -> PublishReview:
-        "Withdraw Publish Request"
-        return await self._t.call(
-            SERVICE, OPERATIONS["reviews_withdraw_publish_request"], {"request_id": request_id}, {}, {}, None
+            SERVICE, OPERATIONS["publish_requests_withdraw"], {"request_id": request_id}, {}, {}, None
         )  # type: ignore[no-any-return]
 
     async def agents_references_search(
@@ -5052,9 +5003,9 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def resources_plan_resources(self, body: PlanInput) -> Plan:
-        "Plan Resources"
-        return await self._t.call(SERVICE, OPERATIONS["resources_plan_resources"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    async def resources_plan(self, body: PlanInput) -> Plan:
+        "Plan"
+        return await self._t.call(SERVICE, OPERATIONS["resources_plan"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
     async def resources_copy(
         self, resource: str, body: InstallInput, *, x_acting_for: str | None = None
@@ -5082,7 +5033,7 @@ class AsyncOperations:
             SERVICE, OPERATIONS["resources_take_update"], {"resource": resource, "copy": copy}, {}, {}, body
         )  # type: ignore[no-any-return]
 
-    async def workflows_list_engine_runs(
+    async def runs_list_engine(
         self,
         *,
         workflow_id: list[str] | None = None,
@@ -5094,10 +5045,10 @@ class AsyncOperations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> LabelledListResultRunRow:
-        "List Engine Runs"
+        "List Engine"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["workflows_list_engine_runs"],
+            OPERATIONS["runs_list_engine"],
             {},
             {
                 "workflowId": workflow_id,
@@ -5113,83 +5064,74 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def workflows_start_engine_run(self, body: EngineRunInput, *, x_acting_for: str | None = None) -> RunStarted:
-        "Start Engine Run"
+    async def runs_start_engine(self, body: EngineRunInput, *, x_acting_for: str | None = None) -> RunStarted:
+        "Start Engine"
         return await self._t.call(
-            SERVICE, OPERATIONS["workflows_start_engine_run"], {}, {}, {"x-acting-for": x_acting_for}, body
+            SERVICE, OPERATIONS["runs_start_engine"], {}, {}, {"x-acting-for": x_acting_for}, body
         )  # type: ignore[no-any-return]
 
-    async def workflows_bulk_engine_runs(self, body: BulkRunsRequest) -> BulkRunsResult:
-        "Bulk Engine Runs"
-        return await self._t.call(SERVICE, OPERATIONS["workflows_bulk_engine_runs"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    async def runs_bulk_engine(self, body: BulkRunsRequest) -> BulkRunsResult:
+        "Bulk Engine"
+        return await self._t.call(SERVICE, OPERATIONS["runs_bulk_engine"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def workflows_run_set_aside_email(self, event_id: str) -> RunStarted:
-        "Run Set Aside Email"
-        return await self._t.call(
-            SERVICE, OPERATIONS["workflows_run_set_aside_email"], {"event_id": event_id}, {}, {}, None
-        )  # type: ignore[no-any-return]
+    async def runs_set_aside_email(self, event_id: str) -> RunStarted:
+        "Set Aside Email"
+        return await self._t.call(SERVICE, OPERATIONS["runs_set_aside_email"], {"event_id": event_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def workflows_start_by_hand(self, body: StartInput) -> RunStarted:
+    async def runs_start_by_hand(self, body: StartInput) -> RunStarted:
         "Start By Hand"
-        return await self._t.call(SERVICE, OPERATIONS["workflows_start_by_hand"], {}, {}, {}, body)  # type: ignore[no-any-return]
+        return await self._t.call(SERVICE, OPERATIONS["runs_start_by_hand"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def workflows_get_engine_run(self, run_id: str) -> RunDetail:
-        "Get Engine Run"
-        return await self._t.call(SERVICE, OPERATIONS["workflows_get_engine_run"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def runs_get_engine(self, run_id: str) -> RunDetail:
+        "Get Engine"
+        return await self._t.call(SERVICE, OPERATIONS["runs_get_engine"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def workflows_cancel_engine_run(self, run_id: str) -> RunRow:
-        "Cancel Engine Run"
-        return await self._t.call(SERVICE, OPERATIONS["workflows_cancel_engine_run"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def runs_cancel_engine(self, run_id: str) -> RunRow:
+        "Cancel Engine"
+        return await self._t.call(SERVICE, OPERATIONS["runs_cancel_engine"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def workflows_engine_run_events(
-        self, run_id: str, *, after: int | None = None, follow: bool | None = None
-    ) -> Any:
-        "Engine Run Events"
+    async def runs_engine_events(self, run_id: str, *, after: int | None = None, follow: bool | None = None) -> Any:
+        "Engine Events"
         return await self._t.call(
-            SERVICE,
-            OPERATIONS["workflows_engine_run_events"],
-            {"run_id": run_id},
-            {"after": after, "follow": follow},
-            {},
-            None,
+            SERVICE, OPERATIONS["runs_engine_events"], {"run_id": run_id}, {"after": after, "follow": follow}, {}, None
         )  # type: ignore[no-any-return]
 
-    async def workflows_redrive_engine_run(self, run_id: str) -> RunRow:
-        "Redrive Engine Run"
-        return await self._t.call(SERVICE, OPERATIONS["workflows_redrive_engine_run"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def runs_redrive_engine(self, run_id: str) -> RunRow:
+        "Redrive Engine"
+        return await self._t.call(SERVICE, OPERATIONS["runs_redrive_engine"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def workflows_retry_engine_run(self, run_id: str) -> RunRow:
-        "Retry Engine Run"
-        return await self._t.call(SERVICE, OPERATIONS["workflows_retry_engine_run"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def runs_retry_engine(self, run_id: str) -> RunRow:
+        "Retry Engine"
+        return await self._t.call(SERVICE, OPERATIONS["runs_retry_engine"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def workflows_resume_step(self, run_id: str, step: str, body: ResumeBody) -> ResumeOut:
+    async def runs_resume_step(self, run_id: str, step: str, body: ResumeBody) -> ResumeOut:
         "Resume Step"
         return await self._t.call(
-            SERVICE, OPERATIONS["workflows_resume_step"], {"run_id": run_id, "step": step}, {}, {}, body
+            SERVICE, OPERATIONS["runs_resume_step"], {"run_id": run_id, "step": step}, {}, {}, body
         )  # type: ignore[no-any-return]
 
-    async def schedules_schedule_kinds(self) -> list[KindView]:
-        "Schedule Kinds"
-        return await self._t.call(SERVICE, OPERATIONS["schedules_schedule_kinds"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    async def workflows_schedules_kinds(self) -> list[KindView]:
+        "Kinds"
+        return await self._t.call(SERVICE, OPERATIONS["workflows_schedules_kinds"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def schedules_preview_schedule(self, body: PreviewIn) -> PreviewView:
-        "Preview Schedule"
-        return await self._t.call(SERVICE, OPERATIONS["schedules_preview_schedule"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    async def workflows_schedules_preview(self, body: PreviewIn) -> PreviewView:
+        "Preview"
+        return await self._t.call(SERVICE, OPERATIONS["workflows_schedules_preview"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def schedules_schedule_zones(
+    async def workflows_schedules_zones(
         self, *, search: str | None = None, cursor: str | None = None, limit: int | None = None
     ) -> OptionsPage:
-        "Schedule Zones"
+        "Zones"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["schedules_schedule_zones"],
+            OPERATIONS["workflows_schedules_zones"],
             {},
             {"search": search, "cursor": cursor, "limit": limit},
             {},
             None,
         )  # type: ignore[no-any-return]
 
-    async def agents_list_skills(
+    async def skills_list(
         self,
         *,
         view: str | None = None,
@@ -5207,10 +5149,10 @@ class AsyncOperations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> SkillList:
-        "List Skills"
+        "List"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["agents_list_skills"],
+            OPERATIONS["skills_list"],
             {},
             {
                 "view": view,
@@ -5232,55 +5174,53 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def agents_create_skill(self, body: SkillCreateInput) -> SkillDetail:
-        "Create Skill"
-        return await self._t.call(SERVICE, OPERATIONS["agents_create_skill"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    async def skills_create(self, body: SkillCreateInput) -> SkillDetail:
+        "Create"
+        return await self._t.call(SERVICE, OPERATIONS["skills_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def agents_skill_options(self) -> SkillOptions:
-        "Skill Options"
-        return await self._t.call(SERVICE, OPERATIONS["agents_skill_options"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    async def skills_options(self) -> SkillOptions:
+        "Options"
+        return await self._t.call(SERVICE, OPERATIONS["skills_options"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def agents_get_skill(self, skill_id: str) -> SkillDetail:
-        "Get Skill"
-        return await self._t.call(SERVICE, OPERATIONS["agents_get_skill"], {"skill_id": skill_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def skills_get(self, skill_id: str) -> SkillDetail:
+        "Get"
+        return await self._t.call(SERVICE, OPERATIONS["skills_get"], {"skill_id": skill_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def agents_delete_skill(self, skill_id: str) -> Any:
-        "Delete Skill"
-        return await self._t.call(SERVICE, OPERATIONS["agents_delete_skill"], {"skill_id": skill_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def skills_delete(self, skill_id: str) -> Any:
+        "Delete"
+        return await self._t.call(SERVICE, OPERATIONS["skills_delete"], {"skill_id": skill_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def agents_deprecate_skill(self, skill_id: str, body: DeprecateInput) -> SkillDetail:
-        "Deprecate Skill"
-        return await self._t.call(SERVICE, OPERATIONS["agents_deprecate_skill"], {"skill_id": skill_id}, {}, {}, body)  # type: ignore[no-any-return]
+    async def skills_deprecate(self, skill_id: str, body: DeprecateInput) -> SkillDetail:
+        "Deprecate"
+        return await self._t.call(SERVICE, OPERATIONS["skills_deprecate"], {"skill_id": skill_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def agents_save_skill_draft(self, skill_id: str, body: SkillDraftPatch) -> SkillDetail:
-        "Save Skill Draft"
-        return await self._t.call(SERVICE, OPERATIONS["agents_save_skill_draft"], {"skill_id": skill_id}, {}, {}, body)  # type: ignore[no-any-return]
+    async def skills_save_draft(self, skill_id: str, body: SkillDraftPatch) -> SkillDetail:
+        "Save Draft"
+        return await self._t.call(SERVICE, OPERATIONS["skills_save_draft"], {"skill_id": skill_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def assurance_skill_cases(self, skill_id: str) -> SavedCases:
+    async def agents_evals_skill_cases(self, skill_id: str) -> SavedCases:
         "Skill Cases"
-        return await self._t.call(SERVICE, OPERATIONS["assurance_skill_cases"], {"skill_id": skill_id}, {}, {}, None)  # type: ignore[no-any-return]
+        return await self._t.call(SERVICE, OPERATIONS["agents_evals_skill_cases"], {"skill_id": skill_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def assurance_save_skill_cases(self, skill_id: str, body: EvalCasesInput) -> SavedCases:
+    async def agents_evals_save_skill_cases(self, skill_id: str, body: EvalCasesInput) -> SavedCases:
         "Save Skill Cases"
         return await self._t.call(
-            SERVICE, OPERATIONS["assurance_save_skill_cases"], {"skill_id": skill_id}, {}, {}, body
+            SERVICE, OPERATIONS["agents_evals_save_skill_cases"], {"skill_id": skill_id}, {}, {}, body
         )  # type: ignore[no-any-return]
 
-    async def agents_request_skill_publish(self, skill_id: str, body: ReviewInput) -> SkillDetail:
-        "Request Skill Publish"
-        return await self._t.call(
-            SERVICE, OPERATIONS["agents_request_skill_publish"], {"skill_id": skill_id}, {}, {}, body
-        )  # type: ignore[no-any-return]
+    async def skills_request_publish(self, skill_id: str, body: ReviewInput) -> SkillDetail:
+        "Request Publish"
+        return await self._t.call(SERVICE, OPERATIONS["skills_request_publish"], {"skill_id": skill_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def agents_render_skill(self, skill_id: str, body: SkillRenderInput) -> SkillRendered:
-        "Render Skill"
-        return await self._t.call(SERVICE, OPERATIONS["agents_render_skill"], {"skill_id": skill_id}, {}, {}, body)  # type: ignore[no-any-return]
+    async def skills_render(self, skill_id: str, body: SkillRenderInput) -> SkillRendered:
+        "Render"
+        return await self._t.call(SERVICE, OPERATIONS["skills_render"], {"skill_id": skill_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def agents_read_skill_text(self, skill_id: str, body: SkillTextInput) -> SkillTextReading:
-        "Read Skill Text"
-        return await self._t.call(SERVICE, OPERATIONS["agents_read_skill_text"], {"skill_id": skill_id}, {}, {}, body)  # type: ignore[no-any-return]
+    async def skills_read_text(self, skill_id: str, body: SkillTextInput) -> SkillTextReading:
+        "Read Text"
+        return await self._t.call(SERVICE, OPERATIONS["skills_read_text"], {"skill_id": skill_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def reviews_list_task_types(
+    async def tasks_list_types(
         self,
         *,
         page: int | None = None,
@@ -5290,10 +5230,10 @@ class AsyncOperations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> ListResultTaskTypeView:
-        "List Task Types"
+        "List Types"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["reviews_list_task_types"],
+            OPERATIONS["tasks_list_types"],
             {},
             {
                 "page": page,
@@ -5307,37 +5247,35 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def reviews_create_task_type(self, body: OpsAgentsApiRoutersTaskTypesTypeIn) -> TaskTypeDetail:
-        "Create Task Type"
-        return await self._t.call(SERVICE, OPERATIONS["reviews_create_task_type"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    async def tasks_create_type(self, body: OpsAgentsApiRoutersTaskTypesTypeIn) -> TaskTypeDetail:
+        "Create Type"
+        return await self._t.call(SERVICE, OPERATIONS["tasks_create_type"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def reviews_get_task_type(self, type_id: str) -> TaskTypeDetail:
-        "Get Task Type"
-        return await self._t.call(SERVICE, OPERATIONS["reviews_get_task_type"], {"type_id": type_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def tasks_get_type(self, type_id: str) -> TaskTypeDetail:
+        "Get Type"
+        return await self._t.call(SERVICE, OPERATIONS["tasks_get_type"], {"type_id": type_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def reviews_save_task_type(
-        self, type_id: str, body: OpsAgentsApiRoutersTaskTypesDefinition
-    ) -> TaskTypeDetail:
-        "Save Task Type"
-        return await self._t.call(SERVICE, OPERATIONS["reviews_save_task_type"], {"type_id": type_id}, {}, {}, body)  # type: ignore[no-any-return]
+    async def tasks_save_type(self, type_id: str, body: OpsAgentsApiRoutersTaskTypesDefinition) -> TaskTypeDetail:
+        "Save Type"
+        return await self._t.call(SERVICE, OPERATIONS["tasks_save_type"], {"type_id": type_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def reviews_publish_task_type(self, type_id: str, body: PublishIn) -> TaskTypeDetail:
-        "Publish Task Type"
-        return await self._t.call(SERVICE, OPERATIONS["reviews_publish_task_type"], {"type_id": type_id}, {}, {}, body)  # type: ignore[no-any-return]
+    async def tasks_publish_type(self, type_id: str, body: PublishIn) -> TaskTypeDetail:
+        "Publish Type"
+        return await self._t.call(SERVICE, OPERATIONS["tasks_publish_type"], {"type_id": type_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def reviews_create_task(self, body: TaskIn, *, idempotency_key: str | None = None) -> TaskCreated:
-        "Create Task"
+    async def tasks_create(self, body: TaskIn, *, idempotency_key: str | None = None) -> TaskCreated:
+        "Create"
         return await self._t.call(
-            SERVICE, OPERATIONS["reviews_create_task"], {}, {}, {"Idempotency-Key": idempotency_key}, body
+            SERVICE, OPERATIONS["tasks_create"], {}, {}, {"Idempotency-Key": idempotency_key}, body
         )  # type: ignore[no-any-return]
 
-    async def reviews_get_task(self, task_id: str) -> TaskState:
-        "Get Task"
-        return await self._t.call(SERVICE, OPERATIONS["reviews_get_task"], {"task_id": task_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def tasks_get(self, task_id: str) -> TaskState:
+        "Get"
+        return await self._t.call(SERVICE, OPERATIONS["tasks_get"], {"task_id": task_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def agents_give_assistant_app_tools(self, body: AppToolsIn) -> AppToolsGiven:
-        "Give Assistant App Tools"
-        return await self._t.call(SERVICE, OPERATIONS["agents_give_assistant_app_tools"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    async def agents_give_assistant_tools(self, body: AppToolsIn) -> AppToolsGiven:
+        "Give Assistant Tools"
+        return await self._t.call(SERVICE, OPERATIONS["agents_give_assistant_tools"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
     async def workflows_team_usage(self) -> TeamUsage:
         "Team Usage"
@@ -5374,7 +5312,7 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def threads_list_threads(
+    async def threads_list(
         self,
         *,
         graph: str | None = None,
@@ -5385,10 +5323,10 @@ class AsyncOperations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> ListResultThreadView:
-        "List Threads"
+        "List"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["threads_list_threads"],
+            OPERATIONS["threads_list"],
             {},
             {
                 "graph": graph,
@@ -5403,17 +5341,17 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def threads_create_thread(self, body: ThreadInput) -> ThreadCreated:
-        "Create Thread"
-        return await self._t.call(SERVICE, OPERATIONS["threads_create_thread"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    async def threads_create(self, body: ThreadInput) -> ThreadCreated:
+        "Create"
+        return await self._t.call(SERVICE, OPERATIONS["threads_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
     async def threads_approve(self, thread_id: str, body: ApprovalInput) -> Approval:
         "Approve"
         return await self._t.call(SERVICE, OPERATIONS["threads_approve"], {"thread_id": thread_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def threads_thread_event(self, thread_id: str, body: ThreadEvent) -> ThreadEventResult:
-        "Thread Event"
-        return await self._t.call(SERVICE, OPERATIONS["threads_thread_event"], {"thread_id": thread_id}, {}, {}, body)  # type: ignore[no-any-return]
+    async def threads_event(self, thread_id: str, body: ThreadEvent) -> ThreadEventResult:
+        "Event"
+        return await self._t.call(SERVICE, OPERATIONS["threads_event"], {"thread_id": thread_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     async def threads_get_inbox(self, thread_id: str) -> list[InboxItem]:
         "Get Inbox"
@@ -5431,9 +5369,9 @@ class AsyncOperations:
         "Route One"
         return await self._t.call(SERVICE, OPERATIONS["threads_route_one"], {"thread_id": thread_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def threads_thread_runs(self, thread_id: str) -> list[RunJournalEntry]:
-        "Thread Runs"
-        return await self._t.call(SERVICE, OPERATIONS["threads_thread_runs"], {"thread_id": thread_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def threads_runs(self, thread_id: str) -> list[RunJournalEntry]:
+        "Runs"
+        return await self._t.call(SERVICE, OPERATIONS["threads_runs"], {"thread_id": thread_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def threads_stream_run(self, thread_id: str, body: RunInput) -> Any:
         "Stream Run"
@@ -5458,9 +5396,9 @@ class AsyncOperations:
             SERVICE, OPERATIONS["threads_run_trace"], {"thread_id": thread_id, "run_id": run_id}, {}, {}, None
         )  # type: ignore[no-any-return]
 
-    async def threads_thread_state(self, thread_id: str) -> ThreadState:
-        "Thread State"
-        return await self._t.call(SERVICE, OPERATIONS["threads_thread_state"], {"thread_id": thread_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def threads_state(self, thread_id: str) -> ThreadState:
+        "State"
+        return await self._t.call(SERVICE, OPERATIONS["threads_state"], {"thread_id": thread_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def threads_route_version(self, body: RouteWorkflow) -> RoutedVersion:
         "Route Version"
@@ -5519,7 +5457,7 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def agents_list_widgets(
+    async def widgets_list(
         self,
         *,
         page: int | None = None,
@@ -5529,10 +5467,10 @@ class AsyncOperations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> WidgetTemplateList:
-        "List Widgets"
+        "List"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["agents_list_widgets"],
+            OPERATIONS["widgets_list"],
             {},
             {
                 "page": page,
@@ -5546,11 +5484,11 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def agents_create_widget(self, body: WidgetInput) -> WidgetTemplateOut:
-        "Create Widget"
-        return await self._t.call(SERVICE, OPERATIONS["agents_create_widget"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    async def widgets_create(self, body: WidgetInput) -> WidgetTemplateOut:
+        "Create"
+        return await self._t.call(SERVICE, OPERATIONS["widgets_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def agents_widget_options(
+    async def widgets_options(
         self,
         *,
         search: str | None = None,
@@ -5559,39 +5497,39 @@ class AsyncOperations:
         ids: list[str] | None = None,
         granted: list[str] | None = None,
     ) -> OptionsPage:
-        "Widget Options"
+        "Options"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["agents_widget_options"],
+            OPERATIONS["widgets_options"],
             {},
             {"search": search, "cursor": cursor, "limit": limit, "ids": ids, "granted": granted},
             {},
             None,
         )  # type: ignore[no-any-return]
 
-    async def agents_get_widget(self, widget_id: str) -> WidgetTemplateOut:
-        "Get Widget"
-        return await self._t.call(SERVICE, OPERATIONS["agents_get_widget"], {"widget_id": widget_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def widgets_get(self, widget_id: str) -> WidgetTemplateOut:
+        "Get"
+        return await self._t.call(SERVICE, OPERATIONS["widgets_get"], {"widget_id": widget_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def agents_save_widget(self, widget_id: str, body: WidgetInput) -> WidgetTemplateOut:
-        "Save Widget"
-        return await self._t.call(SERVICE, OPERATIONS["agents_save_widget"], {"widget_id": widget_id}, {}, {}, body)  # type: ignore[no-any-return]
+    async def widgets_save(self, widget_id: str, body: WidgetInput) -> WidgetTemplateOut:
+        "Save"
+        return await self._t.call(SERVICE, OPERATIONS["widgets_save"], {"widget_id": widget_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def agents_request_widget_publish(self, widget_id: str, body: ReviewInput) -> WidgetTemplateOut:
-        "Request Widget Publish"
+    async def widgets_request_publish(self, widget_id: str, body: ReviewInput) -> WidgetTemplateOut:
+        "Request Publish"
         return await self._t.call(
-            SERVICE, OPERATIONS["agents_request_widget_publish"], {"widget_id": widget_id}, {}, {}, body
+            SERVICE, OPERATIONS["widgets_request_publish"], {"widget_id": widget_id}, {}, {}, body
         )  # type: ignore[no-any-return]
 
-    async def agents_retire_widget(self, widget_id: str, body: RetireInput) -> WidgetTemplateOut:
-        "Retire Widget"
-        return await self._t.call(SERVICE, OPERATIONS["agents_retire_widget"], {"widget_id": widget_id}, {}, {}, body)  # type: ignore[no-any-return]
+    async def widgets_retire(self, widget_id: str, body: RetireInput) -> WidgetTemplateOut:
+        "Retire"
+        return await self._t.call(SERVICE, OPERATIONS["widgets_retire"], {"widget_id": widget_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def workflows_workflow_refs(self) -> list[OpsAgentsApiSchemasWorkflowRef]:
-        "Workflow Refs"
-        return await self._t.call(SERVICE, OPERATIONS["workflows_workflow_refs"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    async def workflows_refs(self) -> list[OpsAgentsApiSchemasWorkflowRef]:
+        "Refs"
+        return await self._t.call(SERVICE, OPERATIONS["workflows_refs"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def workflows_list_workflows(
+    async def workflows_list(
         self,
         *,
         page: int | None = None,
@@ -5605,10 +5543,10 @@ class AsyncOperations:
         engine: str | None = None,
         ids: list[str] | None = None,
     ) -> ListResultWorkflow:
-        "List Workflows"
+        "List"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["workflows_list_workflows"],
+            OPERATIONS["workflows_list"],
             {},
             {
                 "page": page,
@@ -5626,9 +5564,9 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def workflows_create_workflow(self, body: WorkflowInput) -> Workflow:
-        "Create Workflow"
-        return await self._t.call(SERVICE, OPERATIONS["workflows_create_workflow"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    async def workflows_create(self, body: WorkflowInput) -> Workflow:
+        "Create"
+        return await self._t.call(SERVICE, OPERATIONS["workflows_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
     async def workflows_list_definitions(
         self,
@@ -5747,22 +5685,22 @@ class AsyncOperations:
             SERVICE, OPERATIONS["workflows_definition_sample"], {"workflow_id": workflow_id}, {"step": step}, {}, None
         )  # type: ignore[no-any-return]
 
-    async def workflows_get_schedule(self, workflow_id: str, step: str) -> ScheduleView:
-        "Get Schedule"
+    async def workflows_schedules_get(self, workflow_id: str, step: str) -> ScheduleView:
+        "Get"
         return await self._t.call(
-            SERVICE, OPERATIONS["workflows_get_schedule"], {"workflow_id": workflow_id, "step": step}, {}, {}, None
+            SERVICE, OPERATIONS["workflows_schedules_get"], {"workflow_id": workflow_id, "step": step}, {}, {}, None
         )  # type: ignore[no-any-return]
 
-    async def workflows_save_schedule(self, workflow_id: str, step: str, body: RuleIn) -> ScheduleView:
-        "Save Schedule"
+    async def workflows_schedules_save(self, workflow_id: str, step: str, body: RuleIn) -> ScheduleView:
+        "Save"
         return await self._t.call(
-            SERVICE, OPERATIONS["workflows_save_schedule"], {"workflow_id": workflow_id, "step": step}, {}, {}, body
+            SERVICE, OPERATIONS["workflows_schedules_save"], {"workflow_id": workflow_id, "step": step}, {}, {}, body
         )  # type: ignore[no-any-return]
 
-    async def workflows_clear_schedule(self, workflow_id: str, step: str) -> Any:
-        "Clear Schedule"
+    async def workflows_schedules_clear(self, workflow_id: str, step: str) -> Any:
+        "Clear"
         return await self._t.call(
-            SERVICE, OPERATIONS["workflows_clear_schedule"], {"workflow_id": workflow_id, "step": step}, {}, {}, None
+            SERVICE, OPERATIONS["workflows_schedules_clear"], {"workflow_id": workflow_id, "step": step}, {}, {}, None
         )  # type: ignore[no-any-return]
 
     async def workflows_definition_shapes(self, workflow_id: str, version: int) -> DefinitionShapes:
@@ -5794,11 +5732,9 @@ class AsyncOperations:
         "Route Fields"
         return await self._t.call(SERVICE, OPERATIONS["workflows_route_fields"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def workflows_get_workflow(self, workflow_id: str) -> WorkflowDetail:
-        "Get Workflow"
-        return await self._t.call(
-            SERVICE, OPERATIONS["workflows_get_workflow"], {"workflow_id": workflow_id}, {}, {}, None
-        )  # type: ignore[no-any-return]
+    async def workflows_get(self, workflow_id: str) -> WorkflowDetail:
+        "Get"
+        return await self._t.call(SERVICE, OPERATIONS["workflows_get"], {"workflow_id": workflow_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def workflows_update_settings(self, workflow_id: str, body: SettingsInput) -> Workflow:
         "Update Settings"
@@ -5806,11 +5742,9 @@ class AsyncOperations:
             SERVICE, OPERATIONS["workflows_update_settings"], {"workflow_id": workflow_id}, {}, {}, body
         )  # type: ignore[no-any-return]
 
-    async def workflows_delete_workflow(self, workflow_id: str) -> Any:
-        "Delete Workflow"
-        return await self._t.call(
-            SERVICE, OPERATIONS["workflows_delete_workflow"], {"workflow_id": workflow_id}, {}, {}, None
-        )  # type: ignore[no-any-return]
+    async def workflows_delete(self, workflow_id: str) -> Any:
+        "Delete"
+        return await self._t.call(SERVICE, OPERATIONS["workflows_delete"], {"workflow_id": workflow_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def batches_start_batch(self, workflow_id: str, body: BatchIn) -> Any:
         "Start Batch"
@@ -5830,7 +5764,7 @@ class AsyncOperations:
             SERVICE, OPERATIONS["workflows_discard_draft"], {"workflow_id": workflow_id}, {}, {}, None
         )  # type: ignore[no-any-return]
 
-    async def forms_workflow_forms(
+    async def workflows_forms_get(
         self,
         workflow_id: str,
         *,
@@ -5841,10 +5775,10 @@ class AsyncOperations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> ListResultFormView:
-        "Workflow Forms"
+        "Get"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["forms_workflow_forms"],
+            OPERATIONS["workflows_forms_get"],
             {"workflow_id": workflow_id},
             {
                 "page": page,
@@ -5858,9 +5792,11 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def forms_create_form(self, workflow_id: str, body: FormIn) -> FormView:
-        "Create Form"
-        return await self._t.call(SERVICE, OPERATIONS["forms_create_form"], {"workflow_id": workflow_id}, {}, {}, body)  # type: ignore[no-any-return]
+    async def workflows_forms_create(self, workflow_id: str, body: FormIn) -> FormView:
+        "Create"
+        return await self._t.call(
+            SERVICE, OPERATIONS["workflows_forms_create"], {"workflow_id": workflow_id}, {}, {}, body
+        )  # type: ignore[no-any-return]
 
     async def channels_workflow_live(self, workflow_id: str) -> Live:
         "Workflow Live"

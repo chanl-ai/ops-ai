@@ -93,7 +93,7 @@ def published(reviewer: OpsAI, review: dict[str, Any], what: str) -> None:
     if review.get("status") in ("approved", "published") or review.get("decidedAt"):
         say(f"{what} published", "no review needed")
         return
-    reviewer.raw.agents.reviews_decide_publish_request(review["id"], {"decision": "approved", "reason": "Checked."})
+    reviewer.raw.agents.publish_requests_decide(review["id"], {"decision": "approved", "reason": "Checked."})
     say(f"{what} published", f"approved by the reviewer ({review['id']})")
 
 

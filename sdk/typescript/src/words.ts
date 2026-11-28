@@ -395,7 +395,7 @@ export class Tools {
 
   /** The Security team's answer to a module's review; `approved` publishes the module. */
   decideReview(review: string, decision = 'approved', { reason }: { reason?: string } = {}): Promise<Obj> {
-    return call(this.raw, 'agents', 'reviews_decide_publish_request', { path: { request_id: review }, body: { decision, ...(reason ? { reason } : {}) } });
+    return call(this.raw, 'agents', 'publish_requests_decide', { path: { request_id: review }, body: { decision, ...(reason ? { reason } : {}) } });
   }
 
   publishVersion(module: string, note = ''): Promise<Obj> {
@@ -418,8 +418,8 @@ function copyOf(made: Obj): { kind: string; record: string; resource: string } {
 
 // The delete each kind's copy goes through, by the service that keeps it, and the path field naming the record.
 const DELETES: Record<string, ['agents' | 'documents' | 'kb', string, string]> = {
-  agent: ['agents', 'agents_delete_agent', 'agent_id'],
-  skill: ['agents', 'agents_delete_skill', 'skill_id'],
+  agent: ['agents', 'agents_delete', 'agent_id'],
+  skill: ['agents', 'skills_delete', 'skill_id'],
   workflow: ['agents', 'workflows_delete_definition', 'workflow_id'],
   [DOCUMENT_TYPE]: ['documents', 'document_types_delete', 'type_id'],
   knowledge_source: ['kb', 'sources_remove', 'source_id'],
@@ -437,7 +437,7 @@ export class Resources {
   /** The preview of adding several: what each brings, what the team holds, the bindings and refusals, in add order. */
   plan(resources: Array<Obj | string>): Promise<Obj> {
     const ids = resources.map((r) => (typeof r === 'string' ? r : `${r.source}:${r.id}`));
-    return call(this.raw, 'agents', 'resources_plan_resources', { body: { resources: ids } });
+    return call(this.raw, 'agents', 'resources_plan', { body: { resources: ids } });
   }
 
   /** Adds a copy to the team: an item of `list`, or its source and id (`plugin:<plugin>:<id>`) with its kind. */

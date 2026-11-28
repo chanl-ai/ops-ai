@@ -65,8 +65,8 @@ def _copy(made: dict[str, Any]) -> tuple[str, str, str]:
 
 # The delete each kind's copy goes through, by the service that keeps it.
 _DELETES = {
-    "agent": ("agents", "agents_delete_agent"),
-    "skill": ("agents", "agents_delete_skill"),
+    "agent": ("agents", "agents_delete"),
+    "skill": ("agents", "skills_delete"),
     "workflow": ("agents", "workflows_delete_definition"),
     DOCUMENT_TYPE: ("documents", "document_types_delete"),
     "knowledge_source": ("kb", "sources_remove"),
@@ -189,7 +189,7 @@ class Apps:
         """Gives the team's assistant the app's read tools the team added (the Turn on window's choice): which tools,
         and whether it was published at once (given), waits on a review, or waits on someone's draft."""
         modules = list(self.get(app)["card"].get("moduleIds") or [])
-        return cast(dict[str, Any], self._raw.agents.agents_give_assistant_app_tools({"moduleIds": modules}))
+        return cast(dict[str, Any], self._raw.agents.agents_give_assistant_tools({"moduleIds": modules}))
 
     def users(self, app: str) -> dict[str, Any]:
         """The team's agents and workflows that use the app's tools: what turning it off stops."""
@@ -453,7 +453,7 @@ class Tools:
     def decide_review(self, review: str, decision: str = "approved", *, reason: str | None = None) -> dict[str, Any]:
         """The Security team's answer to a module's review; `approved` publishes the module."""
         body = {"decision": decision, **({"reason": reason} if reason else {})}
-        return cast(dict[str, Any], self._raw.agents.reviews_decide_publish_request(review, body))
+        return cast(dict[str, Any], self._raw.agents.publish_requests_decide(review, body))
 
     def publish_version(self, module: str, note: str = "") -> dict[str, Any]:
         return cast(dict[str, Any], self._raw.tools.tool_modules_publish_version(module, {"note": note}))
@@ -489,7 +489,7 @@ class Resources:
         """The preview of adding several: each resource, each one it brings with it, the copies the team already holds,
         the bindings to fill and anything refused, in the order the adds run. Nothing is made."""
         ids = [_resource(r, None)[0] for r in resources]
-        return cast(dict[str, Any], self._raw.agents.resources_plan_resources({"resources": ids}))
+        return cast(dict[str, Any], self._raw.agents.resources_plan({"resources": ids}))
 
     def add(self, resource: dict[str, Any] | str, *, kind: str | None = None, **fields: Any) -> dict[str, Any]:
         """Adds a copy to the team: an item of `list`, or its source and id (`plugin:<plugin>:<id>`) with its kind."""
@@ -547,7 +547,7 @@ class AsyncApps:
 
     async def give_assistant(self, app: str) -> dict[str, Any]:
         modules = list((await self.get(app))["card"].get("moduleIds") or [])
-        return cast(dict[str, Any], await self._raw.agents.agents_give_assistant_app_tools({"moduleIds": modules}))
+        return cast(dict[str, Any], await self._raw.agents.agents_give_assistant_tools({"moduleIds": modules}))
 
     async def users(self, app: str) -> dict[str, Any]:
         plugin_of(app)
@@ -763,7 +763,7 @@ class AsyncTools:
         self, review: str, decision: str = "approved", *, reason: str | None = None
     ) -> dict[str, Any]:
         body = {"decision": decision, **({"reason": reason} if reason else {})}
-        return cast(dict[str, Any], await self._raw.agents.reviews_decide_publish_request(review, body))
+        return cast(dict[str, Any], await self._raw.agents.publish_requests_decide(review, body))
 
     async def publish_version(self, module: str, note: str = "") -> dict[str, Any]:
         return cast(dict[str, Any], await self._raw.tools.tool_modules_publish_version(module, {"note": note}))
@@ -793,7 +793,7 @@ class AsyncResources:
 
     async def plan(self, resources: list[dict[str, Any] | str]) -> dict[str, Any]:
         ids = [_resource(r, None)[0] for r in resources]
-        return cast(dict[str, Any], await self._raw.agents.resources_plan_resources({"resources": ids}))
+        return cast(dict[str, Any], await self._raw.agents.resources_plan({"resources": ids}))
 
     async def add(self, resource: dict[str, Any] | str, *, kind: str | None = None, **fields: Any) -> dict[str, Any]:
         rid, kind = _resource(resource, kind)

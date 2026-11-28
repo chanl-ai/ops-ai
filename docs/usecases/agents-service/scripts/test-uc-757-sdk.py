@@ -77,7 +77,7 @@ with bank_stack() as s:
     asked = ops.agents.publish(aid, note="use case")
     if asked.get("status") == "pending":
         # A brief's never rules are reviewed by a second person before they go live.
-        signed_sdk("approver").raw.agents.reviews_decide_publish_request(asked["id"], {"decision": "approved"})
+        signed_sdk("approver").raw.agents.publish_requests_decide(asked["id"], {"decision": "approved"})
     live = ops.agents.get(aid)
     check(
         "8 the SDK applies an agent with a brief, adds what it mentions and publishes it",
@@ -98,7 +98,7 @@ with bank_stack() as s:
             {"name": f"Sections desk sdk {RUN}", "role": "Freezes accounts", "brief": sections_brief(SECTIONS)}
         )
         replied = (ops.agents.get(str(desk["id"])).get("brief") or {}).get("sections")
-        shown = ops.raw.agents.agents_agent_prompt(str(desk["id"]))["text"]
+        shown = ops.raw.agents.agents_prompt(str(desk["id"]))["text"]
     except OpsError as error:
         replied = (error.status, error.code)
     check(
@@ -129,7 +129,7 @@ with bank_stack() as s:
             }
         )
         names = [(x.get("name"), x.get("text")) for x in (noted.get("brief") or {}).get("sections") or []]
-        noted_prompt = ops.raw.agents.agents_agent_prompt(str(noted["id"]))["text"]
+        noted_prompt = ops.raw.agents.agents_prompt(str(noted["id"]))["text"]
         by_admin.agents.reset_instruction_sections()
         restored = by_admin.agents.instruction_sections()
     except (OpsError, AttributeError) as error:

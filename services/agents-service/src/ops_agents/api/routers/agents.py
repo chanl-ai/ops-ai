@@ -442,7 +442,7 @@ async def require_known_alias(rt: Runtime, alias: str) -> None:
         )
 
 
-@router.get("", response_model=Envelope[ListResult[Agent]])
+@router.get("", name="list", tags=["agents"], response_model=Envelope[ListResult[Agent]])
 async def list_agents(
     *,
     rt: Rt,
@@ -480,7 +480,7 @@ async def changeable(rt: Runtime, me: Principal, agent_id: str, action: str) -> 
     return row
 
 
-@router.post("", response_model=Envelope[Agent], status_code=201)
+@router.post("", name="create", tags=["agents"], response_model=Envelope[Agent], status_code=201)
 async def create_agent(rt: Rt, me: Mk, body: AgentInput) -> JSONResponse:
     if not me.team_id:
         # A dev session naming no team acts across teams; an agent belongs to exactly one.
@@ -507,7 +507,7 @@ async def create_agent(rt: Rt, me: Mk, body: AgentInput) -> JSONResponse:
     return ok(await _view(rt, aid), status=201)
 
 
-@router.get("/{agent_id}", response_model=Envelope[Agent])
+@router.get("/{agent_id}", name="get", tags=["agents"], response_model=Envelope[Agent])
 async def get_agent(rt: Rt, me: Reader, agent_id: str) -> JSONResponse:
     directory = await _directory(rt)
     async with isolation.request_transaction():
@@ -517,7 +517,7 @@ async def get_agent(rt: Rt, me: Reader, agent_id: str) -> JSONResponse:
     return ok({**view, **await team_name(rt, cast(str | None, view.get("teamId"))), **rights_of})
 
 
-@router.patch("/{agent_id}", response_model=Envelope[Agent])
+@router.patch("/{agent_id}", name="update", tags=["agents"], response_model=Envelope[Agent])
 async def update_agent(rt: Rt, me: Cl, agent_id: str, body: AgentPatch) -> JSONResponse:
     """Saves the patched spec as the agent's draft; what is live does not change until it is published.
 
@@ -683,7 +683,7 @@ async def agent_users(rt: Runtime, agent_id: str) -> list[dict[str, str]]:
     return out
 
 
-@router.delete("/{agent_id}", status_code=204, response_model=None)
+@router.delete("/{agent_id}", name="delete", tags=["agents"], status_code=204, response_model=None)
 async def delete_agent(rt: Rt, me: Cl, _: Tx, agent_id: str) -> Response:
     """Deletes the agent. 409 `in_use` while a workflow of the team runs it, naming each in `details.usedBy`, so the
     person changes or removes those first."""
@@ -808,7 +808,7 @@ async def publish_preview(rt: Rt, me: Me, agent_id: str, version: Annotated[int,
     return ok(decision.record())
 
 
-@router.post("/{agent_id}/brief-draft", response_model=Envelope[BriefDraft])
+@router.post("/{agent_id}/brief-draft", name="draft_brief", tags=["agents"], response_model=Envelope[BriefDraft])
 async def draft_agent_brief(rt: Rt, me: Me, agent_id: str, body: BriefDraftInput) -> JSONResponse:
     """A proposed text per brief heading from a description, written by the deployment's model and naming only the
     tools and knowledge the newest version holds. Nothing is saved; 503 `model_unavailable` with no model."""
@@ -846,7 +846,7 @@ async def _publish_problems(rt: Runtime, row: AgentRow, version: int, spec: Json
     return [*brief, *pins, *broken, *await eval_gate.problems(rt, row, version)]
 
 
-@router.get("/{agent_id}/prompt", response_model=Envelope[AgentPrompt])
+@router.get("/{agent_id}/prompt", name="prompt", tags=["agents"], response_model=Envelope[AgentPrompt])
 async def agent_prompt(
     rt: Rt, _: Reader, __: Tx, agent_id: str, version: Annotated[int | None, Query()] = None
 ) -> JSONResponse:
@@ -945,7 +945,7 @@ async def set_paused(rt: Rt, me: Me, agent_id: str, body: PausedInput) -> JSONRe
     return ok(await _view(rt, agent_id))
 
 
-@router.post("/{agent_id}/test", response_model=Envelope[AgentTestTurn])
+@router.post("/{agent_id}/test", name="test", tags=["agents"], response_model=Envelope[AgentTestTurn])
 async def test_agent(rt: Rt, me: Me, agent_id: str, body: TestInput) -> JSONResponse:
     """One kernel turn on the newest version, draft or not, with no thread kept: the single-turn harness API scripts
     and use cases drive. A write tool stops at its gate, so the reply says where production would pause instead of
