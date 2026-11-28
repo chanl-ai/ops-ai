@@ -1,0 +1,6 @@
+{
+  "date": "2026-11-28",
+  "title": "Chat answers questions that use a code tool",
+  "description": "A question answered by a code tool no longer drops the reply with \"connection dropped\", and the conversation reloads.",
+  "tag": "fix"
+}
