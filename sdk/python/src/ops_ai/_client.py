@@ -89,7 +89,7 @@ NOUNS: dict[str, Noun] = {
     "workflows": Noun("agents", list="workflows_list_workflows", get="workflows_get_workflow"),
     "threads": Noun("agents", list="threads_list_threads", get="threads_thread_state", create="threads_create_thread"),
     "cases": Noun("agents", list="cases_list_cases", get="cases_get_case", create="cases_open_case"),
-    "tools": Noun("tools", list="tool_modules_list_modules", get="tool_modules_get_module"),
+    "tools": Noun("tools", list="tool_modules_list", get="tool_modules_get"),
     "knowledge": Noun(
         "kb",
         list="knowledge_bases_list",

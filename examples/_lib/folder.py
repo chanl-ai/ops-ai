@@ -192,7 +192,7 @@ def _ensure_write_waits(ops: OpsAI) -> None:
         try:
             module = ops.raw.tools.tool_modules_update_operation(mid, str(op["id"]), {"requiresApproval": True})
         except OpsError:
-            module = ops.raw.tools.tool_modules_get_module(mid)
+            module = ops.raw.tools.tool_modules_get(mid)
         if module.get("pendingChanges"):
             try:
                 ops.raw.tools.tool_modules_publish_version(mid, {"note": "Writes wait for a person"})
@@ -210,7 +210,7 @@ def _ensure_write_waits(ops: OpsAI) -> None:
 def customer_notes(ops: OpsAI, customer_id: str) -> list[Any]:
     """Read notes through the public tool run. Used to see what an approved write actually stored."""
     module = find_read_module(ops)
-    result = ops.raw.tools.tool_modules_run_tool(
+    result = ops.raw.tools.tool_modules_run(
         str(module["id"]),
         "list_customer_notes",
         {"mode": "real", "input": {"customer_id": customer_id}},
@@ -261,7 +261,7 @@ def customer_emails(result: Any) -> list[str]:
 
 def find_customer(ops: OpsAI, email: str) -> dict[str, Any]:
     module = find_read_module(ops)
-    return ops.raw.tools.tool_modules_run_tool(
+    return ops.raw.tools.tool_modules_run(
         str(module["id"]),
         READ_TOOL,
         {"mode": "real", "input": {"query": email}},
@@ -486,7 +486,7 @@ def chat_wait(ops: OpsAI, result: dict[str, Any]) -> dict[str, Any]:
 
 def write_calls(ops: OpsAI, thread_id: str) -> list[dict[str, Any]]:
     """Gateway executions for add_customer_note on this thread (public /v1/executions)."""
-    listed = ops.raw.tools.executions_list_executions(tool=WRITE_TOOL, thread=thread_id, page_size=50)
+    listed = ops.raw.tools.executions_list(tool=WRITE_TOOL, thread=thread_id, page_size=50)
     if isinstance(listed, dict):
         return list(listed.get("data") or [])
     return list(listed or [])
@@ -1320,7 +1320,7 @@ def _security_ops() -> OpsAI:
 
 
 def _publish_tool_module(ops: OpsAI, module_id: str, note: str) -> None:
-    detail = ops.raw.tools.tool_modules_get_module(module_id)
+    detail = ops.raw.tools.tool_modules_get(module_id)
     if detail.get("status") == "published":
         return
     if not any(v.get("status") == "in_review" for v in detail.get("versions") or []):
@@ -1332,7 +1332,7 @@ def _publish_tool_module(ops: OpsAI, module_id: str, note: str) -> None:
     if not review_id:
         raise ValueError(f"tool module {module_id} review has no id")
     _security_ops().raw.agents.reviews_decide_publish_request(review_id, {"decision": "approved", "reason": note})
-    published = ops.raw.tools.tool_modules_get_module(module_id)
+    published = ops.raw.tools.tool_modules_get(module_id)
     if published.get("status") != "published":
         raise ValueError(f"tool module {module_id} is {published.get('status')}, not published")
 
@@ -1364,7 +1364,7 @@ def _ensure_folder_tools(ops: OpsAI, folder: Path, definition: dict[str, Any], b
             print("NOT READY: resources/tools.yaml has no operations", file=sys.stderr)
             return 2
         first = operations[0]
-        made = ops.raw.tools.tool_modules_create_module(
+        made = ops.raw.tools.tool_modules_create(
             {
                 "name": spec["name"],
                 "displayName": spec.get("displayName") or spec["name"],
@@ -1524,7 +1524,7 @@ def _ready(bindings: dict[str, Any], meta: dict[str, Any]) -> None:
         print(f"PY  ops.knowledge.search({{'kbIds': [{bindings['knowledgeId']!r}], 'question': 'beneficial owners'}})")
     if bindings.get("moduleId"):
         print(
-            f"PY  ops.raw.tools.tool_modules_run_tool({bindings['moduleId']!r}, {READ_TOOL!r}, {{'mode': 'real', 'input': {{'query': 'ada@example.test'}}}})"
+            f"PY  ops.raw.tools.tool_modules_run({bindings['moduleId']!r}, {READ_TOOL!r}, {{'mode': 'real', 'input': {{'query': 'ada@example.test'}}}})"
         )
     if bindings.get("agentId") and meta.get("track") == "chat":
         print("PY  ops.agents.chat(<published id>, message)")

@@ -120,21 +120,21 @@ class Secrets:
 
     def list(self, *, search: str | None = None, ids: list[str] | None = None) -> list[dict[str, Any]]:
         """Every secret, page after page; `search` keeps those whose name has the text, `ids` names the ones wanted."""
-        return _every(self._raw.tools.secrets_list_secrets, search=search, ids=ids)
+        return _every(self._raw.tools.secrets_list, search=search, ids=ids)
 
     def create(self, name: str, value: str, *, teams: list[str] | None = None) -> dict[str, Any]:
         """Stores a secret as the team's; `teams` also shares it with other teams of the caller."""
         body: dict[str, Any] = {"name": name, "value": value, **({"teams": teams} if teams else {})}
-        return cast(dict[str, Any], self._raw.tools.secrets_create_secret(body))
+        return cast(dict[str, Any], self._raw.tools.secrets_create(body))
 
     def rotate(self, name: str, value: str) -> dict[str, Any]:
-        return cast(dict[str, Any], self._raw.tools.secrets_rotate_secret(name, {"value": value}))
+        return cast(dict[str, Any], self._raw.tools.secrets_rotate(name, {"value": value}))
 
     def rename(self, name: str, new_name: str) -> dict[str, Any]:
-        return cast(dict[str, Any], self._raw.tools.secrets_rename_secret(name, {"name": new_name}))
+        return cast(dict[str, Any], self._raw.tools.secrets_rename(name, {"name": new_name}))
 
     def delete(self, name: str) -> Any:
-        return self._raw.tools.secrets_delete_secret(name)
+        return self._raw.tools.secrets_delete(name)
 
 
 class Egress:
@@ -168,22 +168,22 @@ class Apps:
     ) -> list[dict[str, Any]]:
         """The Apps page's cards, page after page; `connected` keeps only the connected ones (True) or only the rest
         (False), `search` matches the name and category, `ids` names the cards wanted."""
-        cards = _every(self._raw.tools.apps_list_apps, search=search, ids=ids)
+        cards = _every(self._raw.tools.apps_list, search=search, ids=ids)
         return [c for c in cards if connected is None or _connected(c) == connected]
 
     def get(self, app: str) -> dict[str, Any]:
         """One app's page: its card, accounts, the caller's own sign-in, tools, skills and latest calls."""
-        return cast(dict[str, Any], self._raw.tools.apps_get_app(app))
+        return cast(dict[str, Any], self._raw.tools.apps_get(app))
 
     def turn_on(self, app: str, **fields: Any) -> dict[str, Any]:
         """Turns a plugin's app on for the team; `fields` are the turn-on's (accountName, credentialId, credentials,
         signIn...). Leaving credentialId out signs in with Ops AI's app."""
         plugin_of(app)
-        return cast(dict[str, Any], self._raw.tools.apps_set_team_app(app, {"enabled": True, **fields}))
+        return cast(dict[str, Any], self._raw.tools.apps_set_team(app, {"enabled": True, **fields}))
 
     def turn_off(self, app: str) -> dict[str, Any]:
         plugin_of(app)
-        return cast(dict[str, Any], self._raw.tools.apps_set_team_app(app, {"enabled": False}))
+        return cast(dict[str, Any], self._raw.tools.apps_set_team(app, {"enabled": False}))
 
     def give_assistant(self, app: str) -> dict[str, Any]:
         """Gives the team's assistant the app's read tools the team added (the Turn on window's choice): which tools,
@@ -194,7 +194,7 @@ class Apps:
     def users(self, app: str) -> dict[str, Any]:
         """The team's agents and workflows that use the app's tools: what turning it off stops."""
         plugin_of(app)
-        return cast(dict[str, Any], self._raw.tools.apps_app_users(app))
+        return cast(dict[str, Any], self._raw.tools.apps_users(app))
 
     def people(
         self, *, app: list[str] | None = None, state: list[str] | None = None, search: str | None = None
@@ -203,7 +203,7 @@ class Apps:
         their sign-ins counted by state (connected, expired, refused), the last call any of them signed and every
         sign-in. `app` keeps their sign-ins to those apps, `state` the people with a sign-in in any of those states,
         `search` matches the name. Needs permission to manage the team's apps."""
-        return _every(self._raw.tools.apps_list_app_people, app=app, state=state, search=search)
+        return _every(self._raw.tools.apps_list_people, app=app, state=state, search=search)
 
     def end_sign_in(self, app: str, person: str, *, account: str | None = None) -> list[dict[str, Any]]:
         """Ends a person's own sign-in to an app, so their next call asks them to connect; recorded in the audit log.
@@ -229,8 +229,8 @@ class Apps:
         """A custom app (rest, openapi or mcp) as its first account, holding the base address and the key its tools
         use."""
         if kind == "mcp":
-            return cast(dict[str, Any], self._raw.tools.apps_add_app({"name": name, "serverUrl": base_address}))
-        made = cast(dict[str, Any], self._raw.tools.apps_add_app({"name": name, "authKind": auth_kind}))
+            return cast(dict[str, Any], self._raw.tools.apps_add({"name": name, "serverUrl": base_address}))
+        made = cast(dict[str, Any], self._raw.tools.apps_add({"name": name, "authKind": auth_kind}))
         body = _keys(made, base_address, settings, secrets)
         return cast(dict[str, Any], self._raw.tools.apps_change_account(made["id"], made["id"], body))
 
@@ -243,11 +243,11 @@ class Credentials:
 
     def list(self) -> list[dict[str, Any]]:
         """The team's app credentials and Ops AI's app of each app using it: permissions, accounts and last test."""
-        return cast(list[dict[str, Any]], self._raw.tools.apps_list_app_credentials())
+        return cast(list[dict[str, Any]], self._raw.tools.apps_list_credentials())
 
     def get(self, credential: str) -> dict[str, Any]:
         """One app credential with the accounts signing in with it."""
-        return cast(dict[str, Any], self._raw.tools.apps_get_app_credential(credential))
+        return cast(dict[str, Any], self._raw.tools.apps_get_credential(credential))
 
     def create(
         self,
@@ -268,12 +268,12 @@ class Credentials:
             body["name"] = name
         if scopes is not None:
             body["scopes"] = scopes
-        return cast(dict[str, Any], self._raw.tools.apps_create_app_credential(body))
+        return cast(dict[str, Any], self._raw.tools.apps_create_credential(body))
 
     def replace_secret(self, credential: str, client_secret: str) -> dict[str, Any]:
         """A new client secret for the team's own client; every account on it keeps it."""
         body = {"clientSecret": client_secret}
-        return cast(dict[str, Any], self._raw.tools.apps_set_app_credential_secret(credential, body))
+        return cast(dict[str, Any], self._raw.tools.apps_set_credential_secret(credential, body))
 
     def set(self, app: str, credential: str | None, *, account: str | None = None) -> dict[str, Any]:
         """Signs the app's account (its default unless `account`) in with one of the team's credentials, or with None,
@@ -414,17 +414,17 @@ class Tools:
         """Runs one of the app's tools: Mock reaches nothing; Real is the gateway's call, with every check."""
         page = self._apps.get(app)
         ids = [str(i) for i in page["card"].get("moduleIds") or []]
-        module = ids[0] if len(ids) == 1 else _found(tool, [self._raw.tools.tool_modules_get_module(i) for i in ids])
+        module = ids[0] if len(ids) == 1 else _found(tool, [self._raw.tools.tool_modules_get(i) for i in ids])
         body: dict[str, Any] = {"mode": "real" if real else "mock", "input": input or {}}
         if environment is not None:
             # Left out, a Real run is a test run: the app's sandbox account when it has one.
             body["environment"] = environment
-        return cast(dict[str, Any], self._raw.tools.tool_modules_run_tool(module, tool, body))
+        return cast(dict[str, Any], self._raw.tools.tool_modules_run(module, tool, body))
 
     def create_module(self, name: str, display_name: str, *, type: str = "openapi") -> dict[str, Any]:
         """An empty tool module for the team's builders to import operations into."""
         body = {"name": name, "displayName": display_name, "type": type}
-        return cast(dict[str, Any], self._raw.tools.tool_modules_create_blank_module(body))
+        return cast(dict[str, Any], self._raw.tools.tool_modules_create_blank(body))
 
     def discover(self, spec_url: str, *, connection_id: str | None = None) -> dict[str, Any]:
         """Reads an OpenAPI document and lists the operations it would bring, each with the access the method gives
@@ -471,7 +471,7 @@ class Tools:
         body: dict[str, Any] = {"mode": "real" if real else "mock", "input": input or {}}
         if environment is not None:
             body["environment"] = environment
-        return cast(dict[str, Any], self._raw.tools.tool_modules_run_tool(module, tool, body))
+        return cast(dict[str, Any], self._raw.tools.tool_modules_run(module, tool, body))
 
 
 class Resources:
@@ -517,11 +517,11 @@ class Usage:
 
     def list(self, **query: Any) -> list[dict[str, Any]]:
         """This team's tool calls, newest first, each saying whom it ran as."""
-        return _rows(self._raw.tools.executions_list_executions(**query))
+        return _rows(self._raw.tools.executions_list(**query))
 
     def every(self, **query: Any) -> list[dict[str, Any]]:
         """Every call `list` would show for the filters, page after page."""
-        return _every(self._raw.tools.executions_list_executions, **query)
+        return _every(self._raw.tools.executions_list, **query)
 
 
 class AsyncApps:
@@ -531,19 +531,19 @@ class AsyncApps:
     async def list(
         self, *, connected: bool | None = None, search: str | None = None, ids: list[str] | None = None
     ) -> list[dict[str, Any]]:
-        cards = await _every_async(self._raw.tools.apps_list_apps, search=search, ids=ids)
+        cards = await _every_async(self._raw.tools.apps_list, search=search, ids=ids)
         return [c for c in cards if connected is None or _connected(c) == connected]
 
     async def get(self, app: str) -> dict[str, Any]:
-        return cast(dict[str, Any], await self._raw.tools.apps_get_app(app))
+        return cast(dict[str, Any], await self._raw.tools.apps_get(app))
 
     async def turn_on(self, app: str, **fields: Any) -> dict[str, Any]:
         plugin_of(app)
-        return cast(dict[str, Any], await self._raw.tools.apps_set_team_app(app, {"enabled": True, **fields}))
+        return cast(dict[str, Any], await self._raw.tools.apps_set_team(app, {"enabled": True, **fields}))
 
     async def turn_off(self, app: str) -> dict[str, Any]:
         plugin_of(app)
-        return cast(dict[str, Any], await self._raw.tools.apps_set_team_app(app, {"enabled": False}))
+        return cast(dict[str, Any], await self._raw.tools.apps_set_team(app, {"enabled": False}))
 
     async def give_assistant(self, app: str) -> dict[str, Any]:
         modules = list((await self.get(app))["card"].get("moduleIds") or [])
@@ -551,7 +551,7 @@ class AsyncApps:
 
     async def users(self, app: str) -> dict[str, Any]:
         plugin_of(app)
-        return cast(dict[str, Any], await self._raw.tools.apps_app_users(app))
+        return cast(dict[str, Any], await self._raw.tools.apps_users(app))
 
     async def add_custom(
         self,
@@ -564,8 +564,8 @@ class AsyncApps:
         secrets: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         if kind == "mcp":
-            return cast(dict[str, Any], await self._raw.tools.apps_add_app({"name": name, "serverUrl": base_address}))
-        made = cast(dict[str, Any], await self._raw.tools.apps_add_app({"name": name, "authKind": auth_kind}))
+            return cast(dict[str, Any], await self._raw.tools.apps_add({"name": name, "serverUrl": base_address}))
+        made = cast(dict[str, Any], await self._raw.tools.apps_add({"name": name, "authKind": auth_kind}))
         body = _keys(made, base_address, settings, secrets)
         return cast(dict[str, Any], await self._raw.tools.apps_change_account(made["id"], made["id"], body))
 
@@ -575,10 +575,10 @@ class AsyncCredentials:
         self._raw, self._apps = raw, apps
 
     async def list(self) -> list[dict[str, Any]]:
-        return cast(list[dict[str, Any]], await self._raw.tools.apps_list_app_credentials())
+        return cast(list[dict[str, Any]], await self._raw.tools.apps_list_credentials())
 
     async def get(self, credential: str) -> dict[str, Any]:
-        return cast(dict[str, Any], await self._raw.tools.apps_get_app_credential(credential))
+        return cast(dict[str, Any], await self._raw.tools.apps_get_credential(credential))
 
     async def create(
         self,
@@ -596,11 +596,11 @@ class AsyncCredentials:
             body["name"] = name
         if scopes is not None:
             body["scopes"] = scopes
-        return cast(dict[str, Any], await self._raw.tools.apps_create_app_credential(body))
+        return cast(dict[str, Any], await self._raw.tools.apps_create_credential(body))
 
     async def replace_secret(self, credential: str, client_secret: str) -> dict[str, Any]:
         body = {"clientSecret": client_secret}
-        return cast(dict[str, Any], await self._raw.tools.apps_set_app_credential_secret(credential, body))
+        return cast(dict[str, Any], await self._raw.tools.apps_set_credential_secret(credential, body))
 
     async def set(self, app: str, credential: str | None, *, account: str | None = None) -> dict[str, Any]:
         account = account or _account(await self._apps.get(app))
@@ -726,19 +726,16 @@ class AsyncTools:
     ) -> dict[str, Any]:
         page = await self._apps.get(app)
         ids = [str(i) for i in page["card"].get("moduleIds") or []]
-        if len(ids) == 1:
-            module = ids[0]
-        else:
-            module = _found(tool, [await self._raw.tools.tool_modules_get_module(i) for i in ids])
+        module = ids[0] if len(ids) == 1 else _found(tool, [await self._raw.tools.tool_modules_get(i) for i in ids])
         body: dict[str, Any] = {"mode": "real" if real else "mock", "input": input or {}}
         if environment is not None:
             body["environment"] = environment
-        return cast(dict[str, Any], await self._raw.tools.tool_modules_run_tool(module, tool, body))
+        return cast(dict[str, Any], await self._raw.tools.tool_modules_run(module, tool, body))
 
     async def create_module(self, name: str, display_name: str, *, type: str = "openapi") -> dict[str, Any]:
         """An empty tool module for the team's builders to import operations into."""
         body = {"name": name, "displayName": display_name, "type": type}
-        return cast(dict[str, Any], await self._raw.tools.tool_modules_create_blank_module(body))
+        return cast(dict[str, Any], await self._raw.tools.tool_modules_create_blank(body))
 
     async def discover(self, spec_url: str, *, connection_id: str | None = None) -> dict[str, Any]:
         """Reads an OpenAPI document and lists the operations it would bring, each with the access the method gives
@@ -784,7 +781,7 @@ class AsyncTools:
         body: dict[str, Any] = {"mode": "real" if real else "mock", "input": input or {}}
         if environment is not None:
             body["environment"] = environment
-        return cast(dict[str, Any], await self._raw.tools.tool_modules_run_tool(module, tool, body))
+        return cast(dict[str, Any], await self._raw.tools.tool_modules_run(module, tool, body))
 
 
 class AsyncResources:
@@ -819,7 +816,7 @@ class AsyncUsage:
         self._raw = raw
 
     async def list(self, **query: Any) -> list[dict[str, Any]]:
-        return _rows(await self._raw.tools.executions_list_executions(**query))
+        return _rows(await self._raw.tools.executions_list(**query))
 
 
 class AsyncSecrets:
@@ -829,21 +826,21 @@ class AsyncSecrets:
         self._raw = raw
 
     async def list(self, *, search: str | None = None, ids: list[str] | None = None) -> list[dict[str, Any]]:
-        return await _every_async(self._raw.tools.secrets_list_secrets, search=search, ids=ids)
+        return await _every_async(self._raw.tools.secrets_list, search=search, ids=ids)
 
     async def create(self, name: str, value: str, *, teams: list[str] | None = None) -> dict[str, Any]:
         """Stores a secret as the team's; `teams` also shares it with other teams of the caller."""
         body: dict[str, Any] = {"name": name, "value": value, **({"teams": teams} if teams else {})}
-        return cast(dict[str, Any], await self._raw.tools.secrets_create_secret(body))
+        return cast(dict[str, Any], await self._raw.tools.secrets_create(body))
 
     async def rotate(self, name: str, value: str) -> dict[str, Any]:
-        return cast(dict[str, Any], await self._raw.tools.secrets_rotate_secret(name, {"value": value}))
+        return cast(dict[str, Any], await self._raw.tools.secrets_rotate(name, {"value": value}))
 
     async def rename(self, name: str, new_name: str) -> dict[str, Any]:
-        return cast(dict[str, Any], await self._raw.tools.secrets_rename_secret(name, {"name": new_name}))
+        return cast(dict[str, Any], await self._raw.tools.secrets_rename(name, {"name": new_name}))
 
     async def delete(self, name: str) -> Any:
-        return await self._raw.tools.secrets_delete_secret(name)
+        return await self._raw.tools.secrets_delete(name)
 
 
 class AsyncEgress:

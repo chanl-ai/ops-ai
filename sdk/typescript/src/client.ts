@@ -96,7 +96,7 @@ export const NOUNS = {
   workflows: { service: 'agents', list: 'workflows_list_workflows', get: 'workflows_get_workflow' },
   threads: { service: 'agents', list: 'threads_list_threads', get: 'threads_thread_state', create: 'threads_create_thread' },
   cases: { service: 'agents', list: 'cases_list_cases', get: 'cases_get_case', create: 'cases_open_case' },
-  tools: { service: 'tools', list: 'tool_modules_list_modules', get: 'tool_modules_get_module' },
+  tools: { service: 'tools', list: 'tool_modules_list', get: 'tool_modules_get' },
   knowledge: {
     service: 'kb', list: 'knowledge_bases_list', get: 'knowledge_bases_get',
     create: 'knowledge_bases_create',
