@@ -63,7 +63,7 @@ test('wait returns at a human task with its id, and decide then finishes the run
   assert.equal(run.taskId, 'rv_1');
   await c.tasks.decide(run.taskId, 'approve');
   assert.equal((await c.runs.wait('run_1', { intervalMs: 0 })).status, 'succeeded');
-  await assert.rejects(c.raw.agents.reviews_bulk_decide({ body: { ids: [], decision: 'approve' } }), Conflict);
+  await assert.rejects(c.raw.agents.tasks_bulk_decide({ body: { ids: [], decision: 'approve' } }), Conflict);
 });
 
 test('a signed-in client renews once when its roles changed, and a client for another team shares the renewal', async () => {

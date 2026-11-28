@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import ops_contracts
-from ops_contracts.templates import ServiceShape
+from ops_contracts.chat import ServiceShape
 
 ROOT = Path(__file__).resolve().parents[2]
 # Each service's own package, which no other service may import.

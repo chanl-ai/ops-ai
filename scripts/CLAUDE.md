@@ -63,6 +63,7 @@ scripts are reached through a make target; run them that way so ports and env ma
 - `[ci full]` added to a pull request title and nothing more ran => the plan reads the title from the event that started the run, and a title edit starts none; push after the edit (a re-run keeps the old title)
 - A push or pull request made with the workflow token starts no CI run => the `generated` job and `release-finish.yml` push over the write deploy key (`PUSH_URL`), so the new commit gets its own `ci-ok`; without the key they push with the token and print that no run will start
 - A lane's first `git push` went to develop => `git worktree add -b x dir origin/develop` sets develop as the upstream; `lane.sh` passes `--no-track` (its self-test fails without it)
+- `make sbom` was clean on a Mac and `sbom --check` red in CI => a wheel that is native on one platform only (watchdog's FSEvents extension) goes in `NATIVE_OVERRIDES` in `sbom.py`, set as the Linux images ship it
 - A schedule workflow starts only from the default branch => `nightly-usecases.yml` does nothing until it is on `main`; start it once by hand with `gh workflow run`
 
 ## Engineering standards

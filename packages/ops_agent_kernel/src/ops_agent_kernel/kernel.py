@@ -1188,6 +1188,7 @@ NOT_RUN = {
     "max_steps": "Not run: the reply reached its step limit.",
     "budget_reached": "Not run: the conversation reached its budget.",
     "deadline": "Not run: the reply took too long and was stopped.",
+    "cancelled": "Not run: the person stopped the reply.",
 }
 TOOL_LIMIT_REACHED = (
     "I reached the most tool calls this agent may make in one reply before I could answer. Ask again, or narrow the "
@@ -1651,6 +1652,7 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                     response_format=_response_format(req.output_schema),
                     check=_schema_check(state, req.output_schema),
                     exchanged=loop_messages,
+                    stopped=ports.stop,
                 ):
                     if isinstance(step, contract.StepStarted):
                         if (ticked := _tick_plan(state)) is not None:
@@ -1732,6 +1734,14 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
         for rec in [r for r in state.records.values() if r.tool == asking.NAME and r.status == "ok"]:
             yield ToolOutput(rec)
         yield finish("completed", "final", error=None)
+        return
+    except contract.TurnStopped:
+        # Stopped by a person (KernelPorts.stop): what streamed stays, and a call that had not started never runs.
+        if (cleared := _withhold(state, guarded)) is not None:
+            yield cleared
+        for closed in _close_open(state, NOT_RUN["cancelled"]):
+            yield closed
+        yield finish("completed", "cancelled", error=None)
         return
     except WidgetLimitReached:
         if (cleared := _withhold(state, guarded)) is not None:

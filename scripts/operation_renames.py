@@ -43,12 +43,28 @@ CALLERS = (
     "docs/usecases",
     "docs/sdk",
     "docs/guide",
+    "docs/reference",
+    "examples",
+    "make",
+    "sdk/check.sh",
+    "sdk/CLAUDE.md",
     "scripts",
     "services",
     "packages",
 )
-SKIP = ("/_generated/", "/generated/", "/node_modules/", "openapi.json", "changelog", "operation-renames.tsv", ".venv")
-SUFFIXES = {".py", ".ts", ".tsx", ".mjs", ".js", ".md", ".json", ".sh"}
+# This script's own overrides and the gate's bad-name fixtures name old ids on purpose.
+SKIP = (
+    "/_generated/",
+    "/generated/",
+    "/node_modules/",
+    "openapi.json",
+    "changelog",
+    "operation-renames.tsv",
+    ".venv",
+    "/operation_renames.py",
+    "/test_openapi_gate.py",
+)
+SUFFIXES = {".py", ".ts", ".tsx", ".mjs", ".js", ".md", ".json", ".sh", ".mk"}
 # A typed-boundaries baseline keys a route's findings by its operation id, so its rows move with the rename.
 BASELINES = {"typed-boundaries-baseline.txt"}
 
@@ -65,6 +81,8 @@ AGENTS_TAGS: dict[str, str] = {
 }
 AGENTS_PATHS = (("/v1/runs", "runs"), ("/v1/agents/{agent_id}/skills", "agents.skills"))
 OLD_TAGS = {"Reviews": "tasks"}
+# Services whose renamed routes carry their tag in the decorator; the mount tag is only the fallback.
+TAGGED = {"agents-service"}
 
 # Names the rules leave open (a handler over three words, or one the page spells out), each settled here.
 OVERRIDES: dict[str, str] = {
@@ -239,41 +257,50 @@ def rename_handlers(rows: list[dict[str, str]]) -> int:
         for line in source.splitlines(keepends=True):
             offsets.append(offsets[-1] + len(line))
         defs = [n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)]
-        chosen: dict[int, str] = {}
+        chosen: dict[int, tuple[str, str | None]] = {}
         for r in wanted:
             same = [n for n in defs if _route_name(n) in (r["handler"], _new_handler(r))]
             if not same:
                 raise SystemExit(f"{rel}: no handler {r['handler']} for {r['old_id']}")
             node = min(same, key=lambda n: abs(n.lineno - int(r["line"])))
-            chosen[id(node)] = _new_handler(r)
+            # agents-service mounts many resources per router, so its new tag goes on each route (TAGGED).
+            chosen[id(node)] = (_new_handler(r), r["new_tag"] if r["service"] in TAGGED else None)
         for node in defs:
-            handler = chosen.get(id(node))
-            if handler is None:
+            picked = chosen.get(id(node))
+            if picked is None:
                 continue
+            handler, tag = picked
             for dec in node.decorator_list:
                 if not isinstance(dec, ast.Call) or not isinstance(dec.func, ast.Attribute):
                     continue
                 if dec.func.attr not in ("get", "post", "put", "patch", "delete", "api_route"):
                     continue
-                named = next((k for k in dec.keywords if k.arg == "name"), None)
-                if named is not None:
-                    v = named.value
+                wanted_kw = {"name": json.dumps(handler)} | ({"tags": f"[{json.dumps(tag)}]"} if tag else {})
+                added: list[str] = []
+                for key, text in wanted_kw.items():
+                    kw = next((k for k in dec.keywords if k.arg == key), None)
+                    if kw is None:
+                        added.append(f"{key}={text}")
+                        continue
+                    v = kw.value
                     start = offsets[v.lineno - 1] + v.col_offset
                     assert v.end_lineno is not None and v.end_col_offset is not None
                     end = offsets[v.end_lineno - 1] + v.end_col_offset
-                    edits.append((start, end, json.dumps(handler)))
-                elif dec.args:
-                    # After the path, so the keyword never comes before a positional argument.
+                    edits.append((start, end, text))
+                if not added:
+                    continue
+                if dec.args:
+                    # After the path, so a keyword never comes before a positional argument.
                     last = dec.args[-1]
                     assert last.end_lineno is not None and last.end_col_offset is not None
                     at = offsets[last.end_lineno - 1] + last.end_col_offset
-                    edits.append((at, at, f", name={json.dumps(handler)}"))
+                    edits.append((at, at, "".join(f", {a}" for a in added)))
                 else:
                     func = dec.func
                     assert func.end_lineno is not None and func.end_col_offset is not None
                     at = offsets[func.end_lineno - 1] + func.end_col_offset + 1
                     sep = ", " if dec.keywords else ""
-                    edits.append((at, at, f"name={json.dumps(handler)}{sep}"))
+                    edits.append((at, at, ", ".join(added) + sep))
         for start, end, text in sorted(edits, reverse=True):
             source = source[:start] + text + source[end:]
         if edits:

@@ -37,6 +37,9 @@ LICENCE_OVERRIDES = {
     "httpx2-jsfetch": "BSD-3-Clause (PyPI; Pyodide only)",
     "pywin32": "PSF-2.0 (PyPI; Windows only)",
 }
+# Packages whose native code depends on the platform, set as the Linux images ship them so the file is the same on
+# every machine: watchdog's macOS wheel carries an FSEvents extension, its Linux wheel is pure Python.
+NATIVE_OVERRIDES = {"watchdog": False}
 
 # name: (makes network calls on its own, why we need it). "Only when called" means the code makes no call unless the
 # Runtime asks it to, e.g. an HTTP client.
@@ -216,7 +219,7 @@ def build() -> list[Row]:
     for name, (version, parents) in sorted(locked.items()):
         try:
             dist = metadata.distribution(name)
-            licence, native = licence_of(dist), native_of(dist)
+            licence, native = licence_of(dist), NATIVE_OVERRIDES.get(name, native_of(dist))
         except metadata.PackageNotFoundError:
             licence, native = LICENCE_OVERRIDES.get(name, "not installed on this platform"), False
         dev_only = name not in runtime_set

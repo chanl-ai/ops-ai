@@ -53,12 +53,12 @@ export const useBrand = () => brand;
 export const useLookups = () => useTeamQuery({ queryKey: qk.lookups, queryFn: api.lookups.get, staleTime: 5 * 60_000 });
 
 /** A row of the agents list, as `GET /v1/agents` answers it. */
-export type AgentRow = Awaited<ReturnType<OpsAI['raw']['agents']['agents_list_agents']>>['data'][number];
+export type AgentRow = Awaited<ReturnType<OpsAI['raw']['agents']['agents_list']>>['data'][number];
 
 /** One page of the team's agents; the filters, search, sort and paging go to the route. `ids` names the agents a stored choice holds. */
 export const fetchAgents = (p: ListParams<AgentFilters> & { ids?: string[] }) =>
   sdk((ops) =>
-    ops.raw.agents.agents_list_agents({
+    ops.raw.agents.agents_list({
       query: {
         page: p.page,
         pageSize: p.pageSize,
@@ -74,7 +74,7 @@ export const fetchAgents = (p: ListParams<AgentFilters> & { ids?: string[] }) =>
 export const useAgents = (p: ListParams<AgentFilters>, opts: { enabled?: boolean } = {}) => usePagedQuery({ queryKey: qk.agents(p), queryFn: () => fetchAgents(p), ...opts });
 export const useAgent = (id: string) => useTeamQuery({ queryKey: qk.agent(id), queryFn: () => api.agents.get(id) });
 /** A row of the workflows list, as `GET /v1/workflows` answers it. */
-export type WorkflowRow = Awaited<ReturnType<OpsAI['raw']['agents']['workflows_list_workflows']>>['data'][number] & {
+export type WorkflowRow = Awaited<ReturnType<OpsAI['raw']['agents']['workflows_list']>>['data'][number] & {
   /** The route does not return the wrapped agent's name yet; pickers fall back to the workflow's name. */
   wrapsAgentName?: string;
 };
@@ -82,7 +82,7 @@ export type WorkflowRow = Awaited<ReturnType<OpsAI['raw']['agents']['workflows_l
 /** One page of the current engine's workflows; the filters, search and sort go to the route. */
 export const fetchWorkflows = (p: ListParams<WorkflowFilters> & { ids?: string[] }): Promise<ListResult<WorkflowRow>> =>
   sdk((ops) =>
-    ops.raw.agents.workflows_list_workflows({
+    ops.raw.agents.workflows_list({
       query: {
         page: p.page,
         pageSize: p.pageSize,

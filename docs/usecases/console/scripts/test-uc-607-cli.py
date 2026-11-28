@@ -41,8 +41,8 @@ with apps_stack() as w:
     # list's own total says.
     ops = signed_sdk("admin")
     totals = {
-        ("secrets", "list"): ops.raw.tools.secrets_list_secrets(page_size=1),
-        ("people", "list"): ops.raw.platform.members_list_members(page_size=1),
+        ("secrets", "list"): ops.raw.tools.secrets_list(page_size=1),
+        ("people", "list"): ops.raw.platform.members_list(page_size=1),
     }
     for command, first in totals.items():
         code, rows = ops_cli("admin", *command)

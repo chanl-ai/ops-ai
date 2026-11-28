@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any, cast
 
+from ops_agents.activities.catalog import SpecLoop
 from ops_agents.api.runs import config, pending, resolve
 from ops_agents.store.tenancy import tenant_scope
 from tests.api.test_action_roles import ADMIN, REVIEWER, VIEWER
@@ -69,7 +70,7 @@ async def test_an_approval_in_a_handed_over_turn_answers_from_the_agent_handed_t
     assert (await c.put(URL, json={"agentId": "ag_branch"}, headers=ADMIN)).status_code == 200
     at = next(i for i, a in enumerate(rt.catalog.agents) if a.id == "ag_branch")
     rt.catalog.agents[at] = rt.catalog.agents[at].model_copy(
-        update={"loop": {"kind": "swarm"}, "handoffs": ["ag_fraud"]}
+        update={"loop": SpecLoop(kind="swarm"), "handoffs": ["ag_fraud"]}
     )
     thread = (await start(c, VIEWER))["id"]
     await say(c, thread, f'call hand_over {{"agentId": "ag_fraud", "message": "{HOLD}"}}', VIEWER)

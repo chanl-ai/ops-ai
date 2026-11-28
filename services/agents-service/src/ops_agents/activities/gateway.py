@@ -487,7 +487,8 @@ class GatewayToolExecutor:
                 declared=op.output_shape if op else None,
                 title=(op.title or None) if op else None,
             )
-            view = {"part": part} if part is not None else None
+            shaped: Json = {"part": part}
+            view = shaped if part is not None else None
         return ToolOutcome(bool(data["ok"]), data["output"], view, signed_in=signed_in)
 
     async def _operation(self, tool: str) -> OperationRef | None:

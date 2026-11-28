@@ -54,7 +54,7 @@ class LocalToolExecutor:
         )
         if match is None:
             return ToolOutcome(True, {"found": False, "message": "No record matches that search."})
-        view = {
+        view: Json = {
             "kind": "record",
             "title": fill(d.view_title or d.name, match),
             "status": match.get("status"),

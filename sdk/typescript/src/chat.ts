@@ -45,6 +45,7 @@ const OPERATIONS = {
     'message_id',
     'widget_id',
   ]),
+  stop: op('POST', '/v1/threads/{thread_id}/runs/{run_id}/cancel', [...T, 'run_id']),
   connectors: op('GET', '/v1/chat/threads/{thread_id}/connectors', T),
   set_connectors: op('PUT', '/v1/chat/threads/{thread_id}/connectors', T),
   trace: { ...op('GET', '/v1/threads/{thread_id}/runs/{run_id}/trace', ['thread_id', 'run_id']), query: ['kind'] },
@@ -152,6 +153,11 @@ export class Chat {
   /** A widget's action (`actionBody`); answers the widget in its new state. */
   act(thread: string, message: string, widget: string, action: Obj): Promise<Obj> {
     return this.call('widget_action', { path: { thread_id: thread, message_id: message, widget_id: widget }, body: action });
+  }
+
+  /** Stops the reply `run` (the `runId` of its start frame) while it runs: no further model or tool call. */
+  stop(thread: string, run: string): Promise<Obj> {
+    return this.call('stop', { path: { thread_id: thread, run_id: run } });
   }
 
   feedback(thread: string, message: string, feedback: string | null): Promise<unknown> {

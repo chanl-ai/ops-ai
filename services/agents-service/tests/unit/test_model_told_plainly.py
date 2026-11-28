@@ -14,13 +14,13 @@ from ops_agent_kernel.testing import Answer, Reply, ToolCall, trailing_tool_resu
 from ops_agent_kernel.types import ToolGrant, TurnRequest
 from ops_agents.activities.gateway import GatewayToolExecutor
 from ops_agents.activities.shaper import shape_part
-from ops_service_kit.http import Json
+from ops_service_kit.http import Json, JsonList
 from ops_service_kit.narrow import json_object
 from tests.conftest import model_on
 from tests.unit.test_kernel import SETTINGS, FixedKnowledge, run
 
 QUERY = ToolGrant("salesforce_query", "Salesforce", "Run a SOQL query", "read", {"type": "object", "properties": {}})
-RECORDS = [{"Id": "5003000000D8cuJAAR", "CaseNumber": "00044818", "Status": "New"}]
+RECORDS: JsonList = [{"Id": "5003000000D8cuJAAR", "CaseNumber": "00044818", "Status": "New"}]
 ENVELOPE = {"totalSize": 1, "done": True, "records": RECORDS}
 NOT_LINKED = {
     "error": {

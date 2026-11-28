@@ -25,7 +25,7 @@ HELPER = ToolGrant(
     {"type": "object", "properties": {"question": {"type": "string"}}},
 )
 WORKSPACE = ToolGrant("run_command", "workspace", "Run a command in the workspace", "write", {"type": "object"})
-PLAN = {
+PLAN: Json = {
     "title": "Hold the wire",
     "why": "The person asked for a change to a wire.",
     "steps": [

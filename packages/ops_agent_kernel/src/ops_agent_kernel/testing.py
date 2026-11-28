@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, cast
 
@@ -26,7 +26,8 @@ class ToolCall:
     repeated request gets the same id and a later step a new one."""
 
     name: str
-    arguments: Json = field(default_factory=lambda: {})
+    # Read only: a test's own dict of narrower values is accepted as it is.
+    arguments: Mapping[str, JsonValue] = field(default_factory=lambda: {})
     id: str | None = None
 
 

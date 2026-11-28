@@ -51,12 +51,12 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Check Access
+         * Check
          * @description Whether a person may take `area.action` in the team the request acts in, by the same `can()` the
          *     services run with the workspace's policies: allowed with the granting roles, or refused with the reason. The
          *     caller needs access.view there; each check is audited as access.check.
          */
-        post: operations["access_check_access"];
+        post: operations["access_check"];
         delete?: never;
         options?: never;
         head?: never;
@@ -71,13 +71,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Access Holders
+         * Holders
          * @description Which roles grant `area.action` in a team (the Security team for its actions), and who holds them there
          *     other than the caller: what a "View only" notice names. The team is `team`, the record's, when the page shows
          *     another team's record, else the one the request acts in; a member of that team, or a workspace admin, may ask,
          *     holding access.view where the request acts (a Chat user does not: 403 `admin_required`).
          */
-        get: operations["access_access_holders"];
+        get: operations["access_holders"];
         put?: never;
         post?: never;
         delete?: never;
@@ -94,12 +94,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Api Key Summaries
+         * Summaries
          * @description Every team's keys in the workspace with what each serves: for agents-service's list of API channels
          *     (a service token with the `settings:view` scope), or for a person who manages access across the workspace
          *     (`can('access', 'manage')` in every team), as an admin may do everything.
          */
-        get: operations["api_keys_api_key_summaries"];
+        get: operations["api_keys_summaries"];
         put?: never;
         post?: never;
         delete?: never;
@@ -116,15 +116,15 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Api Keys
+         * List
          * @description The team's keys on the shared list contract, newest first, searched on name;
          *     `targetKind` and `targetId` keep the keys made for one target, as an MCP link's Keys tab lists them. The
          *     filters are declared here so a bad value is refused; ListQuery reads the same keys as its filters.
          */
-        get: operations["api_keys_list_api_keys"];
+        get: operations["api_keys_list"];
         put?: never;
-        /** Create Api Key */
-        post: operations["api_keys_create_api_key"];
+        /** Create */
+        post: operations["api_keys_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -140,8 +140,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Revoke Api Key */
-        post: operations["api_keys_revoke_api_key"];
+        /** Revoke */
+        post: operations["api_keys_revoke"];
         delete?: never;
         options?: never;
         head?: never;
@@ -156,11 +156,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read Audit
+         * Read
          * @description The team's entries on the shared list contract, newest first then by id; `ids` names entries. The filters
          *     narrow the page; `facets` and `viewCounts` count every entry the reader may see.
          */
-        get: operations["audit_read_audit"];
+        get: operations["audit_read"];
         put?: never;
         post?: never;
         delete?: never;
@@ -555,8 +555,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Step Up Sso Complete */
-        post: operations["auth_step_up_sso_complete"];
+        /** Step Up Complete */
+        post: operations["auth_step_up_complete"];
         delete?: never;
         options?: never;
         head?: never;
@@ -573,10 +573,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Step Up Sso Start
+         * Step Up Start
          * @description An SSO session's step-up: back to its own provider, which must ask for credentials again.
          */
-        post: operations["auth_step_up_sso_start"];
+        post: operations["auth_step_up_start"];
         delete?: never;
         options?: never;
         head?: never;
@@ -607,8 +607,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read Invite */
-        get: operations["invites_read_invite"];
+        /** Read */
+        get: operations["invites_read"];
         put?: never;
         post?: never;
         delete?: never;
@@ -627,10 +627,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Accept Invite
+         * Accept
          * @description A new person accepts with the link alone; a person who already has an account sends their own session.
          */
-        post: operations["invites_accept_invite"];
+        post: operations["invites_accept"];
         delete?: never;
         options?: never;
         head?: never;
@@ -644,8 +644,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Me */
-        get: operations["me_me"];
+        /** Get */
+        get: operations["me_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -703,19 +703,19 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Oauth Consent
+         * Consent
          * @description What the consent page shows for an assistant's request: the assistant, the team its address names, the
          *     host the browser returns to and how long the connection lasts. 403 `team_forbidden` for a person outside the
          *     team.
          */
-        get: operations["oauth_oauth_consent"];
+        get: operations["oauth_consent"];
         put?: never;
         /**
-         * Oauth Decide
+         * Decide
          * @description The person's answer. Allow opens a grant and returns where to send the browser, with a single-use code;
          *     Deny sends it back with `access_denied`.
          */
-        post: operations["oauth_oauth_decide"];
+        post: operations["oauth_decide"];
         delete?: never;
         options?: never;
         head?: never;
@@ -730,10 +730,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Oauth Grants
+         * Grants List
          * @description The assistants the signed-in person has connected, newest first.
          */
-        get: operations["oauth_oauth_grants"];
+        get: operations["oauth_grants_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -753,10 +753,10 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Oauth Disconnect
+         * Disconnect
          * @description Ends one of the person's own connections; the assistant cannot renew.
          */
-        delete: operations["oauth_oauth_disconnect"];
+        delete: operations["oauth_disconnect"];
         options?: never;
         head?: never;
         patch?: never;
@@ -770,12 +770,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * People Names
+         * Names
          * @description The display names of the people `emails` names, so a list naming who did something shows a name
          *     rather than an address. A person needs access.view where the request acts (no console screen calls it, a Chat
          *     user's none); a service token needs the `settings:view` scope.
          */
-        get: operations["people_people_names"];
+        get: operations["people_names"];
         put?: never;
         post?: never;
         delete?: never;
@@ -860,11 +860,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Policies
+         * List
          * @description Every policy with its value and open default; whoever holds access.view where the request acts reads them
          *     (every membership role but Chat user: 403 `admin_required`).
          */
-        get: operations["policies_list_policies"];
+        get: operations["policies_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -908,22 +908,22 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Roles
+         * List
          * @description The tenant's roles on the shared list contract, built-in first in their fixed order, then by name, searched
          *     on name, with how many permissions each grants and how many hold it. `builtin` keeps built-in or custom roles,
          *     `canDecideReviews` the roles that do or do not grant reviews.decide. Needs access.view in the acting team:
          *     403 `admin_required`. The filters are declared here so a bad value is refused; ListQuery reads the same keys
          *     as its filters.
          */
-        get: operations["roles_list_roles"];
+        get: operations["roles_list"];
         put?: never;
         /**
-         * Create Role
+         * Create
          * @description A custom role, from scratch (`permissions`) or as a copy of another (`copyOf`), less the cells a custom role
          *     may not hold: secrets, egress and Security-team ones (400 `not_for_custom_roles` when given; named in
          *     `leftOut` when copied). A workspace admin's (access.manage); audited; 409 `name_taken`.
          */
-        post: operations["roles_create_role"];
+        post: operations["roles_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -938,27 +938,27 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read Role
+         * Read
          * @description One role and its grid: every area and action in the catalogue, with the scope it grants or null, and
          *     whether the caller may change it (`canEdit`: a workspace admin, for any role but Admin, Owner and Security
          *     admin).
          */
-        get: operations["roles_read_role"];
+        get: operations["roles_read"];
         put?: never;
         post?: never;
         /**
-         * Delete Role
+         * Delete
          * @description Deletes a custom role. While anyone holds it, 409 `role_in_use` names them, unless `moveTo` names the role
          *     their assignments move to. A built-in role is not deleted (409 `builtin_role`). Audited.
          */
-        delete: operations["roles_delete_role"];
+        delete: operations["roles_delete"];
         options?: never;
         head?: never;
         /**
-         * Rename Role
+         * Rename
          * @description A custom role's name and description; a built-in role keeps its own (409 `builtin_role`). Audited.
          */
-        patch: operations["roles_rename_role"];
+        patch: operations["roles_rename"];
         trace?: never;
     };
     "/v1/roles/{role_id}/holder-options": {
@@ -969,12 +969,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Role Holder Options
+         * Holder Options
          * @description Who the role can be given to in the team the request acts in: its active people and the workspace's groups,
          *     one searched list by name; each value is `person:<user id>` or `group:<group id>`. Whoever may give roles there
          *     (access.manage).
          */
-        get: operations["roles_role_holder_options"];
+        get: operations["roles_holder_options"];
         put?: never;
         post?: never;
         delete?: never;
@@ -991,18 +991,18 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Role Holders
+         * Holders
          * @description Who holds the role and in which team, on the shared list contract by name, searched on name and email:
          *     what deleting it would take from them. A workspace admin's.
          */
-        get: operations["roles_role_holders"];
+        get: operations["roles_holders"];
         put?: never;
         /**
-         * Give Role To Holder
+         * Give To Holder
          * @description Gives a custom role to a person or a group in the team the request acts in: an admin of that team or a
          *     workspace admin (access.manage there). Audited as `role.grant`; applies on each holder's next request.
          */
-        post: operations["roles_give_role_to_holder"];
+        post: operations["roles_give_to_holder"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1018,14 +1018,14 @@ export interface paths {
         };
         get?: never;
         /**
-         * Edit Role
+         * Edit
          * @description Sets a role's cells, built-in or custom; every service decides from them once the holders' tokens refresh.
          *     A workspace admin's (access.manage in every team): roles apply in every team. Audited; 409
          *     `admin_holds_every_cell` for Admin, 409 `role_set_by_rule` for Owner and Security admin, 400 `owner_only` for
          *     workspace.manage on another built-in role, 400 `builtin_role_empty` for an empty list on a built-in role (reset
          *     it instead), 400 `unknown_cell` for a cell outside the catalogue.
          */
-        put: operations["roles_edit_role"];
+        put: operations["roles_edit"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1043,10 +1043,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Reset Role
+         * Reset
          * @description Reset to default: a built-in role's cells back to the ones it ships with. Audited; 400 `not_builtin`.
          */
-        post: operations["roles_reset_role"];
+        post: operations["roles_reset"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1082,13 +1082,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Members
+         * List
          * @description The team's people and invites on the shared list contract: `role` and `status` filter and are counted,
          *     `search` matches name and email, oldest first (`sortBy` name, role, status, or teamId for the team's name).
          *     Every built-in role but Chat user reads the team's people. The filters are declared here so a bad value is
          *     refused; ListQuery reads the same keys as its filters.
          */
-        get: operations["members_list_members"];
+        get: operations["members_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1107,10 +1107,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Remove Members
+         * Remove
          * @description The owner is never removed here: 409 `owner_must_transfer`.
          */
-        post: operations["members_remove_members"];
+        post: operations["members_remove"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1126,8 +1126,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Invite Members */
-        post: operations["members_invite_members"];
+        /** Invite */
+        post: operations["members_invite"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1141,8 +1141,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Member Options */
-        get: operations["members_member_options"];
+        /** Options */
+        get: operations["members_options"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1161,12 +1161,12 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Reinvite Members
+         * Reinvite
          * @description A link invite for each member who `needsInvite`, every such member of the team when `ids` is omitted,
          *     mailed to the member's own address and never returned; the member stays active, others are skipped
          *     `not_affected`, admins `links_own_session`. Signing in through the provider from it links them, once.
          */
-        post: operations["members_reinvite_members"];
+        post: operations["members_reinvite"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1203,11 +1203,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Unlink Members
+         * Unlink
          * @description Removes each member's company sign-in links and ends the sessions they opened, audited; `not_linked` for a
          *     member with none.
          */
-        post: operations["members_unlink_members"];
+        post: operations["members_unlink"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1269,11 +1269,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Verify Signin Domain
+         * Verify Domain
          * @description Checks the domain's TXT record and, when it holds the claim's value, lets the domain route sign-in; returns
          *     its provider. 422 `domain_unverified` with what DNS held, 409 `domain_taken` when another workspace has it.
          */
-        post: operations["sign_in_providers_verify_signin_domain"];
+        post: operations["sign_in_providers_verify_domain"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1288,10 +1288,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Signin Providers
+         * List
          * @description The workspace's sign-in providers; Security team admins only.
          */
-        get: operations["sign_in_providers_list_signin_providers"];
+        get: operations["sign_in_providers_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1310,11 +1310,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Read Signin Metadata
+         * Read Metadata
          * @description What an identity provider's metadata says (entity id, sign-in URL, certificates and their dates), read from
          *     its URL or file; saves nothing. Security team admins only.
          */
-        post: operations["sign_in_providers_read_signin_metadata"];
+        post: operations["sign_in_providers_read_metadata"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1330,13 +1330,13 @@ export interface paths {
         };
         get?: never;
         /**
-         * Save Signin Provider
+         * Save
          * @description Creates or replaces a provider by id, with its domains and first sign-in team; Security team admins only.
          */
-        put: operations["sign_in_providers_save_signin_provider"];
+        put: operations["sign_in_providers_save"];
         post?: never;
-        /** Delete Signin Provider */
-        delete: operations["sign_in_providers_delete_signin_provider"];
+        /** Delete */
+        delete: operations["sign_in_providers_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1352,10 +1352,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Refresh Signin Provider
+         * Refresh
          * @description Reads the provider's metadata URL now and adds its new certificates for the same entity id.
          */
-        post: operations["sign_in_providers_refresh_signin_provider"];
+        post: operations["sign_in_providers_refresh"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1372,11 +1372,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Test Signin Provider
+         * Test
          * @description Starts a test sign-in: the admin signs in at the provider as themself, in a new tab, and the result is read
          *     from `GET /v1/settings/sign-in/test-results/{flowId}`. Runs while the provider is off; signs nobody in.
          */
-        post: operations["sign_in_providers_test_signin_provider"];
+        post: operations["sign_in_providers_test"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1391,10 +1391,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Signin Secret Names
+         * List Secret Names
          * @description The names an OIDC provider may give as `clientSecretRef`: the workspace's saved secrets, never the values.
          */
-        get: operations["sign_in_providers_list_signin_secret_names"];
+        get: operations["sign_in_providers_list_secret_names"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1411,10 +1411,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Signin Secrets
+         * List Secrets
          * @description The workspace's sign-in secrets with who saved each and when, never a value; Security team admins read.
          */
-        get: operations["sign_in_providers_list_signin_secrets"];
+        get: operations["sign_in_providers_list_secrets"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1432,17 +1432,17 @@ export interface paths {
         };
         get?: never;
         /**
-         * Save Signin Secret
+         * Save Secret
          * @description Creates or replaces a secret a sign-in provider names as `clientSecretRef`, sealed and never returned;
          *     Security team admins only, audited.
          */
-        put: operations["sign_in_providers_save_signin_secret"];
+        put: operations["sign_in_providers_save_secret"];
         post?: never;
         /**
-         * Delete Signin Secret
+         * Delete Secret
          * @description 409 `secret_in_use` while a provider names it; Security team admins only, audited.
          */
-        delete: operations["sign_in_providers_delete_signin_secret"];
+        delete: operations["sign_in_providers_delete_secret"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1456,11 +1456,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Signin Test Result
+         * Test Result
          * @description What a test sign-in got back: email, name and groups, or the check that failed. 404 to anyone but the admin
          *     who started it.
          */
-        get: operations["sign_in_providers_signin_test_result"];
+        get: operations["sign_in_providers_test_result"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1477,18 +1477,18 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Workspace Teams
+         * List Workspace
          * @description Every team of the workspace with its member and admin counts on the shared list contract, by name, searched
          *     on name; `status` keeps active or archived teams. Workspace admins (`access.view` in every team) only.
          */
-        get: operations["teams_list_workspace_teams"];
+        get: operations["teams_list_workspace"];
         put?: never;
         /**
-         * Create Team
+         * Create
          * @description A new team with its first admin; workspace admins (`access.manage` in every team) only. A name the
          *     workspace already uses, in any case, is 409, so a retried create never makes a second team.
          */
-        post: operations["teams_create_team"];
+        post: operations["teams_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1506,15 +1506,15 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Delete Team
+         * Delete
          * @description Deletes a team archived for the window with no live workflow; account admins only. Its row and audit
          *     entries stay; its members and assignments go and its name is free again.
          */
-        delete: operations["teams_delete_team"];
+        delete: operations["teams_delete"];
         options?: never;
         head?: never;
-        /** Rename Team */
-        patch: operations["teams_rename_team"];
+        /** Rename */
+        patch: operations["teams_rename"];
         trace?: never;
     };
     "/v1/settings/teams/{team_id}/archive": {
@@ -1527,10 +1527,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Archive Team
+         * Archive
          * @description The team leaves its members' next tokens and takes no new members; what it owns stays its own.
          */
-        post: operations["teams_archive_team"];
+        post: operations["teams_archive"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1545,11 +1545,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Team Delete Check
+         * Delete Check
          * @description Whether an account admin may delete the team now, and each reason not: archived days left, live
          *     workflows by name, and `usageKnown` false when agents-service did not answer.
          */
-        get: operations["teams_team_delete_check"];
+        get: operations["teams_delete_check"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1568,10 +1568,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Leave Team
+         * Leave
          * @description The caller leaves one team; its last admin is refused with 409 `last_admin`.
          */
-        post: operations["teams_leave_team"];
+        post: operations["teams_leave"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1587,8 +1587,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Restore Team */
-        post: operations["teams_restore_team"];
+        /** Restore */
+        post: operations["teams_restore"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1609,10 +1609,10 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Rename Workspace
+         * Rename
          * @description Names the workspace (the console's header and switcher read it from `/v1/me`); workspace admins only.
          */
-        patch: operations["workspace_rename_workspace"];
+        patch: operations["workspace_rename"];
         trace?: never;
     };
     "/v1/settings/workspace-teams": {
@@ -1623,16 +1623,16 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read Workspace Teams
+         * Read Workspace
          * @description The workspace's security team and the team new people join when nothing else names one. A workspace
          *     admin reads them; a service token needs the `settings:view` scope and reads its own tenant's.
          */
-        get: operations["teams_read_workspace_teams"];
+        get: operations["teams_read_workspace"];
         /**
-         * Set Workspace Teams
+         * Set Workspace
          * @description Workspace admins only. Moving the security team moves Security admin with it, at once.
          */
-        put: operations["teams_set_workspace_teams"];
+        put: operations["teams_set_workspace"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1648,12 +1648,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Team Names
+         * Names
          * @description The display names of the teams `ids` names, so a page showing another team's record names its team. A
          *     person needs access.view where the request acts (no console screen calls it, a Chat user's none); a service
          *     token needs the `settings:view` scope and reads its own tenant's.
          */
-        get: operations["teams_team_names"];
+        get: operations["teams_names"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1670,12 +1670,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Teams
+         * List
          * @description One page of the teams the caller may switch to, by name, on the shared list contract: their own, and every
          *     active team for a workspace admin. `search` matches the name; `ids` names exact teams, as the switcher labels
          *     the current one.
          */
-        get: operations["teams_list_teams"];
+        get: operations["teams_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1694,12 +1694,12 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Close Workspace
+         * Close
          * @description Deletes the workspace: it closes at once, its owner can restore it for the window, then its records go.
          *     Only the owner, typing its name; 409 `runs_in_progress` while any team runs, 503 `usage_unavailable` when that
          *     cannot be checked.
          */
-        post: operations["workspace_close_workspace"];
+        post: operations["workspace_close"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1716,11 +1716,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Leave Workspace
+         * Leave
          * @description The caller leaves every team of the workspace and their sessions end; the owner is refused with 409
          *     `owner_must_transfer` until they transfer.
          */
-        post: operations["workspace_leave_workspace"];
+        post: operations["workspace_leave"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1737,10 +1737,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Restore Workspace
+         * Restore
          * @description Reopens a closed workspace and the keys its close stopped; 409 `purged` once the purge has started.
          */
-        post: operations["workspace_restore_workspace"];
+        post: operations["workspace_restore"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1757,12 +1757,12 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Transfer Workspace
+         * Transfer
          * @description The owner hands the workspace to an account admin, at once and audited; the old owner stays an
          *     admin. Only the owner (`workspace.manage`); 409 `not_an_account_admin` for a target without access.manage in
          *     every team.
          */
-        post: operations["workspace_transfer_workspace"];
+        post: operations["workspace_transfer"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4095,7 +4095,7 @@ export interface operations {
             };
         };
     };
-    access_check_access: {
+    access_check: {
         parameters: {
             query?: never;
             header?: never;
@@ -4200,7 +4200,7 @@ export interface operations {
             };
         };
     };
-    access_access_holders: {
+    access_holders: {
         parameters: {
             query: {
                 area: string;
@@ -4305,7 +4305,7 @@ export interface operations {
             };
         };
     };
-    api_keys_api_key_summaries: {
+    api_keys_summaries: {
         parameters: {
             query?: never;
             header?: never;
@@ -4406,7 +4406,7 @@ export interface operations {
             };
         };
     };
-    api_keys_list_api_keys: {
+    api_keys_list: {
         parameters: {
             query?: {
                 targetKind?: ("agent" | "workflow" | "mcp_link") | null;
@@ -4516,7 +4516,7 @@ export interface operations {
             };
         };
     };
-    api_keys_create_api_key: {
+    api_keys_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -4621,7 +4621,7 @@ export interface operations {
             };
         };
     };
-    api_keys_revoke_api_key: {
+    api_keys_revoke: {
         parameters: {
             query?: never;
             header?: never;
@@ -4724,7 +4724,7 @@ export interface operations {
             };
         };
     };
-    audit_read_audit: {
+    audit_read: {
         parameters: {
             query?: {
                 action?: string | null;
@@ -6799,7 +6799,7 @@ export interface operations {
             };
         };
     };
-    auth_step_up_sso_complete: {
+    auth_step_up_complete: {
         parameters: {
             query?: never;
             header?: never;
@@ -6904,7 +6904,7 @@ export interface operations {
             };
         };
     };
-    auth_step_up_sso_start: {
+    auth_step_up_start: {
         parameters: {
             query?: never;
             header?: never;
@@ -7029,7 +7029,7 @@ export interface operations {
             };
         };
     };
-    invites_read_invite: {
+    invites_read: {
         parameters: {
             query?: never;
             header?: never;
@@ -7132,7 +7132,7 @@ export interface operations {
             };
         };
     };
-    invites_accept_invite: {
+    invites_accept: {
         parameters: {
             query?: never;
             header?: never;
@@ -7239,7 +7239,7 @@ export interface operations {
             };
         };
     };
-    me_me: {
+    me_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -7545,7 +7545,7 @@ export interface operations {
             };
         };
     };
-    oauth_oauth_consent: {
+    oauth_consent: {
         parameters: {
             query?: never;
             header?: never;
@@ -7646,7 +7646,7 @@ export interface operations {
             };
         };
     };
-    oauth_oauth_decide: {
+    oauth_decide: {
         parameters: {
             query?: never;
             header?: never;
@@ -7751,7 +7751,7 @@ export interface operations {
             };
         };
     };
-    oauth_oauth_grants: {
+    oauth_grants_list: {
         parameters: {
             query?: never;
             header?: never;
@@ -7852,7 +7852,7 @@ export interface operations {
             };
         };
     };
-    oauth_oauth_disconnect: {
+    oauth_disconnect: {
         parameters: {
             query?: never;
             header?: never;
@@ -7953,7 +7953,7 @@ export interface operations {
             };
         };
     };
-    people_people_names: {
+    people_names: {
         parameters: {
             query: {
                 emails: string[];
@@ -8478,7 +8478,7 @@ export interface operations {
             };
         };
     };
-    policies_list_policies: {
+    policies_list: {
         parameters: {
             query?: never;
             header?: never;
@@ -8789,7 +8789,7 @@ export interface operations {
             };
         };
     };
-    roles_list_roles: {
+    roles_list: {
         parameters: {
             query?: {
                 builtin?: ("true" | "false") | null;
@@ -8899,7 +8899,7 @@ export interface operations {
             };
         };
     };
-    roles_create_role: {
+    roles_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -9004,7 +9004,7 @@ export interface operations {
             };
         };
     };
-    roles_read_role: {
+    roles_read: {
         parameters: {
             query?: never;
             header?: never;
@@ -9107,7 +9107,7 @@ export interface operations {
             };
         };
     };
-    roles_delete_role: {
+    roles_delete: {
         parameters: {
             query?: {
                 moveTo?: string | null;
@@ -9210,7 +9210,7 @@ export interface operations {
             };
         };
     };
-    roles_rename_role: {
+    roles_rename: {
         parameters: {
             query?: never;
             header?: never;
@@ -9317,7 +9317,7 @@ export interface operations {
             };
         };
     };
-    roles_role_holder_options: {
+    roles_holder_options: {
         parameters: {
             query?: {
                 search?: string | null;
@@ -9425,7 +9425,7 @@ export interface operations {
             };
         };
     };
-    roles_role_holders: {
+    roles_holders: {
         parameters: {
             query?: {
                 page?: number;
@@ -9535,7 +9535,7 @@ export interface operations {
             };
         };
     };
-    roles_give_role_to_holder: {
+    roles_give_to_holder: {
         parameters: {
             query?: never;
             header?: never;
@@ -9642,7 +9642,7 @@ export interface operations {
             };
         };
     };
-    roles_edit_role: {
+    roles_edit: {
         parameters: {
             query?: never;
             header?: never;
@@ -9749,7 +9749,7 @@ export interface operations {
             };
         };
     };
-    roles_reset_role: {
+    roles_reset: {
         parameters: {
             query?: never;
             header?: never;
@@ -9953,7 +9953,7 @@ export interface operations {
             };
         };
     };
-    members_list_members: {
+    members_list: {
         parameters: {
             query?: {
                 role?: string[] | null;
@@ -10063,7 +10063,7 @@ export interface operations {
             };
         };
     };
-    members_remove_members: {
+    members_remove: {
         parameters: {
             query?: never;
             header?: never;
@@ -10168,7 +10168,7 @@ export interface operations {
             };
         };
     };
-    members_invite_members: {
+    members_invite: {
         parameters: {
             query?: never;
             header?: {
@@ -10275,7 +10275,7 @@ export interface operations {
             };
         };
     };
-    members_member_options: {
+    members_options: {
         parameters: {
             query?: {
                 search?: string | null;
@@ -10381,7 +10381,7 @@ export interface operations {
             };
         };
     };
-    members_reinvite_members: {
+    members_reinvite: {
         parameters: {
             query?: never;
             header?: {
@@ -10595,7 +10595,7 @@ export interface operations {
             };
         };
     };
-    members_unlink_members: {
+    members_unlink: {
         parameters: {
             query?: never;
             header?: {
@@ -11009,7 +11009,7 @@ export interface operations {
             };
         };
     };
-    sign_in_providers_verify_signin_domain: {
+    sign_in_providers_verify_domain: {
         parameters: {
             query?: never;
             header?: never;
@@ -11112,7 +11112,7 @@ export interface operations {
             };
         };
     };
-    sign_in_providers_list_signin_providers: {
+    sign_in_providers_list: {
         parameters: {
             query?: never;
             header?: never;
@@ -11213,7 +11213,7 @@ export interface operations {
             };
         };
     };
-    sign_in_providers_read_signin_metadata: {
+    sign_in_providers_read_metadata: {
         parameters: {
             query?: never;
             header?: never;
@@ -11318,7 +11318,7 @@ export interface operations {
             };
         };
     };
-    sign_in_providers_save_signin_provider: {
+    sign_in_providers_save: {
         parameters: {
             query?: never;
             header?: never;
@@ -11425,7 +11425,7 @@ export interface operations {
             };
         };
     };
-    sign_in_providers_delete_signin_provider: {
+    sign_in_providers_delete: {
         parameters: {
             query?: never;
             header?: never;
@@ -11526,7 +11526,7 @@ export interface operations {
             };
         };
     };
-    sign_in_providers_refresh_signin_provider: {
+    sign_in_providers_refresh: {
         parameters: {
             query?: never;
             header?: never;
@@ -11629,7 +11629,7 @@ export interface operations {
             };
         };
     };
-    sign_in_providers_test_signin_provider: {
+    sign_in_providers_test: {
         parameters: {
             query?: never;
             header?: never;
@@ -11732,7 +11732,7 @@ export interface operations {
             };
         };
     };
-    sign_in_providers_list_signin_secret_names: {
+    sign_in_providers_list_secret_names: {
         parameters: {
             query?: never;
             header?: never;
@@ -11833,7 +11833,7 @@ export interface operations {
             };
         };
     };
-    sign_in_providers_list_signin_secrets: {
+    sign_in_providers_list_secrets: {
         parameters: {
             query?: never;
             header?: never;
@@ -11934,7 +11934,7 @@ export interface operations {
             };
         };
     };
-    sign_in_providers_save_signin_secret: {
+    sign_in_providers_save_secret: {
         parameters: {
             query?: never;
             header?: never;
@@ -12041,7 +12041,7 @@ export interface operations {
             };
         };
     };
-    sign_in_providers_delete_signin_secret: {
+    sign_in_providers_delete_secret: {
         parameters: {
             query?: never;
             header?: never;
@@ -12142,7 +12142,7 @@ export interface operations {
             };
         };
     };
-    sign_in_providers_signin_test_result: {
+    sign_in_providers_test_result: {
         parameters: {
             query?: never;
             header?: never;
@@ -12245,7 +12245,7 @@ export interface operations {
             };
         };
     };
-    teams_list_workspace_teams: {
+    teams_list_workspace: {
         parameters: {
             query?: {
                 status?: ("active" | "archived")[] | null;
@@ -12354,7 +12354,7 @@ export interface operations {
             };
         };
     };
-    teams_create_team: {
+    teams_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -12459,7 +12459,7 @@ export interface operations {
             };
         };
     };
-    teams_delete_team: {
+    teams_delete: {
         parameters: {
             query?: never;
             header?: never;
@@ -12560,7 +12560,7 @@ export interface operations {
             };
         };
     };
-    teams_rename_team: {
+    teams_rename: {
         parameters: {
             query?: never;
             header?: never;
@@ -12667,7 +12667,7 @@ export interface operations {
             };
         };
     };
-    teams_archive_team: {
+    teams_archive: {
         parameters: {
             query?: never;
             header?: never;
@@ -12770,7 +12770,7 @@ export interface operations {
             };
         };
     };
-    teams_team_delete_check: {
+    teams_delete_check: {
         parameters: {
             query?: never;
             header?: never;
@@ -12873,7 +12873,7 @@ export interface operations {
             };
         };
     };
-    teams_leave_team: {
+    teams_leave: {
         parameters: {
             query?: never;
             header?: never;
@@ -12974,7 +12974,7 @@ export interface operations {
             };
         };
     };
-    teams_restore_team: {
+    teams_restore: {
         parameters: {
             query?: never;
             header?: never;
@@ -13077,7 +13077,7 @@ export interface operations {
             };
         };
     };
-    workspace_rename_workspace: {
+    workspace_rename: {
         parameters: {
             query?: never;
             header?: never;
@@ -13182,7 +13182,7 @@ export interface operations {
             };
         };
     };
-    teams_read_workspace_teams: {
+    teams_read_workspace: {
         parameters: {
             query?: never;
             header?: never;
@@ -13283,7 +13283,7 @@ export interface operations {
             };
         };
     };
-    teams_set_workspace_teams: {
+    teams_set_workspace: {
         parameters: {
             query?: never;
             header?: never;
@@ -13388,7 +13388,7 @@ export interface operations {
             };
         };
     };
-    teams_team_names: {
+    teams_names: {
         parameters: {
             query: {
                 ids: string[];
@@ -13491,7 +13491,7 @@ export interface operations {
             };
         };
     };
-    teams_list_teams: {
+    teams_list: {
         parameters: {
             query?: {
                 page?: number;
@@ -13599,7 +13599,7 @@ export interface operations {
             };
         };
     };
-    workspace_close_workspace: {
+    workspace_close: {
         parameters: {
             query?: never;
             header?: never;
@@ -13704,7 +13704,7 @@ export interface operations {
             };
         };
     };
-    workspace_leave_workspace: {
+    workspace_leave: {
         parameters: {
             query?: never;
             header?: never;
@@ -13803,7 +13803,7 @@ export interface operations {
             };
         };
     };
-    workspace_restore_workspace: {
+    workspace_restore: {
         parameters: {
             query?: never;
             header?: never;
@@ -13904,7 +13904,7 @@ export interface operations {
             };
         };
     };
-    workspace_transfer_workspace: {
+    workspace_transfer: {
         parameters: {
             query?: never;
             header?: never;

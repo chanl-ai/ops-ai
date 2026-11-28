@@ -62,7 +62,13 @@ async def resume_caller(
     return claim
 
 
-@router.post("/{run_id}/steps/{step}/resume", status_code=202, response_model=Envelope[ResumeOut])
+@router.post(
+    "/{run_id}/steps/{step}/resume",
+    name="resume_step",
+    tags=["runs"],
+    status_code=202,
+    response_model=Envelope[ResumeOut],
+)
 async def resume_step(
     rt: Rt, run_id: str, step: str, body: ResumeBody, claim: Annotated[ResumeClaim, Depends(resume_caller)]
 ) -> JSONResponse:

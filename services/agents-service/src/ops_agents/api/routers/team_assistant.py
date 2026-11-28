@@ -238,7 +238,7 @@ async def _skill_copies(
     return out
 
 
-@router.post("/app-tools", response_model=Envelope[AppToolsGiven])
+@router.post("/app-tools", name="give_assistant_tools", tags=["agents"], response_model=Envelope[AppToolsGiven])
 async def give_assistant_app_tools(rt: Rt, me: Me, body: AppToolsIn) -> JSONResponse:
     """Gives the team's assistant an app's read tools, as a new version recorded as the caller's: someone who may edit
     the team's agents. Says whether it was published at once, waits on a review, or waits on someone's draft."""

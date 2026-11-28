@@ -44,7 +44,7 @@ from ops_agents.graphs.models import Facts, Grade
 from ops_agents.store.base import metadata
 from ops_agents.store.tenancy import LOCAL_TENANT, tenant_scope
 from ops_engine.store import metadata as engine_metadata
-from ops_service_kit.http import Json
+from ops_service_kit.http import Json, JsonList
 from ops_service_kit.settings import Settings
 from ops_service_kit.testapps import released_apps
 from ops_service_kit.testdb import isolate_from_stack, refusal, use_worker_database
@@ -321,7 +321,7 @@ def scripted_model() -> ModelEndpoint:
     return model_on(lambda messages, tools: scripted(messages, tools))  # noqa: PLW0108
 
 
-LOOP_ROWS = [{"limit": "ATM withdrawal, per day", "amount": "1,000"}]
+LOOP_ROWS: JsonList = [{"limit": "ATM withdrawal, per day", "amount": "1,000"}]
 
 
 def looping_model(*, text: str = "") -> ModelEndpoint:

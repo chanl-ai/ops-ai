@@ -10,6 +10,7 @@ from ops_agents.activities.gateway import GatewayToolExecutor
 from ops_agents.activities.tool_directory import OperationRef
 from ops_agents.api.chat_threads import AssistantBuilder
 from ops_contracts.chat import ChatMessage, WidgetPart
+from ops_service_kit.narrow import json_object
 from tests.conftest import SEED
 
 ROWS = [{"day": "2026-10-01", "opened": 3}, {"day": "2026-10-02", "opened": 5}]
@@ -34,11 +35,11 @@ async def test_an_ok_result_with_no_view_is_shaped_and_honours_the_declared_shap
     inferred = await GatewayToolExecutor(Gateway({"ok": True, "output": ROWS}), None).execute(  # type: ignore[arg-type]
         "daily", {}, key="k", approval_token=None
     )
-    assert inferred.view is not None and inferred.view["part"]["shape"] == "series"
+    assert inferred.view is not None and json_object(inferred.view["part"])["shape"] == "series"
     declared = await GatewayToolExecutor(Gateway({"ok": True, "output": ROWS}), Directory()).execute(  # type: ignore[arg-type]
         "daily", {}, key="k", approval_token=None
     )
-    assert declared.view is not None and declared.view["part"]["shape"] == "rows"
+    assert declared.view is not None and json_object(declared.view["part"])["shape"] == "rows"
 
 
 class SilentDirectory:

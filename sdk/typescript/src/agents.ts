@@ -33,22 +33,22 @@ export class Agents {
   constructor(private readonly raw: { agents: any }) {}
 
   list(query: Record<string, unknown> = {}) {
-    return eachPage((page) => this.raw.agents.agents_list_agents({ query: page }), query);
+    return eachPage((page) => this.raw.agents.agents_list({ query: page }), query);
   }
 
   get(id: string) {
-    return this.raw.agents.agents_get_agent({ path: { agent_id: id } });
+    return this.raw.agents.agents_get({ path: { agent_id: id } });
   }
 
   create(body: Record<string, unknown>) {
-    return this.raw.agents.agents_create_agent({ body: body as never });
+    return this.raw.agents.agents_create({ body: body as never });
   }
 
   /** Saves `fields` on the agent's draft. `base` is the agent as last read, naming the copy the change was made on; left out, the agent is read first. A save from an older copy is refused with `stale_base`. */
   async update(id: string, fields: Record<string, unknown>, base?: Read) {
     // A list row carries no digest, so it cannot name a copy.
     const read = base?.digest ? base : await this.get(id);
-    return this.raw.agents.agents_update_agent({ path: { agent_id: id }, body: based(fields, read) as never });
+    return this.raw.agents.agents_update({ path: { agent_id: id }, body: based(fields, read) as never });
   }
 
   /** The operations an agent may be granted: published ones, as the agent page's picker lists them. */
@@ -113,22 +113,22 @@ export class Agents {
 
   /** The agent's saved eval cases. */
   evalCases(id: string) {
-    return this.raw.agents.assurance_agent_cases({ path: { agent_id: id } });
+    return this.raw.agents.agents_evals_cases({ path: { agent_id: id } });
   }
 
   /** Adds cases to the agent's saved ones. */
   addEvalCases(id: string, cases: unknown[] | { cases: unknown[] }) {
-    return this.raw.agents.assurance_add_agent_cases({ path: { agent_id: id }, body: evalBody(cases) as never });
+    return this.raw.agents.agents_evals_add_cases({ path: { agent_id: id }, body: evalBody(cases) as never });
   }
 
   /** The agent's kept runs, newest first, as rows without the case results. */
   evalRuns(id: string, query: { page?: number; pageSize?: number } = {}) {
-    return this.raw.agents.assurance_agent_eval_runs({ path: { agent_id: id }, query: { page: 1, pageSize: 25, ...query } as never });
+    return this.raw.agents.agents_evals_runs_list({ path: { agent_id: id }, query: { page: 1, pageSize: 25, ...query } as never });
   }
 
   /** One kept run with its case results. */
   evalRun(runId: string) {
-    return this.raw.agents.assurance_eval_run({ path: { run_id: runId } });
+    return this.raw.agents.agents_evals_run({ path: { run_id: runId } });
   }
 
   validate(definition: Record<string, unknown>) {
@@ -154,7 +154,7 @@ export class Agents {
     };
     // The create route takes no brief; it is saved on the new agent's draft, as the Python SDK does.
     const later = Object.fromEntries(['brief', 'promptMode', 'patterns', 'modelSettings'].filter((k) => definition[k] !== undefined).map((k) => [k, definition[k]]));
-    const made = this.raw.agents.agents_create_agent({ body: body as never });
+    const made = this.raw.agents.agents_create({ body: body as never });
     if (!Object.keys(later).length) return made;
     return made.then((agent: Read & { id: string }) => this.update(agent.id, later, agent));
   }
@@ -172,7 +172,7 @@ export class Agents {
   async chat(id: string, message: string, threadId?: string) {
     let tid = threadId;
     if (!tid) {
-      const created = (await this.raw.agents.threads_create_thread({ body: { graph: id.startsWith('agent:') ? id : `agent:${id}` } as never })) as {
+      const created = (await this.raw.agents.threads_create({ body: { graph: id.startsWith('agent:') ? id : `agent:${id}` } as never })) as {
         threadId?: string;
         id?: string;
       };
@@ -206,7 +206,7 @@ export class Agents {
   }
 
   test(id: string, message: string) {
-    return this.raw.agents.agents_test_agent({ path: { agent_id: id }, body: { message } as never });
+    return this.raw.agents.agents_test({ path: { agent_id: id }, body: { message } as never });
   }
 
   trace(id: string, limit = 20) {

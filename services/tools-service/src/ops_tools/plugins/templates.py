@@ -352,6 +352,7 @@ def plugin_templates_router(host: PluginHost, copies: Copies | None = None) -> A
 
     @r.get(
         "/v1/plugin-templates",
+        name="list_templates",
         response_model=Envelope[list[PluginTemplate]],
         dependencies=[Depends(reader_of("tools"))],
     )

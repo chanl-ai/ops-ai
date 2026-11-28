@@ -42,7 +42,7 @@ def cases_main(argv: list[str]) -> int:
         if ns.verb == "types":
             return table(ns, ops.case_types.list(search=ns.search), "id", "name", "description")
         if ns.verb == "show":
-            return emit(ns, cases.cases_get_case(ns.case))
+            return emit(ns, cases.cases_get(ns.case))
         return emit(ns, cases.cases_add_event(ns.case, {"kind": "note", "text": ns.text}))
     except Exception as exc:
         return refuse(exc)

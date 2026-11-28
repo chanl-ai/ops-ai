@@ -10,6 +10,7 @@ from pathlib import Path
 from fastapi import FastAPI
 
 from ops_service_kit import openapi
+from ops_service_kit.http import PUBLIC_MARK
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -58,7 +59,7 @@ def _doc(*ops: tuple[str, str, str, str]) -> dict[str, object]:
         paths.setdefault(path, {})[method] = {
             "operationId": oid,
             "tags": [tag],
-            openapi.PUBLIC_MARK: "sdk",
+            PUBLIC_MARK: "sdk",
             "responses": {
                 "200": {"description": "ok", "content": {"application/json": {"schema": {"type": "string"}}}}
             },

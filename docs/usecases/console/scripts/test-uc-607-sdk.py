@@ -38,8 +38,8 @@ with apps_stack() as w:
     # 24b. A list read two rows at a time comes back whole: the helper follows every page, whatever the size, so secrets
     # and members hold as many rows as their first page says the list has.
     lists = {
-        "secrets": ops.raw.tools.secrets_list_secrets,
-        "members": ops.raw.platform.members_list_members,
+        "secrets": ops.raw.tools.secrets_list,
+        "members": ops.raw.platform.members_list,
     }
     for name, call in lists.items():
         first = call(page_size=2)

@@ -17,10 +17,10 @@ type Agents = OpsAI['raw']['agents'];
 type Args<K extends keyof Agents> = NonNullable<Parameters<Agents[K]>[0]>;
 type Data<K extends keyof Agents> = Awaited<ReturnType<Agents[K]>>;
 
-export type GuardrailPage = Data<'agents_list_guardrails'>;
+export type GuardrailPage = Data<'guardrails_list'>;
 export type Guardrail = GuardrailPage['data'][number];
-export type GuardrailInput = Args<'agents_create_guardrail'>['body'];
-export type GuardrailPatch = Args<'agents_update_guardrail'>['body'];
+export type GuardrailInput = Args<'guardrails_create'>['body'];
+export type GuardrailPatch = Args<'guardrails_update'>['body'];
 
 // Every guardrail read sits under this key, so a write refreshes the grid, a page and the agent page's pins.
 const KEY = ['agent-guardrails'] as const;
@@ -29,15 +29,15 @@ const KEY = ['agent-guardrails'] as const;
 export const useGuardrailsPage = (p: ListParams) =>
   usePagedQuery({
     queryKey: [...KEY, 'page', p],
-    queryFn: () => sdk((ops) => ops.raw.agents.agents_list_guardrails({ query: { page: p.page, pageSize: p.pageSize, search: p.search, sortBy: p.sortBy, sortOrder: p.sortOrder } })),
+    queryFn: () => sdk((ops) => ops.raw.agents.guardrails_list({ query: { page: p.page, pageSize: p.pageSize, search: p.search, sortBy: p.sortBy, sortOrder: p.sortOrder } })),
   });
-export const useGuardrail = (id: string) => useTeamQuery({ queryKey: [...KEY, 'one', id], queryFn: () => sdk((ops) => ops.raw.agents.agents_get_guardrail({ path: { guardrail_id: id } })) });
+export const useGuardrail = (id: string) => useTeamQuery({ queryKey: [...KEY, 'one', id], queryFn: () => sdk((ops) => ops.raw.agents.guardrails_get({ path: { guardrail_id: id } })) });
 /** The guardrails an agent pins, named with `ids` (at most 50 are shown on one agent), with the versions each can be pinned at. */
 export const useGuardrailsByIds = (ids: string[]) => {
   const sorted = [...ids].sort();
   return useTeamQuery({
     queryKey: [...KEY, 'ids', sorted],
-    queryFn: () => sdk((ops) => ops.raw.agents.agents_list_guardrails({ query: { ids: sorted, pageSize: Math.min(sorted.length, 50) } })),
+    queryFn: () => sdk((ops) => ops.raw.agents.guardrails_list({ query: { ids: sorted, pageSize: Math.min(sorted.length, 50) } })),
     enabled: sorted.length > 0,
     staleTime: 60_000,
     select: (r) => r.data,
@@ -49,11 +49,11 @@ function useGuardrailMutation<I, O>(fn: (i: I) => Promise<O>) {
   return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: KEY }) });
 }
 
-export const useCreateGuardrail = () => useGuardrailMutation((body: GuardrailInput) => sdk((ops) => ops.raw.agents.agents_create_guardrail({ body })));
+export const useCreateGuardrail = () => useGuardrailMutation((body: GuardrailInput) => sdk((ops) => ops.raw.agents.guardrails_create({ body })));
 export const useUpdateGuardrail = () =>
-  useGuardrailMutation((i: { id: string; body: GuardrailPatch }) => sdk((ops) => ops.raw.agents.agents_update_guardrail({ path: { guardrail_id: i.id }, body: i.body })));
+  useGuardrailMutation((i: { id: string; body: GuardrailPatch }) => sdk((ops) => ops.raw.agents.guardrails_update({ path: { guardrail_id: i.id }, body: i.body })));
 export const useRequestGuardrailPublish = () =>
-  useGuardrailMutation((g: Pick<Guardrail, 'id' | 'version'>) => sdk((ops) => ops.raw.agents.agents_request_guardrail_publish({ path: { guardrail_id: g.id }, body: { version: g.version, note: '' } })));
+  useGuardrailMutation((g: Pick<Guardrail, 'id' | 'version'>) => sdk((ops) => ops.raw.agents.guardrails_request_publish({ path: { guardrail_id: g.id }, body: { version: g.version, note: '' } })));
 export const useSetGuardrailStatus = () =>
-  useGuardrailMutation((i: { id: string; status: Guardrail['status'] }) => sdk((ops) => ops.raw.agents.agents_set_guardrail_status({ path: { guardrail_id: i.id }, body: { status: i.status } })));
-export const useDeleteGuardrail = () => useGuardrailMutation((id: string) => sdk((ops) => ops.raw.agents.agents_delete_guardrail({ path: { guardrail_id: id } })));
+  useGuardrailMutation((i: { id: string; status: Guardrail['status'] }) => sdk((ops) => ops.raw.agents.guardrails_set_status({ path: { guardrail_id: i.id }, body: { status: i.status } })));
+export const useDeleteGuardrail = () => useGuardrailMutation((id: string) => sdk((ops) => ops.raw.agents.guardrails_delete({ path: { guardrail_id: id } })));

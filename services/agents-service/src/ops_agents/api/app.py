@@ -16,6 +16,7 @@ import httpx
 import httpx2
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.routing import APIRoute
 
 from ops_access.platform_events import platform_events_router
 from ops_agent_kernel.contract import ModelEndpoint
@@ -34,10 +35,11 @@ from ops_agents.graphs.definition import CompiledCache, WorkflowDefinition
 from ops_agents.graphs.metering import MeteredModels
 from ops_agents.graphs.models import GatewayModels, GraphModels
 from ops_agents.graphs.registry import build_graphs
+from ops_contracts.thread_events import StreamFrame
 from ops_documents_client import DocumentsClient
 from ops_files_client import FilesClient
 from ops_identity import Auth, ServiceClient, install_auth
-from ops_service_kit.http import operation_id
+from ops_service_kit.http import declare_streams, operation_id
 from ops_service_kit.ids import now_iso
 from ops_service_kit.logging import get_logger
 from ops_service_kit.settings import Settings
@@ -132,6 +134,7 @@ from .schemas import ERROR_RESPONSES
 from .sweeper import sweep_forever
 from .team_names import PlatformTeamNames
 from .timers import poll_forever
+from .turn_stop import ThreadStops
 
 log = get_logger("ops_agents.api")
 
@@ -337,6 +340,7 @@ async def open_runtime(
             knowledge=knowledge,
             models=per_alias,
             tool_caches=ChatReads(),
+            stop=ThreadStops(GraphStore(db)),
         )
         if kernel_model
         else None
@@ -541,6 +545,8 @@ def create_app(
         generate_unique_id_function=operation_id,
     )
     install_auth(app, auth or Auth.from_settings(settings, audience="agents"))
+    # The thread stream's events, typed in the document (ops_contracts.thread_events) so each SDK reads them typed.
+    declare_streams(app, {"threads_stream_run": StreamFrame})
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -554,89 +560,94 @@ def create_app(
     install_error_handlers(app)
 
     def mount(router: APIRouter, tag: str, **kw: Any) -> None:
-        # One tag per family in docs/architecture/api.md; every route declares the error envelope.
-        app.include_router(router, tags=[tag], responses=ERROR_RESPONSES, **kw)
+        # One router holds several resources, so a route's own `tags=` names its resource (sdk-v2 N1, N3) and the
+        # router's tag is only the fallback; `include_router(tags=)` would put it first. Every route declares the
+        # error envelope.
+        for route in router.routes:
+            if isinstance(route, APIRoute) and not route.tags:
+                route.tags = [tag]
+        app.include_router(router, responses=ERROR_RESPONSES, **kw)
 
-    mount(health.router, "Health")
+    mount(health.router, "health")
     # The console calls `/chat/*` on its base URL; `/v1/chat/*` is the versioned path spec 17 mounts. Both stay out of
     # the OpenAPI document: the chat facade is being removed in favour of the thread calls.
-    mount(chat.router, "Chat", include_in_schema=False)
-    mount(chat.router, "Chat", prefix="/v1", include_in_schema=False)
-    mount(chat_settings_routes.router, "Chat", include_in_schema=False)
+    mount(chat.router, "chat", include_in_schema=False)
+    mount(chat.router, "chat", prefix="/v1", include_in_schema=False)
+    mount(chat_settings_routes.router, "chat", include_in_schema=False)
     # A chat's connectors, for the composer's picker and the SDK's chat set_connectors.
-    mount(chat_connectors_routes.router, "Chat", include_in_schema=False)
-    mount(chat_connectors_routes.router, "Chat", prefix="/v1", include_in_schema=False)
+    mount(chat_connectors_routes.router, "chat", include_in_schema=False)
+    mount(chat_connectors_routes.router, "chat", prefix="/v1", include_in_schema=False)
     # The widget API reuses the chat facade, so it stays out of the OpenAPI document with it.
-    mount(embed_routes.deployments_router, "Widget", include_in_schema=False)
-    mount(embed_routes.mint_router, "Widget", include_in_schema=False)
-    mount(embed_routes.config_router, "Widget", include_in_schema=False)
-    mount(embed_routes.widget_router, "Widget", include_in_schema=False)
-    mount(embed_routes.bundle_router, "Widget", include_in_schema=False)
-    mount(graphs.router, "Threads")
-    mount(graph_list.router, "Graphs")
+    mount(embed_routes.deployments_router, "widget", include_in_schema=False)
+    mount(embed_routes.mint_router, "widget", include_in_schema=False)
+    mount(embed_routes.config_router, "widget", include_in_schema=False)
+    mount(embed_routes.widget_router, "widget", include_in_schema=False)
+    mount(embed_routes.bundle_router, "widget", include_in_schema=False)
+    mount(graphs.router, "threads")
+    mount(graph_list.router, "graphs")
     # Before the agents router, so `/v1/agents/spec/validate` is never read as an agent id.
-    mount(agent_spec_routes.router, "Agents")
-    mount(agents.router, "Agents")
+    mount(agent_spec_routes.router, "agents")
+    mount(agents.router, "agents")
     # Before workflows.router: its /v1/workflows/{workflow_id} would take /v1/workflows/node-types as an id.
-    mount(engine_routes.router, "Workflows")
-    mount(schedule_routes.workflow_router, "Workflows")
-    mount(schedule_routes.router, "Schedules")
-    mount(engine_routes.runs_router, "Workflows")
-    mount(engine_routes.run_start_router, "Workflows")
+    mount(engine_routes.router, "workflows")
+    mount(schedule_routes.workflow_router, "workflows")
+    mount(schedule_routes.router, "schedules")
+    mount(engine_routes.runs_router, "workflows")
+    mount(engine_routes.run_start_router, "workflows")
     # An outside system resumes the step it was handed, by the step's own token; no person's.
-    mount(run_resume_routes.router, "Workflows")
-    mount(workflows.router, "Workflows")
-    mount(workflows.refs_router, "Workflows")
-    mount(knowledge_usage_routes.router, "Agents")
-    mount(tool_uses_routes.router, "Agents")
-    mount(team_assistant_routes.router, "Agents")
-    mount(tool_uses_routes.document_type_router, "Workflows")
-    mount(tool_uses_routes.account_router, "Workflows")
-    mount(tool_uses_routes.model_alias_router, "Agents")
-    mount(team_usage_routes.router, "Workflows")
-    mount(tool_catalog.router, "Agents")
-    mount(tool_apps.router, "Agents")
-    mount(assurance_routes.router, "Assurance")
-    mount(guardrail_routes.router, "Agents")
-    mount(skill_routes.router, "Agents")
-    mount(try_routes.router, "Agents")
-    mount(reference_routes.router, "Agents")
-    mount(widget_routes.router, "Agents")
-    mount(model_alias_catalog.router, "Agents")
-    mount(prompt_variables.router, "Agents")
-    mount(instruction_section_routes.router, "Agents")
-    mount(publish_requests.router, "Reviews")
-    mount(publish_requests.open_router, "Reviews")
-    mount(graphs.versions_router, "Graphs")
-    mount(reviews.router, "Threads")
-    mount(reviews.console_router, "Reviews")
-    mount(cases.router, "Cases")
-    mount(case_records.router, "Cases")
-    mount(task_type_routes.router, "Reviews")
-    mount(case_type_routes.router, "Cases")
-    mount(task_routes.router, "Reviews")
-    mount(ai_step_routes.router, "Workflows")
-    mount(activity.router, "Activity")
-    mount(forms.router, "Forms")
-    mount(templates.router, "Templates")
-    mount(templates.resources, "Resources")
-    mount(batches.router, "Batches")
-    mount(background.router, "Background")
-    mount(channel_list.router, "Channels")
-    mount(channel_list.live_router, "Channels")
-    mount(service_events.router, "Workflows")
+    mount(run_resume_routes.router, "workflows")
+    mount(workflows.router, "workflows")
+    mount(workflows.refs_router, "workflows")
+    mount(knowledge_usage_routes.router, "agents")
+    mount(tool_uses_routes.router, "agents")
+    mount(team_assistant_routes.router, "agents")
+    mount(tool_uses_routes.document_type_router, "workflows")
+    mount(tool_uses_routes.account_router, "workflows")
+    mount(tool_uses_routes.model_alias_router, "agents")
+    mount(team_usage_routes.router, "workflows")
+    mount(tool_catalog.router, "agents")
+    mount(tool_apps.router, "agents")
+    mount(assurance_routes.router, "assurance")
+    mount(guardrail_routes.router, "agents")
+    mount(skill_routes.router, "agents")
+    mount(try_routes.router, "agents")
+    mount(reference_routes.router, "agents")
+    mount(widget_routes.router, "agents")
+    mount(model_alias_catalog.router, "agents")
+    mount(prompt_variables.router, "agents")
+    mount(instruction_section_routes.router, "agents")
+    mount(publish_requests.router, "tasks")
+    mount(publish_requests.open_router, "tasks")
+    mount(graphs.versions_router, "graphs")
+    mount(reviews.router, "threads")
+    mount(reviews.console_router, "tasks")
+    mount(cases.router, "cases")
+    mount(case_records.router, "cases")
+    mount(task_type_routes.router, "tasks")
+    mount(case_type_routes.router, "cases")
+    mount(task_routes.router, "tasks")
+    mount(ai_step_routes.router, "workflows")
+    mount(activity.router, "activity")
+    mount(forms.router, "forms")
+    mount(templates.router, "templates")
+    mount(templates.resources, "resources")
+    mount(batches.router, "batches")
+    mount(background.router, "background")
+    mount(channel_list.router, "channels")
+    mount(channel_list.live_router, "channels")
+    mount(service_events.router, "workflows")
     # platform-service's events: a new team gets its Ops Assistant, its default here, before its first chat; a changed
     # API key updates the copy the Channels list reads.
     handlers = team_created_handlers(lambda: cast(Runtime, app.state.runtime))
     handlers |= key_changed_handler(lambda: cast(Runtime, app.state.runtime).db)
-    mount(platform_events_router(handlers, tags=()), "Agents")
-    mount(overview.router, "Cases")
-    mount(step_up.router, "Auth")
-    mount(events.router, "Threads")
-    mount(timer_routes.router, "Threads")
-    mount(routing_routes.router, "Threads")
-    mount(channel_routes.deployments_router, "Deployments")
-    mount(memory_routes.router, "Memory")
-    mount(mailbox_routes.router, "Channels")
-    mount(channel_routes.inbox_router, "Threads")
+    mount(platform_events_router(handlers, tags=()), "agents")
+    mount(overview.router, "cases")
+    mount(step_up.router, "auth")
+    mount(events.router, "threads")
+    mount(timer_routes.router, "threads")
+    mount(routing_routes.router, "threads")
+    mount(channel_routes.deployments_router, "deployments")
+    mount(memory_routes.router, "memory")
+    mount(mailbox_routes.router, "channels")
+    mount(channel_routes.inbox_router, "threads")
     return app

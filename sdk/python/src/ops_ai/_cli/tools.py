@@ -62,7 +62,7 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
     if ns.verb == "list":
         if ns.app:
             return table(ns, list(ops.tools.list(ns.app)), "name", "title", "access", "added")
-        rows = every_page(ops.raw.tools.tool_modules_list_modules, search=ns.search)
+        rows = every_page(ops.raw.tools.tool_modules_list, search=ns.search)
         return table(ns, rows, "id", "displayName", "type", "status", "operationCount")
     if ns.verb == "show":
         return emit(ns, ops.tools.get(ns.id))
@@ -85,5 +85,5 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
         rows = ops.usage.list(page=1, page_size=ns.limit, tool=ns.tool, thread=ns.thread)
         return table(ns, rows, "id", "at", "title", "outcome", "credential", "actingFor", "environment")
     if ns.verb == "call":
-        return emit(ns, ops.raw.tools.executions_get_execution(ns.id))
+        return emit(ns, ops.raw.tools.executions_get(ns.id))
     return 2
