@@ -26,7 +26,7 @@ from ops_service_kit.http import tag_name
 
 ROOT = Path(__file__).resolve().parents[1]
 MAP = ROOT / "packages/ops_service_kit/operation-renames.tsv"
-COLUMNS = ("service", "method", "path", "old_id", "new_tag", "new_id", "rule", "file", "line")
+COLUMNS = ("service", "method", "path", "old_id", "new_tag", "new_id", "rule", "file", "handler", "line")
 
 # Callers of an operation id. Generated layers are rewritten by `make sdk`, history (changelogs, migration records)
 # keeps the old names.
@@ -202,30 +202,49 @@ def build_map() -> None:
     print(f"{len(lines) - 1} renames of {len(rows)} operations -> {MAP.relative_to(ROOT)}")
 
 
+def _new_handler(row: dict[str, str]) -> str:
+    return row["new_id"].removeprefix(tag_name(row["new_tag"]) + "_")
+
+
+def _route_name(node: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
+    """The route's name: its decorator's `name=`, else the function's own."""
+    for dec in node.decorator_list:
+        if isinstance(dec, ast.Call):
+            named = next((k for k in dec.keywords if k.arg == "name"), None)
+            if named is not None and isinstance(named.value, ast.Constant):
+                return str(named.value.value)
+    return node.name
+
+
 def read_map() -> list[dict[str, str]]:
     head, *body = MAP.read_text().splitlines()
     return [dict(zip(head.split("\t"), line.split("\t"), strict=True)) for line in body]
 
 
 def rename_handlers(rows: list[dict[str, str]]) -> int:
-    """`name="<handler>"` on each renamed route's decorator: the decorator that sits on the handler's line."""
-    by_file: dict[str, dict[int, str]] = {}
+    """`name="<handler>"` on each renamed route's decorator. A route is found by its old handler name in its file, the
+    nearest to the map's line where a file defines the name twice, so a file already reformatted still matches."""
+    by_file: dict[str, list[dict[str, str]]] = {}
     for r in rows:
-        handler = r["new_id"].removeprefix(tag_name(r["new_tag"]) + "_")
-        by_file.setdefault(r["file"], {})[int(r["line"])] = handler
+        by_file.setdefault(r["file"], []).append(r)
     changed = 0
-    for rel, lines in by_file.items():
+    for rel, wanted in by_file.items():
         path = ROOT / rel
         source = path.read_text()
         edits: list[tuple[int, int, str]] = []
         offsets = [0]
         for line in source.splitlines(keepends=True):
             offsets.append(offsets[-1] + len(line))
-        for node in ast.walk(ast.parse(source)):
-            if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-                continue
-            first = min([node.lineno, *(d.lineno for d in node.decorator_list)])
-            handler = lines.get(node.lineno) or lines.get(first)
+        defs = [n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)]
+        chosen: dict[int, str] = {}
+        for r in wanted:
+            same = [n for n in defs if _route_name(n) in (r["handler"], _new_handler(r))]
+            if not same:
+                raise SystemExit(f"{rel}: no handler {r['handler']} for {r['old_id']}")
+            node = min(same, key=lambda n: abs(n.lineno - int(r["line"])))
+            chosen[id(node)] = _new_handler(r)
+        for node in defs:
+            handler = chosen.get(id(node))
             if handler is None:
                 continue
             for dec in node.decorator_list:
@@ -240,11 +259,17 @@ def rename_handlers(rows: list[dict[str, str]]) -> int:
                     assert v.end_lineno is not None and v.end_col_offset is not None
                     end = offsets[v.end_lineno - 1] + v.end_col_offset
                     edits.append((start, end, json.dumps(handler)))
+                elif dec.args:
+                    # After the path, so the keyword never comes before a positional argument.
+                    last = dec.args[-1]
+                    assert last.end_lineno is not None and last.end_col_offset is not None
+                    at = offsets[last.end_lineno - 1] + last.end_col_offset
+                    edits.append((at, at, f", name={json.dumps(handler)}"))
                 else:
                     func = dec.func
                     assert func.end_lineno is not None and func.end_col_offset is not None
                     at = offsets[func.end_lineno - 1] + func.end_col_offset + 1
-                    sep = ", " if dec.args or dec.keywords else ""
+                    sep = ", " if dec.keywords else ""
                     edits.append((at, at, f"name={json.dumps(handler)}{sep}"))
         for start, end, text in sorted(edits, reverse=True):
             source = source[:start] + text + source[end:]
@@ -283,7 +308,11 @@ def main() -> int:
         build_map()
     elif cmd == "apply":
         wanted = set(sys.argv[2:])
-        rows = [r for r in read_map() if not wanted or r["service"] in wanted]
+        every = read_map()
+        rows = [r for r in every if not wanted or r["service"] in wanted]
+        # A caller names an operation by id alone, so an id two services share moves in both at once.
+        shared = {r["old_id"] for r in rows}
+        rows = [r for r in every if r in rows or r["old_id"] in shared]
         print(f"handlers: {rename_handlers(rows)} files")
         print("callers:", *rename_callers(rows), sep="\n  ")
     else:
