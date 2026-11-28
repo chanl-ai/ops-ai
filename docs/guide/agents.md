@@ -84,12 +84,18 @@ Sources for the headings (what each gave us):
 | Step | Command | What it does |
 |---|---|---|
 | Check | `opsai agents validate agent.yaml` | Checks the file and lists every problem |
-| Save a draft | `opsai agents apply agent.yaml` | Creates or updates the draft |
+| Save a draft | `opsai agents apply agent.yaml` | Creates the agent, saves a changed file as its draft, or prints `unchanged` |
+| Compare | `opsai agents diff <id> -f agent.yaml` | Each field the file would change; `--against live` compares with the published version |
+| Read back | `opsai agents export <id>` | The agent as a file, the same shape `apply` takes; `--format json` and `--version N` |
 | Try the draft | `opsai agents test <id> --message "..."` | One test turn, as the Test panel runs it |
 | Publish | `opsai agents publish <id> --note "Ready"` | Requests the publish. A second person reviews it unless the team's publish policy says otherwise |
 | Chat | `opsai agents chat <id> --message "..."` | One message to the published agent |
 | Run | `opsai agents run <id> --message "..." --mode wait` | Starts the published agent and waits; `--mode stream` streams the answer, `--mode background` returns at once |
 | Look back | `opsai agents trace <id>` | The agent's recent runs |
+
+Exit codes for `validate`, `apply` and `diff`: 1 the file fails a check, 2 the file is refused (each field's path is
+printed), 3 someone saved the agent after your file was read (export again and reapply), 4 a service the agent uses is
+down, 5 timed out. From the SDKs, that last-saved case raises `StaleBase`, which names the newer version.
 
 A published version does not change. Editing makes a new draft, and a conversation already under way keeps the version
 it started on.

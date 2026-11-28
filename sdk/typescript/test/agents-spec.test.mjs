@@ -1,0 +1,40 @@
+// Applying a spec file: a second apply of the same file must save nothing, and a save from an older copy must throw
+// StaleBase naming the newer version, so a script can tell it apart from any other 409.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { StaleBase, OpsAI } from '../dist/index.js';
+
+const ok = (data, status = 200) => new Response(JSON.stringify({ success: true, data }), { status });
+const spec = { apiVersion: 'ops.ai/v2', name: 'Payoff quotes', role: 'Quotes payoff amounts.' };
+
+function stack(diff, save) {
+  const calls = [];
+  const ops = new OpsAI({
+    apiKey: 'ok', baseUrl: 'https://ops.test', team: 't',
+    fetch: async (url, init = {}) => {
+      const u = new URL(url); u.pathname = u.pathname.replace(/^\/api\/agents/, '');
+      calls.push(`${init.method ?? 'GET'} ${u.pathname}`);
+      if (u.pathname === '/v1/agents') return ok({ data: [{ id: 'ag1', name: spec.name }], pagination: { page: 1, hasNext: false } });
+      if (u.pathname === '/v1/agents/ag1/spec' && (init.method ?? 'GET') === 'GET') return ok({ agentId: 'ag1', version: 4, digest: 'd4', spec });
+      if (u.pathname.endsWith('/spec/diff')) return ok({ changes: diff });
+      if (u.pathname === '/v1/agents/ag1/spec') return save();
+      return new Response(JSON.stringify({ unmatched: `${init.method} ${u.pathname}` }), { status: 500 });
+    },
+  });
+  return { ops, calls };
+}
+
+test('applying an unchanged file saves nothing', async () => {
+  const { ops, calls } = stack([], () => ok({ version: 5 }));
+  assert.deepEqual(await ops.agents.apply(spec), { action: 'unchanged', agentId: 'ag1', version: 4 });
+  assert.ok(!calls.includes('PUT /v1/agents/ag1/spec'), calls.join(', '));
+});
+
+test('a save from an older copy throws StaleBase with the newer version', async () => {
+  const refused = () => new Response(JSON.stringify({ success: false, error: { code: 'stale_base', message: 'saved since', details: { version: 6, savedBy: 'Ana' } } }), { status: 409 });
+  const { ops } = stack([{ path: '/role' }], refused);
+  const err = await ops.agents.apply({ ...spec, role: 'Changed.' }).catch((e) => e);
+  assert.ok(err instanceof StaleBase, String(err));
+  assert.equal(err.version, 6);
+});
