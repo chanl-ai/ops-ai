@@ -291,20 +291,19 @@ def create_gateway_app(
     those requests go through: by default the policy's own client, in tests one bound to a fake API.
     `secret_resolver` resolves `{{NAME}}` header references at call time; without it an operation needing a secret
     is refused. `cors_origins` are the browser origins (the console) allowed to call these routes. `auth` resolves
-    callers (ops_identity's shared dependency); by default it is built from Settings for audience "tools". `background`
-    runs beside the server from start-up and is cancelled at shutdown (the copy of reviews into Reviews).
-    `write_approvals` reads each team's appChanges and appChangesByApp live; without it only a tool's own setting
-    decides.
-    `requester_policy` reads the tenant's requesterMayDecide live, so an approval the asker gave themselves is checked
-    again at the call; without it the dev policies decide.
+    callers (ops_identity's shared dependency), by default from Settings for audience "tools". `background` runs
+    beside the server from start-up until shutdown (the copy of reviews into Reviews).
+    `write_approvals` reads each team's appChanges and appChangesByApp live; without it a tool's own setting decides.
+    `requester_policy` reads the tenant's requesterMayDecide live, so an asker's own approval is checked again at the
+    call; without it the dev policies decide.
     `authenticator` signs a module's calls in through its connection; without it a connection adds nothing.
     `directory` holds the teams the MCP adapter scopes each assistant's tools to; without it no /mcp.
-    `flags` are the install's feature flags, none on unless given: /mcp is served only with `mcp_gateway` on.
+    `flags` are the install's feature flags, none on unless given; /mcp needs `mcp_gateway` on.
     `agents_url` is where the MCP address's platform operations reach agents-service.
     `links` holds the teams' MCP links, each served at `/mcp/{team}/{link}`; without it only `/mcp/{team}` answers.
     `code` runs code operations on runner-service and checks their calls back; without it they fail.
-    `review_key` signs approval tokens (POST /v1/approvals) and OPA verifies them with it; `approval_ttl_s` is a
-    token's life, Settings' review_token_ttl_seconds unless given."""
+    `review_key` signs approval tokens (POST /v1/approvals), which OPA verifies; `approval_ttl_s` is their life,
+    Settings' review_token_ttl_seconds unless given."""
     rules = policy if policy is not None else POLICY_FILE.read_text()
     client = http_client or (egress_client(egress) if egress else httpx.AsyncClient())
     http_executor = HttpExecutor(client, egress, secret_resolver, authenticator)

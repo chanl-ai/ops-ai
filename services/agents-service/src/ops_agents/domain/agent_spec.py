@@ -23,6 +23,7 @@ from pydantic import Field, ValidationError, model_validator
 from ops_agent_kernel.layout import LayoutError, check_schema
 from ops_service_kit.http import In, Json, JsonValue
 from ops_service_kit.ids import canonical_json
+from ops_service_kit.names import Name, Name80
 
 API_VERSION: Final = "ops.ai/v2"
 # Settings named on the spec page (OPS_AGENTS_SPEC_MAX_BYTES, OPS_AGENTS_MAX_HELPERS, OPS_AGENTS_MAX_EVAL_CASES) at
@@ -254,7 +255,7 @@ class CaseContext(In):
 
 
 class EvalCase(In):
-    name: str = Field(min_length=1, max_length=80)
+    name: Name80
     say: str = Field(min_length=1, max_length=8000)
     context: CaseContext | None = None
     expect: Expect | None = None
@@ -276,7 +277,7 @@ class AgentSpec(In):
     api_version: Literal["ops.ai/v2"]
     id: AgentId | None = None
     # 200, as today's agent names; the schema file says 80.
-    name: str = Field(min_length=1, max_length=200)
+    name: Name
     role: str = Field(min_length=1, max_length=400)
     instructions: str | None = Field(default=None, max_length=40000)
     brief: BriefSections | None = None
