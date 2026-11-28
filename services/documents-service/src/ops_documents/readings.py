@@ -600,11 +600,12 @@ class Readings:
         else:
             await self.store.set_rendition(row, kept)
         pdf = await self.renditions.scanned(who, kept)
-        if pdf is None:
+        texts = None if pdf is None else await asyncio.to_thread(page_texts, pdf)
+        if pdf is None or texts is None:
             await self.store.set_rendition(row, None)
             return None
         pages = [reader.page(n) for n in range(1, reader.facts.page_count + 1)]
-        return pdf, on_pages(reader.facts.mime_type, pages, await asyncio.to_thread(page_texts, pdf))
+        return pdf, on_pages(reader.facts.mime_type, pages, texts)
 
     async def _retry(self, row: ReadingRow) -> None:
         """Describes again only the pages whose picture was refused for a reason that passes; every other page is kept.

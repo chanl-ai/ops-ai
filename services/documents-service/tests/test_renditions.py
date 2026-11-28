@@ -18,6 +18,7 @@ from pptx.util import Inches
 from reportlab.lib.pagesizes import LETTER
 from reportlab.pdfgen.canvas import Canvas
 
+from ops_documents import renditions
 from ops_documents.picture_reading import PictureReading
 from ops_documents.renditions import DOCX, PPTX, ConverterError, Renditions
 from ops_files_client import FileNotFound
@@ -111,6 +112,24 @@ async def test_a_word_paragraph_lands_on_the_page_it_is_drawn_on(make: Make) -> 
     on = [[b["text"] for b in p["blocks"]] for p in got["pages"]]
     assert on == [[NOTE_PAGES[0]], [NOTE_PAGES[1]]], on
     assert got["facts"]["paged"] is True and got["facts"]["pageCount"] == 2
+
+
+async def test_a_drawing_keeps_the_sensitivity_of_the_file_it_was_drawn_from(make: Make) -> None:
+    s = make(converter=Converter())
+    fid = await s.stored(note(), name="salaries.docx", mime=DOCX, sensitivity="restricted")
+    async with s.client as c:
+        got = await read_all(s, c, fid, sensitivity="restricted")
+    assert s.files.files[got["renditionId"]]["sensitivity"] == "restricted"
+
+
+async def test_a_drawing_over_the_page_limit_is_read_as_text_only(make: Make, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(renditions, "MAX_PAGES", 1)
+    s = make(converter=Converter())
+    fid = await s.stored(note(), name="decision.docx", mime=DOCX)
+    async with s.client as c:
+        got = await read_all(s, c, fid)
+    assert got["status"] == "done" and got["renditionId"] is None, got
+    assert [b["text"] for p in got["pages"] for b in p["blocks"]] == list(NOTE_PAGES)
 
 
 @pytest.mark.parametrize("converter", [None, Converter(fails=True)], ids=["off", "failing"])

@@ -180,6 +180,8 @@ class FileChange(TypedDict, total=False):
     read_as: str | None
     read_path: str | None
     purpose: str
+    sensitivity: str
+    sensitivity_suggested: bool
     immutable: bool
     status: str
     delete_after: date | None

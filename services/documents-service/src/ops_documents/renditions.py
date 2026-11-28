@@ -21,6 +21,7 @@ import pdfplumber
 from ops_documents.files import Who
 from ops_files_client import FileInfo, FileNotFound, FilesClient, FilesRefused
 from ops_ingest.reading import Block, Page, page_text
+from ops_ingest.reading.pdf import MAX_PAGES
 from ops_service_kit.logging import get_logger
 
 log = get_logger("ops_documents.renditions")
@@ -81,15 +82,15 @@ class Renditions:
         self, who: Who, file: FileInfo, data: bytes, digest: str, *, replacing: str | None = None
     ) -> str | None:
         """The id of the file drawn as a PDF and stored for its team, or None (logged) when it cannot be drawn: the
-        reading then goes on as text only. `replacing` names a drawing Files no longer has, so the store is asked for
-        a new file rather than handed back the deleted one."""
+        reading then goes on as text only. The drawing carries the file's own sensitivity. `replacing` names a
+        drawing Files no longer has, so the store is asked for a new file rather than handed back the deleted one."""
         stem = file.name.rsplit(".", 1)[0] or "document"
         key = f"rendition:{digest}" if replacing is None else f"rendition:{digest}:{replacing}"
         try:
             pdf = await self.converter.to_pdf(data, name=file.name)
             stored = await self.files.write(
                 who.tenant_id, who.team, pdf, name=f"{stem}.pdf", mime="application/pdf", purpose=PURPOSE,
-                uploaded_by="documents-service", idempotency_key=key,
+                uploaded_by="documents-service", idempotency_key=key, sensitivity=file.sensitivity,
             )  # fmt: skip
         except (ConverterError, FilesRefused, httpx.HTTPError) as e:
             log.warning("rendition_not_made", extra={"file": file.id, "error": str(e)})
@@ -127,9 +128,14 @@ class Renditions:
             return None
 
 
-def page_texts(pdf: bytes) -> list[str]:
-    """Each drawn page's text, squeezed to single spaces, for finding where a paragraph landed."""
+def page_texts(pdf: bytes) -> list[str] | None:
+    """Each drawn page's text, squeezed to single spaces, for finding where a paragraph landed; None for a drawing of
+    more than MAX_PAGES pages, the same limit a PDF upload has, which is then read as text only. Blocking: call it
+    off the event loop."""
     with pdfplumber.open(io.BytesIO(pdf)) as doc:
+        if len(doc.pages) > MAX_PAGES:
+            log.warning("rendition_too_long", extra={"pages": len(doc.pages), "limit": MAX_PAGES})
+            return None
         return [_squeeze(p.extract_text() or "") for p in doc.pages]
 
 

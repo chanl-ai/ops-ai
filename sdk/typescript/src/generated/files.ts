@@ -62,7 +62,8 @@ export interface paths {
         /**
          * Write File
          * @description A file written in one request, the bytes as the body, with the same checks as a browser upload (files F19).
-         *     A service names the person it writes for in `uploadedBy`; a person is always the uploader.
+         *     A service names the person it writes for in `uploadedBy`; a person is always the uploader. A file made from
+         *     another one (a drawn page set) passes that file's `sensitivity`; left out, the purpose's level applies.
          */
         post: operations["files_write_file"];
         delete?: never;
@@ -1982,6 +1983,7 @@ export interface operations {
                 name: string;
                 purpose: "knowledge_source" | "chat_attachment" | "case_attachment" | "document_type_sample" | "email_body" | "knowledge_snapshot" | "knowledge_rendition" | "source_file" | "test_import" | "evidence_bundle" | "export" | "tool_spec" | "avatar";
                 uploadedBy?: string | null;
+                sensitivity?: ("public" | "internal" | "confidential" | "restricted") | null;
             };
             header: {
                 "content-type": string;
