@@ -17,7 +17,7 @@ import { QueryError } from '@/components/shared/query-states';
 import { SaveProblem } from '@/components/shared/save-problem';
 import { SettingsSection } from '@/components/shared/settings-section';
 import { type AgentSpec, type HelperView, useAgentHelpers, useAgentSpec, useSaveSpecPart } from '@/hooks/agent-spec-queries';
-import { agentOptions } from '@/hooks/options-queries';
+import { publishedAgentOptions } from '@/hooks/options-queries';
 import { ApiError } from '@/lib/api/contract';
 
 type Helper = NonNullable<AgentSpec['agents']>[number];
@@ -83,7 +83,7 @@ export function AgentHelpersTab({ agentId, agentName, blockedReason }: { agentId
       ) : (
         <SaveProblem error={save.error} />
       )}
-      <SettingsSection title="Helper agents" description="Agents this one may call as a tool, or hand the conversation to. Each helper runs with its own tools and permissions.">
+      <SettingsSection title="Helper agents" description="Published agents this one may call as a tool, or hand the conversation to. Each helper runs with its own tools and permissions.">
         <DataTableWithViews
           columns={columns}
           data={helpers.data.map((h) => ({ ...h, canEdit, onUse: (use: Helper['use']) => write(listed.map((x) => (x.id === h.id ? { ...x, use } : x))), onRemove: () => write(listed.filter((x) => x.id !== h.id)) }))}
@@ -96,7 +96,7 @@ export function AgentHelpersTab({ agentId, agentName, blockedReason }: { agentId
         {view.canEdit && (
           <div className="mt-3">
             <EntityPicker
-              source={agentOptions}
+              source={publishedAgentOptions}
               value={[]}
               onChange={add}
               multiple={false}
