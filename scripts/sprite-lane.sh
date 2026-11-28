@@ -123,6 +123,7 @@ case "${1:-}" in
   usecases)
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh usecases <name> [branch] [uc] [layer]}")
     branch=${3:-develop} uc=${4:-} layer=${5:-}
+    case "$uc" in [0-9]*) uc="uc-$uc" ;; esac
     exists "$sprite" || die "no box named $sprite"
     # A separate worktree of the branch, ~/uc, beside the box's checkout: ~/ops-ai is never cleaned or force-checked-out.
     # It is made once and moved to the branch's tip on each run. Each use case starts its own stack on its own ports and
@@ -130,7 +131,7 @@ case "${1:-}" in
     "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- env "BRANCH=$branch" bash -c \
       'export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 CI=true &&
        git -C ~/ops-ai fetch -q origin "$BRANCH" &&
-       if [ -d ~/uc/.git ] || [ -f ~/uc/.git ]; then git -C ~/uc checkout -q --detach FETCH_HEAD; else git -C ~/ops-ai worktree add -q --detach ~/uc FETCH_HEAD; fi &&
+       if [ -d ~/uc/.git ] || [ -f ~/uc/.git ]; then git -C ~/uc checkout -q --detach "$(git -C ~/ops-ai rev-parse FETCH_HEAD)"; else git -C ~/ops-ai worktree add -q --detach ~/uc FETCH_HEAD; fi &&
        cd ~/uc && make -s install >/dev/null 2>&1 && echo "checked out $BRANCH@$(git rev-parse --short HEAD)"' \
       || die "could not check $branch out in $sprite"
     out=".logs/usecases/box-$sprite-$(date +%Y%m%d-%H%M%S)"
