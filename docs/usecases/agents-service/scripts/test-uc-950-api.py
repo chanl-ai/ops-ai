@@ -1,0 +1,109 @@
+"""uc-950 a workflow stops on a value that never arrives, api layer: docs/usecases/agents-service/a-workflow-stops-on-a-value.md.
+
+A prompt holding `{{ }}` text is flagged on save and cannot be published; an If that reads a field the run's input
+lacks fails the run instead of taking the false way past the approval; a review that names its deciding role is
+refused to the team's Admin and decided by the approver. No model is called."""
+
+from __future__ import annotations
+
+import secrets
+from contextlib import ExitStack
+from typing import Any
+
+from usecase_harness import TEAM, agents, check, data, engine_worker, finish, until
+
+TAG = secrets.token_hex(3)
+ADMIN = {**TEAM, "X-Dev-User": "p.shah@harborpine.example"}
+MAYA = {**TEAM, "X-Dev-User": "m.okafor@harborpine.example"}
+REQUEST = {"id": "start", "type": "ops.trigger.request", "typeVersion": 1, "name": "Invoice in"}
+
+
+def templated() -> dict[str, Any]:
+    agent = {
+        "id": "agent",
+        "type": "ops.ai.agent",
+        "typeVersion": 1,
+        "name": "Check invoice",
+        "parameters": {"agent": "ag_ap", "prompt": "Look up invoice {{ $.input.invoiceId }}."},
+    }
+    return {
+        "schemaVersion": 2,
+        "id": f"uc950_prompt_{TAG}",
+        "name": f"Invoice prompt {TAG}",
+        "nodes": [REQUEST, agent],
+        "connections": [{"from": {"node": "start", "port": "payload"}, "to": {"node": "agent", "port": "in"}}],
+    }
+
+
+def approval() -> dict[str, Any]:
+    rule = {"conditions": [{"left": "$.input.needsApproval", "op": "eq", "right": True}]}
+    review = {"title": "Approve the invoice", "reviewerRole": "approver"}
+    return {
+        "schemaVersion": 2,
+        "id": f"uc950_review_{TAG}",
+        "name": f"Invoice approval {TAG}",
+        "nodes": [
+            REQUEST,
+            {"id": "needs", "type": "ops.flow.if", "typeVersion": 1, "name": "Needs approval", "parameters": rule},
+            {"id": "review", "type": "ops.flow.humanReview", "typeVersion": 1, "name": "Approve", "parameters": review},
+            {"id": "paid", "type": "ops.flow.end", "typeVersion": 1, "name": "Paid", "parameters": {"outcome": "ok"}},
+            {"id": "skip", "type": "ops.flow.end", "typeVersion": 1, "name": "No approval", "parameters": {"outcome": "ok"}},
+        ],
+        "connections": [
+            {"from": {"node": "start", "port": "payload"}, "to": {"node": "needs", "port": "in"}},
+            {"from": {"node": "needs", "port": "true"}, "to": {"node": "review", "port": "in"}},
+            {"from": {"node": "needs", "port": "false"}, "to": {"node": "skip", "port": "in"}},
+            {"from": {"node": "review", "port": "approve"}, "to": {"node": "paid", "port": "in"}},
+            {"from": {"node": "review", "port": "reject"}, "to": {"node": "skip", "port": "in"}},
+        ],
+    }
+
+
+with ExitStack() as stack:
+    api = stack.enter_context(agents())
+
+    def run_of(run_id: str) -> dict[str, Any]:
+        return data(api.get(f"/v1/runs/{run_id}", headers=TEAM)) or {}
+
+    def start(wf: str, payload: dict[str, Any]) -> str:
+        return str((data(api.post("/v1/runs", json={"workflowId": wf, "input": payload}, headers=TEAM)) or {}).get("runId"))
+
+    prompt = templated()
+    saved = api.post("/v1/workflows/definitions", json={"definition": prompt}, headers=TEAM)
+    flagged = [c for c in (data(saved) or {}).get("checks") or [] if c.get("node") == "agent" and c.get("field") == "prompt"]
+    live = api.post(f"/v1/workflows/definitions/{prompt['id']}/publish-requests", json={}, headers=TEAM)
+    check(
+        "1 a prompt holding {{ }} text is flagged on save, pointing at Use a field, and is not published",
+        saved.status_code == 201 and bool(flagged) and "Use a field" in str(flagged[0].get("message")) and live.status_code >= 400,
+        {"saved": saved.status_code, "flagged": flagged, "publish": live.status_code, "body": live.text[:300]},
+    )
+
+    wf = approval()
+    api.post("/v1/workflows/definitions", json={"definition": wf}, headers=TEAM)
+    published = api.post(f"/v1/workflows/definitions/{wf['id']}/publish-requests", json={}, headers=TEAM)
+    stack.enter_context(engine_worker("uc950"))
+    missing = start(wf["id"], {"invoiceId": "INV-2207"})
+    ended = until(lambda: (r := run_of(missing)).get("status") in ("succeeded", "failed") and r, 60) or {}
+    check(
+        "2 an If reading a field the run lacks fails the run and names the field, instead of skipping the approval",
+        published.status_code == 201 and ended.get("status") == "failed" and "needsApproval" in str(ended),
+        {"publish": published.status_code, "run": {k: ended.get(k) for k in ("status", "error", "outcome")}},
+    )
+
+    asked = start(wf["id"], {"invoiceId": "INV-2208", "needsApproval": True})
+    waiting = until(lambda: run_of(asked).get("status") == "waiting", 60)
+    refused = api.post(f"/reviews/{asked}/decision", json={"decision": "approved"}, headers=ADMIN)
+    decided = api.post(f"/reviews/{asked}/decision", json={"decision": "approved"}, headers=MAYA)
+    done = until(lambda: (r := run_of(asked)).get("status") in ("succeeded", "failed") and r, 60) or {}
+    check(
+        "3 a review naming the approver role is refused to the team Admin and decided by the approver",
+        bool(waiting)
+        and refused.status_code == 403
+        and "role_required" in refused.text
+        and decided.status_code == 200
+        and done.get("status") == "succeeded",
+        {"refused": [refused.status_code, refused.text[:200]], "decided": [decided.status_code, decided.text[:200]],
+         "run": done.get("status")},
+    )
+
+finish()
