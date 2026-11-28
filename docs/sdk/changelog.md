@@ -26,11 +26,11 @@ against the console shows it.
 
 | Change | What to do |
 |---|---|
-| Every list answers a page: `data`, `pagination` and `facets`. 20 rows by default, at most 50; a larger `pageSize` is answered at 50 | Follow `pagination.hasNext`, or use the SDK nouns, which follow every page at 50 rows |
+| Every list answers a page: `data`, `pagination` and `facets` (counts per filter value). 20 rows by default, at most 50; a larger `pageSize` is answered at 50 | Follow `pagination.hasNext`, or use the SDK nouns, which follow every page at 50 rows |
 | A list asked for 100 or 200 rows now answers 50 without an error | Same as above. A loop that read one big page misses rows until it pages |
 | `ids` takes at most 1000 values per call | Ask in batches |
 | A request body with a field the route does not declare answers 400 `validation_failed` | Send only the declared fields; the SDK nouns do |
-| Every refusal answers one body, `{success: false, error: {code, message, status, requestId, details}}`, with a status that matches the code | Branch on the SDK's error class or on `code`. A 500 that stood for a missing team or an unscanned file is now a 400 or 409 with its own code |
+| Every refusal answers one body, `{success: false, error: {code, message, status, requestId, kind, retryable, details}}`, with a status that matches the code | Branch on the SDK's error class or on `code`. A 500 that stood for a missing team or an unscanned file is now a 400 or 409 with its own code |
 | `GET /v1/me` carries the caller's `permissions` | Read them instead of asking per action |
 
 ## SDK nouns and CLI commands
@@ -40,7 +40,7 @@ against the console shows it.
 | `ops.apps.list(connected, search, ids)` | `ops.apps.list({connected, search, ids})` | `opsai apps list [--connected] [--search]` | follows every page of `GET /v1/apps`; `search` and `ids` are new |
 | `ops.secrets.list(search, ids)` | `ops.secrets.list({search, ids})` | `opsai secrets list [--search]` | follows every page of `GET /v1/secrets`; rows now include an account's secret parts, marked `readOnly` |
 | `ops.models.providers(search)`, `ops.models.keys(search)` | none | `opsai models providers`, `opsai models keys` | follow every page; `search` is new |
-| `ops.raw.platform.members_list_members` | same | `opsai people list`, `opsai people roles` | every page of members and roles, not the first 20 |
+| `ops.raw.platform.members_list_members` | same | `opsai people list`, `opsai people roles` | Follow every page of members and roles. Before, only the first 20 were read |
 | `ops.raw.files.files_list_files` | same | `opsai files list`, `opsai test-data clean` | every page, 50 rows a page (was 100, which now answers at 50) |
 | `ops.raw.documents.document_types_list_types`, `documents_file_extractions` | same | `opsai documents types`, `opsai documents extractions` | every page; the types reply is `{data, pagination, facets, canCreate}` |
 | `ops.raw.kb.*_list_*` | same | `opsai kb bases`, `documents`, `sources`, `items`, `changes`, and `--kb` names in chat scripts | every page, 50 rows a page |
@@ -53,18 +53,18 @@ against the console shows it.
 | Route | Change |
 |---|---|
 | `GET /v1/files` | `pageSize` default 20 and largest 50 (was 25 and 100); new `sortBy` (`name`, `uploadedAt`), `sortOrder`, `ids`; a `page` past the end answers the last page; `facets` no longer counts a `None` key |
-| `PUT /v1/files/{file_id}/data` | body type is `FileDataIn` |
-| `PUT /v1/settings/storage`, `POST /v1/settings/storage/test` | body types `StorageDocumentIn`, `StorageTargetIn`, `PurposeLimitIn`, `PurposeRetentionIn` |
+| `PUT /v1/files/{file_id}/data` | the body is a declared body type |
+| `PUT /v1/settings/storage`, `POST /v1/settings/storage/test` | the bodies are declared body types |
 | `POST /v1/files/{file_id}/download-url` | body optional, `{}` when absent |
-| `GET /v1/files` (row), `GET`/`PUT /v1/settings/storage` (`retentionClasses`) | typed rows: `FileScan`, `FileRetention`, `LegalHold`, `StorageLocation`, `RetentionClassView` |
+| `GET /v1/files` (row), `GET`/`PUT /v1/settings/storage` (`retentionClasses`) | rows are typed: scan, retention, legal hold, storage location and retention class |
 
 ### Documents
 
 | Route | Change |
 |---|---|
-| `GET /v1/document-types` | `DocumentTypeList`: `data` replaces `items`; one page; `search`, `ids`, `sortBy`, `sortOrder` |
+| `GET /v1/document-types` | The reply is a page: `data` replaces `items`. The route takes `search`, `ids`, `sortBy` and `sortOrder` |
 | `GET /v1/documents/extractions` | shared `ListQuery`: page size at most 50 |
-| Readings and extraction replies | generated types narrower; `Page`, `Block` and the like are named `Reading...` |
+| Readings and extraction replies | the generated types are narrower, and names such as `Page` and `Block` start with `Reading` |
 
 ### Platform
 
@@ -97,17 +97,17 @@ against the console shows it.
 | `GET /v1/egress/hosts` | shared page; `search`, `ids`; at most 50 a page (was 200) |
 | `GET /v1/tool-modules/{module_id}/operations/{op_id}/mocks` | a page: follow `pagination.hasNext` past 20 mocks |
 | `GET /v1/mcp-links` | a page: `data.data` and `pagination` |
-| `GET /v1/secrets` | `SecretList` page; `search`, `ids`; one form only (the bare array is gone) |
+| `GET /v1/secrets` | A page, with `search` and `ids`. The bare array is gone |
 | `GET /v1/tool-modules/grants` | at most 50 a page (was 100); `view` as before |
 | `GET /v1/tool-modules` | at most 50 a page (was 200); `sortOrder=asc` for an ascending sort; `templateId` is a list of values |
-| `GET /v1/apps` | `SystemCardList` page, not an array; `search`, `ids` |
+| `GET /v1/apps` | A page, not an array, with `search` and `ids` |
 
 ### Agents and workflows
 
 | Route | Change |
 |---|---|
 | `GET /v1/agents` | `pageSize` default 20, largest 50 (was 25 and 200); `ids`; `sortBy` alone sorts descending (send `sortOrder=asc`); `templateId` is no longer an argument of the generated call; search is case-insensitive on name, role and slug |
-| `GET /v1/skills` | `SkillList`: `pageSize` default 20, largest 50 (was 25 and 200); `search`, `ids`; a page past the end answers the last page |
+| `GET /v1/skills` | `pageSize` defaults to 20 and the largest is 50 (was 25 and 200). The route takes `search` and `ids`, and a page past the end answers the last page |
 | `GET /v1/guardrails` | always a page (`data`, `pagination`, `facets`), never a bare array; `pageSize` 20 and 50; `search`, `ids` |
 | `GET /v1/widgets` | always a page, never a bare array; `pageSize` 20 and 50; `search`, `ids` |
 | `GET /v1/workflows/{workflow_id}/forms` | a page, not an array; `search`, `ids` |

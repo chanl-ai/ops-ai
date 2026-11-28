@@ -10,11 +10,10 @@ It needs Node 20 or newer, and every operation's arguments and answer are typed 
 ## Start a workflow from your service
 
 <!-- site: steps -->
-1. **Install the package.** `npm install @chanl-ai/ops-ai` from your company's registry, or build it from a clone of the
-   repository. It is not on the public npm registry yet, which is planned.
+1. **Install the package.** From a clone of the repository, run `npm install && npm run build` in `sdk/typescript`, then `npm install ./sdk/typescript` in your project. With a company registry, run `npm install @chanl-ai/ops-ai`. The package is not on the public npm registry yet, which is planned.
 2. **Create an API key.** In the console, open Settings › Team › API keys, in the team the service acts in, and give the
    key the `write` scope, because starting a run is a write.
-3. **Start a run and wait for it.** The run ends, or stops at a Human task.
+3. **Start a run and wait for it.** The run ends, or stops at a Human task, a step that waits for a person to decide.
 
 ```ts
 import { OpsAI } from '@chanl-ai/ops-ai';
@@ -41,7 +40,7 @@ ops.runs.stream(runId))` gives the run's events as they happen.
 `runs.start` starts a live run unless you pass `mode: 'test'`, so code that is still being tried out should say `test` as
 above. `opsai runs start` and `workflows.run` default to a test run instead.
 
-## If you do not wait for the run
+## Make a restarted service safe
 
 Without a run key, a service that restarts after a crash starts a second run of the same claim. Without `check: true`
 on `wait`, a failed run comes back as an ordinary object, and code that only checks for `taskId` treats it as finished.
@@ -55,7 +54,7 @@ seconds, and `timeoutMs` and `maxRetries` change that.
 
 `new OpsAI({ profile: 'builder' })` reads the sign-in `opsai login` saved under that name, and without `profile` it reads
 the current one. Options you pass win over `OPS_BASE_URL`, `OPS_API_KEY` and `OPS_TEAM`, which win over the saved
-profile. A caller who passes its own `apiKey` is not given the saved person's token.
+profile. When you pass an `apiKey`, it is sent ahead of a saved sign-in's token. The Python SDK does the opposite.
 
 To act as a person instead of a key, `await OpsAI.signIn(email, password, { team })` returns a client that renews its
 session, and `ops.withTeam('team_lending')` returns a client for the same credential in another team.
@@ -63,20 +62,23 @@ session, and `ops.withTeam('team_lending')` returns a client for the same creden
 ## What the client offers
 
 Most attributes match the [Python SDK](python.md#what-the-client-offers), with `list()` as an async iterator and
-`raw.<service>.<operation>({ path, query, body })` for every other public operation. The Apps area's verbs are camel case
-and take their options as an object: `apps.turnOn(app, fields)`, `apps.addCustom(kind, name, { baseAddress })`,
-`credentials.create(app, { clientId, clientSecret })`, `credentials.set(app, credentialId, { account })`,
-`accounts.makeDefault(app, account)`, `accounts.setKey(account, key)`, `tools.run(app, tool, input, { real })`. The setup
-words are camel case too: `tools.importOpenapi(module, specUrl, operations)`, `tools.createModule(name, displayName)`,
-`tools.decideReview(review, decision)`, `tools.runModule(module, tool, input)`, `secrets.create(name, value)`,
-`egress.allowHost(host)`, `policies.set(key, value)`, `files.watches.add(name, { plugin, source, values })`,
-`files.watches.check(id, { wait })`, `files.watches.events(id, { after })`, `agents.grantTools(id, toolIds)`,
-`agents.references(search, forAgent)`, `agents.addReference(id, kind, refId)`, `agents.publishCheck(id)`,
-`tasks.approve(task, { password })`, `runs.redrive(runId)` and `runs.bulk(action, filter)`.
+`raw.<service>.<operation>({ path, query, body })` for every other public operation. Verbs are camel case, and options
+that Python takes as keywords go in an object.
 
-The TypeScript client has a few gaps compared with the Python one. It has no `models` attribute, and `workflows` has no
-`resume`, `batch`, `schedule` or `test`, and `agents` has no `resume`, `export`, `run` or `schedule`. Use `raw` for those
-operations, or the `opsai` command line.
+| Area | Calls |
+|---|---|
+| Apps | `apps.turnOn(app, fields)`, `apps.addCustom(kind, name, { baseAddress })`, `accounts.makeDefault(app, account)`, `accounts.setKey(account, key)`, `tools.run(app, tool, input, { real })` |
+| Credentials | `credentials.create(app, { clientId, clientSecret })`, `credentials.set(app, credentialId, { account })` |
+| Tool setup | `tools.importOpenapi(module, specUrl, operations)`, `tools.createModule(name, displayName)`, `tools.decideReview(review, decision)`, `tools.runModule(module, tool, input)` |
+| Team setup | `secrets.create(name, value)`, `egress.allowHost(host)`, `policies.set(key, value)` |
+| Watched folders | `files.watches.add(name, { plugin, source, values })`, `files.watches.check(id, { wait })`, `files.watches.events(id, { after })` |
+| Agents | `agents.grantTools(id, toolIds)`, `agents.references(search, forAgent)`, `agents.addReference(id, kind, refId)`, `agents.publishCheck(id)` |
+| Tasks and runs | `tasks.approve(task, { password })`, `runs.redrive(runId)`, `runs.bulk(action, filter)` |
+| Files | `files.upload(name, content, { mime, purpose })` |
+
+The TypeScript client has a few gaps compared with the Python one. It has no `models` attribute, no `apps.giveAssistant`
+and no `usage.every`. `workflows` has no `resume`, `batch`, `schedule` or `test`, and `agents` has no `resume`, `export`,
+`run` or `schedule`. Use `raw` for those operations, or the `opsai` command line.
 
 | Attribute | Notes |
 |---|---|
@@ -90,7 +92,7 @@ operations, or the `opsai` command line.
 The shared query is `page`, `pageSize` (at most 50), `search`, `sortBy`, `sortOrder` (`asc` or `desc`), `ids` and the
 list's own filters, which take an array. The nouns' `list` passes them on and follows every page. A `raw` operation
 returns one page with `data`, `pagination` and `facets`, and you read `pagination.hasNext` to go on. The
-[HTTP API](../reference/http-api.md#how-a-call-is-shaped) page describes the query and the reply.
+[HTTP API](../reference/http-api.md#how-a-call-is-shaped) page describes the query and the reply, including `facets`, the counts per filter value.
 
 ```ts
 const page = await ops.raw.agents.agents_list_agents({ query: { page: 1, pageSize: 20, sortBy: 'name', sortOrder: 'asc', search: 'claims' } });

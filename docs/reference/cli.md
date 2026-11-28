@@ -12,8 +12,8 @@ and run from CI.
 
 <!-- site: steps -->
 1. **Install it.** [Install the CLI](../guide/install-cli.md) shows how, including from a private package index.
-2. **Sign in.** `opsai login` asks for your work email and password and keeps the session in a profile.
-3. **Start a test run and wait for it.** The run ends or stops at a Human task, and the command prints where it ended.
+2. **Sign in.** `opsai login` asks for your work email and password and keeps the session in a profile. It signs in with a password only. Where people sign in through the company's identity provider, use an API key in `OPS_API_KEY` instead, because signing in through the provider from the command line is planned.
+3. **Start a test run and wait for it.** The run ends or stops at a Human task, which is a step that waits for a person to decide. The command prints where the run ended.
 
 ```bash
 opsai login --base-url https://ops.example.com --team team_claims
@@ -27,7 +27,7 @@ prints who you are signed in as and your teams, so it is a quick check that the 
 If the profile is missing or the password is wrong, the command prints the refusal and exits non-zero, and you run
 `opsai login` again.
 
-## If you keep doing it by hand
+## Keep your definitions in version control
 
 Every change made in the console is a change nobody can diff, repeat on staging or hand to a colleague. A definition kept
 as a file and applied with `opsai agents apply` or `opsai workflows apply` can live in version control and go through
@@ -44,7 +44,7 @@ review like code.
 | `--quiet` | Print only what a script needs | Off |
 
 Profiles are kept in `~/.config/ops-ai/config.json`, readable only by you, and `OPS_CONFIG` names another file. An API
-key in `OPS_API_KEY` is used instead of a saved session.
+key in `OPS_API_KEY` is used when there is no saved session. If a saved sign-in exists, the Python command sends its token ahead of the key, so point `OPS_CONFIG` at a file that holds `{}` when a script must act as the key.
 
 ## Exit codes in a script
 
@@ -59,17 +59,17 @@ script can tell a refusal from a failed app without reading the text:
 | timeout | 5 |
 | internal | 6 |
 
-A bad value the command finds before it calls the API exits 1, and any other usage or setup problem exits 2.
+Exit 1 means the command rejected a value before calling the API. Exit 2 means the API refused the input, or the command found a usage or setup problem.
 
 ## Every area and verb
 
 | Area | Verbs | For |
 |---|---|---|
 | `login` | | Sign in and keep the session in a profile |
-| `workflows` | `init`, `convert`, `types`, `type`, `validate`, `plan`, `apply`, `export`, `save-copy`, `diff`, `publish`, `pause`, `archive`, `run`, `send-test-email`, `list`, `forms`, `batch-start`, `batch`, `watch`, `inspect`, `trace`, `test`, `retry`, `decide`, `schedule` | Author a workflow as a file, publish it and run it; `schedule show\|save\|clear\|kinds\|preview` sets when it runs by itself (`set` still works for `save`); `show` prints the saver's name, the last outcome with the clock's reason, and why it is idle |
+| `workflows` | `init`, `convert`, `types`, `type`, `validate`, `plan`, `apply`, `export`, `save-copy`, `diff`, `publish`, `pause`, `archive`, `run`, `send-test-email`, `list`, `forms`, `batch-start`, `batch`, `watch`, `inspect`, `trace`, `test`, `retry`, `decide`, `schedule` | Author a workflow as a file, publish it and run it; `schedule show\|save\|clear\|kinds\|preview` sets when it runs by itself; `show` prints the saver's name, the last outcome with the clock's reason, and why it is idle |
 | `agents` | `validate`, `apply`, `export`, `publish`, `publish-check`, `pause`, `chat`, `run`, `test`, `trace`, `eval`, `list`, `tool-options`, `grant-tools`, `references`, `add-reference`, `sections`, `sections-apply`, `sections-reset` | Author an agent and its brief, grant it tools and what the brief mentions, test it, run its eval cases and publish it |
 | `chat` | `agents`, `threads`, `start`, `say`, `show`, `calls`, `connected`, `approve`, `reject`, `submit`, `transcript`, `transcripts`, `script`, `evals` | Chat as the chat screen does; script a conversation and score it |
-| `runs` | `list`, `start`, `show`, `events`, `cancel`, `retry`, `redrive`, `bulk` | Start and follow workflow runs; `redrive` sends a failed run again from its failed step, and `bulk` redrives or cancels every run a filter matches |
+| `runs` | `list`, `start`, `show`, `events`, `cancel`, `retry`, `redrive`, `bulk` | Start and follow workflow runs; `redrive` sends a failed run again from its failed step, and `retry` continues a stuck run from its last step, and `bulk` redrives or cancels every run a filter matches |
 | `tasks` | `list`, `types`, `show`, `decide`, `approve` | Work the Human tasks queue |
 | `cases` | `list`, `types`, `show`, `note` | Read cases and add notes |
 | `threads` | `list`, `show`, `inbox` | Read conversations |
@@ -95,9 +95,6 @@ A bad value the command finds before it calls the API exits 1, and any other usa
 ## Limits
 
 - `workflows form`, `eval`, `replay` and `fork` are listed by the command but planned; they do nothing yet.
-- `opsai login` signs in with a password only. Where people sign in through the company's provider, use an API key
-  in `OPS_API_KEY` instead; signing in through the provider from the command line is planned.
-- `ops` is accepted as the old name for one release and prints a note; use `opsai`.
 
 ## Next
 

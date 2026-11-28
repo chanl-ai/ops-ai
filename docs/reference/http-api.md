@@ -11,14 +11,16 @@ anything you can do in the product you can do from any language, under the same 
 <!-- site: steps -->
 1. **Create a key.** A team admin creates an API key in the console under Settings › Team › API keys and gives it the scopes it needs.
 2. **Send it.** Put the key in `X-Api-Key` and the team in `X-Team-Id` on each request.
-3. **Read the reply.** Use the `data` in the reply, and follow `pagination.hasNext` when a list has more rows.
+3. **Read the reply.** A list's rows are in `data.data`, because the reply's own `data` holds the page. Follow `pagination.hasNext` when a list has more rows.
 
-List the team's agents with a key:
+List the team's agents with a key. `ops.example.com` is a placeholder for your install's address, and `team_claims` for your team's id:
 
 ```bash
+export OPS_API_KEY=ok_...
+export OPS_TEAM=team_claims
 curl "https://ops.example.com/api/agents/v1/agents?pageSize=2" \
   -H "X-Api-Key: $OPS_API_KEY" \
-  -H "X-Team-Id: team_claims"
+  -H "X-Team-Id: $OPS_TEAM"
 ```
 
 You get a page of agents, with the paging fields beside it:
@@ -32,18 +34,19 @@ You get a page of agents, with the paging fields beside it:
 If the reply is a 401, the key is missing or unknown. If it is a 403 with `team_forbidden`, the key's team is not the
 team in `X-Team-Id`.
 
-## What you risk by guessing
+## Read every page and send only declared fields
 
 A script that assumes one big page of results misses rows without an error, because a list answers at most 50 rows. A
-script that sends an extra field is refused with a 400, and a script that retries a write without an idempotency key
-can run it twice. The sections below say how to avoid each.
+script that sends an extra field is refused with a 400. A script that retries a write without an idempotency key can run
+it twice. The table below says how to avoid each.
 
 ## How a call is shaped
 
 | Part | Behaviour |
 |---|---|
-| Address | One address per install. Each area sits under its own prefix: `/api/platform`, `/api/agents`, `/api/tools`, `/api/kb`, `/api/files`, `/api/documents` |
-| Sign-in | An API key in `X-Api-Key`, or a person's session token in `Authorization: Bearer`. A key belongs to one team, is shown once and stored only as a hash. Its scopes are `read` (look things up) and `write` (start runs and change records); a key without `write` can only send read methods |
+| Address | One address per install. Each area sits under its own prefix: `/api/platform`, `/api/agents`, `/api/tools`, `/api/kb`, `/api/files`, `/api/documents`. A route written `/v1/x` in an area's reference is served under that prefix, so `/v1/agents` is `/api/agents/v1/agents`. Model settings routes sit under `/api/models` |
+| Sign-in | An API key in `X-Api-Key`, or a person's session token in `Authorization: Bearer`. The platform also accepts a key as `Authorization: Bearer ok_...`, which is how MCP clients send it. A key belongs to one team. It is shown once and stored only as a hash. |
+| Key scopes | `read` lets a key look things up, and `write` lets it start runs and change records. A key without `write` can only send read methods |
 | Narrow keys | A key can also be made for one target: one agent, one workflow or one MCP link. A key for an agent or a workflow needs the `write` scope, and a key for an MCP link reads only |
 | Team | `X-Team-Id` names the team the call acts in; the caller must belong to it. A caller in exactly one team may leave it out |
 | Replies | Every success answers `{"success": true, "data": ...}` |

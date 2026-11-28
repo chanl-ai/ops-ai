@@ -10,11 +10,10 @@ tools, knowledge and files as one person acting in one team.
 ## Start a workflow from a script
 
 <!-- site: steps -->
-1. **Install the package.** `pip install ops-ai` from your company's package mirror, or from a clone of the repository.
-   [Install the CLI](../guide/install-cli.md) shows both. It is not on the public package index yet, which is planned.
+1. **Install the package.** From a clone of the repository, run `python -m pip install ./sdk/python`. With a company package mirror, run `pip install ops-ai`. [Install the CLI](../guide/install-cli.md) shows both. The package is not on the public package index yet, which is planned.
 2. **Create an API key.** In the console, open Settings › Team › API keys, in the team the script acts in, and give the
    key the `write` scope, because starting a run is a write.
-3. **Start a run and wait for it.** The run ends, or stops at a Human task.
+3. **Start a run and wait for it.** The run ends, or stops at a Human task, a step that waits for a person to decide.
 
 ```python
 from ops_ai import OpsAI
@@ -41,7 +40,7 @@ events as they happen instead of polling.
 `runs.start` starts a live run unless you pass `mode="test"`, so a script that is still being tried out should say
 `test` as above. `opsai runs start` and `workflows.run` default to a test run instead.
 
-## What the script costs you without it
+## Make a restarted job safe
 
 Without a run key, a job that is restarted after a crash or run twice starts a second run of the same dispute. Without `check=True` on
 `wait`, a failed run comes back as an ordinary dictionary, and a script that only checks for `taskId` treats it as
@@ -56,7 +55,9 @@ finished. The sections below show how to avoid both.
 | Team the calls act in | `team` | `OPS_TEAM` |
 
 Arguments win over the environment, which wins over the profile that `opsai login` saves (`OpsAI(profile="builder")`
-names another). On an install with no proxy in front, pass `services={"agents": "<address>", ...}` with each area's own
+names another). The exception is the credential. When a profile holds a saved sign-in, Python sends that token ahead of an
+API key, so a script that must act as its key runs without a saved profile (point `OPS_CONFIG` at a file that holds `{}`).
+The TypeScript SDK sends the key first. On an install with no proxy in front, pass `services={"agents": "<address>", ...}` with each area's own
 address. Calls time out after 30 seconds, and `timeout=` and `max_retries=` change that.
 
 To act as a person instead of a key, `OpsAI.sign_in(email, password, team=...)` returns a client that renews its session
@@ -75,7 +76,8 @@ on its own, and `ops.with_team("team_lending")` returns a client for the same cr
 | `tasks` | `list`, `get`, `decide`, `approve(task, decision=, password=)` (a held chat write is the chat's thread id; it asks the approver to confirm first) |
 | `chat` | `agents()`, `start(agent)`, `say(thread, text)` (streams the reply), `get`, `threads`, `remove`: the chat screen's calls |
 | `models` | `aliases()`, `providers()`, `keys()` and the other model-setup calls an account admin uses (the TypeScript SDK has none) |
-| `knowledge.search(body)`, `upload(name, content, mime=, purpose=)` | Search knowledge bases; upload a file |
+| `knowledge.search(body)` | Search knowledge bases |
+| `ops.upload(name, content, mime=, purpose=)` | Upload a file |
 | `raw.<service>.<operation>()` | Every other public operation, by its name in the API reference |
 
 `list` walks every page, 50 rows at a time, so a loop over it sees every row. Each call returns the response's data as a
@@ -93,7 +95,7 @@ mode="test", wait=False)`, `batch`, `start_batch`, `forms` and `test(folder)`. `
 
 Every list takes the shared query: `page`, `page_size` (at most 50), `search`, `sort_by`, `sort_order` (`asc` or `desc`),
 `ids` and the list's own filters, which take a list of values. The nouns' `list` passes them on and follows every page.
-A `raw` operation returns one page as a dictionary with `data`, `pagination` and `facets`, and you read
+A `raw` operation returns one page as a dictionary with `data`, `pagination` and `facets` (counts per filter value), and you read
 `pagination["hasNext"]` to go on. The [HTTP API](../reference/http-api.md#how-a-call-is-shaped) page describes the query
 and the reply.
 
@@ -121,7 +123,7 @@ custom app's connection id), and an account is a connection id.
 | `policies` | `get(key)`, `set(key, value)`: the team's policies a Security admin changes, such as `toolWritesNeedApproval` (use `with_team` to act in another team) |
 | `files.watches` | `list()`, `get(id)`, `add(name, plugin=, source=, values=, connection_id=)`, `change(id, name=, values=)`, `delete(id)`, `check(id, wait=seconds)`, `events(id, after=)`: the team's watched folders, which copy an app's folders into Files. Adding, changing, checking and deleting need watches.manage (Admin, Builder). `opsai files watch list \| show \| add \| check \| events \| delete` calls the same methods |
 | `egress` | `list()`, `allow_host(host)`, `allow_range(cidr)`, `remove_host`, `remove_range`; Security admins only |
-| `agents` | `update(id, fields, base=)` (saves fields on the draft, naming the copy last read; refused with `stale_base` when it has been saved since), `tool_options(search)` (what may be granted), `grant_tools(id, tool_ids)` (kept beside the ones it holds), `references(search, for_agent=)` (what a brief can mention with `@`), `add_reference(id, kind, ref_id)` (grants it as a new draft; a skill brings its tools and knowledge bases), `publish_check(id)` (what stops the draft from publishing, each with its field). `apply` carries `brief`, `promptMode` and `patterns`: a file with a `brief` has its role and instructions written from it |
+| `agents` | `update(id, fields, base=)` (saves fields on the draft, naming the copy last read; refused with `stale_base` when it has been saved since), `tool_options(search)` (what may be granted), `grant_tools(id, tools)` (kept beside the ones it holds), `references(search, for_agent=)` (what a brief can mention with `@`), `add_reference(id, kind, ref_id)` (grants it as a new draft; a skill brings its tools and knowledge bases), `publish_check(id)` (what stops the draft from publishing, each with its field). `apply` carries `brief`, `promptMode` and `patterns`: a file with a `brief` has its role and instructions written from it |
 | `resources` | `list(app)`, `plan(resources)`, `add(resource)` (a copy in the team), `update(copy)`, `remove(copy)` |
 | `usage` | `list(**filters)`: this team's tool calls, newest first; `every(**filters)` pages through all of them |
 
