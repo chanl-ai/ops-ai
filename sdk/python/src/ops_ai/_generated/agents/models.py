@@ -53,16 +53,6 @@ class AgentControls(TypedDict, closed=True):
     ]
 
 
-class AgentInput(TypedDict, closed=True):
-    channels: NotRequired[list[Literal["voice", "chat", "email", "api"]]]
-    instructions: NotRequired[str | None]
-    model: NotRequired[str]
-    name: str
-    protection: NotRequired[Literal["system", "managed"] | None]
-    role: str
-    templateId: NotRequired[str | None]
-
-
 class AgentPrompt(TypedDict, closed=True):
     text: str
     version: int
@@ -3005,6 +2995,17 @@ class ActorView(TypedDict, closed=True):
     name: str
     runId: NotRequired[str | None]
     via: NotRequired[AgentRef | None]
+
+
+class AgentInput(TypedDict, closed=True):
+    channels: NotRequired[list[Literal["voice", "chat", "email", "api"]]]
+    instructions: NotRequired[str | None]
+    model: NotRequired[str]
+    name: NotRequired[str | None]
+    protection: NotRequired[Literal["system", "managed"] | None]
+    role: NotRequired[str | None]
+    spec: NotRequired[dict[str, JsonValue] | None]
+    templateId: NotRequired[str | None]
 
 
 class AgentLimits(TypedDict, closed=True):

@@ -741,6 +741,7 @@
       },
       "AgentInput": {
         "additionalProperties": false,
+        "description": "A new agent: its whole spec document (docs/design/agents-v2/agent-spec-file.md), checked as a spec save checks\nit; or a name and a role with the fields beside them.",
         "properties": {
           "channels": {
             "items": {
@@ -772,10 +773,17 @@
             "type": "string"
           },
           "name": {
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Name",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
           },
           "protection": {
             "anyOf": [
@@ -793,10 +801,31 @@
             "title": "Protection"
           },
           "role": {
-            "maxLength": 400,
-            "minLength": 1,
-            "title": "Role",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "spec": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec"
           },
           "templateId": {
             "anyOf": [
@@ -812,10 +841,6 @@
             "title": "Templateid"
           }
         },
-        "required": [
-          "name",
-          "role"
-        ],
         "title": "AgentInput",
         "type": "object"
       },
@@ -34329,6 +34354,7 @@
         "x-ops-public": "sdk"
       },
       "post": {
+        "description": "Creates a draft at version 1. With `spec`, the document is checked as a spec save checks it: 422 `spec_invalid`\nnaming each broken rule, 503 `dependency_unavailable` when a lookup cannot answer, and nothing is created.",
         "operationId": "agents_create",
         "parameters": [
           {

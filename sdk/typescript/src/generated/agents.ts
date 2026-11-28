@@ -336,7 +336,11 @@ export interface paths {
          */
         get: operations["agents_list"];
         put?: never;
-        /** Create */
+        /**
+         * Create
+         * @description Creates a draft at version 1. With `spec`, the document is checked as a spec save checks it: 422 `spec_invalid`
+         *     naming each broken rule, 503 `dependency_unavailable` when a lookup cannot answer, and nothing is created.
+         */
         post: operations["agents_create"];
         delete?: never;
         options?: never;
@@ -4532,7 +4536,11 @@ export interface components {
             /** Unpriced */
             unpriced: boolean;
         };
-        /** AgentInput */
+        /**
+         * AgentInput
+         * @description A new agent: its whole spec document (docs/design/agents-v2/agent-spec-file.md), checked as a spec save checks
+         *     it; or a name and a role with the fields beside them.
+         */
         AgentInput: {
             /** Channels */
             channels?: ("voice" | "chat" | "email" | "api")[];
@@ -4544,11 +4552,15 @@ export interface components {
              */
             model: string;
             /** Name */
-            name: string;
+            name?: string | null;
             /** Protection */
             protection?: ("system" | "managed") | null;
             /** Role */
-            role: string;
+            role?: string | null;
+            /** Spec */
+            spec?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
             /** Templateid */
             templateId?: string | null;
         };

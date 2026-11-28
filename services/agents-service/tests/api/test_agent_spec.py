@@ -274,3 +274,29 @@ async def test_every_field_the_agent_page_saves_survives_a_spec_round_trip(datab
         assert {k: after.get(k) for k in keys} == {k: before.get(k) for k in keys}, json.dumps(
             [{k: (before.get(k), after.get(k)) for k in keys if before.get(k) != after.get(k)}, read["spec"]]
         )
+
+
+async def test_create_from_a_spec_makes_the_agent_in_one_call_or_nothing(database_url: str) -> None:
+    a, _ = tenants()
+    async with started(database_url) as (client, rt):
+        rt.model_aliases = StaticModelAliases({"chat-default"})
+        who = person(a)
+        spec = {
+            "apiVersion": "ops.ai/v2",
+            "name": "Payoff quotes",
+            "role": "Quotes loan payoff amounts.",
+            "model": "chat-default",
+            "whenUnsure": "ask",
+            "brief": {"sections": [{"kind": "never", "heading": "Never", "text": "Never waive a fee"}]},
+        }
+        made = _ok(await client.post("/v1/agents", json={"spec": spec}, headers=who), 201)
+        read = _ok(await client.get(f"/v1/agents/{made['id']}/spec", headers=who))
+        assert (read["version"], read["spec"]["name"], read["spec"]["whenUnsure"]) == (1, "Payoff quotes", "ask")
+        assert read["spec"]["brief"] == spec["brief"]
+        before = _ok(await client.get("/v1/agents", headers=who))
+        bad = {**spec, "name": "Second", "toolIds": ["no.such_tool"]}
+        refused = await client.post("/v1/agents", json={"spec": bad}, headers=who)
+        assert refused.status_code == 422, refused.text
+        problems = refused.json()["error"]["details"]["problems"]
+        assert [(p["path"], p["code"]) for p in problems] == [("/toolIds/0", "unknown_tool")]
+        assert len(_ok(await client.get("/v1/agents", headers=who))) == len(before)

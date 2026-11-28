@@ -219,6 +219,14 @@ async def _stored_from(rt: Runtime, me: Principal, spec: doc.AgentSpec, raw: Jso
     return stored
 
 
+async def stored_for_new(rt: Runtime, me: Principal, team_id: str, raw: Json) -> Json:
+    """A new agent's first version from its document, refused as a save refuses it."""
+    found = await checks.check(raw, RouteRecords(rt), team_id=team_id, agent_id=None)
+    if found.problems or found.spec is None:
+        raise _refuse(found.problems)
+    return await _stored_from(rt, me, found.spec, raw, {})
+
+
 @router.put("/{agent_id}/spec", response_model=Envelope[SpecView])
 async def save_spec(rt: Rt, me: Cl, agent_id: str, body: SpecSave) -> JSONResponse:
     """Saves the document as the agent's draft. 422 `spec_invalid` naming each broken rule, 409 `stale_base` when

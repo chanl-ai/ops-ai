@@ -566,7 +566,7 @@ def stored_brief(spec: AgentSpec) -> Brief | None:
     section of the brief. The purpose is the role when no section holds it."""
     if spec.brief is None:
         return None
-    fields: dict[str, object] = {"purpose": spec.role}
+    fields: dict[str, str | list[str]] = {"purpose": spec.role}
     added: list[BriefSection] = []
     for s in spec.brief.sections:
         if s.kind in BRIEF_TEXT:
