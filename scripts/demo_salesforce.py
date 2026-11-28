@@ -441,7 +441,7 @@ def install(ops: Any, template_id: str, body: dict[str, Any]) -> Any:
 
     for attempt in range(45):
         try:
-            return ops.raw.agents.resources_copy_resource(f"{SOURCE}:{template_id}", body)
+            return ops.raw.agents.resources_copy(f"{SOURCE}:{template_id}", body)
         except BadRequest as e:
             if "unknown_tool" not in str(e) or attempt == 44:
                 raise

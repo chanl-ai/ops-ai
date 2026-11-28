@@ -291,7 +291,7 @@
   "paths": {
     "/health": {
       "get": {
-        "operationId": "health_health",
+        "operationId": "health_get",
         "responses": {
           "200": {
             "content": {
@@ -304,7 +304,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Health",
+        "summary": "Get",
         "tags": [
           "health"
         ],
@@ -314,7 +314,7 @@
     "/v1/runs": {
       "post": {
         "description": "Runs `entry(input)` from `source` in a fresh sandbox and answers when it ends: its output or the error that\nstopped it (`time_limit`, `memory_limit`, `function_error`, or a refused call's code), its log and timings.",
-        "operationId": "runs_run",
+        "operationId": "runs_create",
         "parameters": [
           {
             "in": "header",
@@ -445,7 +445,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Run",
+        "summary": "Create",
         "tags": [
           "runs"
         ],

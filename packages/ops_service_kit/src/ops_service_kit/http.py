@@ -128,7 +128,7 @@ def tag_name(tag: str) -> str:
 
 
 def operation_id(route: APIRoute) -> str:
-    """`<tag>_<handler>`, e.g. `files_delete_file`: every service's `generate_unique_id_function`. The name stays put
+    """`<tag>_<handler>`, e.g. `files_delete`: every service's `generate_unique_id_function`. The name stays put
     when a path changes, and it is the method name a generated SDK gives the operation."""
     return f"{tag_name(str(route.tags[0]))}_{route.name}" if route.tags else route.name
 

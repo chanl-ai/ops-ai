@@ -98,10 +98,10 @@ export const NOUNS = {
   cases: { service: 'agents', list: 'cases_list_cases', get: 'cases_get_case', create: 'cases_open_case' },
   tools: { service: 'tools', list: 'tool_modules_list_modules', get: 'tool_modules_get_module' },
   knowledge: {
-    service: 'kb', list: 'knowledge_bases_list_knowledge_bases', get: 'knowledge_bases_get_knowledge_base',
-    create: 'knowledge_bases_create_knowledge_base',
+    service: 'kb', list: 'knowledge_bases_list', get: 'knowledge_bases_get',
+    create: 'knowledge_bases_create',
   },
-  files: { service: 'files', list: 'files_list_files', get: 'files_get_file' },
+  files: { service: 'files', list: 'files_list', get: 'files_get' },
   runs: { service: 'agents', list: 'workflows_list_engine_runs', get: 'workflows_get_engine_run' },
   tasks: { service: 'agents', list: 'reviews_list_reviews', get: 'reviews_get_review' },
   skills: { service: 'agents', list: 'agents_list_skills', get: 'agents_get_skill', create: 'agents_create_skill' },
@@ -315,18 +315,18 @@ export class Knowledge extends Resource {
     super(t, NOUNS.knowledge);
   }
 
-  search(body: ArgsOf<KbOps['knowledge_bases_search_knowledge']>['body']) {
-    return this.raw.kb.knowledge_bases_search_knowledge({ body });
+  search(body: ArgsOf<KbOps['knowledge_bases_search']>['body']) {
+    return this.raw.kb.knowledge_bases_search({ body });
   }
 
   /** A knowledge base, as Knowledge > New knowledge base makes one. */
-  addBase(name: string, fields: Omit<ArgsOf<KbOps['knowledge_bases_create_knowledge_base']>['body'], 'name'> = {}) {
-    return this.raw.kb.knowledge_bases_create_knowledge_base({ body: { ...fields, name } as never });
+  addBase(name: string, fields: Omit<ArgsOf<KbOps['knowledge_bases_create']>['body'], 'name'> = {}) {
+    return this.raw.kb.knowledge_bases_create({ body: { ...fields, name } as never });
   }
 
   /** A source feeding the given knowledge bases. A `push` source (the default) takes items through `push`. */
   addSource(name: string, kbIds: string[], fields: { type?: string } & Record<string, unknown> = {}) {
-    return this.raw.kb.sources_create_source({ body: { type: 'push', ...fields, name, kbIds } as never });
+    return this.raw.kb.sources_create({ body: { type: 'push', ...fields, name, kbIds } as never });
   }
 
   /** A written page; the same title saves a new version. */

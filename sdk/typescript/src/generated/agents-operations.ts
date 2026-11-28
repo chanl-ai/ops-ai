@@ -1536,7 +1536,7 @@ export const agentsOperations = {
     "query": [],
     "stream": false
   },
-  "health_health": {
+  "health_get": {
     "body": null,
     "headers": [],
     "method": "GET",
@@ -1638,7 +1638,7 @@ export const agentsOperations = {
     "query": [],
     "stream": false
   },
-  "resources_copy_resource": {
+  "resources_copy": {
     "body": "json",
     "headers": [
       "x-acting-for"
@@ -1958,7 +1958,7 @@ export const agentsOperations = {
     ],
     "stream": false
   },
-  "templates_list_templates": {
+  "templates_list": {
     "body": null,
     "headers": [],
     "method": "GET",

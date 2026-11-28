@@ -355,11 +355,11 @@ def create_public_app(
         )
     jwks = Jwks.model_validate({"keys": [signer.public_jwk()]})
 
-    @app.get("/v1/health", tags=["health"], response_model=Health)
+    @app.get("/v1/health", name="get", tags=["health"], response_model=Health)
     async def health() -> dict[str, str]:  # pyright: ignore[reportUnusedFunction]
         return {"status": "ok"}
 
-    @app.get("/health/background", tags=["health"], response_model=BackgroundHealthOut)
+    @app.get("/health/background", name="background", tags=["health"], response_model=BackgroundHealthOut)
     async def health_background() -> BackgroundHealthOut:  # pyright: ignore[reportUnusedFunction]
         """This service's background processes and their state; counts and error types only, no record's data."""
         return BackgroundHealthOut.model_validate(

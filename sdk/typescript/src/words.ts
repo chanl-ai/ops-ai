@@ -421,8 +421,8 @@ const DELETES: Record<string, ['agents' | 'documents' | 'kb', string, string]> =
   agent: ['agents', 'agents_delete_agent', 'agent_id'],
   skill: ['agents', 'agents_delete_skill', 'skill_id'],
   workflow: ['agents', 'workflows_delete_definition', 'workflow_id'],
-  [DOCUMENT_TYPE]: ['documents', 'document_types_delete_type', 'type_id'],
-  knowledge_source: ['kb', 'sources_remove_source', 'source_id'],
+  [DOCUMENT_TYPE]: ['documents', 'document_types_delete', 'type_id'],
+  knowledge_source: ['kb', 'sources_remove', 'source_id'],
 };
 
 /** The agents, skills, workflows, document types and knowledge sources an app brings, each added to the team as a copy. */
@@ -444,7 +444,7 @@ export class Resources {
   add(resource: Obj | string, { kind, ...fields }: { kind?: string; [field: string]: unknown } = {}): Promise<Obj> {
     const id = typeof resource === 'string' ? resource : `${resource.source}:${resource.id}`;
     const k = typeof resource === 'string' ? kind : (resource.kind ?? kind);
-    return call(this.raw, k === DOCUMENT_TYPE ? 'documents' : 'agents', 'resources_copy_resource', { path: { resource: id }, body: fields });
+    return call(this.raw, k === DOCUMENT_TYPE ? 'documents' : 'agents', 'resources_copy', { path: { resource: id }, body: fields });
   }
 
   /** Takes the app's current template as a new version of the copy; an edited copy is refused until `confirm`. */
@@ -482,7 +482,7 @@ export class Watches {
   constructor(private readonly raw: Raw) {}
 
   list(query: Obj = {}): Promise<Obj[]> {
-    return everyPage((q) => call(this.raw, 'files', 'watches_list_watches', { query: q }), query);
+    return everyPage((q) => call(this.raw, 'files', 'watches_list', { query: q }), query);
   }
 
   get(watchId: string): Promise<Obj> {

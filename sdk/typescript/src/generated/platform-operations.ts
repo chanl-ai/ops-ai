@@ -308,20 +308,20 @@ export const platformOperations = {
     "query": [],
     "stream": false
   },
-  "health_health": {
-    "body": null,
-    "headers": [],
-    "method": "GET",
-    "path": "/v1/health",
-    "pathParams": [],
-    "query": [],
-    "stream": false
-  },
-  "health_health_background": {
+  "health_background": {
     "body": null,
     "headers": [],
     "method": "GET",
     "path": "/health/background",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
+  "health_get": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/health",
     "pathParams": [],
     "query": [],
     "stream": false

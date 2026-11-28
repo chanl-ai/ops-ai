@@ -32,10 +32,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Health Background
+         * Background
          * @description This service's background processes and their state; counts and error types only, no record's data.
          */
-        get: operations["health_health_background"];
+        get: operations["health_background"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6874,7 +6874,7 @@ export interface operations {
             };
         };
     };
-    health_health_background: {
+    health_background: {
         parameters: {
             query?: never;
             header?: never;

@@ -583,7 +583,7 @@ export const toolsOperations = {
     "query": [],
     "stream": false
   },
-  "health_health_background": {
+  "health_background": {
     "body": null,
     "headers": [],
     "method": "GET",

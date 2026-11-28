@@ -181,11 +181,11 @@ def create_runner_app(
     slots = asyncio.Semaphore(settings.runner_concurrency)
     running = 0
 
-    @app.get("/health", tags=["health"], response_model=Health)
+    @app.get("/health", name="get", tags=["health"], response_model=Health)
     async def health() -> Health:  # pyright: ignore[reportUnusedFunction]
         return Health(status="ok", running=running, capacity=settings.runner_concurrency)
 
-    @app.post("/v1/runs", tags=["runs"], response_model=Envelope[RunOut], responses=error_responses())
+    @app.post("/v1/runs", name="create", tags=["runs"], response_model=Envelope[RunOut], responses=error_responses())
     async def run(  # pyright: ignore[reportUnusedFunction]
         body: RunIn, caller: Annotated[Principal, Depends(current_service)]
     ) -> JSONResponse:

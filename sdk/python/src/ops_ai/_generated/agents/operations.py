@@ -1207,7 +1207,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "health_health": {
+    "health_get": {
         "body": None,
         "headers": [],
         "method": "GET",
@@ -1288,7 +1288,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "resources_copy_resource": {
+    "resources_copy": {
         "body": "json",
         "headers": ["x-acting-for"],
         "method": "POST",
@@ -1540,7 +1540,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["search", "cursor", "limit"],
         "stream": False,
     },
-    "templates_list_templates": {
+    "templates_list": {
         "body": None,
         "headers": [],
         "method": "GET",
@@ -2190,9 +2190,9 @@ class Operations:
     def __init__(self, transport: Transport) -> None:
         self._t = transport
 
-    def health_health(self) -> HealthStatus:
-        "Health"
-        return self._t.call(SERVICE, OPERATIONS["health_health"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    def health_get(self) -> HealthStatus:
+        "Get"
+        return self._t.call(SERVICE, OPERATIONS["health_get"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
     def background_health_background(self) -> BackgroundHealthOut:
         "Health Background"
@@ -3181,17 +3181,10 @@ class Operations:
         "Plan Resources"
         return self._t.call(SERVICE, OPERATIONS["resources_plan_resources"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def resources_copy_resource(
-        self, resource: str, body: InstallInput, *, x_acting_for: str | None = None
-    ) -> Installation:
-        "Copy Resource"
+    def resources_copy(self, resource: str, body: InstallInput, *, x_acting_for: str | None = None) -> Installation:
+        "Copy"
         return self._t.call(
-            SERVICE,
-            OPERATIONS["resources_copy_resource"],
-            {"resource": resource},
-            {},
-            {"x-acting-for": x_acting_for},
-            body,
+            SERVICE, OPERATIONS["resources_copy"], {"resource": resource}, {}, {"x-acting-for": x_acting_for}, body
         )  # type: ignore[no-any-return]
 
     def resources_detach_copy(self, resource: str, copy: str) -> CopyRef:
@@ -3463,7 +3456,7 @@ class Operations:
         "Team Usage"
         return self._t.call(SERVICE, OPERATIONS["workflows_team_usage"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def templates_list_templates(
+    def templates_list(
         self,
         *,
         kind: str | None = None,
@@ -3475,10 +3468,10 @@ class Operations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> ListResultTemplateView:
-        "List Templates"
+        "List"
         return self._t.call(
             SERVICE,
-            OPERATIONS["templates_list_templates"],
+            OPERATIONS["templates_list"],
             {},
             {
                 "kind": kind,
@@ -4049,9 +4042,9 @@ class AsyncOperations:
     def __init__(self, transport: AsyncTransport) -> None:
         self._t = transport
 
-    async def health_health(self) -> HealthStatus:
-        "Health"
-        return await self._t.call(SERVICE, OPERATIONS["health_health"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    async def health_get(self) -> HealthStatus:
+        "Get"
+        return await self._t.call(SERVICE, OPERATIONS["health_get"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def background_health_background(self) -> BackgroundHealthOut:
         "Health Background"
@@ -5068,17 +5061,12 @@ class AsyncOperations:
         "Plan Resources"
         return await self._t.call(SERVICE, OPERATIONS["resources_plan_resources"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def resources_copy_resource(
+    async def resources_copy(
         self, resource: str, body: InstallInput, *, x_acting_for: str | None = None
     ) -> Installation:
-        "Copy Resource"
+        "Copy"
         return await self._t.call(
-            SERVICE,
-            OPERATIONS["resources_copy_resource"],
-            {"resource": resource},
-            {},
-            {"x-acting-for": x_acting_for},
-            body,
+            SERVICE, OPERATIONS["resources_copy"], {"resource": resource}, {}, {"x-acting-for": x_acting_for}, body
         )  # type: ignore[no-any-return]
 
     async def resources_detach_copy(self, resource: str, copy: str) -> CopyRef:
@@ -5360,7 +5348,7 @@ class AsyncOperations:
         "Team Usage"
         return await self._t.call(SERVICE, OPERATIONS["workflows_team_usage"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def templates_list_templates(
+    async def templates_list(
         self,
         *,
         kind: str | None = None,
@@ -5372,10 +5360,10 @@ class AsyncOperations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> ListResultTemplateView:
-        "List Templates"
+        "List"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["templates_list_templates"],
+            OPERATIONS["templates_list"],
             {},
             {
                 "kind": kind,

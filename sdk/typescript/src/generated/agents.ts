@@ -11,8 +11,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Health */
-        get: operations["health_health"];
+        /** Get */
+        get: operations["health_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2259,13 +2259,13 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Copy Resource
+         * Copy
          * @description Add to team: makes the team's own copy of the resource, 201 with it, or 200 with the copy the team already holds
          *     of this version. 404 `template_not_found` when the team's apps bring no such resource (its app off for the team),
          *     `template_version_not_found` for a version they do not ship; 409 `name_taken` when the team already has a record
          *     of the kind by that name; 422 `dependency_missing` naming each resource it needs that the team has not added.
          */
-        post: operations["resources_copy_resource"];
+        post: operations["resources_copy"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3012,14 +3012,14 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Templates
+         * List
          * @description The agents, skills and workflows the team's plugins bring, each with its state for the team, the copies the team
          *     holds of it and whether the caller may add it; `source` keeps one plugin's. A copy whose template the app no longer
          *     ships, while the app is still on, is listed too, as `removed_upstream`; a copy of an app turned off for the team
          *     reads `added`, with nothing to add. A page of the shared list query: `search` matches the title and the plugin's
          *     title; the rows come from the plugins rather than a table, so `page_rows` pages them.
          */
-        get: operations["templates_list_templates"];
+        get: operations["templates_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -15114,7 +15114,7 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    health_health: {
+    health_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -28593,7 +28593,7 @@ export interface operations {
             };
         };
     };
-    resources_copy_resource: {
+    resources_copy: {
         parameters: {
             query?: never;
             header?: {
@@ -32730,7 +32730,7 @@ export interface operations {
             };
         };
     };
-    templates_list_templates: {
+    templates_list: {
         parameters: {
             query?: {
                 kind?: ("agent" | "skill" | "workflow" | "guardrail" | "case_type" | "task_type") | null;

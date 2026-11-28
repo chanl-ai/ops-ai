@@ -492,7 +492,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "health_health_background": {
+    "health_background": {
         "body": None,
         "headers": [],
         "method": "GET",
@@ -922,9 +922,9 @@ class Operations:
         "Health"
         return self._t.call(SERVICE, OPERATIONS["gateway_health"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def health_health_background(self) -> BackgroundHealthOut:
-        "Health Background"
-        return self._t.call(SERVICE, OPERATIONS["health_health_background"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    def health_background(self) -> BackgroundHealthOut:
+        "Background"
+        return self._t.call(SERVICE, OPERATIONS["health_background"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
     def apps_list_app_credentials(self, *, app: str | None = None) -> list[AppCredential]:
         "List App Credentials"
@@ -1726,9 +1726,9 @@ class AsyncOperations:
         "Health"
         return await self._t.call(SERVICE, OPERATIONS["gateway_health"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def health_health_background(self) -> BackgroundHealthOut:
-        "Health Background"
-        return await self._t.call(SERVICE, OPERATIONS["health_health_background"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    async def health_background(self) -> BackgroundHealthOut:
+        "Background"
+        return await self._t.call(SERVICE, OPERATIONS["health_background"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def apps_list_app_credentials(self, *, app: str | None = None) -> list[AppCredential]:
         "List App Credentials"

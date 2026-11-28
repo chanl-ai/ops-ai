@@ -32248,7 +32248,7 @@
   "paths": {
     "/health": {
       "get": {
-        "operationId": "health_health",
+        "operationId": "health_get",
         "responses": {
           "200": {
             "content": {
@@ -32351,7 +32351,7 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Health",
+        "summary": "Get",
         "tags": [
           "Health"
         ],
@@ -58414,7 +58414,7 @@
     "/v1/resources/{resource}/copies": {
       "post": {
         "description": "Add to team: makes the team's own copy of the resource, 201 with it, or 200 with the copy the team already holds\nof this version. 404 `template_not_found` when the team's apps bring no such resource (its app off for the team),\n`template_version_not_found` for a version they do not ship; 409 `name_taken` when the team already has a record\nof the kind by that name; 422 `dependency_missing` naming each resource it needs that the team has not added.",
-        "operationId": "resources_copy_resource",
+        "operationId": "resources_copy",
         "parameters": [
           {
             "in": "path",
@@ -58628,7 +58628,7 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "Copy Resource",
+        "summary": "Copy",
         "tags": [
           "Resources",
           "resources"
@@ -66378,7 +66378,7 @@
     "/v1/templates": {
       "get": {
         "description": "The agents, skills and workflows the team's plugins bring, each with its state for the team, the copies the team\nholds of it and whether the caller may add it; `source` keeps one plugin's. A copy whose template the app no longer\nships, while the app is still on, is listed too, as `removed_upstream`; a copy of an app turned off for the team\nreads `added`, with nothing to add. A page of the shared list query: `search` matches the title and the plugin's\ntitle; the rows come from the plugins rather than a table, so `page_rows` pages them.",
-        "operationId": "templates_list_templates",
+        "operationId": "templates_list",
         "parameters": [
           {
             "in": "query",
@@ -66682,7 +66682,7 @@
             "description": "Degraded: no model, or the graph runtime did not start"
           }
         },
-        "summary": "List Templates",
+        "summary": "List",
         "tags": [
           "Templates",
           "templates"
