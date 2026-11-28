@@ -605,7 +605,7 @@ SYSTEM_PURGE = "file_deleted_purge"
 
 def delete_file(ops: OpsAI, file_id: str) -> None:
     """Deletes a team file through the public Files API; files-service emits file.deleted."""
-    ops.raw.files.files_delete_file(file_id)
+    ops.raw.files.files_delete(file_id)
 
 
 def wait_purge_run(ops: OpsAI, file_id: str, *, timeout: float = 90.0) -> dict[str, Any]:
@@ -709,7 +709,7 @@ def _listed(value: Any) -> list[Any]:
 def find_document_type(ops: OpsAI, *wanted: str) -> dict[str, Any] | None:
     names = {name.lower() for name in wanted}
     try:
-        items = _listed(ops.raw.documents.document_types_list_types())
+        items = _listed(ops.raw.documents.document_types_list())
     except (NotFound, OpsError):
         return None
     for item in items:
@@ -1513,10 +1513,10 @@ def _ready(bindings: dict[str, Any], meta: dict[str, Any]) -> None:
             print(f"PY  ops.workflows.send_test_email({workflow_id!r}, event={{...}}, mode='test')")
         elif "ops.trigger.event" in caps:
             print(
-                "CLI delete a team file (ops.raw.files.files_delete_file); "
+                "CLI delete a team file (ops.raw.files.files_delete); "
                 "file.deleted starts system workflow file_deleted_purge"
             )
-            print("PY  ops.raw.files.files_delete_file(file_id)  # system/event-started; not startable by hand")
+            print("PY  ops.raw.files.files_delete(file_id)  # system/event-started; not startable by hand")
         else:
             print(f"CLI OPS_CONFIG=.ops-profile.json opsai workflows run {workflow_id} --input {fixture} --test --wait")
             print(f"PY  ops.workflows.run({workflow_id!r}, input={{...}}, mode='test', wait=True)")
