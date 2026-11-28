@@ -26,6 +26,7 @@ from usecase_harness import (
 )
 
 SERVICE = service_headers("models")
+SHARED = "prov_install_default"  # ops_models.shared_default.SHARED_CONNECTION
 RUNTIME_KEY = "mk_dev_agents"  # models-service's dev seed: agents-service's own key
 SYSTEM = "You are Wire Fraud Sentinel, an assistant for Harbor & Pine Bank's Fraud Operations team."
 HOLD_TOOL = {"type": "function", "function": {"name": "place_wire_hold", "parameters": {"type": "object"}}}
@@ -62,13 +63,14 @@ with (
     models({"OPS_MODELS_FAKE_OPENAI_URL": fake_url}) as models_url,
     httpx.Client(base_url=models_url, timeout=30) as api,
 ):
-    local = data(api.get("/v1/models/providers", params={"ids": "openai-local"}, headers=SERVICE))["data"]
-    aliases = {a["name"]: a for a in data(api.get("/v1/models/aliases", params={"ids": "default"}, headers=SERVICE))["data"]}
+    # The dev stack's install offers the shared default model (public sign-up is off), on the fake's URL. The install
+    # account's Owner, the dev header's admin of `local`, alone reads its endpoint.
+    shared = data(api.get("/v1/models/providers/shared", headers=TEAM)) or {}
     check(
-        "the dev seed made connection openai-local at the fake's URL and bound default to it",
-        [(p["type"], p["baseUrl"]) for p in local] == [("openai-compatible", fake_url)]
-        and aliases.get("default", {}).get("providerId") == "openai-local",
-        (local, aliases.get("default")),
+        "start-up wrote the install's shared default at the fake's URL, serving default",
+        (shared.get("type"), shared.get("baseUrl")) == ("openai-compatible", fake_url)
+        and "default" in [a["name"] for a in shared.get("aliases", [])],
+        shared,
     )
 
     plain = ask(api, "Is wire W-1001 still pending?")
@@ -102,14 +104,15 @@ with (
         (tool, streamed_calls),
     )
 
-    # The non-vacuous check: the connection's base URL alone decides where default goes.
+    # The non-vacuous check: the shared connection's base URL alone decides where default goes.
     dead = f"http://127.0.0.1:{free_port()}/v1"
-    moved = api.put("/v1/models/providers/openai-local", json={"baseUrl": dead}, headers=SERVICE)
+    shared_at = f"/v1/models/providers/{SHARED}?scope=install"
+    moved = api.put(shared_at, json={"baseUrl": dead}, headers=TEAM)
     broken = ask(api, "Is wire W-1001 still pending?")
-    api.put("/v1/models/providers/openai-local", json={"baseUrl": fake_url}, headers=SERVICE)
+    api.put(shared_at, json={"baseUrl": fake_url}, headers=TEAM)
     back = ask(api, "Is wire W-1001 still pending?")
     check(
-        "rebinding openai-local to a closed port fails default with 502 provider_unreachable, saying where an admin "
+        "rebinding the shared connection to a closed port fails default with 502 provider_unreachable, saying where an admin "
         "checks the connection; rebinding back restores it",
         moved.status_code == 200
         and data(moved)["baseUrl"] == dead
@@ -121,7 +124,7 @@ with (
         and back.json()["choices"][0]["message"]["content"] == expected,
         (moved.text[:200], broken.text[:200], back.text[:200]),
     )
-    scripted = api.put("/v1/models/providers/prov_scripted", json={"baseUrl": dead}, headers=SERVICE)
+    scripted = api.put("/v1/models/providers/prov_install_scripted?scope=install", json={"baseUrl": dead}, headers=TEAM)
     check(
         "the scripted connection has no endpoint to rebind (409)",
         scripted.status_code == 409 and scripted.json()["error"]["code"] == "provider_not_rebindable",
