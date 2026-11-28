@@ -337,7 +337,7 @@ async def _record_digest(rt: Runtime, kind: str, record_id: str) -> str | None:
     return found.digest if found else None
 
 
-@router.get("", response_model=Envelope[ListResult[TemplateView]])
+@router.get("", name="list", response_model=Envelope[ListResult[TemplateView]])
 async def list_templates(
     rt: Rt,
     me: Annotated[Principal, Depends(reader_of("agents"))],
@@ -683,6 +683,7 @@ def _template(offered: dict[str, OfferedTemplate], source: str, template_id: str
 
 @resources.post(
     "/{resource}/copies",
+    name="copy",
     response_model=Envelope[Installation],
     status_code=201,
     responses={200: {"model": Envelope[Installation], "description": "The team already holds a copy of this version"}},

@@ -101,7 +101,7 @@ export const NOUNS = {
     service: 'kb', list: 'knowledge_bases_list_knowledge_bases', get: 'knowledge_bases_get_knowledge_base',
     create: 'knowledge_bases_create_knowledge_base',
   },
-  files: { service: 'files', list: 'files_list_files', get: 'files_get_file' },
+  files: { service: 'files', list: 'files_list', get: 'files_get' },
   runs: { service: 'agents', list: 'workflows_list_engine_runs', get: 'workflows_get_engine_run' },
   tasks: { service: 'agents', list: 'reviews_list_reviews', get: 'reviews_get_review' },
   skills: { service: 'agents', list: 'agents_list_skills', get: 'agents_get_skill', create: 'agents_create_skill' },

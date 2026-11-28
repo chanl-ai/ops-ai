@@ -11,8 +11,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Health */
-        get: operations["health_health"];
+        /** Get */
+        get: operations["health_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -29,10 +29,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Health Background
+         * Background
          * @description This service's background processes and their state; counts and error types only, no record's data.
          */
-        get: operations["health_health_background"];
+        get: operations["health_background"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3554,7 +3554,7 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    health_health: {
+    health_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -3583,7 +3583,7 @@ export interface operations {
             };
         };
     };
-    health_health_background: {
+    health_background: {
         parameters: {
             query?: never;
             header?: never;

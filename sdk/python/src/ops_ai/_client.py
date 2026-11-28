@@ -96,7 +96,7 @@ NOUNS: dict[str, Noun] = {
         get="knowledge_bases_get_knowledge_base",
         create="knowledge_bases_create_knowledge_base",
     ),
-    "files": Noun("files", list="files_list_files", get="files_get_file"),
+    "files": Noun("files", list="files_list", get="files_get"),
     "runs": Noun("agents", list="workflows_list_engine_runs", get="workflows_get_engine_run"),
     "tasks": Noun("agents", list="reviews_list_reviews", get="reviews_get_review"),
     "skills": Noun("agents", list="agents_list_skills", get="agents_get_skill", create="agents_create_skill"),

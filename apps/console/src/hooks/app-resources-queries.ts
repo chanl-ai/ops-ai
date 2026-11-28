@@ -52,7 +52,7 @@ async function addOne(item: PlanItem, bindings: AddBindings, made: Record<string
   const name = bindings.names[item.resource]?.trim() || undefined;
   const wants = (b: string) => item.bindings.some((x) => b in x);
   if (item.service === 'documents') {
-    const answer = await sdk((ops) => ops.raw.documents.resources_copy_resource({ path: { resource: item.resource }, body: { name } }));
+    const answer = await sdk((ops) => ops.raw.documents.resources_copy({ path: { resource: item.resource }, body: { name } }));
     return answer.copy.recordId;
   }
   if (item.service === 'kb') {
@@ -66,7 +66,7 @@ async function addOne(item: PlanItem, bindings: AddBindings, made: Record<string
     return String((created as { id: string }).id);
   }
   const answer = await sdk((ops) =>
-    ops.raw.agents.resources_copy_resource({
+    ops.raw.agents.resources_copy({
       path: { resource: item.resource },
       body: {
         name,
@@ -145,7 +145,7 @@ export function useRemoveCopy(app: string) {
       if (kind === 'guardrail') return sdk((ops) => ops.raw.agents.agents_delete_guardrail({ path: { guardrail_id: recordId } }));
       // The service has no delete route for case and task types yet; refuse here instead of calling the document-type one.
       if (kind === 'case_type' || kind === 'task_type') return Promise.reject(new Error(`A ${kind.replace('_', ' ')} copy cannot be removed here yet.`));
-      return sdk((ops) => ops.raw.documents.document_types_delete_type({ path: { type_id: recordId } }));
+      return sdk((ops) => ops.raw.documents.document_types_delete({ path: { type_id: recordId } }));
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: key(app) }),
   });

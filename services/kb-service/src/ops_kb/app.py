@@ -373,6 +373,7 @@ def create_kb_app(
 
     @app.get(
         "/health",
+        name="get",
         tags=["health"],
         response_model=Health,
         response_model_exclude_none=True,
@@ -384,7 +385,7 @@ def create_kb_app(
             return Health(status="degraded", reason="database")
         return Health(status="ok", units_not_embedded=backlog.pending)
 
-    @app.get("/health/background", tags=["health"], response_model=BackgroundHealthOut)
+    @app.get("/health/background", name="background", tags=["health"], response_model=BackgroundHealthOut)
     async def health_background() -> BackgroundHealthOut:  # pyright: ignore[reportUnusedFunction]
         """This service's background processes and their state; counts and error types only, no record's data."""
         return BackgroundHealthOut.model_validate(

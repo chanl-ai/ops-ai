@@ -68,7 +68,7 @@ _DELETES = {
     "agent": ("agents", "agents_delete_agent"),
     "skill": ("agents", "agents_delete_skill"),
     "workflow": ("agents", "workflows_delete_definition"),
-    DOCUMENT_TYPE: ("documents", "document_types_delete_type"),
+    DOCUMENT_TYPE: ("documents", "document_types_delete"),
     "knowledge_source": ("kb", "sources_remove_source"),
 }
 
@@ -495,7 +495,7 @@ class Resources:
         """Adds a copy to the team: an item of `list`, or its source and id (`plugin:<plugin>:<id>`) with its kind."""
         rid, kind = _resource(resource, kind)
         service = self._raw.documents if kind == DOCUMENT_TYPE else self._raw.agents
-        return cast(dict[str, Any], service.resources_copy_resource(rid, fields))
+        return cast(dict[str, Any], service.resources_copy(rid, fields))
 
     def update(self, copy: dict[str, Any], *, confirm: bool = False) -> dict[str, Any]:
         """Takes the app's current template as a new draft version of the copy (an answer of `add` or a row of `list`).
@@ -801,7 +801,7 @@ class AsyncResources:
     async def add(self, resource: dict[str, Any] | str, *, kind: str | None = None, **fields: Any) -> dict[str, Any]:
         rid, kind = _resource(resource, kind)
         service = self._raw.documents if kind == DOCUMENT_TYPE else self._raw.agents
-        return cast(dict[str, Any], await service.resources_copy_resource(rid, fields))
+        return cast(dict[str, Any], await service.resources_copy(rid, fields))
 
     async def update(self, copy: dict[str, Any], *, confirm: bool = False) -> dict[str, Any]:
         kind, record, rid = _copy(copy)
@@ -918,7 +918,7 @@ class Watches:
         self._raw = raw
 
     def list(self, **query: Any) -> list[dict[str, Any]]:
-        return _every(self._raw.files.watches_list_watches, **query)
+        return _every(self._raw.files.watches_list, **query)
 
     def get(self, watch_id: str) -> dict[str, Any]:
         return cast(dict[str, Any], self._raw.files.watches_get_watch(watch_id))
@@ -961,7 +961,7 @@ class AsyncWatches:
         self._raw = raw
 
     async def list(self, **query: Any) -> list[dict[str, Any]]:
-        return await _every_async(self._raw.files.watches_list_watches, **query)
+        return await _every_async(self._raw.files.watches_list, **query)
 
     async def get(self, watch_id: str) -> dict[str, Any]:
         return cast(dict[str, Any], await self._raw.files.watches_get_watch(watch_id))

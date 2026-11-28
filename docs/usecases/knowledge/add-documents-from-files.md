@@ -132,13 +132,13 @@ Expected: an active source counting two items, not their pieces.
 
 ```python tab="Python" tab-group="language"
 for file_id in (sheet_id, manual_id):
-    refs = ops.raw.files.files_get_file(file_id).get("references", [])
+    refs = ops.raw.files.files_get(file_id).get("references", [])
     assert any(r["type"] == "source" and r["id"] == added["sourceId"] for r in refs)
 ```
 
 ```ts tab="TypeScript"
 for (const fileId of [sheetId, manualId]) {
-  const file = (await ops.raw.files.files_get_file({ path: { file_id: fileId } })) as any;
+  const file = (await ops.raw.files.files_get({ path: { file_id: fileId } })) as any;
   assert.ok((file.references ?? []).some((r: any) => r.type === 'source' && r.id === added.sourceId));
 }
 ```

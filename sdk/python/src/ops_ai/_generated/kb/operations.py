@@ -46,20 +46,20 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["page", "pageSize", "search", "view", "kbId", "origin"],
         "stream": False,
     },
-    "health_health": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/health",
-        "pathParams": [],
-        "query": [],
-        "stream": False,
-    },
-    "health_health_background": {
+    "health_background": {
         "body": None,
         "headers": [],
         "method": "GET",
         "path": "/health/background",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "health_get": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/health",
         "pathParams": [],
         "query": [],
         "stream": False,
@@ -471,13 +471,13 @@ class Operations:
     def __init__(self, transport: Transport) -> None:
         self._t = transport
 
-    def health_health(self) -> Health:
-        "Health"
-        return self._t.call(SERVICE, OPERATIONS["health_health"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    def health_get(self) -> Health:
+        "Get"
+        return self._t.call(SERVICE, OPERATIONS["health_get"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def health_health_background(self) -> BackgroundHealthOut:
-        "Health Background"
-        return self._t.call(SERVICE, OPERATIONS["health_health_background"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    def health_background(self) -> BackgroundHealthOut:
+        "Background"
+        return self._t.call(SERVICE, OPERATIONS["health_background"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
     def items_get_item(self, item_id: str) -> ItemWithDetail:
         "Get Item"
@@ -862,13 +862,13 @@ class AsyncOperations:
     def __init__(self, transport: AsyncTransport) -> None:
         self._t = transport
 
-    async def health_health(self) -> Health:
-        "Health"
-        return await self._t.call(SERVICE, OPERATIONS["health_health"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    async def health_get(self) -> Health:
+        "Get"
+        return await self._t.call(SERVICE, OPERATIONS["health_get"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def health_health_background(self) -> BackgroundHealthOut:
-        "Health Background"
-        return await self._t.call(SERVICE, OPERATIONS["health_health_background"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    async def health_background(self) -> BackgroundHealthOut:
+        "Background"
+        return await self._t.call(SERVICE, OPERATIONS["health_background"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def items_get_item(self, item_id: str) -> ItemWithDetail:
         "Get Item"

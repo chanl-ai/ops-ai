@@ -294,20 +294,20 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "health_health": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/health",
-        "pathParams": [],
-        "query": [],
-        "stream": False,
-    },
-    "health_health_background": {
+    "health_background": {
         "body": None,
         "headers": [],
         "method": "GET",
         "path": "/health/background",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "health_get": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/health",
         "pathParams": [],
         "query": [],
         "stream": False,
@@ -919,9 +919,9 @@ class Operations:
         "Jwks Document"
         return self._t.call(SERVICE, OPERATIONS["auth_jwks_document"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def health_health_background(self) -> BackgroundHealthOut:
-        "Health Background"
-        return self._t.call(SERVICE, OPERATIONS["health_health_background"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    def health_background(self) -> BackgroundHealthOut:
+        "Background"
+        return self._t.call(SERVICE, OPERATIONS["health_background"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
     def access_check_access(self, body: AccessCheckIn) -> AccessCheckOut:
         "Check Access"
@@ -1103,9 +1103,9 @@ class Operations:
         "Step Up Sso Start"
         return self._t.call(SERVICE, OPERATIONS["auth_step_up_sso_start"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def health_health(self) -> Health:
-        "Health"
-        return self._t.call(SERVICE, OPERATIONS["health_health"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    def health_get(self) -> Health:
+        "Get"
+        return self._t.call(SERVICE, OPERATIONS["health_get"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
     def invites_read_invite(self, token: str) -> InvitePreview:
         "Read Invite"
@@ -1587,9 +1587,9 @@ class AsyncOperations:
         "Jwks Document"
         return await self._t.call(SERVICE, OPERATIONS["auth_jwks_document"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def health_health_background(self) -> BackgroundHealthOut:
-        "Health Background"
-        return await self._t.call(SERVICE, OPERATIONS["health_health_background"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    async def health_background(self) -> BackgroundHealthOut:
+        "Background"
+        return await self._t.call(SERVICE, OPERATIONS["health_background"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def access_check_access(self, body: AccessCheckIn) -> AccessCheckOut:
         "Check Access"
@@ -1773,9 +1773,9 @@ class AsyncOperations:
         "Step Up Sso Start"
         return await self._t.call(SERVICE, OPERATIONS["auth_step_up_sso_start"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def health_health(self) -> Health:
-        "Health"
-        return await self._t.call(SERVICE, OPERATIONS["health_health"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    async def health_get(self) -> Health:
+        "Get"
+        return await self._t.call(SERVICE, OPERATIONS["health_get"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def invites_read_invite(self, token: str) -> InvitePreview:
         "Read Invite"

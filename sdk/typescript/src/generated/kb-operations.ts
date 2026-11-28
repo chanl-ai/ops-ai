@@ -47,20 +47,20 @@ export const kbOperations = {
     ],
     "stream": false
   },
-  "health_health": {
-    "body": null,
-    "headers": [],
-    "method": "GET",
-    "path": "/health",
-    "pathParams": [],
-    "query": [],
-    "stream": false
-  },
-  "health_health_background": {
+  "health_background": {
     "body": null,
     "headers": [],
     "method": "GET",
     "path": "/health/background",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
+  "health_get": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/health",
     "pathParams": [],
     "query": [],
     "stream": false

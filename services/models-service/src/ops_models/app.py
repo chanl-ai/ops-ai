@@ -713,11 +713,11 @@ def create_models_app(
 
     alias_write_guard = Depends(alias_writer)
 
-    @app.get("/health", tags=["health"], response_model=Health)
+    @app.get("/health", name="get", tags=["health"], response_model=Health)
     async def health() -> Health:  # pyright: ignore[reportUnusedFunction]
         return Health(status="ok")
 
-    @app.get("/health/background", tags=["health"], response_model=BackgroundHealthOut)
+    @app.get("/health/background", name="background", tags=["health"], response_model=BackgroundHealthOut)
     async def health_background() -> BackgroundHealthOut:  # pyright: ignore[reportUnusedFunction]
         """This service's background processes and their state; counts and error types only, no record's data."""
         listed = background_report(await LOCAL_BEATS.read(), "models", time.time())
