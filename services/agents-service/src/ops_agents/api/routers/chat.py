@@ -651,6 +651,9 @@ def _frame(event: ChatStreamEvent) -> dict[str, str]:
     return {"data": json.dumps(event.wire(), ensure_ascii=False)}
 
 
+START_FAILED = "The reply could not start. Send the message again."
+
+
 async def _start_run(rt: Runtime, thread_id: str, graph_input: Json) -> tuple[str, Json, Any, Work]:
     """Takes the thread's lease, records the run, as POST /v1/threads/{id}/runs/stream does, and queues the reply as
     a turn this process claims (chat_turns.py): a worker continues it if this process dies."""
@@ -674,8 +677,17 @@ async def _start_run(rt: Runtime, thread_id: str, graph_input: Json) -> tuple[st
     if not await store.start_run(run_id, thread_id, "input", now_iso(), {"input": graph_input}, generation=generation):
         await rt.leases.release(thread_id, run_id)
         raise Conflict("That run id is already in use.", code="run_active")
-    await store.set_thread_status(thread_id, "busy", now_iso(), generation=generation)
-    work = await chat_turns.enqueue(rt, thread_id, str(row["team_id"]), run_id)
+    try:
+        await store.set_thread_status(thread_id, "busy", now_iso(), generation=generation)
+        work = await chat_turns.enqueue(rt, thread_id, str(row["team_id"]), run_id)
+    except BaseException:
+        # The run is recorded but nothing will run it: end it and let the thread go, or every message after this one
+        # is refused as `run_active` until the lease lapses.
+        ended: list[Json] = [{"event": "error", "runId": run_id, "seq": 0, "data": {"message": START_FAILED}}]
+        await store.finish_run(run_id, "error", ended, now_iso(), generation=generation)
+        await store.set_thread_status(thread_id, "idle", now_iso(), generation=generation)
+        await rt.leases.release(thread_id, run_id)
+        raise
     return run_id, row, graph, work
 
 

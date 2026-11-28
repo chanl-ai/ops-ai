@@ -117,27 +117,6 @@ class WorkQueue:
             ).one()
         return _work(row)
 
-    async def take(self, work_id: int) -> Work | None:
-        """Claims the queued row `work_id` for this owner: the process that queued a chat turn runs it itself and
-        streams it, and a worker takes it over only once that claim lapses. None when the row is not queued."""
-        w = engine_work
-        async with self.tx.tenant_tx() as c:
-            now = db_now(c)
-            row = (
-                await c.execute(
-                    w.update()
-                    .where(w.c.id == work_id, w.c.tenant_id == self.tx.tenant(), w.c.status == "queued")
-                    .values(
-                        status="claimed",
-                        claimed_by=self.owner,
-                        lease_expires_at=now + self.ttl,
-                        attempts=w.c.attempts + 1,
-                    )
-                    .returning(*_RETURNED)
-                )
-            ).one_or_none()
-        return _work(row) if row is not None else None
-
     async def live(self, key: str) -> int:
         """Live claims under one cap key (a team) in the acting tenant: what a refusal at enqueue reads."""
         async with self.tx.tenant_tx() as c:
@@ -276,13 +255,18 @@ class WorkQueue:
         *,
         after_seconds: float = 0.0,
         team_id: str | None = None,
+        claimed: bool = False,
     ) -> tuple[dict[str, Any], bool]:
         """Adds a row, or returns the one already written under `dedupe_key`. Returns (row, created). `after_seconds`
         holds the row back until then on the database's clock: a review's deadline. `team_id` names the team of a row
-        with no engine run (a chat turn, whose `run_id` is its thread); a run's row reads its run's team."""
+        with no engine run (a chat turn, whose `run_id` is its thread); a run's row reads its run's team. `claimed`
+        writes the row already claimed by this owner, so no polling worker can take it between the insert and a
+        separate claim (a chat turn, which the process that queued it runs)."""
         w = engine_work
         try:
             async with self.tx.tenant_tx() as c:
+                now = db_now(c)
+                held = {"status": "claimed", "claimed_by": self.owner, "lease_expires_at": now + self.ttl}
                 await c.execute(
                     w.insert().values(
                         tenant_id=self.tx.tenant(),
@@ -290,10 +274,10 @@ class WorkQueue:
                         kind=kind,
                         payload=payload,
                         dedupe_key=dedupe_key,
-                        status="queued",
+                        **(held if claimed else {"status": "queued"}),
                         build=self.build,
-                        available_at=db_now(c) + after_seconds,
-                        attempts=0,
+                        available_at=now + after_seconds,
+                        attempts=1 if claimed else 0,
                         priority=0,
                         created_at=now_iso(),
                         # The run's team, read in the same statement, so no caller has to name it.
