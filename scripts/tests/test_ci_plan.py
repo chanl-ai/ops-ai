@@ -380,3 +380,15 @@ def test_the_release_pull_request_runs_release_gate_alone_and_a_frozen_staging_i
     staging = yaml.safe_load((ROOT / ".github/workflows/deploy-staging.yml").read_text())["jobs"]
     held = next(s for j in staging.values() for s in j["steps"] if "freeze or hold" in s.get("name", ""))
     assert "::notice" in held["run"] and "exit 1" not in held["run"], held
+
+
+def test_the_sql_server_job_has_one_matrix_entry_per_service_with_a_store_and_all_run_side_by_side(
+    tmp_path: Path,
+) -> None:
+    job = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]["store-mssql"]
+    assert job["strategy"]["fail-fast"] is False and job["timeout-minutes"] == 20, job["strategy"]
+    entries = {e["unit"] for e in json.loads(plan(tmp_path, "services/kb-service/src/ops_kb/app.py")["mssql_jobs"])}
+    # A new service with a store folder cannot be left out of the SQL Server run.
+    with_store = {p.parents[2].name for p in (ROOT / "services").glob("*/src/*/store")}
+    assert with_store and with_store <= entries and "packages" in entries, (with_store, entries)
+    assert plan(tmp_path, "docs/guide/plugins.md")["mssql_jobs"] == "[]"
