@@ -397,6 +397,9 @@ class TurnRequest:
     # through the call, validated against it, on `TurnResult.output`; a mismatch finishes with `schema_error`.
     output_schema: Json | None = None
     loop: LoopSettings = field(default_factory=LoopSettings)
+    # The person in the conversation who may be asked a question (ask.py); None for a run nobody is in (a schedule,
+    # a workflow step, a helper another agent asked), which is offered no question tool.
+    asker: str | None = None
 
 
 @dataclass

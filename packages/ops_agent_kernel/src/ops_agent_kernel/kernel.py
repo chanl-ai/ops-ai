@@ -38,6 +38,7 @@ from . import (
     structured,
     tool_cache,
 )
+from . import ask as asking
 from . import plan as planner
 from . import skills as skillset
 from .context import UnknownVariableError, assemble, cited_numbers
@@ -87,7 +88,7 @@ NO_OWN_KNOWLEDGE = "This agent has no knowledge bases to search; answer from the
 # The server a call to a name outside the agent's grants is recorded under: it reached none.
 UNGRANTED = "none"
 # The kernel's own tools: they reach no system, so they say nothing about whether a read succeeded.
-KERNEL_TOOLS = (present.NAME, search.NAME, skillset.NAME, planner.NAME, *step_tools.NAMES)
+KERNEL_TOOLS = (present.NAME, search.NAME, skillset.NAME, planner.NAME, asking.NAME, *step_tools.NAMES)
 
 
 __all__ = ["BUDGET_CODES", "refusal_code", "refusal_text", "run_turn"]
@@ -431,6 +432,26 @@ def _present(state: _TurnState) -> contract.LoopTool:
     return _builtin(state, g, call, lambda: True)
 
 
+def _ask(state: _TurnState) -> contract.LoopTool:
+    """The built-in question tool: the card is the call's view, and the call ends the turn."""
+    g = state.grants[asking.NAME]
+
+    async def call(ctx: contract.CallContext, arguments: Json) -> Any:
+        rec = state.record(ctx.tool_call_id or f"call_{len(state.order)}", asking.NAME, arguments)
+        if (over := state.charge_builtin(ctx.run_step)) is not None:
+            rec.status, rec.output = "error", {"error": over}
+            return {"error": over}
+        card, why = asking.given(arguments)
+        if why is not None:
+            rec.status, rec.output = "error", {"error": why}
+            return {"error": why}
+        state.shown += 1
+        rec.status, rec.output, rec.view = "ok", {"asked": True}, {"question": card}
+        raise QuestionAsked("the agent asked the person a question")
+
+    return _builtin(state, g, call, lambda: True)
+
+
 def _builtin(
     state: _TurnState,
     grant: ToolGrant,
@@ -552,6 +573,14 @@ class WidgetLimitReached(TurnLimitReached):
 class BuiltinLimitReached(TurnLimitReached):
     """A kernel tool called again after max_builtin_calls refused it: the turn ends as at the step limit, its partial
     reply marked cut short."""
+
+
+class QuestionAsked(WidgetLimitReached):
+    """The agent asked the person a question (ask.py): the turn ends with its card; the answer is the next message."""
+
+
+class NobodyToAsk(Exception):
+    """A turn with nobody in the conversation called the question tool it was not offered."""
 
 
 class ToolLimitExceeded(TurnLimitReached):
@@ -1136,6 +1165,10 @@ def _paused(
     )
 
 
+# A turn with nobody in the conversation (a schedule, a workflow step, a helper asked by another agent) is offered no
+# question tool; one that asks anyway ends with this.
+ASK_NO_PERSON = "This agent asked a question, but nobody is in this conversation to answer it."
+
 # Why a plan waits, as its approval card says it.
 PLAN_REVIEW = "this agent's plans are reviewed before it carries them out"
 
@@ -1338,11 +1371,19 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
             **{t.name: t for t in req.tools},
             **({present.NAME: present.grant(req.settings), search.NAME: search.SEARCH} if builtins else {}),
             **({planner.NAME: planner.GRANT} if plans else {}),
+            **({asking.NAME: asking.GRANT} if builtins and req.asker else {}),
         },
         modes=modes.Modes(fixed=req.loop.kind != "auto"),
     )
     tools = [_tool(state, ports, g, deferred=searching) for g in sorted(req.tools, key=lambda t: t.name)] + (
-        [_present(state), *([_plan(state)] if plans else []), _found(state, searching)] if builtins else []
+        [
+            _present(state),
+            *([_plan(state)] if plans else []),
+            *([_ask(state)] if asking.NAME in state.grants else []),
+            _found(state, searching),
+        ]
+        if builtins
+        else []
     )
     if searching and req.resume:
         state.revealed = _revealed(req.resume.interrupt.history)
@@ -1627,6 +1668,9 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                             yield TextDelta(step.text)
                     elif isinstance(step, contract.ToolStarted):
                         writing = False
+                        if step.name == asking.NAME and asking.NAME not in state.grants:
+                            # Never offered, so nobody would see the question: the turn fails rather than waits.
+                            raise NobodyToAsk(ASK_NO_PERSON)
                         # Read as the call starts, after the step's earlier calls ran: the body refuses it the same way.
                         # Skipped too when the body already refused it, as a plan may have landed since.
                         if step.tool_call_id in state.unplanned or (
@@ -1673,6 +1717,21 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
             "deadline",
             error=f"The reply took longer than {int(req.deadline_seconds)} seconds and was stopped.",
         )
+        return
+    except NobodyToAsk:
+        if (cleared := _withhold(state, guarded)) is not None:
+            yield cleared
+        for closed in _close_open(state, ASK_NO_PERSON):
+            yield closed
+        yield finish("failed", "error", error=ASK_NO_PERSON)
+        return
+    except QuestionAsked:
+        if (cleared := _withhold(state, guarded)) is not None:
+            yield cleared
+        # The call ends the turn inside its body, so its card is sent here rather than with the loop's tool result.
+        for rec in [r for r in state.records.values() if r.tool == asking.NAME and r.status == "ok"]:
+            yield ToolOutput(rec)
+        yield finish("completed", "final", error=None)
         return
     except WidgetLimitReached:
         if (cleared := _withhold(state, guarded)) is not None:
