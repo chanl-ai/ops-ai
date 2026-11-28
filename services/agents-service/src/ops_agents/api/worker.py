@@ -105,6 +105,10 @@ async def serve(settings: Settings, stop: asyncio.Event) -> None:
             kb_http = httpx.AsyncClient(base_url=settings.kb_url, timeout=10)
             stack.push_async_callback(kb_http.aclose)
         tools = required_client(settings, http, "tools", timeout=30) if http is not None else None
+        models_http: httpx.AsyncClient | None = None
+        if settings.models_url:
+            models_http = httpx.AsyncClient(base_url=settings.models_url, timeout=10)
+            stack.push_async_callback(models_http.aclose)
         # Agent steps run kernel turns here; with no model configured they fail with that reason.
         agents = kernel_agents(
             settings,
@@ -112,6 +116,7 @@ async def serve(settings: Settings, stop: asyncio.Event) -> None:
             gateway=gateway,
             tools=tools,
             kb=required_client(settings, kb_http, "kb") if kb_http is not None else None,
+            models=service_client(settings, models_http, "models") if models_http is not None else None,
         )
         saver = await stack.enter_async_context(open_checkpointer(settings.database_url))
         owner = f"worker:{instance_owner(settings.port)}"
