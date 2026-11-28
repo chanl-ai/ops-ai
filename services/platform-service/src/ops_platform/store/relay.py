@@ -22,7 +22,7 @@ from .tenancy import ROLE
 # An event nobody subscribes to, or whose subscriber this install does not run, is delivered by doing nothing.
 ROUTES: dict[str, tuple[str, ...]] = {
     MEMBER_REMOVED: ("tools",),
-    TEAM_CREATED: ("tools", "agents", "models"),
+    TEAM_CREATED: ("tools", "agents"),
     POLICY_CHANGED: ("agents",),
     API_KEY_CHANGED: ("agents",),
 }
@@ -30,7 +30,6 @@ ROUTES: dict[str, tuple[str, ...]] = {
 SCOPES: dict[str, list[str]] = {
     "tools": ["connections:delete", "tools:create"],
     "agents": ["agents:create"],
-    "models": ["settings:manage"],
 }
 ROUTE = "/v1/platform-events"
 

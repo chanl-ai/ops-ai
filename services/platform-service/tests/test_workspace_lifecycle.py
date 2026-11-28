@@ -113,7 +113,8 @@ def test_admin_holds_no_workspace_or_install_cell_and_owner_holds_only_them() ->
     owner_areas = ("workspace", "install")
     assert not [g for g in ADMIN.grants if g[0] in owner_areas]
     owner = next(r for r in BUILTIN_ROLES if r.id == "owner")
-    assert owner.grants == (("workspace", "manage", "all"), ("install", "manage", "all"))
+    # install.manage is written into the install account's Owner grid only (E59), never seeded.
+    assert owner.grants == (("workspace", "manage", "all"),)
     assert all(not [g for g in r.grants if g[0] in owner_areas] for r in BUILTIN_ROLES if r.id != "owner")
 
 

@@ -231,14 +231,18 @@ CHAT_USER = BuiltinRole(
     _merge([("chat", "view", "own"), ("chat", "run", "all"), ("memory", "edit", "own")]),
 )
 # The workspace's one owner, assigned in every team (`ANY_TEAM`) to its first admin
-# and moved only by a transfer. It holds the workspace and install cells and nothing else; the owner is an account
-# admin as well. One install serves one account, so its owner is the install admin.
+# and moved only by a transfer. It holds the workspace cell and nothing else; the owner is an account admin as well.
+# `install.manage` is not in this seed: platform-service writes it into the Owner grid of the install's own account
+# alone (`INSTALL_CELL`, roles page E59), so an account with no stored grid, or any other account, holds no install
+# right.
 OWNER = BuiltinRole(
     "owner",
     "Owner",
     "Transfers, closes and restores the workspace. One person holds it, and only a transfer moves it.",
-    (("workspace", "manage", "all"), ("install", "manage", "all")),
+    (("workspace", "manage", "all"),),
 )
+# The cell only the install's own account's Owner holds: changing the shared default model every account may call.
+INSTALL_CELL: Grant = ("install", "manage", "all")
 BUILTIN_ROLES = (ADMIN, BUILDER, REVIEWER, VIEWER, SECURITY_ADMIN, CHAT_USER, OWNER)
 BUILTIN_IDS = frozenset(r.id for r in BUILTIN_ROLES)
 # The roles a new workspace starts with and people are given, each editable and reset to this seed. Security admin and

@@ -566,7 +566,8 @@ class Settings(BaseSettings):
             # cells the person it calls for holds (mcp_tools.py). workflows:run: an MCP link starts a workflow's live
             # version for the signed-in person, held only when that person holds it, with their acting-for token.
             # agents:view: the alias list says how many agents name each alias (GET /v1/model-alias-uses).
-            "models": ["agents:view"],
+            # audit:create: its relay writes changes to the shared default model to the install account's audit log.
+            "models": ["agents:view", "audit:create"],
             "tools": [
                 "agents:view",
                 "knowledge:view",
@@ -601,8 +602,7 @@ class Settings(BaseSettings):
             # workflows:view: it reads a team's runs in progress and live workflows before the team is deleted or its
             # workspace closed. connections:delete: a member removed from a team has their own accounts on its
             # apps deleted in tools-service. tools:create, agents:create: a new team's defaults are written
-            # by each service when platform-service reports the team. In dev only it also gains settings:manage
-            # (`_dev_platform_scopes`).
+            # by each service when platform-service reports the team.
             "platform": ["workflows:view", "connections:delete", "tools:create", "agents:create"],
         }
     )
@@ -775,16 +775,6 @@ class Settings(BaseSettings):
             raise ValueError("public_signup is on, but mail_provider is none: sign-up mails a code, set a provider")
         if problem := reserved_problem(self.bootstrap_tenant_id, "bootstrap_tenant_id"):
             raise ValueError(problem)
-        return self
-
-    @model_validator(mode="after")
-    def _dev_platform_scopes(self) -> Settings:
-        # models-service writes a new account's dev models, `default` among them, when platform-service reports the
-        # account's first team; outside dev no account is seeded, so a platform token never holds the admin cell.
-        if self.environment == "dev" and "service_scopes" not in self.model_fields_set:
-            platform = self.service_scopes.get("platform", [])
-            if "settings:manage" not in platform:
-                self.service_scopes = {**self.service_scopes, "platform": [*platform, "settings:manage"]}
         return self
 
     @model_validator(mode="after")

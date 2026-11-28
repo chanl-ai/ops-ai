@@ -11181,7 +11181,6 @@
             "memory": "E"
           },
           "owner": {
-            "install": "m",
             "workspace": "m"
           },
           "reviewer": {
@@ -12922,7 +12921,7 @@
         "description": "Transfers, closes and restores the workspace. One person holds it, and only a transfer moves it.",
         "id": "owner",
         "name": "Owner",
-        "permissionCount": 2
+        "permissionCount": 1
       }
     ],
     "facets": {},
@@ -13089,7 +13088,6 @@
             "memory": "E"
           },
           "owner": {
-            "install": "m",
             "workspace": "m"
           },
           "reviewer": {
