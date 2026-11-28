@@ -1202,9 +1202,10 @@ class KnowledgeService:
         return scopes_of(places, following)
 
     async def remove_source(self, who: Who, source_id: str) -> None:
-        """Lets go of every file the source held in Files, its versions and its items' files, then removes it, under
-        its lease so no sync takes a reference meanwhile. A release Files refuses keeps the source and answers 503, so
-        the caller retries and no file stays undeletable in Files for a source that is gone."""
+        """Lets go of every file the source held in Files (its versions, its items' files and the PDFs they were drawn
+        into), then removes it, under its lease so no sync takes a reference meanwhile. A release Files refuses keeps
+        the source and answers 503, so the caller retries and no file stays undeletable in Files for a source that is
+        gone."""
         s = await self._changeable_source(who, source_id, "delete")
         lease = await self.take_lease(who.tenant_id, source_id)
         if lease is None:
@@ -1212,7 +1213,12 @@ class KnowledgeService:
         try:
             s = await self._source_row(who, source_id)
             items = await self.store.items(who.tenant_id, source_ids=[source_id])
-            await self._let_go(who, s, {f for f in {*s.file_ids, *(i.file_id for i in items)} if f}, strict=True)
+            await self._let_go(
+                who,
+                s,
+                {f for f in {*s.file_ids, *(f for i in items for f in (i.file_id, i.rendition_id))} if f},
+                strict=True,
+            )
             if not await self.store.remove_source(who.tenant_id, source_id):
                 raise NotFound("No source with that id.")
         finally:
@@ -1683,7 +1689,7 @@ class KnowledgeService:
                 who, s, started=started, trigger=trigger or ("full" if full else "retry" if retry else "manual"),
                 counts=counts, errors=errors, log=log,
             )  # fmt: skip
-        await self._let_go(who, s, dropped)
+        await self._let_go_unused(who, s, [*dropped, *(i.rendition_id for i in items.values() if i.file_id in dropped)])
         status = (
             "failed" if counts["failed"] and not counts["upserted"] else "partial" if counts["failed"] else "success"
         )
@@ -2009,15 +2015,46 @@ class KnowledgeService:
         if cleaning.site_repeats:
             doc = without(doc, set(repeats_of(s)))
         if rebuild and existing is not None:
-            return await self._reindex(
+            settled = await self._reindex(
                 who, s, existing, name=name, doc=doc, read_with=read_with(answer), title_given=origin.title, lines=lines
             )
-        fetched: ItemFetched = {**origin.extra, "lines": lines}
-        return await self._index(
-            who, s, existing, file_id=found.file_id, name=name, mime=found.mime, doc=doc, size=found.size,
-            digest=found.digest, read_with=read_with(answer), path=origin.path, extra=fetched,
-            title_given=origin.title, allowed=origin.allowed,
-        )  # fmt: skip
+        else:
+            fetched: ItemFetched = {**origin.extra, "lines": lines}
+            settled = await self._index(
+                who, s, existing, file_id=found.file_id, name=name, mime=found.mime, doc=doc, size=found.size,
+                digest=found.digest, read_with=read_with(answer), path=origin.path, extra=fetched,
+                title_given=origin.title, allowed=origin.allowed,
+            )  # fmt: skip
+        await self._keep_rendition(who, s, existing, settled.id, answer.renditionId)
+        return settled
+
+    async def _keep_rendition(
+        self, who: Who, s: SourceRow, existing: ItemRow | None, item_id: str, rendition_id: str | None
+    ) -> None:
+        """Holds a Files reference on the PDF the item's file was drawn into, as the source, and lets go of the one
+        it showed before; a PDF Files no longer has, or has not cleared, is not named."""
+        before = existing.rendition_id if existing is not None else None
+        if rendition_id == before:
+            return
+        if rendition_id is not None:
+            try:
+                await self.files.use(
+                    who.tenant_id, source_team(s), rendition_id, source_id=s.id, source_name=s.name
+                )  # fmt: skip
+            except (FileMissing, FileNotScanned):
+                rendition_id = None
+        await self.store.update_item(who.tenant_id, item_id, {"rendition_id": rendition_id})
+        if before is not None:
+            await self._let_go_unused(who, s, [before])
+
+    async def _let_go_unused(self, who: Who, s: SourceRow, file_ids: Iterable[str | None]) -> None:
+        """Releases the files (and the PDFs they were drawn into) among `file_ids` that no item or file of the source
+        still uses; Files keeps a released snapshot or drawing for its retention days, then deletes it."""
+        left = await self.store.items(who.tenant_id, source_ids=[str(s.id)])
+        row = await self.store.sources(who.tenant_id, [str(s.id)])
+        held = {i.file_id for i in left} | {i.rendition_id for i in left if i.rendition_id}
+        held |= set(row[0].file_ids) if row else set()
+        await self._let_go(who, s, {f for f in file_ids if f and f not in held})
 
     async def _mark_reading(
         self, who: Who, s: SourceRow, existing: ItemRow | None, *, name: str, found: Stored, origin: Origin
