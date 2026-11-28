@@ -12,11 +12,11 @@ import json
 from collections.abc import AsyncGenerator
 from typing import Annotated, TypeAlias, cast
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 from sse_starlette import EventSourceResponse
 
-from ops_contracts.loops import RunTrace
+from ops_contracts.loops import RunTrace, StepKind
 from ops_identity.fastapi import Tx
 from ops_service_kit.errors import NotFound
 from ops_service_kit.http import Envelope
@@ -25,7 +25,7 @@ from ops_service_kit.narrow import json_object
 from ...store.events import EventLog
 from .. import hitl_facade
 from ..auth import Principal, principal
-from ..chat_threads import may_read_thread
+from ..chat_threads import may_read_run_steps, may_read_thread, reply_usage
 from ..deps import Runtime, runtime
 from ..envelope import ok
 from ..run_trace import trace_of
@@ -108,18 +108,29 @@ async def reattach(
 
 
 @router.get("/v1/threads/{thread_id}/runs/{run_id}/trace", response_model=Envelope[RunTrace])
-async def run_trace(rt: Rt, me: Me, _: Tx, thread_id: str, run_id: str) -> JSONResponse:
-    """The run's steps read back from its event log: modes, plans, tool calls, pauses and each turn's model, in order.
-    Not found for a run of a thread the caller may not read (`may_read_thread`). One request transaction: the run
-    has ended or is read as it stood."""
+async def run_trace(
+    rt: Rt, me: Me, _: Tx, thread_id: str, run_id: str, kind: Annotated[StepKind | None, Query()] = None
+) -> JSONResponse:
+    """The run's steps read back from its event log: modes, plans, tool calls, pauses and each turn's model, in order,
+    or only the steps of `kind`. The header names the loop, the agent version, what the run spent (the reply's own
+    figures) and the conversation's budget. Tool input and output are masked when the agent masks personal data. Not
+    found for a run of a thread the caller may not read, and for a helper's run whose agent the caller may not view
+    (`may_read_run_steps`). One request transaction: the run has ended or is read as it stood."""
     store = graph_store(rt)
     thread = await store.thread_row(thread_id)
     run = await store.run(run_id)
-    if thread is None or not may_read_thread(thread.model_dump(), me) or run is None or run.thread_id != thread_id:
+    if thread is None or not may_read_run_steps(thread.model_dump(), me) or run is None or run.thread_id != thread_id:
         raise NotFound("Run")
     events = await EventLog(store.engine).run_events(thread_id, run_id, 0)
     agent = json_object(thread.model_dump().get("meta")).get("agentId")
-    trace = trace_of(thread_id, run_id, events, agent_id=str(agent) if agent else None)
+    found = rt.catalog.agent_in_flight(str(agent)) if agent else None
+    trace = trace_of(
+        thread_id, run_id, events, agent_id=str(agent) if agent else None, mask=found.redact_pii if found else True
+    )
+    if rt.usage is not None:
+        trace.usage = reply_usage(run, (await rt.usage.totals_by_run(thread_id)).get(run_id))
+    if kind is not None:
+        trace.steps = [s for s in trace.steps if s.kind == kind]
     return ok(trace.model_dump(mode="json", by_alias=True))
 
 

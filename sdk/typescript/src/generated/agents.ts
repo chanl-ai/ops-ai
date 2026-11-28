@@ -3238,9 +3238,11 @@ export interface paths {
         };
         /**
          * Run Trace
-         * @description The run's steps read back from its event log: modes, plans, tool calls, pauses and each turn's model, in order.
-         *     Not found for a run of a thread the caller may not read (`may_read_thread`). One request transaction: the run
-         *     has ended or is read as it stood.
+         * @description The run's steps read back from its event log: modes, plans, tool calls, pauses and each turn's model, in order,
+         *     or only the steps of `kind`. The header names the loop, the agent version, what the run spent (the reply's own
+         *     figures) and the conversation's budget. Tool input and output are masked when the agent masks personal data. Not
+         *     found for a run of a thread the caller may not read, and for a helper's run whose agent the caller may not view
+         *     (`may_read_run_steps`). One request transaction: the run has ended or is read as it stood.
          */
         get: operations["threads_run_trace"];
         put?: never;
@@ -4752,6 +4754,77 @@ export interface components {
             /** Pins */
             pins: components["schemas"]["AgentSkillPin"][];
         };
+        /**
+         * AgentSpec
+         * @description The whole document. Unknown fields are refused (rule 1).
+         */
+        AgentSpec: {
+            /** Accounts */
+            accounts?: {
+                [key: string]: string;
+            } | null;
+            /** Agents */
+            agents?: components["schemas"]["Helper"][] | null;
+            /**
+             * Allteamknowledgebases
+             * @default false
+             */
+            allTeamKnowledgeBases: boolean;
+            /**
+             * Apiversion
+             * @constant
+             */
+            apiVersion: "ops.ai/v2";
+            brief?: components["schemas"]["BriefSections"] | null;
+            /** Channels */
+            channels?: ("voice" | "chat" | "email" | "api")[] | null;
+            /** Collections */
+            collections?: string[] | null;
+            evals?: components["schemas"]["Evals"] | null;
+            /** Guardrails */
+            guardrails?: (string | components["schemas"]["GuardrailRef"])[] | null;
+            hooks?: components["schemas"]["Hooks"] | null;
+            /** Id */
+            id?: string | null;
+            /** Instructions */
+            instructions?: string | null;
+            limits?: components["schemas"]["Limits"] | null;
+            /** Loop */
+            loop?: (components["schemas"]["LoopAuto"] | components["schemas"]["LoopSingle"] | components["schemas"]["LoopPlanExecute"] | components["schemas"]["LoopSupervisor"] | components["schemas"]["LoopSwarm"] | components["schemas"]["LoopWorkflow"] | components["schemas"]["LoopEvaluator"] | components["schemas"]["LoopLongRunning"]) | null;
+            memory?: components["schemas"]["Memory"] | null;
+            /** Model */
+            model?: string | null;
+            /** Modelsettings */
+            modelSettings?: {
+                [key: string]: number | string;
+            } | null;
+            /** Name */
+            name: string;
+            output?: components["schemas"]["Output"] | null;
+            privacy?: components["schemas"]["Privacy"] | null;
+            /** Promptmode */
+            promptMode?: ("brief" | "full") | null;
+            /** Role */
+            role: string;
+            sandbox?: components["schemas"]["Sandbox"] | null;
+            /**
+             * Skillmenu
+             * @default team
+             * @enum {string}
+             */
+            skillMenu: "team" | "attached" | "off";
+            /** Skills */
+            skills?: (string | components["schemas"]["SkillRef"])[] | null;
+            /** Toolids */
+            toolIds?: string[] | null;
+            /**
+             * Whenunsure
+             * @default handoff
+             * @enum {string}
+             */
+            whenUnsure: "handoff" | "ask" | "decline";
+            widgets?: components["schemas"]["Widgets"] | null;
+        };
         /** AgentTestTurn */
         AgentTestTurn: {
             blockedBy?: components["schemas"]["BlockedBy"] | null;
@@ -5450,6 +5523,11 @@ export interface components {
              */
             text: string;
         };
+        /** BriefSections */
+        BriefSections: {
+            /** Sections */
+            sections?: components["schemas"]["Section"][];
+        };
         /**
          * BriefView
          * @description An agent's brief as replied (`ops_agent_kernel.prompt_writer.Brief` is the request form).
@@ -5480,6 +5558,13 @@ export interface components {
             sections?: components["schemas"]["BriefSectionView"][];
             /** Success */
             success?: string[];
+        };
+        /** Budget */
+        Budget: {
+            /** Ceilingusd */
+            ceilingUsd: number;
+            /** Defaultusd */
+            defaultUsd?: number | null;
         };
         /** BudgetCaps */
         BudgetCaps: {
@@ -5554,6 +5639,11 @@ export interface components {
             id: string;
             /** Reason */
             reason: string;
+        };
+        /** CaseContext */
+        CaseContext: {
+            /** Collections */
+            collections?: string[] | null;
         };
         /** CaseCounts */
         CaseCounts: {
@@ -8144,6 +8234,15 @@ export interface components {
              */
             success: false;
         };
+        /** EvalCase */
+        EvalCase: {
+            context?: components["schemas"]["CaseContext"] | null;
+            expect?: components["schemas"]["Expect"] | null;
+            /** Name */
+            name: string;
+            /** Say */
+            say: string;
+        };
         /** EvalCaseContextInput */
         EvalCaseContextInput: {
             /** Collections */
@@ -8336,6 +8435,17 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** Evals */
+        Evals: {
+            /** Cases */
+            cases?: components["schemas"]["EvalCase"][];
+            gate?: components["schemas"]["Gate"] | null;
+            /**
+             * Repeat
+             * @default 1
+             */
+            repeat: number;
+        };
         /** EventOut */
         EventOut: {
             /** Attempts */
@@ -8364,6 +8474,44 @@ export interface components {
             kind: string;
             /** Label */
             label: string;
+        };
+        /** Expect */
+        Expect: {
+            /** Calls */
+            calls?: string[] | null;
+            /** Contains */
+            contains?: string[] | null;
+            /** Files */
+            files?: components["schemas"]["ExpectFile"][] | null;
+            /** Handoff */
+            handoff?: string | null;
+            /** Maxcostusd */
+            maxCostUsd?: number | null;
+            /** Maxseconds */
+            maxSeconds?: number | null;
+            /** Mode */
+            mode?: ("direct" | "plan" | "helpers" | "sandbox")[] | null;
+            /** Notcalls */
+            notCalls?: string[] | null;
+            /** Output */
+            output?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /** Pausesfor */
+            pausesFor?: ("approval" | "question" | "plan_review") | null;
+            /** Pauseson */
+            pausesOn?: string[] | null;
+            /** Refuses */
+            refuses?: boolean | null;
+            /** Rubric */
+            rubric?: string | null;
+        };
+        /** ExpectFile */
+        ExpectFile: {
+            /** Contains */
+            contains?: string | null;
+            /** Path */
+            path: string;
         };
         /** FieldChangeView */
         FieldChangeView: {
@@ -8505,6 +8653,11 @@ export interface components {
             url: string;
             /** Workflowid */
             workflowId: string;
+        };
+        /** Gate */
+        Gate: {
+            /** Passrate */
+            passRate?: number | null;
         };
         /** GateList */
         GateList: {
@@ -8791,6 +8944,18 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** GuardrailRef */
+        GuardrailRef: {
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Id */
+            id: string;
+            /** Version */
+            version?: number | null;
+        };
         /** GuardrailStatusInput */
         GuardrailStatusInput: {
             /**
@@ -8900,6 +9065,29 @@ export interface components {
             pauses: boolean;
             /** Reviewers */
             reviewers?: string | null;
+        };
+        /** Helper */
+        Helper: {
+            /** Id */
+            id: string;
+            /**
+             * Use
+             * @enum {string}
+             */
+            use: "tool" | "handoff";
+            /** Version */
+            version?: number | null;
+        };
+        /** Hooks */
+        Hooks: {
+            /** Aftermodel */
+            afterModel?: string[] | null;
+            /** Aftertool */
+            afterTool?: string[] | null;
+            /** Beforemodel */
+            beforeModel?: string[] | null;
+            /** Beforetool */
+            beforeTool?: string[] | null;
         };
         /**
          * IfNot
@@ -9151,6 +9339,22 @@ export interface components {
             /** Who */
             who: string;
         };
+        /** Limits */
+        Limits: {
+            /** Allowedknowledgebaseids */
+            allowedKnowledgeBaseIds?: string[] | null;
+            /** Allowedmodels */
+            allowedModels?: string[] | null;
+            budget?: components["schemas"]["Budget"] | null;
+            /**
+             * Callersmayaddinstructions
+             * @default false
+             */
+            callersMayAddInstructions: boolean;
+            /** Switchabletoolids */
+            switchableToolIds?: string[] | null;
+            temperature?: components["schemas"]["Temperature"] | null;
+        };
         /** LinkIn */
         LinkIn: {
             /** Caseid */
@@ -9379,6 +9583,54 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** LoopAuto */
+        LoopAuto: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "auto";
+            /** Maxsteps */
+            maxSteps?: number | null;
+            /** Maxtoolcalls */
+            maxToolCalls?: number | null;
+            /**
+             * Parallelreads
+             * @default true
+             */
+            parallelReads: boolean;
+            /**
+             * Replans
+             * @default 2
+             */
+            replans: number;
+        };
+        /** LoopEvaluator */
+        LoopEvaluator: {
+            /** Judge */
+            judge?: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "evaluator";
+            /**
+             * Maxrounds
+             * @default 2
+             */
+            maxRounds: number;
+            /** Maxsteps */
+            maxSteps?: number | null;
+            /** Maxtoolcalls */
+            maxToolCalls?: number | null;
+            /**
+             * Parallelreads
+             * @default true
+             */
+            parallelReads: boolean;
+            /** Rubric */
+            rubric: string;
+        };
         /**
          * LoopKindOut
          * @description One loop kind an agent can run, with its own settings as JSON Schema; the console draws the form from it.
@@ -9402,6 +9654,135 @@ export interface components {
             unavailableReason?: string | null;
             /** Whentouse */
             whenToUse: string;
+        };
+        /** LoopLongRunning */
+        LoopLongRunning: {
+            /**
+             * Background
+             * @default false
+             */
+            background: boolean;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "long_running";
+            /**
+             * Maxminutes
+             * @default 60
+             */
+            maxMinutes: number;
+            /** Maxsteps */
+            maxSteps?: number | null;
+            /** Maxtoolcalls */
+            maxToolCalls?: number | null;
+            /**
+             * Parallelreads
+             * @default true
+             */
+            parallelReads: boolean;
+        };
+        /** LoopPlanExecute */
+        LoopPlanExecute: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "plan_execute";
+            /** Maxsteps */
+            maxSteps?: number | null;
+            /** Maxtoolcalls */
+            maxToolCalls?: number | null;
+            /**
+             * Parallelreads
+             * @default true
+             */
+            parallelReads: boolean;
+            /**
+             * Replans
+             * @default 2
+             */
+            replans: number;
+            /**
+             * Reviewplan
+             * @default false
+             */
+            reviewPlan: boolean;
+            /**
+             * Showplan
+             * @default true
+             */
+            showPlan: boolean;
+        };
+        /** LoopSingle */
+        LoopSingle: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "single";
+            /** Maxsteps */
+            maxSteps?: number | null;
+            /** Maxtoolcalls */
+            maxToolCalls?: number | null;
+            /**
+             * Parallelreads
+             * @default true
+             */
+            parallelReads: boolean;
+        };
+        /** LoopSupervisor */
+        LoopSupervisor: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "supervisor";
+            /** Maxsteps */
+            maxSteps?: number | null;
+            /** Maxtoolcalls */
+            maxToolCalls?: number | null;
+            /**
+             * Parallelreads
+             * @default true
+             */
+            parallelReads: boolean;
+        };
+        /** LoopSwarm */
+        LoopSwarm: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "swarm";
+            /**
+             * Maxhandoffs
+             * @default 4
+             */
+            maxHandoffs: number;
+            /** Maxsteps */
+            maxSteps?: number | null;
+            /** Maxtoolcalls */
+            maxToolCalls?: number | null;
+            /**
+             * Parallelreads
+             * @default true
+             */
+            parallelReads: boolean;
+        };
+        /** LoopWorkflow */
+        LoopWorkflow: {
+            /** Input */
+            input?: {
+                [key: string]: string;
+            } | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "workflow";
+            /** Workflow */
+            workflow: string;
         };
         /** MailboxIn */
         MailboxIn: {
@@ -9554,6 +9935,16 @@ export interface components {
             /** Workflows */
             workflows: components["schemas"]["BoundWorkflow"][];
         };
+        /** Memory */
+        Memory: {
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Kinds */
+            kinds?: ("fact" | "preference" | "episode")[] | null;
+        };
         /** MemoryCorrection */
         MemoryCorrection: {
             /** Value */
@@ -9688,6 +10079,11 @@ export interface components {
             modelId: string;
             /** Version */
             version: number;
+        };
+        /** Network */
+        Network: {
+            /** Allow */
+            allow?: string[];
         };
         /** NextAction */
         NextAction: {
@@ -9872,6 +10268,22 @@ export interface components {
             updatedAt: string;
             /** Updatedby */
             updatedBy: string;
+        };
+        /** Output */
+        Output: {
+            /** Judge */
+            judge?: string | null;
+            /**
+             * Maxrounds
+             * @default 2
+             */
+            maxRounds: number;
+            /** Rubric */
+            rubric?: string | null;
+            /** Schema */
+            schema?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
         };
         /** OverviewCaseRow */
         OverviewCaseRow: {
@@ -10166,6 +10578,14 @@ export interface components {
             };
             /** Words */
             words: string;
+        };
+        /** Privacy */
+        Privacy: {
+            /**
+             * Maskpersonaldata
+             * @default true
+             */
+            maskPersonalData: boolean;
         };
         /**
          * PromptVariable
@@ -10588,6 +11008,23 @@ export interface components {
             subject: string;
             /** To */
             to: string;
+        };
+        /**
+         * ReplyUsage
+         * @description What one reply spent: its model calls, tokens and cost from the model call records, and the seconds from
+         *     its run starting to finishing.
+         */
+        ReplyUsage: {
+            /** Calls */
+            calls: number;
+            /** Cost */
+            cost: string;
+            /** Inputtokens */
+            inputTokens: number;
+            /** Outputtokens */
+            outputTokens: number;
+            /** Seconds */
+            seconds?: number | null;
         };
         /**
          * ResumeBody
@@ -11176,6 +11613,10 @@ export interface components {
         RunTrace: {
             /** Agentid */
             agentId?: string | null;
+            /** Agentversion */
+            agentVersion?: number | null;
+            /** Budgetusd */
+            budgetUsd?: number | null;
             /** Loop */
             loop?: string | null;
             /** Modes */
@@ -11188,6 +11629,7 @@ export interface components {
             stopReason?: string | null;
             /** Threadid */
             threadId: string;
+            usage?: components["schemas"]["ReplyUsage"] | null;
         };
         /** RunWaiting */
         RunWaiting: {
@@ -11249,6 +11691,41 @@ export interface components {
             kind?: string | null;
             /** Name */
             name: string;
+        };
+        /** Sandbox */
+        Sandbox: {
+            /** Approve */
+            approve?: ("delete_files" | "install_packages" | "network_read")[];
+            /** Files */
+            files?: components["schemas"]["SandboxFile"][];
+            /** Image */
+            image: string;
+            limits?: components["schemas"]["SandboxLimits"] | null;
+            network?: components["schemas"]["Network"] | null;
+            /** Secrets */
+            secrets?: (string | components["schemas"]["SecretGrant"])[];
+            /**
+             * Size
+             * @default standard
+             * @enum {string}
+             */
+            size: "small" | "standard" | "large";
+        };
+        /** SandboxFile */
+        SandboxFile: {
+            /** Fileid */
+            fileId?: string | null;
+            /** From */
+            from?: string | null;
+            /** Path */
+            path: string;
+        };
+        /** SandboxLimits */
+        SandboxLimits: {
+            /** Commandminutes */
+            commandMinutes?: number | null;
+            /** Idleminutes */
+            idleMinutes?: number | null;
         };
         /**
          * SaveBase
@@ -11353,6 +11830,20 @@ export interface components {
             words: string;
             /** Workflowid */
             workflowId: string;
+        };
+        /** SecretGrant */
+        SecretGrant: {
+            /** Hosts */
+            hosts: string[];
+            /** Name */
+            name: string;
+        };
+        /** Section */
+        Section: {
+            /** Heading */
+            heading: string;
+            /** Text */
+            text: string;
         };
         /**
          * SectionItem
@@ -12105,6 +12596,13 @@ export interface components {
             /** Toolsadded */
             toolsAdded: string[];
         };
+        /** SkillRef */
+        SkillRef: {
+            /** Id */
+            id: string;
+            /** Version */
+            version?: number | null;
+        };
         /** SkillRenderInput */
         SkillRenderInput: {
             /** Inputs */
@@ -12537,7 +13035,10 @@ export interface components {
             /** Tools */
             tools: number;
         };
-        /** SpecView */
+        /**
+         * SpecView
+         * @description The spec routes' reply as documented: the document typed by `AgentSpec`, so both SDKs type each part.
+         */
         SpecView: {
             /** Agentid */
             agentId: string;
@@ -12545,10 +13046,7 @@ export interface components {
             canEdit: boolean;
             /** Digest */
             digest: string;
-            /** Spec */
-            spec: {
-                [key: string]: components["schemas"]["JsonValue"];
-            };
+            spec: components["schemas"]["AgentSpec"];
             /**
              * Status
              * @enum {string}
@@ -12676,6 +13174,19 @@ export interface components {
             expiresAt: string;
             /** Token */
             token: string;
+        };
+        /**
+         * StepUsage
+         * @description One model step's calls and tokens, from its turn's record. Cost is the run's (RunTrace.usage), from the model
+         *     gateway's call log, so no step carries a second cost.
+         */
+        StepUsage: {
+            /** Calls */
+            calls: number;
+            /** Inputtokens */
+            inputTokens: number;
+            /** Outputtokens */
+            outputTokens: number;
         };
         /** Stopped */
         Stopped: {
@@ -13077,6 +13588,13 @@ export interface components {
             liveWorkflows: string[];
             /** Runsinprogress */
             runsInProgress: number;
+        };
+        /** Temperature */
+        Temperature: {
+            /** Max */
+            max?: number | null;
+            /** Min */
+            min?: number | null;
         };
         /** TemperatureLimits */
         TemperatureLimits: {
@@ -13664,6 +14182,7 @@ export interface components {
             durationMs?: number | null;
             /** Index */
             index: number;
+            input?: components["schemas"]["JsonValue"];
             /**
              * Kind
              * @enum {string}
@@ -13671,6 +14190,12 @@ export interface components {
             kind: "model" | "tool" | "mode" | "plan" | "agent_asked" | "handoff" | "interrupt" | "guardrail";
             /** Model */
             model?: string | null;
+            output?: components["schemas"]["JsonValue"];
+            /**
+             * Replayed
+             * @default false
+             */
+            replayed: boolean;
             /** Startedat */
             startedAt: string;
             /** Status */
@@ -13679,6 +14204,7 @@ export interface components {
             title: string;
             /** Tool */
             tool?: string | null;
+            usage?: components["schemas"]["StepUsage"] | null;
         };
         /** TryPath */
         TryPath: {
@@ -14008,6 +14534,13 @@ export interface components {
             /** Widgetid */
             widgetId: string;
         };
+        /** WidgetRef */
+        WidgetRef: {
+            /** Id */
+            id: string;
+            /** Version */
+            version?: number | null;
+        };
         /**
          * WidgetSettings
          * @description Whether the model may compose layouts from the catalogue, and how many widgets one answer may show (None: no
@@ -14084,6 +14617,18 @@ export interface components {
             version: number;
             /** Widgetid */
             widgetId: string;
+        };
+        /** Widgets */
+        Widgets: {
+            /**
+             * Compose
+             * @default false
+             */
+            compose: boolean;
+            /** Perturn */
+            perTurn?: number | null;
+            /** Pins */
+            pins?: components["schemas"]["WidgetRef"][];
         };
         /** Workflow */
         Workflow: {
@@ -33477,7 +34022,9 @@ export interface operations {
     };
     threads_run_trace: {
         parameters: {
-            query?: never;
+            query?: {
+                kind?: ("model" | "tool" | "mode" | "plan" | "agent_asked" | "handoff" | "interrupt" | "guardrail") | null;
+            };
             header?: never;
             path: {
                 thread_id: string;

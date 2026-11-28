@@ -213,6 +213,7 @@
           "id": "<m>",
           "model": "bank-standard",
           "role": "assistant",
+          "runId": "<run>",
           "settings": {
             "addedInstructions": [],
             "composeOff": false,
@@ -226,6 +227,14 @@
             },
             "toolsOff": [],
             "widgetsOff": []
+          },
+          "turn": {
+            "mode": {
+              "atStep": 1,
+              "fixed": false,
+              "mode": "direct",
+              "reason": "Answered without a plan, a helper or the workspace."
+            }
           }
         },
         "modes": [
@@ -283,6 +292,7 @@
             "id": "<m>",
             "model": "bank-standard",
             "role": "assistant",
+            "runId": "<run>",
             "settings": {
               "addedInstructions": [],
               "composeOff": false,
@@ -296,6 +306,14 @@
               },
               "toolsOff": [],
               "widgetsOff": []
+            },
+            "turn": {
+              "mode": {
+                "atStep": 1,
+                "fixed": false,
+                "mode": "direct",
+                "reason": "Answered without a plan, a helper or the workspace."
+              }
             },
             "usage": {
               "calls": 1,

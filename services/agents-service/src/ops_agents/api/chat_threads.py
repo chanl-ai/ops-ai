@@ -11,6 +11,7 @@ assistant message of a run is `m_<run id>`. Feedback and superseded turns are th
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
@@ -57,10 +58,15 @@ from ops_contracts.chat import (
     ToolEndEvent,
     ToolGate,
     ToolStartEvent,
+    TurnBlocks,
+    TurnHandoff,
+    TurnHelper,
+    TurnPlan,
     WidgetEvent,
     WidgetPart,
 )
 from ops_contracts.skill_run import AGENT_TOOL_PREFIX, SkillRunState, hands_to_agent
+from ops_metering import Totals
 from ops_service_kit.errors import Forbidden
 from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.ids import now_iso
@@ -143,6 +149,14 @@ class AssistantBuilder:
     think_alias: str = ""
     # The ways of working the turn used, read from its turn event; the done frame carries them.
     modes: list[ModeStep] | None = None
+    # Whether the reader may open a helper's steps, given the helper's team (may_open_helper); None for a reader
+    # who is no person, who gets no link.
+    opens: Callable[[str | None], bool] | None = None
+
+    def _turn(self) -> TurnBlocks:
+        if self.message.turn is None:
+            self.message.turn = TurnBlocks()
+        return self.message.turn
 
     def _asked(self, call: ToolCall, c: Json) -> list[ChatStreamEvent]:
         """A call to a helper agent, as the person reads it: asked (started), then answered (finished)."""
@@ -153,16 +167,25 @@ class AssistantBuilder:
         out = json_object(c.get("output"))
         done = call.status != "running"
         answer = str(out.get("answer") or "") if done else ""
-        return [
-            AgentAskedEvent(
-                agent_id=agent_id,
-                agent_name=a.name if a is not None else str(out.get("agentName") or agent_id),
-                question=str(json_object(c.get("input")).get("question") or ""),
-                status="finished" if done else "started",
-                summary=answer[:280] or None,
-                call_id=call.id,
-            )
-        ]
+        team = cast(str | None, out.get("teamId"))
+        ran = bool(out.get("threadId") and out.get("runId"))
+        opens = ran and self.opens is not None and self.opens(team)
+        asked = AgentAskedEvent(
+            agent_id=agent_id,
+            agent_name=a.name if a is not None else str(out.get("agentName") or agent_id),
+            question=str(json_object(c.get("input")).get("question") or ""),
+            status="finished" if done else "started",
+            summary=answer[:280] or None,
+            call_id=call.id,
+            thread_id=cast(str, out["threadId"]) if opens else None,
+            run_id=cast(str, out["runId"]) if opens else None,
+            steps_hidden=True if ran and not opens else None,
+            team_id=team if ran and not opens else None,
+        )
+        helper = TurnHelper.model_validate(asked.model_dump(exclude={"type"}))
+        turn = self._turn()
+        turn.helpers = [*(h for h in turn.helpers or [] if h.call_id != call.id), helper]
+        return [asked]
 
     def _call(self, c: Json) -> ToolCall:
         status = str(c.get("status") or "")
@@ -323,12 +346,21 @@ class AssistantBuilder:
                 return []
             case "mode":
                 d = json_object(data)
-                return [ModeEvent.model_validate({k: d[k] for k in ("mode", "reason", "fixed")})]
+                mode = ModeEvent.model_validate({k: d[k] for k in ("mode", "reason", "fixed")})
+                turn = self._turn()
+                # The first way of working is the one the reply names; the trace lists every one.
+                turn.mode = turn.mode or ModeStep(
+                    mode=mode.mode, reason=mode.reason, fixed=mode.fixed, at_step=int(str(d.get("atStep") or 0))
+                )
+                return [mode]
             case "handoff":
                 # The next agent's answer follows the previous one's line in the same message.
                 d = json_object(data)
-                m.content += "\n\n"
                 handed = HandoffEvent(to=str(d.get("to")), to_name=str(d.get("toName")), message=str(d.get("message")))
+                turn = self._turn()
+                mark = TurnHandoff(to=handed.to, to_name=handed.to_name, message=handed.message, at=len(m.content))
+                turn.handoffs = [*(turn.handoffs or []), mark]
+                m.content += "\n\n"
                 return [handed, TextEvent(delta="\n\n")]
             case "plan":
                 d = json_object(data)
@@ -342,7 +374,9 @@ class AssistantBuilder:
                     for i, s in enumerate(json_list(d.get("steps")))
                 ]
                 title = str(d.get("title") or "Plan")
-                return [PlanEvent(title=title, steps=steps, revision=int(str(d.get("revision") or 0)))]
+                plan = PlanEvent(title=title, steps=steps, revision=int(str(d.get("revision") or 0)))
+                self._turn().plan = TurnPlan(title=plan.title, steps=plan.steps, revision=plan.revision)
+                return [plan]
             case "skill_loaded":
                 m.skills = [*(m.skills or []), LoadedSkill.model_validate(json_object(data))]
                 return []
@@ -452,7 +486,12 @@ async def approvals_of(rt: Runtime, thread_id: str) -> dict[str, list[str]]:
 
 
 async def messages_of(
-    rt: Runtime, thread_ids: list[str], *, audit: bool = False, reader: str | None = None
+    rt: Runtime,
+    thread_ids: list[str],
+    *,
+    audit: bool = False,
+    reader: str | None = None,
+    me: Principal | None = None,
 ) -> dict[str, list[ChatMessage]]:
     """Current (non-superseded) messages per thread, rebuilt from runs and events. What a guardrail kept back or took
     back (guardrail_audit) is left out unless `audit`, which only a caller allowed to view the audit may ask for. What
@@ -466,14 +505,14 @@ async def messages_of(
     for r in rows:
         by_thread[r.thread_id].append(r)
     for tid in thread_ids:
-        out[tid] = await _thread_messages(rt, tid, by_thread[tid], audit=audit)
+        out[tid] = await _thread_messages(rt, tid, by_thread[tid], audit=audit, me=me)
     # A reply's memory event holds ids only; what was remembered is read from the memories as they are now.
     await fill_remembered(rt, [m for messages in out.values() for m in messages], reader)
     return out
 
 
 async def _thread_messages(
-    rt: Runtime, thread_id: str, events: list[EventOut], *, audit: bool = False
+    rt: Runtime, thread_id: str, events: list[EventOut], *, audit: bool = False, me: Principal | None = None
 ) -> list[ChatMessage]:
     runs = [r for r in await graph_store(rt).runs(thread_id) if r.kind in ("input", "resume", "recovery")]
     decisions = await decisions_of(rt, thread_id) if runs else {}
@@ -507,7 +546,7 @@ async def _thread_messages(
                     }
                 )
             )
-        reply = ChatMessage(id=assistant_id(run.id), role="assistant", content="", at=run.created_at)
+        reply = ChatMessage(id=assistant_id(run.id), role="assistant", content="", at=run.created_at, run_id=run.id)
         if run.kind == "input" and given.get("settings"):
             reply.settings = EffectiveSettings.model_validate(given["settings"])
         if given.get("agent_id"):
@@ -522,6 +561,7 @@ async def _thread_messages(
             audit=audit,
             titles=titles,
             think_alias=rt.settings.think_harder_alias,
+            opens=(lambda team, me=me: may_open_helper(me, team)) if me is not None else None,
         )
         for e in per_run.get(run.id, []):
             builder.apply(e.type, e.data, e.at)
@@ -551,22 +591,27 @@ async def _with_usage(rt: Runtime, thread_id: str, runs: list[RunRow], messages:
     by_reply = {assistant_id(r.id): r for r in runs}
     for m in messages:
         run = by_reply.get(m.id)
-        spent = totals.get(run.id) if run is not None else None
-        if run is None or spent is None or not spent.calls:
-            continue
-        started, finished = run.created_at, run.finished_at
-        seconds = (
-            round((datetime.fromisoformat(finished) - datetime.fromisoformat(started)).total_seconds(), 1)
-            if started and finished
-            else None
-        )
-        m.usage = ReplyUsage(
-            calls=spent.calls,
-            input_tokens=spent.input_tokens,
-            output_tokens=spent.output_tokens,
-            cost=f"{spent.cost:.2f}",
-            seconds=seconds,
-        )
+        if run is not None:
+            m.usage = reply_usage(run, totals.get(run.id))
+
+
+def reply_usage(run: RunRow, spent: Totals | None) -> ReplyUsage | None:
+    """One run's spend as a reply and its trace both show it: the call log's sums, the seconds from start to finish."""
+    if spent is None or not spent.calls:
+        return None
+    started, finished = run.created_at, run.finished_at
+    seconds = (
+        round((datetime.fromisoformat(finished) - datetime.fromisoformat(started)).total_seconds(), 1)
+        if started and finished
+        else None
+    )
+    return ReplyUsage(
+        calls=spent.calls,
+        input_tokens=spent.input_tokens,
+        output_tokens=spent.output_tokens,
+        cost=f"{spent.cost:.2f}",
+        seconds=seconds,
+    )
 
 
 def thread_base(rt: Runtime, row: StoredThread, messages: list[ChatMessage]) -> Json:
@@ -639,6 +684,26 @@ def may_read_thread(row: Json, me: Principal) -> bool:
     if person is None or not (person.email or meta.get("chat") or meta.get("owner")):
         return True
     return may_read({**meta, "ownerEmail": person.email} if person.email else meta, me)
+
+
+def may_open_helper(me: Principal, team: str | None) -> bool:
+    """A helper's own steps: agents.view in the helper's team, on top of reading the thread that asked it. The trace
+    route and the helper block's link both ask this, so the console never links to a refusal."""
+    try:
+        can(caller_of(me), "agents", "view", team=team, what="this agent's steps")
+    except Forbidden:
+        return False
+    return True
+
+
+def may_read_run_steps(row: Json, me: Principal) -> bool:
+    """A thread's run steps (the trace route): `may_read_thread`, and for a helper's thread `may_open_helper` too."""
+    if not may_read_thread(row, me):
+        return False
+    meta = json_object(row["meta"])
+    if not meta.get("calledBy"):
+        return True
+    return may_open_helper(me, cast(str | None, meta.get("agentTeamId") or row.get("team_id")))
 
 
 def thread_reader(me: Principal) -> ThreadReader:

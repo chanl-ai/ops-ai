@@ -157,10 +157,15 @@ async def test_a_test_reply_says_what_it_spent(database_url: str) -> None:
         tid = ok(await _thread(c, BUILDER, test=True), 201)["id"]
         await _say(c, BUILDER, tid)
         thread = ok(await c.get(f"/chat/threads/{tid}", headers=BUILDER))
-    [reply] = [m for m in thread["messages"] if m["role"] == "assistant"]
+        [reply] = [m for m in thread["messages"] if m["role"] == "assistant"]
+        trace = ok(await c.get(f"/v1/threads/{tid}/runs/{reply['runId']}/trace", headers=BUILDER))
     usage = reply["usage"]
     assert usage["calls"] >= 1 and usage["inputTokens"] > 0 and usage["outputTokens"] > 0, usage
     assert isinstance(usage["cost"], str) and isinstance(usage["seconds"], float), usage
+    # The trace's cost is the reply's, from the same call log; each model step carries its own tokens.
+    assert trace["usage"] == usage, (trace["usage"], usage)
+    model = [s for s in trace["steps"] if s["kind"] == "model"]
+    assert model and all(s["usage"]["inputTokens"] > 0 for s in model), model
 
 
 async def test_a_compare_runs_the_same_question_on_two_versions(stack: tuple[AsyncClient, Recorder]) -> None:

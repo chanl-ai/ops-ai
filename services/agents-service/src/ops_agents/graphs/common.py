@@ -435,6 +435,14 @@ async def _kernel_turn(node: str, req: TurnRequest, ports: KernelPorts) -> TurnR
                         # Which guardrails this turn checked and which the builder switched off.
                         "guardrails": {"checked": r.guardrails_checked, "off": r.guardrails_off},
                         "modes": [{"mode": m.mode, "reason": m.reason, "fixed": m.fixed} for m in r.modes],
+                        # The loop, version and spend the run trace's header and model step show.
+                        "loop": req.loop.kind,
+                        "agentVersion": req.settings.version,
+                        "usage": {
+                            "calls": r.usage.requests,
+                            "inputTokens": r.usage.input_tokens,
+                            "outputTokens": r.usage.output_tokens,
+                        },
                         **({"barMet": r.bar_met} if r.bar_met is not None else {}),
                         # The streamed text is replaced by the checked one when a guardrail rewrote the answer.
                         **({"guardrail": r.guardrail, "text": r.text} if r.guardrail else {}),

@@ -1636,7 +1636,7 @@ OPERATIONS: dict[str, Operation] = {
         "method": "GET",
         "path": "/v1/threads/{thread_id}/runs/{run_id}/trace",
         "pathParams": ["thread_id", "run_id"],
-        "query": [],
+        "query": ["kind"],
         "stream": False,
     },
     "threads_stream_run": {
@@ -3572,10 +3572,15 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def threads_run_trace(self, thread_id: str, run_id: str) -> RunTrace:
+    def threads_run_trace(self, thread_id: str, run_id: str, *, kind: str | None = None) -> RunTrace:
         "Run Trace"
         return self._t.call(
-            SERVICE, OPERATIONS["threads_run_trace"], {"thread_id": thread_id, "run_id": run_id}, {}, {}, None
+            SERVICE,
+            OPERATIONS["threads_run_trace"],
+            {"thread_id": thread_id, "run_id": run_id},
+            {"kind": kind},
+            {},
+            None,
         )  # type: ignore[no-any-return]
 
     def threads_thread_state(self, thread_id: str) -> ThreadState:
@@ -5464,10 +5469,15 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def threads_run_trace(self, thread_id: str, run_id: str) -> RunTrace:
+    async def threads_run_trace(self, thread_id: str, run_id: str, *, kind: str | None = None) -> RunTrace:
         "Run Trace"
         return await self._t.call(
-            SERVICE, OPERATIONS["threads_run_trace"], {"thread_id": thread_id, "run_id": run_id}, {}, {}, None
+            SERVICE,
+            OPERATIONS["threads_run_trace"],
+            {"thread_id": thread_id, "run_id": run_id},
+            {"kind": kind},
+            {},
+            None,
         )  # type: ignore[no-any-return]
 
     async def threads_thread_state(self, thread_id: str) -> ThreadState:

@@ -2090,7 +2090,9 @@ export const agentsOperations = {
       "thread_id",
       "run_id"
     ],
-    "query": [],
+    "query": [
+      "kind"
+    ],
     "stream": false
   },
   "threads_stream_run": {

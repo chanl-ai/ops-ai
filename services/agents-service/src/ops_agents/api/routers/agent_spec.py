@@ -30,7 +30,7 @@ from ops_service_kit.ids import now_iso
 from ...store.agent_registry import AgentRow, digest_of, refuse_stale
 from ..agent_registry import AgentSpec as StoredSpec
 from ..agent_registry import registry
-from ..agent_spec_schemas import SpecCheck, SpecDiff, SpecDiffIn, SpecIn, SpecSave, SpecView
+from ..agent_spec_schemas import SpecCheck, SpecDiff, SpecDiffIn, SpecIn, SpecReply, SpecSave, SpecView
 from ..auth import Principal, caller, caller_in, reader_of
 from ..deps import Runtime, runtime
 from ..envelope import ok
@@ -121,13 +121,13 @@ async def spec_problems(rt: Runtime, row: AgentRow, stored: Json) -> list[doc.Pr
     return found.problems
 
 
-async def _view(rt: Runtime, me: Principal, agent_id: str, version: int | None = None) -> SpecView:
+async def _view(rt: Runtime, me: Principal, agent_id: str, version: int | None = None) -> SpecReply:
     reg = registry(rt)
     row = await reg.row(agent_id)
     n = version if version is not None else row.version
     v = await reg.version(agent_id, n)
     flags = await rights(lambda action: changeable(rt, me, agent_id, action))
-    return SpecView(
+    return SpecReply(
         agent_id=agent_id,
         version=n,
         digest=digest_of(v.spec),

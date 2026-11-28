@@ -1695,6 +1695,405 @@
         "title": "AgentSkills",
         "type": "object"
       },
+      "AgentSpec": {
+        "additionalProperties": false,
+        "description": "The whole document. Unknown fields are refused (rule 1).",
+        "properties": {
+          "accounts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxProperties": 20,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accounts"
+          },
+          "agents": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Helper"
+                },
+                "maxItems": 12,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agents"
+          },
+          "allTeamKnowledgeBases": {
+            "default": false,
+            "title": "Allteamknowledgebases",
+            "type": "boolean"
+          },
+          "apiVersion": {
+            "const": "ops.ai/v2",
+            "title": "Apiversion",
+            "type": "string"
+          },
+          "brief": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BriefSections"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "channels": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "voice",
+                    "chat",
+                    "email",
+                    "api"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channels"
+          },
+          "collections": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^kb_[a-z0-9_]+$",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collections"
+          },
+          "evals": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Evals"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "guardrails": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "pattern": "^gr_[a-z0-9_]+$",
+                      "type": "string"
+                    },
+                    {
+                      "$ref": "#/components/schemas/GuardrailRef"
+                    }
+                  ]
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guardrails"
+          },
+          "hooks": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Hooks"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "anyOf": [
+              {
+                "pattern": "^ag_[a-z0-9_]{1,60}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "instructions": {
+            "anyOf": [
+              {
+                "maxLength": 40000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instructions"
+          },
+          "limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Limits"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "loop": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "auto": "#/components/schemas/LoopAuto",
+                    "evaluator": "#/components/schemas/LoopEvaluator",
+                    "long_running": "#/components/schemas/LoopLongRunning",
+                    "plan_execute": "#/components/schemas/LoopPlanExecute",
+                    "single": "#/components/schemas/LoopSingle",
+                    "supervisor": "#/components/schemas/LoopSupervisor",
+                    "swarm": "#/components/schemas/LoopSwarm",
+                    "workflow": "#/components/schemas/LoopWorkflow"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/LoopAuto"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LoopSingle"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LoopPlanExecute"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LoopSupervisor"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LoopSwarm"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LoopWorkflow"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LoopEvaluator"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LoopLongRunning"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loop"
+          },
+          "memory": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Memory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "modelSettings": {
+            "anyOf": [
+              {
+                "maxProperties": 12,
+                "patternProperties": {
+                  "^[a-z][a-zA-Z0-9_]{0,39}$": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "maxLength": 120,
+                        "type": "string"
+                      }
+                    ]
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modelsettings"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "output": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "privacy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Privacy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "promptMode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "brief",
+                  "full"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Promptmode"
+          },
+          "role": {
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "Role",
+            "type": "string"
+          },
+          "sandbox": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Sandbox"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "skillMenu": {
+            "default": "team",
+            "enum": [
+              "team",
+              "attached",
+              "off"
+            ],
+            "title": "Skillmenu",
+            "type": "string"
+          },
+          "skills": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "pattern": "^sk_[a-z0-9_]+$",
+                      "type": "string"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SkillRef"
+                    }
+                  ]
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skills"
+          },
+          "toolIds": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^[a-z0-9_]+([.:][a-z0-9_]+)*$",
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Toolids"
+          },
+          "whenUnsure": {
+            "default": "handoff",
+            "enum": [
+              "handoff",
+              "ask",
+              "decline"
+            ],
+            "title": "Whenunsure",
+            "type": "string"
+          },
+          "widgets": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Widgets"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "apiVersion",
+          "name",
+          "role"
+        ],
+        "title": "AgentSpec",
+        "type": "object"
+      },
       "AgentTestTurn": {
         "additionalProperties": false,
         "properties": {
@@ -3619,6 +4018,21 @@
         "title": "BriefSectionView",
         "type": "object"
       },
+      "BriefSections": {
+        "additionalProperties": false,
+        "properties": {
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/Section"
+            },
+            "maxItems": 20,
+            "title": "Sections",
+            "type": "array"
+          }
+        },
+        "title": "BriefSections",
+        "type": "object"
+      },
       "BriefView": {
         "additionalProperties": false,
         "description": "An agent's brief as replied (`ops_agent_kernel.prompt_writer.Brief` is the request form).",
@@ -3675,6 +4089,33 @@
           "purpose"
         ],
         "title": "BriefView",
+        "type": "object"
+      },
+      "Budget": {
+        "additionalProperties": false,
+        "properties": {
+          "ceilingUsd": {
+            "exclusiveMinimum": 0.0,
+            "title": "Ceilingusd",
+            "type": "number"
+          },
+          "defaultUsd": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Defaultusd"
+          }
+        },
+        "required": [
+          "ceilingUsd"
+        ],
+        "title": "Budget",
         "type": "object"
       },
       "BudgetCaps": {
@@ -3927,6 +4368,27 @@
           "reason"
         ],
         "title": "BulkSkip",
+        "type": "object"
+      },
+      "CaseContext": {
+        "additionalProperties": false,
+        "properties": {
+          "collections": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collections"
+          }
+        },
+        "title": "CaseContext",
         "type": "object"
       },
       "CaseCounts": {
@@ -10934,6 +11396,49 @@
         "title": "ErrorEnvelope",
         "type": "object"
       },
+      "EvalCase": {
+        "additionalProperties": false,
+        "properties": {
+          "context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaseContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expect": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Expect"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "say": {
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Say",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "say"
+        ],
+        "title": "EvalCase",
+        "type": "object"
+      },
       "EvalCaseContextInput": {
         "additionalProperties": false,
         "properties": {
@@ -11513,6 +12018,38 @@
         "title": "EvalSummary",
         "type": "object"
       },
+      "Evals": {
+        "additionalProperties": false,
+        "properties": {
+          "cases": {
+            "items": {
+              "$ref": "#/components/schemas/EvalCase"
+            },
+            "maxItems": 200,
+            "title": "Cases",
+            "type": "array"
+          },
+          "gate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Gate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "repeat": {
+            "default": 1,
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Repeat",
+            "type": "integer"
+          }
+        },
+        "title": "Evals",
+        "type": "object"
+      },
       "EventOut": {
         "additionalProperties": false,
         "properties": {
@@ -11589,6 +12126,220 @@
           "detail"
         ],
         "title": "Evidence",
+        "type": "object"
+      },
+      "Expect": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calls"
+          },
+          "contains": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contains"
+          },
+          "files": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ExpectFile"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files"
+          },
+          "handoff": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handoff"
+          },
+          "maxCostUsd": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxcostusd"
+          },
+          "maxSeconds": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxseconds"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "direct",
+                    "plan",
+                    "helpers",
+                    "sandbox"
+                  ],
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "notCalls": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notcalls"
+          },
+          "output": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output"
+          },
+          "pausesFor": {
+            "anyOf": [
+              {
+                "enum": [
+                  "approval",
+                  "question",
+                  "plan_review"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pausesfor"
+          },
+          "pausesOn": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pauseson"
+          },
+          "refuses": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refuses"
+          },
+          "rubric": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rubric"
+          }
+        },
+        "title": "Expect",
+        "type": "object"
+      },
+      "ExpectFile": {
+        "additionalProperties": false,
+        "properties": {
+          "contains": {
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contains"
+          },
+          "path": {
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "ExpectFile",
         "type": "object"
       },
       "FieldChangeView": {
@@ -11969,6 +12720,26 @@
           "canEdit"
         ],
         "title": "FormView",
+        "type": "object"
+      },
+      "Gate": {
+        "additionalProperties": false,
+        "properties": {
+          "passRate": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passrate"
+          }
+        },
+        "title": "Gate",
         "type": "object"
       },
       "GateList": {
@@ -12694,6 +13465,38 @@
         "title": "GuardrailPublishInput",
         "type": "object"
       },
+      "GuardrailRef": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "pattern": "^gr_[a-z0-9_]+$",
+            "title": "Id",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "GuardrailRef",
+        "type": "object"
+      },
       "GuardrailStatusInput": {
         "additionalProperties": false,
         "properties": {
@@ -13037,6 +13840,113 @@
           "pauses"
         ],
         "title": "HeldTool",
+        "type": "object"
+      },
+      "Helper": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "pattern": "^ag_[a-z0-9_]{1,60}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "use": {
+            "enum": [
+              "tool",
+              "handoff"
+            ],
+            "title": "Use",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "id",
+          "use"
+        ],
+        "title": "Helper",
+        "type": "object"
+      },
+      "Hooks": {
+        "additionalProperties": false,
+        "properties": {
+          "afterModel": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                  "type": "string"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aftermodel"
+          },
+          "afterTool": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                  "type": "string"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aftertool"
+          },
+          "beforeModel": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                  "type": "string"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Beforemodel"
+          },
+          "beforeTool": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                  "type": "string"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Beforetool"
+          }
+        },
+        "title": "Hooks",
         "type": "object"
       },
       "IfNot": {
@@ -13754,6 +14664,80 @@
         "title": "LeftItem",
         "type": "object"
       },
+      "Limits": {
+        "additionalProperties": false,
+        "properties": {
+          "allowedKnowledgeBaseIds": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowedknowledgebaseids"
+          },
+          "allowedModels": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowedmodels"
+          },
+          "budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Budget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "callersMayAddInstructions": {
+            "default": false,
+            "title": "Callersmayaddinstructions",
+            "type": "boolean"
+          },
+          "switchableToolIds": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Switchabletoolids"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Temperature"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "Limits",
+        "type": "object"
+      },
       "LinkIn": {
         "additionalProperties": false,
         "properties": {
@@ -14438,6 +15422,130 @@
         "title": "LoadedSkill",
         "type": "object"
       },
+      "LoopAuto": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "auto",
+            "title": "Kind",
+            "type": "string"
+          },
+          "maxSteps": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxsteps"
+          },
+          "maxToolCalls": {
+            "anyOf": [
+              {
+                "maximum": 200.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxtoolcalls"
+          },
+          "parallelReads": {
+            "default": true,
+            "title": "Parallelreads",
+            "type": "boolean"
+          },
+          "replans": {
+            "default": 2,
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Replans",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "LoopAuto",
+        "type": "object"
+      },
+      "LoopEvaluator": {
+        "additionalProperties": false,
+        "properties": {
+          "judge": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judge"
+          },
+          "kind": {
+            "const": "evaluator",
+            "title": "Kind",
+            "type": "string"
+          },
+          "maxRounds": {
+            "default": 2,
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Maxrounds",
+            "type": "integer"
+          },
+          "maxSteps": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxsteps"
+          },
+          "maxToolCalls": {
+            "anyOf": [
+              {
+                "maximum": 200.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxtoolcalls"
+          },
+          "parallelReads": {
+            "default": true,
+            "title": "Parallelreads",
+            "type": "boolean"
+          },
+          "rubric": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Rubric",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "rubric"
+        ],
+        "title": "LoopEvaluator",
+        "type": "object"
+      },
       "LoopKindOut": {
         "additionalProperties": false,
         "description": "One loop kind an agent can run, with its own settings as JSON Schema; the console draws the form from it.",
@@ -14504,6 +15612,307 @@
           "available"
         ],
         "title": "LoopKindOut",
+        "type": "object"
+      },
+      "LoopLongRunning": {
+        "additionalProperties": false,
+        "properties": {
+          "background": {
+            "default": false,
+            "title": "Background",
+            "type": "boolean"
+          },
+          "kind": {
+            "const": "long_running",
+            "title": "Kind",
+            "type": "string"
+          },
+          "maxMinutes": {
+            "default": 60,
+            "maximum": 720.0,
+            "minimum": 1.0,
+            "title": "Maxminutes",
+            "type": "integer"
+          },
+          "maxSteps": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxsteps"
+          },
+          "maxToolCalls": {
+            "anyOf": [
+              {
+                "maximum": 200.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxtoolcalls"
+          },
+          "parallelReads": {
+            "default": true,
+            "title": "Parallelreads",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "LoopLongRunning",
+        "type": "object"
+      },
+      "LoopPlanExecute": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "plan_execute",
+            "title": "Kind",
+            "type": "string"
+          },
+          "maxSteps": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxsteps"
+          },
+          "maxToolCalls": {
+            "anyOf": [
+              {
+                "maximum": 200.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxtoolcalls"
+          },
+          "parallelReads": {
+            "default": true,
+            "title": "Parallelreads",
+            "type": "boolean"
+          },
+          "replans": {
+            "default": 2,
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Replans",
+            "type": "integer"
+          },
+          "reviewPlan": {
+            "default": false,
+            "title": "Reviewplan",
+            "type": "boolean"
+          },
+          "showPlan": {
+            "default": true,
+            "title": "Showplan",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "LoopPlanExecute",
+        "type": "object"
+      },
+      "LoopSingle": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "single",
+            "title": "Kind",
+            "type": "string"
+          },
+          "maxSteps": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxsteps"
+          },
+          "maxToolCalls": {
+            "anyOf": [
+              {
+                "maximum": 200.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxtoolcalls"
+          },
+          "parallelReads": {
+            "default": true,
+            "title": "Parallelreads",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "LoopSingle",
+        "type": "object"
+      },
+      "LoopSupervisor": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "supervisor",
+            "title": "Kind",
+            "type": "string"
+          },
+          "maxSteps": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxsteps"
+          },
+          "maxToolCalls": {
+            "anyOf": [
+              {
+                "maximum": 200.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxtoolcalls"
+          },
+          "parallelReads": {
+            "default": true,
+            "title": "Parallelreads",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "LoopSupervisor",
+        "type": "object"
+      },
+      "LoopSwarm": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "swarm",
+            "title": "Kind",
+            "type": "string"
+          },
+          "maxHandoffs": {
+            "default": 4,
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Maxhandoffs",
+            "type": "integer"
+          },
+          "maxSteps": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxsteps"
+          },
+          "maxToolCalls": {
+            "anyOf": [
+              {
+                "maximum": 200.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxtoolcalls"
+          },
+          "parallelReads": {
+            "default": true,
+            "title": "Parallelreads",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "LoopSwarm",
+        "type": "object"
+      },
+      "LoopWorkflow": {
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input"
+          },
+          "kind": {
+            "const": "workflow",
+            "title": "Kind",
+            "type": "string"
+          },
+          "workflow": {
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "title": "Workflow",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "workflow"
+        ],
+        "title": "LoopWorkflow",
         "type": "object"
       },
       "MailboxIn": {
@@ -15132,6 +16541,37 @@
         "title": "MailboxView",
         "type": "object"
       },
+      "Memory": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "kinds": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "fact",
+                    "preference",
+                    "episode"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kinds"
+          }
+        },
+        "title": "Memory",
+        "type": "object"
+      },
       "MemoryCorrection": {
         "additionalProperties": false,
         "properties": {
@@ -15462,6 +16902,24 @@
           "knobs"
         ],
         "title": "ModelAliasKnobs",
+        "type": "object"
+      },
+      "Network": {
+        "additionalProperties": false,
+        "properties": {
+          "allow": {
+            "items": {
+              "maxLength": 253,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Allow",
+            "type": "array"
+          }
+        },
+        "title": "Network",
         "type": "object"
       },
       "NextAction": {
@@ -15993,6 +17451,57 @@
           "newerAt"
         ],
         "title": "OutdatedCopyView",
+        "type": "object"
+      },
+      "Output": {
+        "additionalProperties": false,
+        "properties": {
+          "judge": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judge"
+          },
+          "maxRounds": {
+            "default": 2,
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Maxrounds",
+            "type": "integer"
+          },
+          "rubric": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rubric"
+          },
+          "schema": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schema"
+          }
+        },
+        "title": "Output",
         "type": "object"
       },
       "OverviewCaseRow": {
@@ -16824,6 +18333,18 @@
           "nextRuns"
         ],
         "title": "PreviewView",
+        "type": "object"
+      },
+      "Privacy": {
+        "additionalProperties": false,
+        "properties": {
+          "maskPersonalData": {
+            "default": true,
+            "title": "Maskpersonaldata",
+            "type": "boolean"
+          }
+        },
+        "title": "Privacy",
         "type": "object"
       },
       "PromptVariable": {
@@ -18191,6 +19712,47 @@
           "cases"
         ],
         "title": "ReplyPreview",
+        "type": "object"
+      },
+      "ReplyUsage": {
+        "additionalProperties": false,
+        "description": "What one reply spent: its model calls, tokens and cost from the model call records, and the seconds from\nits run starting to finishing.",
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cost": {
+            "title": "Cost",
+            "type": "string"
+          },
+          "inputTokens": {
+            "title": "Inputtokens",
+            "type": "integer"
+          },
+          "outputTokens": {
+            "title": "Outputtokens",
+            "type": "integer"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds"
+          }
+        },
+        "required": [
+          "calls",
+          "inputTokens",
+          "outputTokens",
+          "cost"
+        ],
+        "title": "ReplyUsage",
         "type": "object"
       },
       "ResumeBody": {
@@ -20045,6 +21607,28 @@
             ],
             "title": "Agentid"
           },
+          "agentVersion": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agentversion"
+          },
+          "budgetUsd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budgetusd"
+          },
           "loop": {
             "anyOf": [
               {
@@ -20088,6 +21672,16 @@
           "threadId": {
             "title": "Threadid",
             "type": "string"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplyUsage"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -20289,6 +21883,157 @@
           "fields"
         ],
         "title": "SampleStep",
+        "type": "object"
+      },
+      "Sandbox": {
+        "additionalProperties": false,
+        "properties": {
+          "approve": {
+            "items": {
+              "enum": [
+                "delete_files",
+                "install_packages",
+                "network_read"
+              ],
+              "type": "string"
+            },
+            "title": "Approve",
+            "type": "array"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/SandboxFile"
+            },
+            "maxItems": 50,
+            "title": "Files",
+            "type": "array"
+          },
+          "image": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "title": "Image",
+            "type": "string"
+          },
+          "limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SandboxLimits"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "network": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Network"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "secrets": {
+            "items": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                  "type": "string"
+                },
+                {
+                  "$ref": "#/components/schemas/SecretGrant"
+                }
+              ]
+            },
+            "maxItems": 20,
+            "title": "Secrets",
+            "type": "array"
+          },
+          "size": {
+            "default": "standard",
+            "enum": [
+              "small",
+              "standard",
+              "large"
+            ],
+            "title": "Size",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image"
+        ],
+        "title": "Sandbox",
+        "type": "object"
+      },
+      "SandboxFile": {
+        "additionalProperties": false,
+        "properties": {
+          "fileId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fileid"
+          },
+          "from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From"
+          },
+          "path": {
+            "pattern": "^[^/\\\\][^\\\\]{0,254}$",
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "SandboxFile",
+        "type": "object"
+      },
+      "SandboxLimits": {
+        "additionalProperties": false,
+        "properties": {
+          "commandMinutes": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 120.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commandminutes"
+          },
+          "idleMinutes": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 120.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idleminutes"
+          }
+        },
+        "title": "SandboxLimits",
         "type": "object"
       },
       "SaveBase": {
@@ -20665,6 +22410,55 @@
           "changedAt"
         ],
         "title": "ScheduleView",
+        "type": "object"
+      },
+      "SecretGrant": {
+        "additionalProperties": false,
+        "properties": {
+          "hosts": {
+            "items": {
+              "maxLength": 253,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$",
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Hosts",
+            "type": "array"
+          },
+          "name": {
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "hosts"
+        ],
+        "title": "SecretGrant",
+        "type": "object"
+      },
+      "Section": {
+        "additionalProperties": false,
+        "properties": {
+          "heading": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Heading",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 8000,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "heading",
+          "text"
+        ],
+        "title": "Section",
         "type": "object"
       },
       "SectionItem": {
@@ -22782,6 +24576,33 @@
         "title": "SkillPublishInfo",
         "type": "object"
       },
+      "SkillRef": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "pattern": "^sk_[a-z0-9_]+$",
+            "title": "Id",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "SkillRef",
+        "type": "object"
+      },
       "SkillRenderInput": {
         "additionalProperties": false,
         "properties": {
@@ -24091,6 +25912,7 @@
       },
       "SpecView": {
         "additionalProperties": false,
+        "description": "The spec routes' reply as documented: the document typed by `AgentSpec`, so both SDKs type each part.",
         "properties": {
           "agentId": {
             "title": "Agentid",
@@ -24105,11 +25927,7 @@
             "type": "string"
           },
           "spec": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/JsonValue"
-            },
-            "title": "Spec",
-            "type": "object"
+            "$ref": "#/components/schemas/AgentSpec"
           },
           "status": {
             "enum": [
@@ -24129,8 +25947,8 @@
           "version",
           "digest",
           "status",
-          "spec",
-          "canEdit"
+          "canEdit",
+          "spec"
         ],
         "title": "SpecView",
         "type": "object"
@@ -24488,6 +26306,31 @@
           "expiresAt"
         ],
         "title": "StepUpToken",
+        "type": "object"
+      },
+      "StepUsage": {
+        "additionalProperties": false,
+        "description": "One model step's calls and tokens, from its turn's record. Cost is the run's (RunTrace.usage), from the model\ngateway's call log, so no step carries a second cost.",
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "inputTokens": {
+            "title": "Inputtokens",
+            "type": "integer"
+          },
+          "outputTokens": {
+            "title": "Outputtokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "inputTokens",
+          "outputTokens"
+        ],
+        "title": "StepUsage",
         "type": "object"
       },
       "Stopped": {
@@ -25716,6 +27559,37 @@
           "liveWorkflows"
         ],
         "title": "TeamUsage",
+        "type": "object"
+      },
+      "Temperature": {
+        "additionalProperties": false,
+        "properties": {
+          "max": {
+            "anyOf": [
+              {
+                "maximum": 2.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max"
+          },
+          "min": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min"
+          }
+        },
+        "title": "Temperature",
         "type": "object"
       },
       "TemperatureLimits": {
@@ -27620,6 +29494,9 @@
             "title": "Index",
             "type": "integer"
           },
+          "input": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
           "kind": {
             "enum": [
               "model",
@@ -27644,6 +29521,14 @@
               }
             ],
             "title": "Model"
+          },
+          "output": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "replayed": {
+            "default": false,
+            "title": "Replayed",
+            "type": "boolean"
           },
           "startedAt": {
             "title": "Startedat",
@@ -27674,6 +29559,16 @@
               }
             ],
             "title": "Tool"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepUsage"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -28632,6 +30527,32 @@
         "title": "WidgetPinInput",
         "type": "object"
       },
+      "WidgetRef": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "WidgetRef",
+        "type": "object"
+      },
       "WidgetSettings": {
         "additionalProperties": false,
         "description": "Whether the model may compose layouts from the catalogue, and how many widgets one answer may show (None: no\ncap; the agent's own setting is the only limit, owner Q4).",
@@ -28843,6 +30764,38 @@
           "dataSchema"
         ],
         "title": "WidgetTemplateOut",
+        "type": "object"
+      },
+      "Widgets": {
+        "additionalProperties": false,
+        "properties": {
+          "compose": {
+            "default": false,
+            "title": "Compose",
+            "type": "boolean"
+          },
+          "perTurn": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Perturn"
+          },
+          "pins": {
+            "items": {
+              "$ref": "#/components/schemas/WidgetRef"
+            },
+            "title": "Pins",
+            "type": "array"
+          }
+        },
+        "title": "Widgets",
         "type": "object"
       },
       "Workflow": {
@@ -67009,7 +68962,7 @@
     },
     "/v1/threads/{thread_id}/runs/{run_id}/trace": {
       "get": {
-        "description": "The run's steps read back from its event log: modes, plans, tool calls, pauses and each turn's model, in order.\nNot found for a run of a thread the caller may not read (`may_read_thread`). One request transaction: the run\nhas ended or is read as it stood.",
+        "description": "The run's steps read back from its event log: modes, plans, tool calls, pauses and each turn's model, in order,\nor only the steps of `kind`. The header names the loop, the agent version, what the run spent (the reply's own\nfigures) and the conversation's budget. Tool input and output are masked when the agent masks personal data. Not\nfound for a run of a thread the caller may not read, and for a helper's run whose agent the caller may not view\n(`may_read_run_steps`). One request transaction: the run has ended or is read as it stood.",
         "operationId": "threads_run_trace",
         "parameters": [
           {
@@ -67028,6 +68981,32 @@
             "schema": {
               "title": "Run Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "model",
+                    "tool",
+                    "mode",
+                    "plan",
+                    "agent_asked",
+                    "handoff",
+                    "interrupt",
+                    "guardrail"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
             }
           },
           {

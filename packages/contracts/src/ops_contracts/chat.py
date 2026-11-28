@@ -487,6 +487,10 @@ class ChatMessage(WireModel):
     # The skill running step by step after this reply, and the newest that ended; absent when the turn had none.
     # The next reply goes on from it.
     skill_run: SkillRunState | None = None
+    # How the turn worked (mode, plan, helpers, hand-overs); absent on a reply that streamed none of them.
+    turn: TurnBlocks | None = None
+    # The run that wrote this reply, for its trace; absent on a message no run wrote.
+    run_id: str | None = None
 
 
 class ChatThreadBase(WireModel):
@@ -732,6 +736,52 @@ class AgentAskedEvent(WireModel):
     status: Literal["started", "finished"]
     summary: str | None = None
     call_id: str
+    # The helper's own thread and run, for the link to its steps: set only when the reader may open them (the trace
+    # route answers for the same reader). Otherwise `steps_hidden`, with the helper's team the reason names.
+    thread_id: str | None = None
+    run_id: str | None = None
+    steps_hidden: bool | None = None
+    team_id: str | None = None
+
+
+class TurnPlan(WireModel):
+    title: str
+    steps: list[PlanStepOut]
+    revision: int
+
+
+class TurnHelper(WireModel):
+    """A helper agent the turn asked, as its last `agent_asked` frame said."""
+
+    call_id: str
+    agent_id: str
+    agent_name: str
+    question: str
+    status: Literal["started", "finished"]
+    summary: str | None = None
+    thread_id: str | None = None
+    run_id: str | None = None
+    steps_hidden: bool | None = None
+    team_id: str | None = None
+
+
+class TurnHandoff(WireModel):
+    """A hand-over inside the reply: `at` is how many characters of the reply came before it."""
+
+    to: str
+    to_name: str
+    message: str
+    at: int
+
+
+class TurnBlocks(WireModel):
+    """How the turn worked, kept on the reply so a reload draws what the stream drew: its first mode, its plan as last
+    sent, each helper asked and each hand-over. Rebuilt from the run's events like the rest of the message."""
+
+    mode: ModeStep | None = None
+    plan: TurnPlan | None = None
+    helpers: list[TurnHelper] | None = None
+    handoffs: list[TurnHandoff] | None = None
 
 
 class HandoffEvent(WireModel):

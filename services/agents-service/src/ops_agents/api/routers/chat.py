@@ -93,6 +93,7 @@ from ..chat_threads import (
     AssistantBuilder,
     assistant_id,
     chat_row,
+    may_open_helper,
     may_read,
     messages_of,
     store_summary,
@@ -342,7 +343,7 @@ async def list_threads(
                 key = _sort_key(q.sort_by, last)
             next_cursor = _cursor(order, key, str(last.id))
     page_rows = [r for r in chosen_rows if may_read(_meta(r), me)]
-    msgs = await messages_of(rt, [r.id for r in page_rows], reader=person_of(me))
+    msgs = await messages_of(rt, [r.id for r in page_rows], reader=person_of(me), me=me)
     result = ThreadList(
         data=[thread_row_view(rt, r, msgs[r.id]) for r in page_rows],
         pagination=PaginationMeta(
@@ -499,7 +500,7 @@ async def get_thread(rt: Rt, me: Me, thread_id: str) -> JSONResponse:
         if row is not None and readable:
             # Text a guardrail kept or took back from the person is shown to whoever the roles grid lets view the audit.
             audit = ACCESS.may(caller_of(me), "audit", "view", team=me.team_id)
-            messages = (await messages_of(rt, [thread_id], audit=audit, reader=person_of(me)))[thread_id]
+            messages = (await messages_of(rt, [thread_id], audit=audit, reader=person_of(me), me=me))[thread_id]
     if row is None:
         # A link opened while acting in another team: the conversation may be in one of the reader's other teams. Its
         # own conversation there names that team so the console can switch; anyone else's says only that it is not
@@ -726,7 +727,7 @@ async def send(rt: Rt, me: Me, thread_id: str, body: SendInput) -> EventSourceRe
         raise Unprocessable("This conversation's agent is no longer live.")
     # A conversation from before per-conversation caps takes them now.
     await ensure_budget(rt, thread_id, agent)
-    current = (await messages_of(rt, [thread_id], reader=person_of(me)))[thread_id]
+    current = (await messages_of(rt, [thread_id], reader=person_of(me), me=me))[thread_id]
 
     question = body.content.strip()
     user_message: ChatMessage | None = None
@@ -864,9 +865,14 @@ async def send(rt: Rt, me: Me, thread_id: str, body: SendInput) -> EventSourceRe
         settings=effective,
         agent_id=agent.id,
         agent_name=agent.name,
+        run_id=run_id,
     )
     builder = AssistantBuilder(
-        rt.catalog, assistant, titles=await tool_titles(rt), think_alias=rt.settings.think_harder_alias
+        rt.catalog,
+        assistant,
+        titles=await tool_titles(rt),
+        think_alias=rt.settings.think_harder_alias,
+        opens=lambda team: may_open_helper(me, team),
     )
 
     # A test remembers nothing about the builder.
@@ -1006,7 +1012,9 @@ async def _renew(queue: WorkQueue, turn: Work) -> None:
 @router.put("/threads/{thread_id}/messages/{message_id}/feedback")
 async def feedback(rt: Rt, me: Me, thread_id: str, message_id: str, body: FeedbackInput, _: Tx) -> JSONResponse:
     row = await _thread_row(rt, me, thread_id)
-    if not any(m.id == message_id for m in (await messages_of(rt, [thread_id], reader=person_of(me)))[thread_id]):
+    if not any(
+        m.id == message_id for m in (await messages_of(rt, [thread_id], reader=person_of(me), me=me))[thread_id]
+    ):
         raise NotFound("Message")
     fb = body.feedback.model_dump(mode="json", exclude_none=True) if body.feedback else None
     await EventLog(graph_store(rt).engine).append(
@@ -1029,7 +1037,8 @@ async def widget_action(
     the request transaction: the resume runs the model."""
     row = await _thread_row(rt, None, thread_id)
     message = next(
-        (m for m in (await messages_of(rt, [thread_id], reader=person_of(me)))[thread_id] if m.id == message_id), None
+        (m for m in (await messages_of(rt, [thread_id], reader=person_of(me), me=me))[thread_id] if m.id == message_id),
+        None,
     )
     widget = next((w for w in (message.widgets or []) if w.id == widget_id), None) if message else None
     if widget is None:
@@ -1059,7 +1068,7 @@ async def widget_action(
     )
     await update_meta(rt, thread_id, lastMessageAt=now_iso())
     decided = next(
-        m for m in (await messages_of(rt, [thread_id], reader=person_of(me)))[thread_id] if m.id == message_id
+        m for m in (await messages_of(rt, [thread_id], reader=person_of(me), me=me))[thread_id] if m.id == message_id
     )
     card = next(w for w in decided.widgets or [] if w.id == widget_id)
     return ok((hitl_facade.card_as_seen_by(me, card, row.team_id) if isinstance(card, ApprovalWidget) else card).wire())

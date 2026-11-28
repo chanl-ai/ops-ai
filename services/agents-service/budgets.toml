@@ -348,7 +348,7 @@ queries = 3
 # A stream holds no transaction while it is open: each read it makes opens and closes its own, so the count is
 # the reads of one pass with `follow=false`.
 ["GET /v1/threads/{thread_id}/runs/{run_id}/trace"]
-# The thread, the run and its events, each read once.
+# The thread, the run and its events, each read once; the spend comes from the model gateway's call log over HTTP.
 queries = 3
 
 ["GET /v1/threads/{thread_id}/runs/{run_id}/events"]
