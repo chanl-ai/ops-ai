@@ -1,15 +1,19 @@
 # The opsai command line
 
-Status: current. The command list matches release v1.2.0. The package version, shown by `opsai --version`, is still 1.0.0.
+Status: current.
 
-The opsai command does from a terminal what the console does: author and publish agents and workflows, start runs, decide Human
-tasks, chat, and manage apps, knowledge, secrets and people. Reach for it in scripts and CI, or when a change is easier
-to keep as a file than to click through. It ships with the Python SDK and calls the same API with the same
-permissions.
+Your agents, workflows and knowledge bases change every week, and each change is a set of clicks that nobody can compare
+or repeat. The `opsai` command does from a terminal what the console does: author and publish agents and workflows, start
+runs, decide Human tasks, chat, and manage apps, knowledge, secrets and people. It ships with the Python SDK and calls
+the same API with the same permissions, so a change you keep as a file can be reviewed, applied again after each edit
+and run from CI.
 
-## Try it
+## Start a run from your terminal
 
-Install it as [Install the CLI](../guide/install-cli.md) shows, then sign in and start a test run:
+<!-- site: steps -->
+1. **Install it.** [Install the CLI](../guide/install-cli.md) shows how, including from a private package index.
+2. **Sign in.** `opsai login` asks for your work email and password and keeps the session in a profile.
+3. **Start a test run and wait for it.** The run ends or stops at a Human task, and the command prints where it ended.
 
 ```bash
 opsai login --base-url https://ops.example.com --team team_claims
@@ -17,7 +21,17 @@ opsai people me
 opsai runs start wf_card_dispute --input "cardholder=Jordan Example,amount=120.00" --wait
 ```
 
-`opsai login` asks for your work email and password and keeps the session in a profile. A run is a test run unless you pass `--live`; a test run uses an app's test account when it has one.
+A run is a test run unless you pass `--live`, and a test run uses an app's test account when it has one. `opsai people me`
+prints who you are signed in as and your teams, so it is a quick check that the profile works.
+
+If the profile is missing or the password is wrong, the command prints the refusal and exits non-zero, and you run
+`opsai login` again.
+
+## If you keep doing it by hand
+
+Every change made in the console is a change nobody can diff, repeat on staging or hand to a colleague. A definition kept
+as a file and applied with `opsai agents apply` or `opsai workflows apply` can live in version control and go through
+review like code.
 
 ## Options every command takes
 
@@ -29,13 +43,25 @@ opsai runs start wf_card_dispute --input "cardholder=Jordan Example,amount=120.0
 | `--json` | Machine-readable output | Text for people |
 | `--quiet` | Print only what a script needs | Off |
 
-Profiles are kept in `~/.config/ops-ai/config.json`, readable only by you; `OPS_CONFIG` names another file. An API key in
-`OPS_API_KEY` is used instead of a saved session. The command exits 0 when done. A refused or failed call, and a run
-that ended failed, exit by the error's kind: input 2, refused 3, upstream 4, timeout 5, internal 6
-(`ops_ai.errors.EXIT_CODES`). A bad value the command finds before calling exits 1; any other usage or setup problem
-exits 2.
+Profiles are kept in `~/.config/ops-ai/config.json`, readable only by you, and `OPS_CONFIG` names another file. An API
+key in `OPS_API_KEY` is used instead of a saved session.
 
-## Commands
+## Exit codes in a script
+
+The command exits 0 when it is done. A refused or failed call, and a run that ended failed, exit by the error's kind, so a
+script can tell a refusal from a failed app without reading the text:
+
+| Kind | Exit code |
+|---|---|
+| input | 2 |
+| refused | 3 |
+| upstream | 4 |
+| timeout | 5 |
+| internal | 6 |
+
+A bad value the command finds before it calls the API exits 1, and any other usage or setup problem exits 2.
+
+## Every area and verb
 
 | Area | Verbs | For |
 |---|---|---|

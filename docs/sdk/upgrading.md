@@ -2,8 +2,19 @@
 
 Status: current. The Python snippets on this page run in the SDK's own tests.
 
-Version 1.0.0 of both SDKs and the opsai command line follows API changes with no old-name fallback. Three patterns
-cover almost every caller; the full list, route by route, is in the [SDK 1.0.0 changelog](changelog.md).
+Your reconciliation script used to read 200 agents in one call and compare them with another system. After the upgrade it
+reads 50, reports no error, and the comparison quietly drops three quarters of the rows. Version 1.0.0 of both SDKs and
+the opsai command line follows API changes with no old-name fallback, and three patterns cover almost every caller. The
+full list, route by route, is in the [SDK 1.0.0 changelog](changelog.md).
+
+## Move your code over
+
+<!-- site: steps -->
+1. **Page through every list.** Use the nouns, such as `ops.agents.list()`, or follow `pagination.hasNext` yourself.
+2. **Send only declared fields.** A request body with a field the route does not name is refused.
+3. **Branch on the error class or `code`.** Every refusal now has one format.
+
+If you skip the first step, nothing fails. The script keeps running on the first 50 rows, which is why it comes first.
 
 ## Lists answer a page of at most 50 rows
 
@@ -50,13 +61,13 @@ ignored. Send the declared fields only; the nouns do.
 ops.raw.agents.batches_start_batch(workflow_id, {"fileId": file_id, "note": "nightly"})
 
 # after
-ops.workflows.start_batch(workflow_id, file_id, mode="run")
+ops.workflows.start_batch(workflow_id, file_id, mode="test")
 ```
 
 ## Errors have one format
 
-Every refusal answers `{success: false, error: {code, message, requestId, details}}` with a status that matches the
-code. The SDK turns it into one class per status (`BadRequest`, `NotFound`, `Conflict`, ...). Branch on the class or on
+Every refusal answers `{success: false, error: {code, message, status, requestId, kind, retryable, details}}` with a
+status that matches the code. The SDK turns it into one class per status (`BadRequest`, `NotFound`, `Conflict`, ...). Branch on the class or on
 `code`; a 500 that used to stand for a missing team or an unscanned file is now a 400 or 409 with its own code.
 
 ```python

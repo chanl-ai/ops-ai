@@ -1,11 +1,26 @@
 # SDK 1.0.0 changelog
 
-Status: current. Changes from 0.1.0 to 1.0.0 of the Python SDK, the TypeScript SDK and the opsai command line.
+Status: current.
+
+You updated the SDK, or a route started answering differently, and now a loop sees only some of your agents, a request
+that worked yesterday answers 400, or an error handler no longer matches. This page lists every change from 0.1.0 to
+1.0.0 of the Python SDK, the TypeScript SDK and the opsai command line, so you can find the one that affects your code.
 
 Version 1.0.0 follows the API's move to one list contract, closed request bodies and one error format. Old parameter
-names and reply shapes are gone, with no aliases. If your code uses the SDK nouns, such as `ops.agents.list()`, or `opsai`,
-most of it keeps working; code that calls routes directly, through `raw` or over HTTP, needs the changes below.
+names and reply shapes are gone, with no aliases. If your code uses the SDK nouns, such as `ops.agents.list()`, or
+`opsai`, most of it keeps working. Code that calls routes directly, through `raw` or over HTTP, needs the changes below.
 [Upgrading to 1.0.0](upgrading.md) shows each pattern with before and after.
+
+## What to check first
+
+<!-- site: steps -->
+1. **Find every list you read.** A list answers at most 50 rows, so a loop that read one big page now misses rows until it
+   follows `pagination.hasNext`.
+2. **Find every request body you build by hand.** A field the route does not declare answers 400 `validation_failed`.
+3. **Find every error handler.** Branch on the SDK's error class or on `code`, because the status codes changed.
+
+If you skip these checks, code that ran without errors can quietly return fewer rows than before, and only a count
+against the console shows it.
 
 ## What changes for every caller
 

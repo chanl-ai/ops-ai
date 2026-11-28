@@ -1,37 +1,31 @@
 # TypeScript SDK
 
-Status: current, version 1.0.0.
+Status: current.
 
-Call Ops AI from TypeScript or JavaScript on Node 20 or newer: start workflow runs and wait for them, decide the human
-tasks they open, and work with agents, cases, tools, knowledge and files, as one person acting in one team. Every
-operation's arguments and answer are typed from the API reference.
+Your back-end service in Node, or a page in the browser, has to start a dispute workflow when a customer files a claim,
+and then show the person where the run stands. The TypeScript SDK, version 1.0.0, starts the runs, waits for them and
+decides their Human tasks, and it works with agents, cases, tools, knowledge and files as one person acting in one team.
+It needs Node 20 or newer, and every operation's arguments and answer are typed from the API reference.
 
-## Install
+## Start a workflow from your service
 
-```bash
-npm install @chanl-ai/ops-ai
-```
-
-The package is not on the public npm registry yet (planned); install it from your company's registry, or build it
-from a clone of the repository.
-
-## Connect
-
-Create an API key in the console under Settings > Team > API keys, in the team the script acts in.
+<!-- site: steps -->
+1. **Install the package.** `npm install @chanl-ai/ops-ai` from your company's registry, or build it from a clone of the
+   repository. It is not on the public npm registry yet, which is planned.
+2. **Create an API key.** In the console, open Settings › Team › API keys, in the team the service acts in, and give the
+   key the `write` scope, because starting a run is a write.
+3. **Start a run and wait for it.** The run ends, or stops at a Human task.
 
 ```ts
 import { OpsAI } from '@chanl-ai/ops-ai';
 
 const ops = new OpsAI({ apiKey: 'ok_...', baseUrl: 'https://ops.example.com', team: 'team_claims' });
-```
 
-The options `baseUrl`, `apiKey` and `team` fall back to `OPS_BASE_URL`, `OPS_API_KEY` and `OPS_TEAM`. On an install
-with no proxy in front, pass `services: { agents: '<address>', ... }` with each area's own address.
-
-## Run a workflow and decide its task
-
-```ts
-const started = await ops.runs.start('wf_card_dispute', { input: { cardholder: 'Jordan Example', amount: '120.00' } });
+const started = await ops.runs.start('wf_card_dispute', {
+  input: { cardholder: 'Jordan Example', amount: '120.00' },
+  runKey: 'disputes-2026-11-28-4417', // a second start with this key is the same run
+  mode: 'test',
+});
 let run = await ops.runs.wait(started.runId);       // when the run ends or stops at a human task
 if (run.taskId) {
   await ops.tasks.decide(run.taskId, 'approve', { reason: "Within the lead's limit." });
@@ -40,22 +34,63 @@ if (run.taskId) {
 console.log(run.status, run.outcome);
 ```
 
-`for await (const event of ops.runs.stream(runId))` gives the run's events as they happen.
+A run that worked prints `succeeded` and the outcome the workflow's End step set. A run that stopped at a task has a
+`taskId`, which the person on the task, or a service acting as that person, decides. `for await (const event of
+ops.runs.stream(runId))` gives the run's events as they happen.
+
+`runs.start` starts a live run unless you pass `mode: 'test'`, so code that is still being tried out should say `test` as
+above. `opsai runs start` and `workflows.run` default to a test run instead.
+
+## If you do not wait for the run
+
+Without a run key, a service that restarts after a crash starts a second run of the same claim. Without `check: true`
+on `wait`, a failed run comes back as an ordinary object, and code that only checks for `taskId` treats it as finished.
+`runs.wait(runId, { check: true })` throws `RunFailed` instead.
+
+## Connect to your install
+
+The options `baseUrl`, `apiKey` and `team` fall back to `OPS_BASE_URL`, `OPS_API_KEY` and `OPS_TEAM`. On an install with
+no proxy in front, pass `services: { agents: '<address>', ... }` with each area's own address. Calls time out after 30
+seconds, and `timeoutMs` and `maxRetries` change that.
+
+`new OpsAI({ profile: 'builder' })` reads the sign-in `opsai login` saved under that name, and without `profile` it reads
+the current one. Options you pass win over `OPS_BASE_URL`, `OPS_API_KEY` and `OPS_TEAM`, which win over the saved
+profile. A caller who passes its own `apiKey` is not given the saved person's token.
+
+To act as a person instead of a key, `await OpsAI.signIn(email, password, { team })` returns a client that renews its
+session, and `ops.withTeam('team_lending')` returns a client for the same credential in another team.
 
 ## What the client offers
 
-The same attributes as the [Python SDK](python.md#what-the-client-offers), with `list()` as an async iterator and
-`raw.<service>.<operation>({ path, query, body })` for every other public operation. The Apps area's verbs are camel
-case and take their options as an object: `apps.turnOn(app, fields)`, `apps.addCustom(kind, name, { baseAddress })`,
-`credentials.set(app, { clientId, clientSecret })`, `accounts.makeDefault(account)`, `accounts.setKey(account, key)`,
-`tools.run(app, tool, input, { real })`. The setup words are camel case too: `tools.importOpenapi(module, specUrl, operations)`, `tools.createModule(name, displayName)`, `tools.decideReview(review, decision)`, `tools.runModule(module, tool, input)`, `secrets.create(name, value)`, `egress.allowHost(host)`, `policies.set(key, value)`, `files.watches.add(name, { plugin, source, values })`, `files.watches.check(id, { wait })`, `files.watches.events(id, { after })`, `agents.grantTools(id, toolIds)`, `agents.references(search, forAgent)`, `agents.addReference(id, kind, refId)`, `agents.publishCheck(id)`, `tasks.approve(task, { password })`.
+Most attributes match the [Python SDK](python.md#what-the-client-offers), with `list()` as an async iterator and
+`raw.<service>.<operation>({ path, query, body })` for every other public operation. The Apps area's verbs are camel case
+and take their options as an object: `apps.turnOn(app, fields)`, `apps.addCustom(kind, name, { baseAddress })`,
+`credentials.create(app, { clientId, clientSecret })`, `credentials.set(app, credentialId, { account })`,
+`accounts.makeDefault(app, account)`, `accounts.setKey(account, key)`, `tools.run(app, tool, input, { real })`. The setup
+words are camel case too: `tools.importOpenapi(module, specUrl, operations)`, `tools.createModule(name, displayName)`,
+`tools.decideReview(review, decision)`, `tools.runModule(module, tool, input)`, `secrets.create(name, value)`,
+`egress.allowHost(host)`, `policies.set(key, value)`, `files.watches.add(name, { plugin, source, values })`,
+`files.watches.check(id, { wait })`, `files.watches.events(id, { after })`, `agents.grantTools(id, toolIds)`,
+`agents.references(search, forAgent)`, `agents.addReference(id, kind, refId)`, `agents.publishCheck(id)`,
+`tasks.approve(task, { password })`, `runs.redrive(runId)` and `runs.bulk(action, filter)`.
 
-## Paging and filters
+The TypeScript client has a few gaps compared with the Python one. It has no `models` attribute, and `workflows` has no
+`resume`, `batch`, `schedule` or `test`, and `agents` has no `resume`, `export`, `run` or `schedule`. Use `raw` for those
+operations, or the `opsai` command line.
+
+| Attribute | Notes |
+|---|---|
+| `agents` | `apply` creates a new agent each time in TypeScript, so call it once and keep the id, then change a draft with `update(id, fields)` |
+| `caseTypes`, `taskTypes` | The Python names are `case_types` and `task_types` |
+| `knowledge.push(sourceId, name, { title, text })` | The item goes in as an object |
+| `workflows.run(id, { input, mode, wait })` | Defaults to a test run; `wait: true` waits for the run |
+
+## Listing with filters and pages
 
 The shared query is `page`, `pageSize` (at most 50), `search`, `sortBy`, `sortOrder` (`asc` or `desc`), `ids` and the
 list's own filters, which take an array. The nouns' `list` passes them on and follows every page. A `raw` operation
-returns one page with `data`, `pagination` and `facets`; read `pagination.hasNext` to go on. The query and the reply
-are described on the [HTTP API](../reference/http-api.md#how-it-works) page.
+returns one page with `data`, `pagination` and `facets`, and you read `pagination.hasNext` to go on. The
+[HTTP API](../reference/http-api.md#how-a-call-is-shaped) page describes the query and the reply.
 
 ```ts
 const page = await ops.raw.agents.agents_list_agents({ query: { page: 1, pageSize: 20, sortBy: 'name', sortOrder: 'asc', search: 'claims' } });
@@ -81,7 +116,7 @@ await ops.me.connectors.finish(state, code);
 const accounts = await ops.me.connectors.accounts();
 ```
 
-## Schedule a workflow
+## Run a workflow on a schedule
 
 ```ts
 const step = 'start'; // the Schedule trigger step's id
@@ -92,23 +127,18 @@ await ops.workflows.schedules.show('held_wires', step); // the rule, its words, 
 await ops.workflows.schedules.clear('held_wires', step);
 ```
 
-The rule is its `kind` and that kind's own fields. A save applies at once to the live version and is refused (422,
+The rule is its `kind` and that kind's own fields. A save applies at once to the live version, and it is refused (422,
 naming the field) for a rule under the install's shortest interval or a trigger whose input schema needs more than
 `dueAt`.
 
-## Saved profile
-
-`new OpsAI({ profile: 'builder' })` reads the sign-in `opsai login` saved under that name; without `profile` it reads the
-current one. Options you pass win over `OPS_BASE_URL`, `OPS_API_KEY` and `OPS_TEAM`, which win over the saved profile; a
-caller who passes its own `apiKey` is not given the saved person's token.
-
 Moving from 0.1.0: see [Upgrading to 1.0.0](upgrading.md).
 
-## Errors
+## When a call is refused
 
-A refused call rejects with a subclass of `OpsError` carrying `status`, `code`, `message`, `requestId` and `details`, the
-same classes as the [Python SDK](python.md#errors). The fields come from the API's one error body, described on the [HTTP API](../reference/http-api.md#how-it-works) page.
-Reads are retried twice on 429 and 5xx; a write only when its route takes an idempotency key and the call sends one.
+A refused call rejects with a subclass of `OpsError` carrying `status`, `code`, `message`, `requestId`, `details`, `kind`
+and `retryable`, the same classes as the [Python SDK](python.md#when-a-call-is-refused). The fields come from the API's
+one error body, described on the [HTTP API](../reference/http-api.md#how-a-call-is-shaped) page. Reads are retried twice
+on 429, 500, 502, 503 and 504, and a write only when its route takes an idempotency key and the call sends one.
 
 ```ts
 import { NotFound } from '@chanl-ai/ops-ai';
