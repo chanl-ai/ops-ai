@@ -25,7 +25,7 @@ from ops_service_kit.contract import response_checker
 from ops_store import isolation
 from ops_store.schema import isolation_kind
 
-from .conftest import Models, service_as
+from .conftest import PRICE, Models, service_as
 from .test_provider_keys import people
 
 ROLE = "ops_models_tenant"
@@ -85,7 +85,13 @@ async def rig(models: Models) -> AsyncIterator[Rig]:
     assert made.status_code == 201, made.text
     connection = made.json()["data"]["id"]
     alias = f"harbor-chat-{tag}"
-    bound = {"name": alias, "providerId": connection, "modelId": "harbor-chat", "clearedSensitivity": "internal"}
+    bound = {
+        "name": alias,
+        "providerId": connection,
+        "modelId": "harbor-chat",
+        "clearedSensitivity": "internal",
+        **PRICE,
+    }
     assert (await a.client.post("/v1/models/aliases", json=bound)).status_code == 201
     on_app = Models(a.client, models.engine)
     _, secret = await on_app.key(budget="5")
@@ -125,7 +131,7 @@ async def test_another_account_calls_no_model_through_an_alias_bound_to_the_conn
     listed = (await rig.b.client.get("/v1/models/aliases", params={"ids": rig.alias})).json()["data"]["data"]
     assert (knobs.status_code, listed) == (404, []), knobs.text
     # Nor through an alias of its own bound to the connection.
-    fields = {"providerId": rig.connection, "modelId": "harbor-chat", "clearedSensitivity": "internal"}
+    fields = {"providerId": rig.connection, "modelId": "harbor-chat", "clearedSensitivity": "internal", **PRICE}
     created = await rig.b.client.post("/v1/models/aliases", json={"name": f"borrow-{uuid4().hex[:8]}", **fields})
     versioned = await rig.b.client.post(f"/v1/models/aliases/{rig.alias}/versions", json=fields)
     assert (created.status_code, versioned.status_code) == (404, 404), (created.text, versioned.text)

@@ -4,7 +4,9 @@ agent of the account onto another model."""
 
 from __future__ import annotations
 
+import importlib.util
 from collections.abc import AsyncIterator
+from pathlib import Path
 from uuid import uuid4
 
 import httpx
@@ -12,9 +14,10 @@ import pytest
 
 from ops_identity.fastapi import current_principal, current_tenant_caller
 from ops_models.app import create_models_app
+from ops_models.catalog import Catalog
 from ops_service_kit.contract import response_checker
 
-from .conftest import SERVICE, Models
+from .conftest import PRICE, SERVICE, Models
 from .test_provider_keys import people
 
 
@@ -34,7 +37,7 @@ async def client(models: Models) -> AsyncIterator[httpx.AsyncClient]:
 
 async def test_the_roles_matrix_decides_who_creates_or_versions_an_alias(client: httpx.AsyncClient) -> None:
     name = f"fast-{uuid4().hex[:6]}"
-    version = {"providerId": "prov_scripted", "modelId": "m-1", "clearedSensitivity": "internal"}
+    version = {"providerId": "prov_scripted", "modelId": "m-1", "clearedSensitivity": "internal", **PRICE}
 
     # An account admin (Admin of the Security team holds settings.manage) creates and re-points one, not being Owner.
     made = await client.post("/v1/models/aliases", json={"name": name, **version})
@@ -54,7 +57,7 @@ async def test_the_roles_matrix_decides_who_creates_or_versions_an_alias(client:
 
 async def test_a_service_token_without_settings_manage_changes_no_alias(models: Models) -> None:
     # Through the real caller resolution: agents-service's token reads aliases (settings:view) and changes none.
-    version = {"providerId": "prov_scripted", "modelId": "m-1", "clearedSensitivity": "internal"}
+    version = {"providerId": "prov_scripted", "modelId": "m-1", "clearedSensitivity": "internal", **PRICE}
     made = await models.client.post(
         "/v1/models/aliases", json={"name": f"svc-{uuid4().hex[:6]}", **version}, headers=SERVICE
     )
@@ -62,3 +65,46 @@ async def test_a_service_token_without_settings_manage_changes_no_alias(models: 
     listed = await models.client.get("/v1/models/aliases", headers=SERVICE)
     assert (made.status_code, versioned.status_code, listed.status_code) == (403, 403, 200), (made.text, versioned.text)
     assert {made.json()["error"]["code"], versioned.json()["error"]["code"]} == {"scope_required"}
+
+
+async def test_an_alias_version_without_a_known_price_is_refused(client: httpx.AsyncClient) -> None:
+    # A version priced at zero lets every budget pass, so a model the catalog does not price needs both prices given.
+    owner = {"X-Owner": "yes"}
+    name = f"priced-{uuid4().hex[:6]}"
+    version = {"providerId": "prov_scripted", "modelId": "house-model-7", "clearedSensitivity": "internal"}
+    for body, code in [
+        (version, "price_required"),
+        ({**version, "inputPerMillion": "2"}, "price_incomplete"),
+        ({**version, "inputPerMillion": "0", "outputPerMillion": "0"}, "price_required"),
+    ]:
+        refused = await client.post("/v1/models/aliases", json={"name": name, **body}, headers=owner)
+        assert refused.status_code == 422 and refused.json()["error"]["code"] == code, refused.text
+    assert (await client.get(f"/v1/models/aliases/{name}/versions")).status_code == 404
+    priced = {**version, "inputPerMillion": "2", "outputPerMillion": "8"}
+    assert (await client.post("/v1/models/aliases", json={"name": name, **priced}, headers=owner)).status_code == 201
+    again = await client.post(f"/v1/models/aliases/{name}/versions", json=version, headers=owner)
+    assert again.status_code == 422 and again.json()["error"]["code"] == "price_required", again.text
+    listed = await client.get(f"/v1/models/aliases/{name}/versions")
+    assert [v["version"] for v in listed.json()["data"]["data"]] == [1], listed.text
+
+
+async def test_a_model_the_catalog_lists_as_free_may_be_priced_at_zero(client: httpx.AsyncClient) -> None:
+    owner = {"X-Owner": "yes"}
+    google = {"name": f"g-{uuid4().hex[:6]}", "type": "google"}
+    made = await client.post("/v1/models/providers", json=google, headers=owner)
+    assert made.status_code == 201, made.text
+    version = {"providerId": made.json()["data"]["id"], "modelId": "gemma-4-31b-it", "clearedSensitivity": "internal"}
+    for i, body in enumerate([version, {**version, "inputPerMillion": "0", "outputPerMillion": "0"}]):
+        name = f"gemma-{i}-{uuid4().hex[:6]}"
+        r = await client.post("/v1/models/aliases", json={"name": name, **body}, headers=owner)
+        assert r.status_code == 201, r.text
+
+
+def test_every_still_served_model_is_in_the_catalog() -> None:
+    sync = importlib.util.spec_from_file_location("sync_catalog", Path(__file__).parents[1] / "scripts/sync_catalog.py")
+    assert sync is not None and sync.loader is not None
+    module = importlib.util.module_from_spec(sync)
+    sync.loader.exec_module(module)
+    catalog = Catalog.load()
+    missing = [(p, m) for p, ms in module.STILL_SERVED.items() for m in ms if catalog.model(p, m) is None]
+    assert missing == []

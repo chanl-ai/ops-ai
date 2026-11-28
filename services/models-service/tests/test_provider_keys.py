@@ -22,7 +22,7 @@ from ops_models.store import provider_keys
 from ops_service_kit.contract import response_checker
 from ops_service_kit.settings import Settings
 
-from .conftest import SERVICE, Models, admin_as, admins, as_account, people
+from .conftest import PRICE, SERVICE, Models, admin_as, admins, as_account, people
 
 
 def _provider(seen: list[str | None]) -> httpx.AsyncClient:
@@ -63,7 +63,7 @@ async def _bind(client: httpx.AsyncClient, tenant: str, key_name: str, alias: st
     alias = alias or f"bank-keys-{uuid4().hex[:8]}"
     version = {"name": alias, "providerId": pid.json()["data"]["id"], "modelId": "gpt-4.1-mini"}
     made = await client.post(
-        "/v1/models/aliases", json={**version, "clearedSensitivity": "internal"}, headers=admin_as(tenant)
+        "/v1/models/aliases", json={**version, "clearedSensitivity": "internal", **PRICE}, headers=admin_as(tenant)
     )
     assert made.status_code == 201, made.text
     return alias
