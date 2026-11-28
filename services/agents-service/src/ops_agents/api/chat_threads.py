@@ -149,8 +149,7 @@ class AssistantBuilder:
     think_alias: str = ""
     # The ways of working the turn used, read from its turn event; the done frame carries them.
     modes: list[ModeStep] | None = None
-    # Whether the reader may open a helper's steps, given the helper's team (may_open_helper); None for a reader
-    # who is no person, who gets no link.
+    # Whether the reader may open a helper's steps, given the helper's team (may_open_helper); None with no reader.
     opens: Callable[[str | None], bool] | None = None
 
     def _turn(self) -> TurnBlocks:
@@ -168,7 +167,8 @@ class AssistantBuilder:
         done = call.status != "running"
         answer = str(out.get("answer") or "") if done else ""
         team = cast(str | None, out.get("teamId"))
-        ran = bool(out.get("threadId") and out.get("runId"))
+        # No reader (a summary, the search index): neither a link nor a refusal is written.
+        ran = bool(out.get("threadId") and out.get("runId")) and self.opens is not None
         opens = ran and self.opens is not None and self.opens(team)
         asked = AgentAskedEvent(
             agent_id=agent_id,

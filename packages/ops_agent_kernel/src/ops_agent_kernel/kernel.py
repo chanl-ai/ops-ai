@@ -635,6 +635,10 @@ def _plan(state: _TurnState) -> contract.LoopTool:
             rec.status, rec.output = "error", {"error": why}
             return {"error": why}
         assert new is not None
+        if state.req.loop.review_plan and not ctx.tool_call_approved:
+            # Paused before the plan is kept: the approved call runs this again and keeps it; a rejected one is told.
+            rec.status = "gated"
+            raise contract.LoopPause(PLAN_REVIEW, None)
         state.plan, state.plan_call = new, rec.tool_call_id
         state.mode("plan", modes.reason_of(arguments))
         state.events.append(PlanChanged(new, 1))
@@ -1119,7 +1123,9 @@ def _paused(
     return Interrupt(
         interrupt_id=rec.key,
         kind="approval",
-        needed=f"Approval to run {rec.tool}" + (f": {why}" if why else ""),
+        needed="Approval of this plan before any step runs"
+        if rec.tool == planner.NAME
+        else f"Approval to run {rec.tool}" + (f": {why}" if why else ""),
         pending_call=pending,
         history=history,
         loaded_skills=[e for s, e in zip(state.loaded, state.loads, strict=True) if s.loading == "on_match"],
@@ -1128,6 +1134,10 @@ def _paused(
         held={k: list(v) for k, v in state.held.items()},
         nested=nested,
     )
+
+
+# Why a plan waits, as its approval card says it.
+PLAN_REVIEW = "this agent's plans are reviewed before it carries them out"
 
 
 GUARDRAIL_UNAVAILABLE = (
