@@ -156,3 +156,10 @@ def test_seed_invites_only_the_missing_account_and_never_invents_or_prints_one(
     assert failed == 1 and "FAIL role chat_user: no account" in out
     assert "FOUND role approver" in out and "MADE role viewer" in out
     assert "@x" not in out
+
+
+def test_staging_calls_verify_with_certifi_unless_ssl_cert_file_is_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SSL_CERT_FILE", raising=False)
+    assert role_accounts.tls_context() is not None
+    monkeypatch.setenv("SSL_CERT_FILE", "/etc/ssl/cert.pem")
+    assert role_accounts.tls_context() is None
