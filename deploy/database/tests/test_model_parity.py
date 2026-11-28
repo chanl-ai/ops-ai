@@ -157,20 +157,11 @@ TENANT_ROLES = {
     "files": "ops_files_tenant",
     "documents": "ops_documents_tenant",
 }
-# Tables a store with no role writes as the service's login, which grants.sql gives DML on every table of its chain,
-# so the runtime user keeps DML (ops_models.store: Aliases, KeySpend, ModelKeys, Providers). models_outbox's relay
-# reads, marks and deletes as the login too (ops_models.store.audit, role=None): models has no system principal, so on
-# SQL Server that is the runtime user, although PostgreSQL's tenant role holds only the INSERT a shared-scope change
-# makes.
+# Tables a store with no role writes as the service's login, which grants.sql gives DML on every table of its chain;
+# the tenant role holds none of them, so the runtime user keeps DML (ops_models.store: Aliases, KeySpend, ModelKeys,
+# Providers).
 AS_THE_LOGIN = {
-    "models": {
-        "model_aliases",
-        "model_calls_untenanted",
-        "model_key_spend",
-        "model_keys",
-        "models_outbox",
-        "provider_connections",
-    }
+    "models": {"model_aliases", "model_calls_untenanted", "model_key_spend", "model_keys", "provider_connections"}
 }
 
 
