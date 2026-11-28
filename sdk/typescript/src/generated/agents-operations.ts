@@ -382,6 +382,17 @@ export const agentsOperations = {
     ],
     "stream": false
   },
+  "agents_list_helpers": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/agents/{agent_id}/helpers",
+    "pathParams": [
+      "agent_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "agents_list_loops": {
     "body": null,
     "headers": [],

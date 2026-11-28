@@ -125,6 +125,13 @@
     },
     "status": 400
   },
+  "agents.helpers": {
+    "body": {
+      "data": [],
+      "success": true
+    },
+    "status": 200
+  },
   "agents.list": {
     "body": {
       "data": {

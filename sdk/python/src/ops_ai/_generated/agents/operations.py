@@ -298,6 +298,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
         "stream": False,
     },
+    "agents_list_helpers": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/agents/{agent_id}/helpers",
+        "pathParams": ["agent_id"],
+        "query": [],
+        "stream": False,
+    },
     "agents_list_loops": {
         "body": None,
         "headers": [],
@@ -2459,6 +2468,10 @@ class Operations:
         "Create Eval Run"
         return self._t.call(SERVICE, OPERATIONS["agents_create_eval_run"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
 
+    def agents_list_helpers(self, agent_id: str) -> list[HelperView]:
+        "List Helpers"
+        return self._t.call(SERVICE, OPERATIONS["agents_list_helpers"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
+
     def agents_create_job(self, agent_id: str, body: JobInput) -> JobArmed:
         "Create Job"
         return self._t.call(SERVICE, OPERATIONS["agents_create_job"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
@@ -4320,6 +4333,10 @@ class AsyncOperations:
     async def agents_create_eval_run(self, agent_id: str, body: EvalRunInput) -> Any:
         "Create Eval Run"
         return await self._t.call(SERVICE, OPERATIONS["agents_create_eval_run"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def agents_list_helpers(self, agent_id: str) -> list[HelperView]:
+        "List Helpers"
+        return await self._t.call(SERVICE, OPERATIONS["agents_list_helpers"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def agents_create_job(self, agent_id: str, body: JobInput) -> JobArmed:
         "Create Job"

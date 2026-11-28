@@ -493,6 +493,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/agents/{agent_id}/helpers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Helpers
+         * @description The agents the newest version may ask or hand over to, in the spec's order, each joined with its name, team
+         *     and live version. A helper in a team where the caller may not view agents is named only by its team.
+         */
+        get: operations["agents_list_helpers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/agents/{agent_id}/jobs": {
         parameters: {
             query?: never;
@@ -8085,6 +8106,16 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[list[HelperView]] */
+        Envelope_list_HelperView__: {
+            /** Data */
+            data: components["schemas"]["HelperView"][];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[list[InboxItem]] */
         Envelope_list_InboxItem__: {
             /** Data */
@@ -9070,6 +9101,41 @@ export interface components {
         Helper: {
             /** Id */
             id: string;
+            /**
+             * Use
+             * @enum {string}
+             */
+            use: "tool" | "handoff";
+            /** Version */
+            version?: number | null;
+        };
+        /**
+         * HelperView
+         * @description One agent this agent may ask (`tool`) or hand the conversation to (`handoff`), from the spec's agents part.
+         *     A helper in a team where the caller lacks View on Agents is `hidden`: its team is named so the console can say
+         *     whom to ask, and its name and role are left out.
+         */
+        HelperView: {
+            /**
+             * Hidden
+             * @default false
+             */
+            hidden: boolean;
+            /** Id */
+            id: string;
+            /** Liveversion */
+            liveVersion?: number | null;
+            /**
+             * Missing
+             * @default false
+             */
+            missing: boolean;
+            /** Name */
+            name?: string | null;
+            /** Role */
+            role?: string | null;
+            /** Teamid */
+            teamId?: string | null;
             /**
              * Use
              * @enum {string}
@@ -18185,6 +18251,109 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_Union_EvalRunRecord__AgentEvalRun__"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    agents_list_helpers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_list_HelperView__"];
                 };
             };
             /** @description Invalid request */

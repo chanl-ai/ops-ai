@@ -1043,6 +1043,18 @@ class Helper(TypedDict, closed=True):
     version: NotRequired[int | None]
 
 
+class HelperView(TypedDict, closed=True):
+    hidden: NotRequired[bool]
+    id: str
+    liveVersion: NotRequired[int | None]
+    missing: NotRequired[bool]
+    name: NotRequired[str | None]
+    role: NotRequired[str | None]
+    teamId: NotRequired[str | None]
+    use: Literal["tool", "handoff"]
+    version: NotRequired[int | None]
+
+
 AfterModelItem: TypeAlias = str
 
 
@@ -3862,6 +3874,11 @@ class EnvelopeDictStrListToolUser(TypedDict, closed=True):
 
 class EnvelopeListGraphVersion(TypedDict, closed=True):
     data: list[GraphVersion]
+    success: Literal[True]
+
+
+class EnvelopeListHelperView(TypedDict, closed=True):
+    data: list[HelperView]
     success: Literal[True]
 
 

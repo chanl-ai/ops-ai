@@ -105,6 +105,7 @@ async def test_the_registry_replies_keep_every_key_value_and_error_object(client
     seen["agents.publishAgain"] = answer(await c.post(f"/v1/agents/{aid}/publish-requests", json=again))
     seen["agents.live"] = answer(await c.get(f"/v1/agents/{aid}/live"))
     seen["agents.readAfter"] = answer(await c.get(f"/v1/agents/{aid}"))
+    seen["agents.helpers"] = answer(await c.get(f"/v1/agents/{aid}/helpers"))
 
     skill = await c.post("/v1/skills", json=HARDSHIP)
     seen["skills.create"] = answer(skill)

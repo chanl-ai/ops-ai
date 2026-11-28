@@ -30,8 +30,9 @@ from ops_service_kit.ids import now_iso
 from ...store.agent_registry import AgentRow, digest_of, refuse_stale
 from ..agent_registry import AgentSpec as StoredSpec
 from ..agent_registry import registry
-from ..agent_spec_schemas import SpecCheck, SpecDiff, SpecDiffIn, SpecIn, SpecReply, SpecSave, SpecView
+from ..agent_spec_schemas import HelperView, SpecCheck, SpecDiff, SpecDiffIn, SpecIn, SpecReply, SpecSave, SpecView
 from ..auth import Principal, caller, caller_in, reader_of
+from ..chat_threads import may_open_helper
 from ..deps import Runtime, runtime
 from ..envelope import ok
 from ..guardrails import guardrails, resolve_pins
@@ -164,6 +165,39 @@ async def read_spec(
     """The agent as a spec document: the newest version, or `version`, read in one request transaction. The CLI
     writes it as YAML."""
     return ok((await _view(rt, me, agent_id, version)).model_dump(by_alias=True))
+
+
+@router.get("/{agent_id}/helpers", response_model=Envelope[list[HelperView]])
+async def list_helpers(rt: Rt, me: Reader, _: Tx, agent_id: str) -> JSONResponse:
+    """The agents the newest version may ask or hand over to, in the spec's order, each joined with its name, team
+    and live version. A helper in a team where the caller may not view agents is named only by its team."""
+    reg = registry(rt)
+    row = await reg.row(agent_id)
+    held = cast(JsonList, doc.exported((await reg.version(agent_id, row.version)).spec, agent_id).get("agents") or [])
+    wanted = [cast(Json, h) for h in held]
+    found = await reg.helpers({str(h["id"]) for h in wanted})
+    out: list[Json] = []
+    for h in wanted:
+        hid = str(h["id"])
+        base = HelperView(
+            id=hid, use=cast(Literal["tool", "handoff"], h.get("use")), version=cast(int | None, h.get("version"))
+        )
+        got = found.get(hid)
+        if got is None:
+            view = base.model_copy(update={"missing": True})
+        elif not may_open_helper(me, got.team_id or None):
+            view = base.model_copy(update={"hidden": True, "team_id": got.team_id or None})
+        else:
+            view = base.model_copy(
+                update={
+                    "team_id": got.team_id or None,
+                    "name": got.name,
+                    "role": got.role,
+                    "live_version": got.published_version,
+                }
+            )
+        out.append(view.model_dump(by_alias=True))
+    return ok(out)
 
 
 @router.post("/spec/validate", response_model=Envelope[SpecCheck])

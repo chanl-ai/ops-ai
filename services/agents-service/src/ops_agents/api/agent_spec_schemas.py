@@ -87,3 +87,21 @@ class SpecDiff(Out):
     against: Literal["draft", "live"]
     version: int
     changes: list[SpecChange]
+
+
+class HelperView(Out):
+    """One agent this agent may ask (`tool`) or hand the conversation to (`handoff`), from the spec's agents part.
+    A helper in a team where the caller lacks View on Agents is `hidden`: its team is named so the console can say
+    whom to ask, and its name and role are left out."""
+
+    id: str
+    use: Literal["tool", "handoff"]
+    # The version the spec pins; absent means the helper's live version.
+    version: int | None = None
+    hidden: bool = False
+    team_id: str | None = None
+    name: str | None = None
+    role: str | None = None
+    live_version: int | None = None
+    # The spec names an agent the tenant no longer has.
+    missing: bool = False
