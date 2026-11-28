@@ -12,6 +12,11 @@ queries = 0
 ["GET /v1/models/providers"]
 queries = 2
 
+# The shared connection, the shared scope's aliases (count and rows), then the account's own aliases of those names
+# (count and rows), for whether an own alias serves instead.
+["GET /v1/models/providers/shared"]
+queries = 5
+
 # The shared list contract: the page's count and its rows.
 ["GET /v1/provider-keys"]
 queries = 2

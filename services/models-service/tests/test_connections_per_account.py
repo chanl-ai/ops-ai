@@ -1,8 +1,7 @@
 """Model connections are an account's own, by failure mode: another account lists them; reads or re-points one by id;
 calls a model through an alias bound to one, which would send its prompt to that account's endpoint; binds an alias of
-its own to one; SQL that names no tenant reads or changes them, which only the database policy stops; and a new
-account has no `default` alias of its own, so its chat falls back to another account's. Each refusal is the 404 an
-unknown id gets, so an id never tells an account that another account holds it."""
+its own to one; SQL that names no tenant reads or changes them, which only the database policy stops. Each refusal is
+the 404 an unknown id gets, so an id never tells an account that another account holds it."""
 
 from __future__ import annotations
 
@@ -15,17 +14,14 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from ops_access.platform_events import TEAM_CREATED
-from ops_identity import dev_service_signer, mint_service_token
 from ops_identity.fastapi import current_principal, current_tenant_caller
 from ops_models.app import create_models_app
-from ops_models.seed import OPENAI_LOCAL, connection_id, seed_account
 from ops_models.store.tables import provider_connections
 from ops_service_kit.contract import response_checker
 from ops_store import isolation
 from ops_store.schema import isolation_kind
 
-from .conftest import PRICE, Models, service_as
+from .conftest import PRICE, Models
 from .test_provider_keys import people
 
 ROLE = "ops_models_tenant"
@@ -154,38 +150,3 @@ async def test_sql_naming_no_tenant_reads_or_changes_no_other_accounts_connectio
                 assert moved.rowcount == 0, "another account changed the connection"
     finally:
         await engine.dispose()
-
-
-async def test_a_new_account_chats_through_a_default_alias_of_its_own(models: Models) -> None:
-    # As the dev stack does: `default` is bound to the fake OpenAI-compatible model.
-    async def made(tenant: str) -> int:
-        fake = "https://fake-openai.example/v1"
-        return await seed_account(models.engine, tenant, install_tenant="local", fake_openai_url=fake, install=None)
-
-    seen: list[str] = []
-    app = create_models_app(models.engine, upstream=_upstream(seen), account_models=made)
-    hooks = {"response": [response_checker(app)]}
-    new, never = f"t_{uuid4().hex[:8]}", f"t_{uuid4().hex[:8]}"
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://m", event_hooks=hooks
-    ) as client:
-        on_app = Models(client, models.engine, app)
-        _, secret = await on_app.key(budget="5")
-        # As platform-service's relay delivers the event for the account's first team.
-        token = mint_service_token(
-            dev_service_signer(), service="platform", audience="models", tenant_id=new, team_id="team_ops",
-            scopes=["settings:manage"],
-        )  # fmt: skip
-        event = {"name": TEAM_CREATED, "key": f"team_ops:{new}", "teamId": "team_ops"}
-        for _ in range(2):  # delivery is at least once
-            r = await client.post("/v1/platform-events", json=event, headers={"Authorization": f"Bearer {token}"})
-            assert r.status_code == 200 and r.json()["data"]["handled"], r.text
-        versions = await client.get("/v1/models/aliases/default/versions", headers=service_as(new))
-        assert versions.status_code == 200, versions.text
-        held = [v["providerId"] for v in versions.json()["data"]["data"]]
-        assert held == [connection_id(OPENAI_LOCAL, new, "local")], f"the new account's default is not its own: {held}"
-        assert (await on_app.complete(secret, alias="default", **{"X-Tenant-Id": new})).status_code == 200
-        assert seen == ["fake-openai.example"]
-        # An account that never got its models finds no default: an error, never another account's.
-        refused = await on_app.complete(secret, alias="default", **{"X-Tenant-Id": never})
-        assert (refused.status_code, refused.json()["error"]["code"]) == (404, "alias_not_found"), refused.text

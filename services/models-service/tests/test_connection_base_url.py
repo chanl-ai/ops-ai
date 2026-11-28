@@ -14,7 +14,6 @@ from pydantic import SecretStr
 
 from ops_identity.fastapi import current_principal, current_tenant_caller
 from ops_models.app import create_models_app
-from ops_models.connection_settings import OPENAI_LOCAL
 from ops_models.store import Providers
 from ops_service_kit.contract import response_checker
 from ops_service_kit.ids import now_iso
@@ -164,12 +163,12 @@ async def test_the_dev_fake_is_the_only_local_address_a_key_reaches(
     )
     providers = Providers(models.engine)
     # The account's own openai-local; a connection id is unique across the install, so it carries the account's.
-    conn = f"{OPENAI_LOCAL}-{tenant}"
+    conn = f"openai-local-{tenant}"
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://models") as client:
         assert (await client.put(f"/v1/provider-keys/{key}", json={"value": "sk-good"})).status_code == 200
         for base in ("http://127.0.0.1:8746/v1", "http://127.0.0.1:9999/v1"):
             with isolation.scope(tenant, None):
-                await providers.ensure({"id": conn, "name": OPENAI_LOCAL, "type": "openai-compatible",
+                await providers.ensure({"id": conn, "name": "openai-local", "type": "openai-compatible",
                                         "key_ref": key, "base_url": base, "created_at": now_iso()})  # fmt: skip
                 await providers.rebind(conn, {"base_url": base, "key_ref": key, "api_version": None, "region": None})
             answer = await client.post(f"/v1/provider-keys/{key}/check", json={"provider": "openai"})

@@ -25,7 +25,8 @@ from ops_access import ANY_TEAM, OWNER, builtin_roles_for
 from ops_identity import Principal, dev_service_signer, mint_service_token
 from ops_identity.fastapi import current_principal, current_tenant_caller
 from ops_models.app import create_models_app
-from ops_models.seed import seed, seed_account
+from ops_models.seed import seed
+from ops_models.store import Aliases, Providers
 from ops_service_kit.contract import response_checker
 from ops_service_kit.settings import Settings
 from ops_service_kit.testapps import released_apps
@@ -60,10 +61,39 @@ def admin_as(tenant: str) -> dict[str, str]:
 LOCAL = {"X-Tenant-Id": "local"}
 
 
+# The test accounts' own scripted connection and bank aliases: alias -> (kind, model, cleared sensitivity, prices).
+SCRIPTED = "prov_scripted"
+BANK_ALIASES: dict[str, tuple[str, str, str, str, str]] = {
+    "bank-standard": ("chat", "scripted-standard", "confidential", "1.25", "10"),
+    "bank-reasoning": ("chat", "scripted-reasoning", "internal", "5", "20"),
+    "bank-embed": ("embedding", "scripted-embed", "confidential", "0.10", "0"),
+}
+
+
+def connection_id(tenant: str) -> str:
+    """The scripted connection's id in `tenant`: an id is unique across the install, so each account gets its own;
+    `local` keeps the plain id the tests name."""
+    return SCRIPTED if tenant == "local" else f"{SCRIPTED}_{tenant}"
+
+
 async def accounts(engine: Any, *tenants: str) -> None:
-    """Each of `tenants` with the seeded account's connections and aliases as its own, as a new account gets them."""
+    """Each of `tenants` with a scripted connection and the bank aliases of its own, written as that account; rows it
+    holds are left alone."""
+    providers, aliases = Providers(engine), Aliases(engine)
     for tenant in tenants:
-        await seed_account(engine, tenant, install_tenant="local", fake_openai_url=None, install=None)
+        pid = connection_id(tenant)
+        with isolation.scope(tenant, None):
+            row = {"id": pid, "name": "scripted", "type": "scripted", "base_url": None, "key_ref": None}
+            await providers.ensure({**row, "created_at": "2026-01-01T00:00:00Z"})  # type: ignore[typeddict-item]
+            for name, (kind, model, ceiling, price_in, price_out) in BANK_ALIASES.items():
+                fields = {
+                    "provider_id": pid,
+                    "model_id": model,
+                    "cleared_sensitivity": ceiling,
+                    "input_per_million": Decimal(price_in),
+                    "output_per_million": Decimal(price_out),
+                }
+                await aliases.create(name, kind, fields)  # type: ignore[arg-type]
 
 
 @asynccontextmanager
@@ -245,6 +275,7 @@ async def models(database_url: str) -> AsyncIterator[Models]:
     # open_database, as __main__ opens it: its listeners count each request's statements and transactions.
     engine = open_database(database_url)
     await seed(engine)
+    await accounts(engine, "local")
     app = create_models_app(engine, overlap_seconds=2)
     app.dependency_overrides[current_principal] = admins(current_principal)
     app.dependency_overrides[current_tenant_caller] = admins(current_tenant_caller)

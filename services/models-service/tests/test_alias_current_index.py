@@ -12,7 +12,6 @@ import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from ops_models.seed import SCRIPTED
 from ops_models.store import Aliases
 from ops_models.store.aliases import AliasFields
 from ops_models.store.tables import model_aliases
@@ -20,7 +19,7 @@ from ops_service_kit.ids import now_iso
 from ops_service_kit.listing import ListParams
 from ops_store import isolation
 
-from .conftest import Models, as_account
+from .conftest import SCRIPTED, Models, as_account
 
 FIELDS: AliasFields = {
     "provider_id": SCRIPTED,
