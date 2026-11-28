@@ -9,7 +9,8 @@ import sqlalchemy as sa
 
 from ops_service_kit.http import ListResult, Out
 from ops_service_kit.ids import now_iso
-from ops_service_kit.listing import ListParams
+from ops_service_kit.listing import ListParams, page_sizes
+from ops_service_kit.tenancy import SHARED_SCOPE
 from ops_store import Guarantee, isolation
 from ops_store.dialect import locked
 from ops_store.listing import list_page
@@ -70,6 +71,8 @@ class ServingAlias(AliasRow):
     api_version: str | None
     region: str | None
     observed_region: str | None
+    # Served from the install's shared scope rather than the account's own aliases; set by `resolve` and `page`.
+    shared: bool = False
 
 
 # Every column but the tenant, which a row never shows: it is always the caller's.
@@ -108,9 +111,59 @@ class Aliases(Store):
             q = SERVING.where(t.c.name == name).order_by(t.c.version.desc()).limit(1)
             return await one(c, q, ServingAlias)
 
-    async def page(self, params: ListParams) -> ListResult[ServingAlias]:
+    async def resolve(self, name: str, *, shared: bool) -> ServingAlias | None:
+        """The version serving `name` for calls and reads for people: the account's own alias, else, with `shared`
+        (the install offers its shared default), the shared scope's alias of that name, flagged `shared`. Writes and
+        the choose-default step read the account's own rows only (`current`)."""
+        own = await self.current(name)
+        if own is not None or not shared:
+            return own
+        with isolation.scope(SHARED_SCOPE, None):
+            found = await self.current(name)
+        return found.model_copy(update={"shared": True}) if found is not None else None
+
+    async def delete(self, name: str) -> bool:
+        """Deletes every version of the account's own alias `name`; False when it holds none. Never a shared alias:
+        the statement runs in the caller's tenant, which the database holds it to."""
+        async with self.tx() as c:
+            return bool((await c.execute(t.delete().where(ours(), t.c.name == name))).rowcount)
+
+    async def page(self, params: ListParams, *, shared: bool = False) -> ListResult[ServingAlias]:
         """One page of the aliases' serving versions by name; `search` matches the name, the kind or the model, and
-        `ids` names aliases by name."""
+        `ids` names aliases by name. With `shared`, the shared scope's aliases that no own alias of the same name
+        shadows are merged in by name, flagged `shared`."""
+        if not shared:
+            return await self._page(params)
+        every = params.model_copy(update={"page": 1, "page_size": page_sizes()[1]})
+        own = await self._page(every)
+        with isolation.scope(SHARED_SCOPE, None):
+            offered = await self._page(every)
+        if not offered.data:
+            return await self._page(params)
+        # Read by name, not from `own`, which the search narrowed: an own alias the search missed still shadows.
+        names = [r.name for r in offered.data]
+        async with self.tx() as c:
+            held = set((await c.execute(sa.select(t.c.name).where(ours(), t.c.name.in_(names)))).scalars())
+        merged = sorted(
+            [*own.data, *(r.model_copy(update={"shared": True}) for r in offered.data if r.name not in held)],
+            key=lambda r: r.name,
+        )
+        start = (params.page - 1) * params.page_size
+        total = len(merged)
+        pages = max(1, -(-total // params.page_size))
+        pagination = {
+            "page": params.page,
+            "page_size": params.page_size,
+            "total": total,
+            "total_pages": pages,
+            "has_next": params.page < pages,
+            "has_prev": params.page > 1,
+        }
+        return ListResult[ServingAlias].model_validate(
+            {"data": merged[start : start + params.page_size], "pagination": pagination, "facets": own.facets}
+        )
+
+    async def _page(self, params: ListParams) -> ListResult[ServingAlias]:
         query, params = _named(SERVING, t.c.name, params)
         async with self.tx() as c:
             page = await list_page(

@@ -16,6 +16,7 @@ import sqlalchemy as sa
 
 from ops_store.dialect import db_now
 from ops_store.listing import LISTED
+from ops_store.outbox import outbox_table
 from ops_store.schema import TENANT_SCOPED, system
 
 metadata = sa.MetaData()
@@ -37,6 +38,9 @@ provider_connections = sa.Table(
     sa.Column("region", sa.String(64)),
     sa.Column("observed_region", sa.String(64)),
     sa.Column("created_at", sa.String(32), nullable=False),
+    # The shared scope's start-up connection only: a digest of the settings start-up last wrote it from, so a restart
+    # with the same settings leaves a holder's change on the page alone. No route reads or returns it.
+    sa.Column("written_from", sa.String(64)),
     sa.Index("ix_provider_connections_type", "type"),
     # A name is unique within its account only, so a second account's create never learns that another holds it.
     sa.UniqueConstraint("tenant_id", "name", name="uq_provider_connections_tenant_name"),
@@ -165,6 +169,10 @@ model_call_log = sa.Table(
     ),
     # How many images the request carried, refused or sent.
     sa.Column("images", sa.Integer, nullable=False, server_default="0"),
+    # Whether the install's shared default (ops_service_kit.tenancy.SHARED_SCOPE) served the call rather than an alias
+    # of the account's own, so whoever pays the shared key's bill can match it to accounts. Nothing else about the
+    # install's connection is written on the account's row.
+    sa.Column("served_by_shared", sa.Boolean, nullable=False, server_default=sa.false()),
     sa.Index("ix_model_call_log_key_run", "key_id", "run_id"),
     # Every read names the tenant (the policy adds it) and the page sorts newest first.
     sa.Index("ix_model_call_log_tenant_created", "tenant_id", "created_at"),
@@ -175,6 +183,11 @@ model_call_log = sa.Table(
     # are read from model_key_spend, never from here.
     info=TENANT_SCOPED,
 )
+
+# The audit entries of changes in the shared scope, written in the transaction of the change and relayed to
+# platform-service's audit log of the install's own account (ops_store.audit). The relay reads every row, so the table
+# carries no tenant policy; each row names the account the entry is for.
+models_outbox = outbox_table(metadata, "models_outbox")
 
 # A call that named no tenant (no X-Tenant-Id): refused before a tenant is known, or served by a key that spends for
 # no tenant. It has no tenant to be held to, so it never lands in the tenant's log. Kept for operators, who read it in

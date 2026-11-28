@@ -19,8 +19,8 @@ from ops_store.store import Store
 from .provider_keys import ROLE
 from .tables import provider_connections as t
 
-# Every column but the tenant, which a row never shows: it is always the caller's.
-SHOWN = tuple(c for c in t.c if c.name != "tenant_id")
+# Every column but the tenant, which a row never shows (it is always the caller's), and start-up's settings digest.
+SHOWN = tuple(c for c in t.c if c.name not in ("tenant_id", "written_from"))
 
 
 def callers(column: sa.Column[str]) -> sa.ColumnElement[bool]:
@@ -136,6 +136,21 @@ class Providers(Store):
         """Adds the connection unless one with its id exists, which is left as it is."""
         async with self.tx() as c:
             await c.execute(insert_ignore(c, t, {**row, "tenant_id": isolation.tenant()}, keys=["id"]))
+
+    async def written_from(self, provider_id: str) -> tuple[bool, str | None]:
+        """Whether the connection exists, and the settings digest start-up last wrote it from."""
+        async with self.tx() as c:
+            found = (await c.execute(sa.select(t.c.written_from).where(mine(), t.c.id == provider_id))).first()
+        return (found is not None, found.written_from if found is not None else None)
+
+    async def rewrite(self, provider_id: str, fields: InstallConnection, *, written_from: str) -> None:
+        """Sets the connection from the install's settings, its type included, and records their digest."""
+        async with self.tx() as c:
+            await c.execute(
+                t.update()
+                .where(mine(), t.c.id == provider_id)
+                .values(**fields, observed_region=None, written_from=written_from)
+            )
 
     async def follow_url(self, provider_id: str, base_url: str) -> None:
         """Points the connection at `base_url` unless it names a credential: one bound to a real provider keeps it."""
