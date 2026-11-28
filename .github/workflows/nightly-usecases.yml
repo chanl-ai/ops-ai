@@ -71,6 +71,7 @@ jobs:
           node: "true"
           browser: "true"
           infra: "true"
+          usecase_tools: "true"
       - name: Run this shard
         env:
           SHARD: ${{ matrix.shard }}/8

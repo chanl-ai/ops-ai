@@ -513,6 +513,7 @@ jobs:
           node: "true"
           browser: "true"
           infra: "true"
+          usecase_tools: "true"
       - if: steps.pick.outputs.ids != ''
         name: Run them on the scripted model
         env:
