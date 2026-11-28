@@ -301,12 +301,11 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
     });
 
 
-  // What every editing tab shows above its form: who may change it, the leave guard, a waiting review, a newer copy
+  // What every editing tab shows above its form: who may change it, a waiting review, a newer copy
   // saved by someone else and a failed save.
   const notices = (
     <>
               <ReadOnlyNotice noun="agents" canEdit={agent.canEdit} teamId={agent.teamId} teamName={agent.teamName} />
-              <LeaveGuard unsaved={dirty && editable} failed={!!saveError} within={`/build/agents/${agent.id}`} />
               <ReviewNotice
                 testId="agent-locked"
                 reviewId={waitingId}
@@ -344,6 +343,9 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
   );
 
   return (
+    <>
+      {/* On every tab, Versions and Channels included: the draft lives across tabs, so leaving from any of them asks. */}
+      <LeaveGuard unsaved={dirty && editable} failed={!!saveError} within={`/build/agents/${agent.id}`} />
       <PageLayout
         icon={Bot}
         backHref="/build/agents"
@@ -691,5 +693,6 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
           />
         </div>
       </PageLayout>
+    </>
   );
 }

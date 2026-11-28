@@ -23,6 +23,12 @@ import { ApiError } from '@/lib/api/contract';
 type Helper = NonNullable<AgentSpec['agents']>[number];
 const MAX_HELPERS = 12;
 
+/** How a helper may be used under the spec's loop: called as a tool by auto and supervisor, handed the chat by hand-overs. */
+const useFor = (loop: AgentSpec['loop']): Helper['use'] | null => {
+  const kind = (loop as { kind?: string } | null | undefined)?.kind ?? 'auto';
+  return kind === 'auto' || kind === 'supervisor' ? 'tool' : kind === 'swarm' ? 'handoff' : null;
+};
+
 /**
  * Helpers: the agents this one may call as a tool or hand the conversation to, as the helpers route joins them. Each
  * change saves at once, changing only the spec's `agents`, from the version this tab read. A helper the person may
@@ -47,6 +53,7 @@ export function AgentHelpersTab({ agentId, agentName, blockedReason }: { agentId
 
   const view = spec.data;
   const listed = view.spec.agents ?? [];
+  const use = useFor(view.spec.loop);
   const canEdit = view.canEdit && !blockedReason && !save.isPending;
   const stale = save.error instanceof ApiError && save.error.code === 'stale_base';
   const write = (next: Helper[], base = view) => {
@@ -59,7 +66,7 @@ export function AgentHelpersTab({ agentId, agentName, blockedReason }: { agentId
   };
   const add = (ids: string[]) => {
     const fresh = ids.filter((id) => id !== agentId && !listed.some((h) => h.id === id));
-    if (fresh.length) write([...listed, ...fresh.map((id) => ({ id, use: 'tool' as const }))]);
+    if (fresh.length && use) write([...listed, ...fresh.map((id) => ({ id, use }))]);
   };
 
   return (
@@ -86,7 +93,7 @@ export function AgentHelpersTab({ agentId, agentName, blockedReason }: { agentId
       <SettingsSection title="Helper agents" description="Published agents this one may call as a tool, or hand the conversation to. Each helper runs with its own tools and permissions.">
         <DataTableWithViews
           columns={columns}
-          data={helpers.data.map((h) => ({ ...h, canEdit, onUse: (use: Helper['use']) => write(listed.map((x) => (x.id === h.id ? { ...x, use } : x))), onRemove: () => write(listed.filter((x) => x.id !== h.id)) }))}
+          data={helpers.data.map((h) => ({ ...h, canEdit, allowed: use, onUse: (use: Helper['use']) => write(listed.map((x) => (x.id === h.id ? { ...x, use } : x))), onRemove: () => write(listed.filter((x) => x.id !== h.id)) }))}
           getRowId={(r) => r.id}
           hideViewSwitcher
           hideToolbar
@@ -103,10 +110,15 @@ export function AgentHelpersTab({ agentId, agentName, blockedReason }: { agentId
               showChosen={false}
               addLabel="Add helper"
               searchPlaceholder="Search agents"
-              disabled={!canEdit || listed.length >= MAX_HELPERS}
+              disabled={!canEdit || !use || listed.length >= MAX_HELPERS}
               icon={Bot}
               testId="agent-helpers-add"
             />
+            {!use && (
+              <p className="mt-2 text-xs text-muted-foreground" data-testid="agent-helpers-loop-reason">
+                This loop runs without helpers. Choose Automatic, Supervisor or Hand-overs on Loop to add one.
+              </p>
+            )}
             {listed.length >= MAX_HELPERS && <p className="mt-2 text-xs text-muted-foreground">An agent can name at most {MAX_HELPERS} helpers.</p>}
           </div>
         )}
@@ -115,7 +127,7 @@ export function AgentHelpersTab({ agentId, agentName, blockedReason }: { agentId
   );
 }
 
-type Row = HelperView & { canEdit: boolean; onUse: (use: Helper['use']) => void; onRemove: () => void };
+type Row = HelperView & { canEdit: boolean; allowed: Helper['use'] | null; onUse: (use: Helper['use']) => void; onRemove: () => void };
 const labelOf = (h: HelperView) => (h.hidden ? 'An agent you can’t open' : h.missing ? 'A deleted agent' : (h.name ?? h.id));
 
 /** Agent, how it is used, the version it runs and Remove; a hidden or missing helper shows no name and no link. */
@@ -148,8 +160,13 @@ const columns: ColumnDef<Row>[] = [
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="tool">Called as a tool</SelectItem>
-          <SelectItem value="handoff">Handed the chat</SelectItem>
+          {/* The loop decides the use: the other one would be refused on save. */}
+          <SelectItem value="tool" disabled={h.allowed !== 'tool'}>
+            Called as a tool
+          </SelectItem>
+          <SelectItem value="handoff" disabled={h.allowed !== 'handoff'}>
+            Handed the chat
+          </SelectItem>
         </SelectContent>
       </Select>
     ),

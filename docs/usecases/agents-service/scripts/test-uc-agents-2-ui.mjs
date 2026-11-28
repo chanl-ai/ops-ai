@@ -73,8 +73,19 @@ await withUiStack(
       const { loop: _m, ...restSent } = body.spec ?? {};
       check('9 saving the loop is one PUT /spec from the version read, changing only the loop, and no PATCH is sent', res?.status() === 200 && body.baseVersion === before.version && body.baseDigest === before.digest && JSON.stringify(restSent) === JSON.stringify(restBefore) && after.spec.loop?.kind === pick?.kind && !sent.some(([m]) => m === 'PATCH'), { status: res?.status(), base: [body.baseVersion, before.version], loop: after.spec.loop, sent: sent.map(([m, p]) => `${m} ${p}`) });
 
-      // 10 Helpers starts empty, and adding an agent saves the spec's agents the same way.
+      // 10 Under a loop that runs without helpers, Add is off with the reason; under supervisor, Helpers starts empty and
+      // adding an agent saves the spec's agents the same way, as a tool.
+      const putLoop = async (kind) => {
+        const cur = await readSpec();
+        const r = await fetch(`${agents}/v1/agents/${agent.id}/spec`, { method: 'PUT', headers: J, body: JSON.stringify({ spec: { ...cur.spec, loop: { kind } }, baseVersion: cur.version, baseDigest: cur.digest }) });
+        if (!r.ok) throw new Error(`setup: loop ${kind} was refused (${r.status})`);
+      };
+      await putLoop('single');
       await page.goto(`${consoleUrl}/build/agents/${agent.id}/helpers`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const noHelpersReason = await seen(page.getByTestId('agent-helpers-loop-reason'), 60_000);
+      const addOffUnderSingle = await page.getByTestId('agent-helpers-add').getByRole('button', { name: /Add helper/ }).isDisabled();
+      await putLoop(pick.kind);
+      await page.reload({ waitUntil: 'domcontentloaded', timeout: 120_000 });
       const empty = await seen(page.getByTestId('agent-helpers-empty'), 60_000);
       const base = await readSpec();
       await page.getByTestId('agent-helpers-add').getByRole('button', { name: /Add helper/ }).first().click();
@@ -86,7 +97,7 @@ await withUiStack(
       const rowShown = await seen(page.getByTestId(`agent-helper-${helper.id}`));
       const named = (await readSpec()).spec.agents ?? [];
       await shoot('agent-helpers');
-      check('10 Helpers shows its empty state, and adding an agent is one PUT /spec naming it as a tool, shown as a row', empty && hres?.status() === 200 && hbody.baseVersion === base.version && named.length === 1 && named[0].id === helper.id && named[0].use === 'tool' && rowShown && !sent.some(([m]) => m === 'PATCH'), { empty, status: hres?.status(), named, rowShown, said: hres && hres.status() !== 200 ? (await hres.text()).slice(0, 400) : undefined });
+      check('10 under a loop with no helpers Add is off with the reason; otherwise Helpers shows its empty state, and adding an agent is one PUT /spec naming it as a tool, shown as a row', noHelpersReason && addOffUnderSingle && empty && hres?.status() === 200 && hbody.baseVersion === base.version && named.length === 1 && named[0].id === helper.id && named[0].use === 'tool' && rowShown && !sent.some(([m]) => m === 'PATCH'), { noHelpersReason, addOffUnderSingle, empty, status: hres?.status(), named, rowShown, said: hres && hres.status() !== 200 ? (await hres.text()).slice(0, 400) : undefined });
 
       // 11 A save made from a copy someone else replaced is refused, and the page says so instead of writing over it.
       await page.goto(`${consoleUrl}/build/agents/${agent.id}/loop`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
