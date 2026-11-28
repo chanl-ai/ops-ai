@@ -103,6 +103,31 @@ class AliasOut(Out):
     provider_name: str | None = None
     # How many agents name this alias: for a person only, None when agents-service did not answer.
     used_by: int | None = None
+    # The install's shared alias, which the account calls while it has no alias of this name.
+    shared: bool = False
+
+
+class SharedAliasOut(Out):
+    name: str
+    # The account has an alias of this name of its own, which its calls use instead.
+    own_serves: bool
+    priced: bool
+
+
+class SharedDefaultOut(Out):
+    """The install's shared default model as an account sees it: its type, model and aliases. The endpoint, key name
+    and region are a holder of install.manage's alone (`SharedDefaultDetail`)."""
+
+    type: str
+    model_id: str
+    aliases: list[SharedAliasOut]
+    # replaced: the account has its own alias of every shared alias's name.
+    status: Literal["in_use", "replaced"]
+    id: str | None = None
+    base_url: str | None = None
+    api_version: str | None = None
+    region: str | None = None
+    key_ref: str | None = None
 
 
 class AliasRef(Out):
@@ -151,6 +176,8 @@ class CallOut(Out):
     request_hash: str | None
     created_at: str | None
     images: int = 0
+    # The install's shared default served the call, not an alias of the account's own.
+    served_by_shared: bool = False
 
 
 class KeySpend(Out):

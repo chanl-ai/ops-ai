@@ -25,7 +25,14 @@ from ops_store.outbox import add as add_event
 from ops_store.store import Store
 
 from .policies import write_new_workspace_policies
-from .roles import bump_version, ensure_builtin_roles, ensure_owner, mirror_membership, seed_owner
+from .roles import (
+    bump_version,
+    ensure_builtin_roles,
+    ensure_owner,
+    grant_install_right,
+    mirror_membership,
+    seed_owner,
+)
 from .tables import members, platform_outbox, role_assignments, teams, tenants, users
 from .tenancy import SEED_ID_CHECK, TenantDb
 
@@ -49,10 +56,17 @@ async def _visible(c: AsyncConnection, table: sa.Table, ids: list[str]) -> set[s
 
 
 async def write_seed(
-    db: TenantDb, data: dict[str, Any], *, security_team: str = "team_security", everyone_admin: bool = False
+    db: TenantDb,
+    data: dict[str, Any],
+    *,
+    security_team: str = "team_security",
+    everyone_admin: bool = False,
+    install_account: str | None = None,
 ) -> None:
     """`everyone_admin` (dev only, OPS_SEED_EVERYONE_ADMIN) adds Admin in every team to each person's own roles. Like
-    every seeded row it is only ever added: turning it off later leaves what it gave; the API takes it away."""
+    every seeded row it is only ever added: turning it off later leaves what it gave; the API takes it away.
+    `install_account` is the install's own account (`tenants.install_account`): seeding it writes `install.manage` into
+    its Owner grid, which no other account's Owner holds."""
     tenant = data["tenant"]
     tenant_id = str(tenant["id"])
     now = now_iso()
@@ -172,6 +186,8 @@ async def write_seed(
         if data.get("owner"):
             await seed_owner(c, tenant_id, str(data["owner"]), seeded=user_ids, at=now)
         await ensure_owner(c, tenant_id, at=now)
+        if tenant_id == install_account:
+            await grant_install_right(c, tenant_id, by="seed", request_id="seed")
 
 
 async def _insert_new(

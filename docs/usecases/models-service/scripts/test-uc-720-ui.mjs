@@ -7,6 +7,8 @@ import { join } from 'node:path';
 
 import { AGENTS_PORT, MODELS_PORT, PLATFORM_PORT, check, chromium, consoleSignIn, evidenceDir, finish, replyDone, withUiStack } from '@ops-ai/usecase-runner/harness';
 
+// The fake OpenAI the UI stack starts (harness FAKE_OPENAI_PORT); the install's shared default points at it too.
+const FAKE_V1 = `http://127.0.0.1:${process.env.OPS_USECASE_FAKE_OPENAI_PORT ?? 8795}/v1`;
 const models = `http://127.0.0.1:${MODELS_PORT}`;
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const PASSWORD = 'northfield-demo';
@@ -61,11 +63,14 @@ await withUiStack(
   async (consoleUrl) => {
     const wanjiru = await signIn(WANJIRU);
     const N = { Authorization: `Bearer ${wanjiru.token}`, 'X-Team-Id': 'team_security', 'Content-Type': 'application/json' };
-    // The agents' default alias runs on openai-local; it now signs in with a key the fake refuses.
+    // The account's own default replaces the install's shared one and signs in with a key the fake refuses.
     const saved = await fetch(`${models}/v1/provider-keys/${KEY}`, { method: 'PUT', headers: N, body: JSON.stringify({ value: WRONG }) });
-    const local = (await (await fetch(`${models}/v1/models/providers`, { headers: N })).json()).data.data.find((p) => p.id === 'openai-local');
-    const bound = await fetch(`${models}/v1/models/providers/openai-local`, { method: 'PUT', headers: N, body: JSON.stringify({ baseUrl: local.baseUrl, keyRef: KEY }) });
-    check('0 set-up: a wrong key is saved and openai-local signs in with it', saved.status === 200 && bound.status === 200, { saved: saved.status, bound: await bound.text() });
+    const made = await fetch(`${models}/v1/models/providers`, { method: 'POST', headers: N, body: JSON.stringify({ name: 'uc720-fake', type: 'openai-compatible', baseUrl: FAKE_V1, keyRef: KEY }) });
+    const providerId = (await made.clone().json()).data?.id;
+    // Both shared alias names, so neither the chat nor its memory step reaches the install's working model.
+    const bindings = await Promise.all(['default', 'assistant'].map((name) => fetch(`${models}/v1/models/aliases`, { method: 'POST', headers: N, body: JSON.stringify({ name, kind: 'chat', providerId, modelId: 'fake-chat', clearedSensitivity: 'confidential', inputPerMillion: '1', outputPerMillion: '1' }) })));
+    const bound = bindings.find((r) => r.status !== 201) ?? bindings[0];
+    check('0 set-up: a wrong key is saved and the account\'s own default and assistant sign in with it', saved.status === 200 && made.status === 201 && bound.status === 201, { saved: saved.status, made: await made.text(), bound: await bound.text() });
 
     const browser = await chromium.launch();
     const errors = [];

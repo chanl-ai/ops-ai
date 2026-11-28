@@ -83,6 +83,7 @@ from ..store.workspace import WorkspaceStore
 from ..team_admin import TeamAdmin
 from ..team_usage import AgentsUsage, UsageReader, team_usage
 from ..teams import Members
+from ..tenants import install_account
 from ..workspace_lifecycle import WorkspaceLifecycle
 from .schemas import (
     DOMAIN,
@@ -764,7 +765,7 @@ def create_public_app(
         await lifecycle.refuse_owner(actor.tenant_id, await users_of(actor, body.ids))
         return ok(await people.remove(actor, body.ids))
 
-    roles = Roles(RoleStore(store.db))
+    roles = Roles(RoleStore(store.db), install_account=install_account(settings))
 
     @app.get("/v1/roles", tags=["roles"], response_model=Envelope[ListResult[RoleOut]], responses=ERRORS)
     async def list_roles(  # pyright: ignore[reportUnusedFunction]

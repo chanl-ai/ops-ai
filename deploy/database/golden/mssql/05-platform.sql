@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- platform-service, stamped at 20261125_1300_install_owner
+-- platform-service, stamped at 20261128_1200_install_right
 CREATE TABLE tenants (
 	id VARCHAR(64) NOT NULL, 
 	name VARCHAR(200) NOT NULL, 
@@ -12,7 +12,8 @@ CREATE TABLE tenants (
 	default_team_id VARCHAR(64) NULL, 
 	closed_at VARCHAR(40) NULL, 
 	closed_by VARCHAR(64) NULL, 
-	CONSTRAINT tenants_pkey PRIMARY KEY (id)
+	CONSTRAINT tenants_pkey PRIMARY KEY (id), 
+	CONSTRAINT ck_tenants_id_not_reserved CHECK (SUBSTRING(id, 1, 1) <> '_')
 );
 GO
 CREATE TABLE signin_email_failures (
@@ -763,5 +764,5 @@ CREATE TABLE alembic_version_platform (
     CONSTRAINT alembic_version_platform_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_platform (version_num) VALUES ('20261125_1300_install_owner');
+INSERT INTO alembic_version_platform (version_num) VALUES ('20261128_1200_install_right');
 GO

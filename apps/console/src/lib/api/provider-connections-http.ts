@@ -9,7 +9,8 @@ type Send = <T>(method: string, path: string, body?: unknown) => Promise<T>;
 export function createProviderConnectionsHttp(get: Get, send: Send, qs: (p: ListParams) => string): ProviderConnectionsApi {
   return {
     list: (p) => get(`/models/providers?${qs(p)}`),
-    create: (input) => send('POST', '/models/providers', input),
+    create: (input, scope) => send('POST', scope ? `/models/providers?scope=${scope}` : '/models/providers', input),
+    shared: () => get('/models/providers/shared'),
     types: () => get('/models/provider-types'),
     catalog: (providerId) => get(`/models/providers/${encodeURIComponent(providerId)}/catalog`),
   };

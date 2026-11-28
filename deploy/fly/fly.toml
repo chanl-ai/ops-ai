@@ -53,6 +53,11 @@ kill_timeout = 30
   # Scanned pages are read by OCR (Tesseract is in the image) for knowledge sources, chat attachments and read_file;
   # stg-deploy's health step fails when documents-service reports OCR missing.
   OPS_KB_OCR = "auto"
+  # The install's shared default model, written by models-service at start-up while public sign-up is off: the keyless
+  # fake on this machine, so Chat answers in every account with no one's action (docs/deploy/fly-staging.md, The model).
+  OPENAI_API_BASE = "http://127.0.0.1:8746/v1"
+  OPS_PROVIDER_MODEL_ID = "fake-chat"
+  OPS_PRICES = '{"default": {"input": "1", "output": "1"}, "assistant": {"input": "1", "output": "1"}}'
   OPS_ATTACHMENTS_OCR = "auto"
   OPS_MAIL_PROVIDER = "none"
   # The features this install turns on, separated by commas (docs/deploy/install.md, Feature flags); unset turns none on.

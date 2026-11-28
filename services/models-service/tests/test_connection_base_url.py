@@ -12,16 +12,16 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from ops_identity.fastapi import current_principal
+from ops_identity.fastapi import current_principal, current_tenant_caller
 from ops_models.app import create_models_app
-from ops_models.connection_settings import OPENAI_LOCAL
 from ops_models.store import Providers
 from ops_service_kit.contract import response_checker
 from ops_service_kit.ids import now_iso
 from ops_service_kit.public_address import PublicFetch
 from ops_service_kit.settings import Settings
+from ops_store import isolation
 
-from .conftest import SERVICE, Models
+from .conftest import Models
 from .test_provider_keys import people
 
 GATEWAY = "https://gateway.example/v1"
@@ -70,7 +70,9 @@ async def rig(models: Models) -> AsyncIterator[Rig]:
         key_fetch=PublicFetch(resolver=dns, max_redirects=0),
         chat_aliases=names,
     )
-    app.dependency_overrides[current_principal] = people(tenant, owner=True)
+    app.dependency_overrides[current_principal] = app.dependency_overrides[current_tenant_caller] = people(
+        tenant, owner=True
+    )
     hooks = {"response": [response_checker(app)]}
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://models", event_hooks=hooks
@@ -80,7 +82,6 @@ async def rig(models: Models) -> AsyncIterator[Rig]:
         made = await client.post(
             "/v1/models/providers",
             json={"name": f"{names[0]}-openai", "type": "openai-compatible", "baseUrl": GATEWAY, "keyRef": key},
-            headers=SERVICE,
         )
         assert made.status_code in (200, 201), made.text
         on_app = Models(client, models.engine, app)
@@ -130,7 +131,9 @@ async def test_a_connection_that_names_the_key_receives_it_whatever_its_name(
         key_fetch=PublicFetch(resolver=Resolver(), max_redirects=0),
         chat_aliases=(f"chat-{uuid4().hex[:8]}", "assistant"),
     )
-    app.dependency_overrides[current_principal] = people(f"t_{uuid4().hex[:8]}", owner=True)
+    app.dependency_overrides[current_principal] = app.dependency_overrides[current_tenant_caller] = people(
+        f"t_{uuid4().hex[:8]}", owner=True
+    )
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://models") as client:
         assert (await client.put(f"/v1/provider-keys/{key}", json={"value": "sk-good"})).status_code == 200
         await Providers(models.engine).ensure(
@@ -154,16 +157,20 @@ async def test_the_dev_fake_is_the_only_local_address_a_key_reaches(
 
     monkeypatch.setenv("OPS_MODELS_FAKE_OPENAI_URL", "http://127.0.0.1:8746/v1")
     app = create_models_app(models.engine, upstream=httpx.AsyncClient(transport=httpx.MockTransport(handle)))
-    app.dependency_overrides[current_principal] = people(f"t_{uuid4().hex[:8]}", owner=True)
+    tenant = f"t_{uuid4().hex[:8]}"
+    app.dependency_overrides[current_principal] = app.dependency_overrides[current_tenant_caller] = people(
+        tenant, owner=True
+    )
     providers = Providers(models.engine)
+    # The account's own openai-local; a connection id is unique across the install, so it carries the account's.
+    conn = f"openai-local-{tenant}"
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://models") as client:
         assert (await client.put(f"/v1/provider-keys/{key}", json={"value": "sk-good"})).status_code == 200
         for base in ("http://127.0.0.1:8746/v1", "http://127.0.0.1:9999/v1"):
-            await providers.ensure({"id": OPENAI_LOCAL, "name": OPENAI_LOCAL, "type": "openai-compatible",
-                                    "key_ref": key, "base_url": base, "created_at": now_iso()})  # fmt: skip
-            await providers.rebind(
-                OPENAI_LOCAL, {"base_url": base, "key_ref": key, "api_version": None, "region": None}
-            )
+            with isolation.scope(tenant, None):
+                await providers.ensure({"id": conn, "name": "openai-local", "type": "openai-compatible",
+                                        "key_ref": key, "base_url": base, "created_at": now_iso()})  # fmt: skip
+                await providers.rebind(conn, {"base_url": base, "key_ref": key, "api_version": None, "region": None})
             answer = await client.post(f"/v1/provider-keys/{key}/check", json={"provider": "openai"})
             if base.endswith("8746/v1"):
                 assert answer.status_code == 200 and answer.json()["data"]["ok"] is True, answer.text
