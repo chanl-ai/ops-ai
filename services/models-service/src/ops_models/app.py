@@ -68,7 +68,7 @@ from ops_service_kit.listing import ListParams, ListQuery
 from ops_service_kit.logging import get_logger
 from ops_service_kit.narrow import an_object, json_object
 from ops_service_kit.public_address import PublicFetch
-from ops_service_kit.settings import Settings
+from ops_service_kit.settings import PROVIDER_WAIT_S, Settings
 from ops_store import isolation
 from ops_store.background import LOCAL as LOCAL_BEATS
 from ops_store.background import report as background_report
@@ -515,7 +515,7 @@ def create_models_app(
     default); `provider_secrets` are the dev stack's keys from settings, behind them. `background` are the processes
     the lifespan runs beside the server, by default the sweep of idle key spend. `alias_users` says how many agents
     name each alias; by default agents-service on `OPS_AGENTS_URL`, and no counts when that is unset."""
-    http = upstream or httpx.AsyncClient(timeout=60)
+    http = upstream or httpx.AsyncClient(timeout=PROVIDER_WAIT_S)
 
     stop = asyncio.Event()
     providers, aliases, key_store, call_log = Providers(db), Aliases(db), ModelKeys(db), CallLog(db)
