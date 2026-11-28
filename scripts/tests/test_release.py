@@ -274,3 +274,21 @@ def test_the_upgrade_starts_at_the_newest_release_on_main_and_only_a_passing_pro
         [ran, {**deployed, "conclusion": None, "status": "in_progress"}],
     ):
         assert release.proof_problem(jobs)
+
+
+def test_the_required_checks_of_main_are_read_from_its_rulesets_and_a_failed_read_is_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[tuple[str, ...]] = []
+
+    def answer(*cmd: str) -> str:
+        asked.append(cmd)
+        if "rules/branches/main" in cmd[2]:
+            return json.dumps(["scan", "ci-ok", "release-gate"])
+        raise subprocess.CalledProcessError(404, cmd)
+
+    monkeypatch.setattr(release_doctor, "sh", answer)
+    assert release_doctor.main_required_checks() == ["scan", "ci-ok", "release-gate"]
+    assert "required_status_checks" in asked[0][-1] and "protection" not in " ".join(asked[0])
+    monkeypatch.setattr(release_doctor, "sh", lambda *c: (_ for _ in ()).throw(subprocess.CalledProcessError(1, c)))
+    assert release_doctor.main_required_checks() is None
