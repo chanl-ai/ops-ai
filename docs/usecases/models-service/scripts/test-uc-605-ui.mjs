@@ -7,6 +7,8 @@ import { join } from 'node:path';
 
 import { FAKE_OPENAI_KEY, MODELS_PORT, PLATFORM_PORT, ROOT, check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 
+// The fake OpenAI the UI stack starts (harness FAKE_OPENAI_PORT); the install's shared default points at it too.
+const FAKE_V1 = `http://127.0.0.1:${process.env.OPS_USECASE_FAKE_OPENAI_PORT ?? 8795}/v1`;
 const models = `http://127.0.0.1:${MODELS_PORT}`;
 const PASSWORD = 'northfield-demo';
 const SAM = 's.adeyemi@harborpine.example';
@@ -42,7 +44,7 @@ await withUiStack(
     // Sam, the account admin, sets up the account's connections and aliases (settings.manage), as on Settings.
     const S = { Authorization: `Bearer ${sam.token}`, 'X-Team-Id': 'team_security', 'Content-Type': 'application/json' };
     // The fake's root is the Azure resource's endpoint; its /v1 is OpenAI's path.
-    const endpoint = (await data(await fetch(`${models}/v1/models/providers`, { headers: S }))).data.find((p) => p.id === 'openai-local').baseUrl.replace(/\/v1$/, '');
+    const endpoint = FAKE_V1.replace(/\/v1$/, '');
     await data(await fetch(`${models}/v1/provider-keys/${KEY}`, { method: 'PUT', headers: N, body: JSON.stringify({ value: FAKE_OPENAI_KEY }) }));
     const aliasOn = async (alias, providerId) => data(await fetch(`${models}/v1/models/aliases`, { method: 'POST', headers: S, body: JSON.stringify({ name: alias, kind: 'chat', providerId, modelId: 'claims-gpt4o', clearedSensitivity: 'confidential', inputPerMillion: '2.5', outputPerMillion: '10' }) }));
     const chat = (alias) =>

@@ -9,6 +9,7 @@ does not price is chosen with a price, as a fresh chat alias at zero would let e
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -54,14 +55,16 @@ def choice(model: str) -> dict[str, Any]:
 
 
 def bind_install_connection(models_url: str, token: str) -> None:
-    """The stack's install connection (openai-local, at the fake OpenAI) signs in with the saved key, so the key check
-    and the chat choice send that key there and not to api.openai.com: a key goes only to a connection naming it."""
+    """The account's own connection at the stack's fake OpenAI signs in with the saved key, so the key check and the
+    chat choice send that key there and not to api.openai.com: a key goes only to a connection naming it."""
+    port = os.environ.get("OPS_FAKE_OPENAI_PORT")
+    fake = os.environ.get("OPS_MODELS_FAKE_OPENAI_URL") or (f"http://127.0.0.1:{port}/v1" if port else None)
+    assert fake, "no fake OpenAI named: start the stack with OPS_MODELS_FAKE_OPENAI_URL"
     auth = {"Authorization": f"Bearer {token}", "X-Team-Id": SECURITY}
     with httpx.Client(timeout=60, headers=auth) as http:
-        rows = http.get(f"{models_url}/v1/models/providers", params={"ids": "openai-local"}).json()["data"]["data"]
-        assert rows, "the stack has no openai-local connection: start it with OPS_MODELS_FAKE_OPENAI_URL"
-        moved = http.put(f"{models_url}/v1/models/providers/openai-local", json={"baseUrl": rows[0]["baseUrl"], "keyRef": "OPENAI"})
-        assert moved.status_code == 200, moved.text
+        body = {"name": "uc949-fake", "type": "openai-compatible", "baseUrl": fake, "keyRef": "OPENAI"}
+        made = http.post(f"{models_url}/v1/models/providers", json=body)
+        assert made.status_code in (201, 409), made.text
 
 
 def main() -> int:

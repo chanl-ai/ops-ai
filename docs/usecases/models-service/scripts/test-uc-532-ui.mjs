@@ -7,6 +7,8 @@ import { join } from 'node:path';
 
 import { FAKE_OPENAI_KEY, MODELS_PORT, PLATFORM_PORT, ROOT, check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 
+// The fake OpenAI the UI stack starts (harness FAKE_OPENAI_PORT); the install's shared default points at it too.
+const FAKE_V1 = `http://127.0.0.1:${process.env.OPS_USECASE_FAKE_OPENAI_PORT ?? 8795}/v1`;
 const models = `http://127.0.0.1:${MODELS_PORT}`;
 const PASSWORD = 'northfield-demo';
 const SAM = 's.adeyemi@harborpine.example';
@@ -44,7 +46,7 @@ await withUiStack(
     // Sam, the account admin, sets up the account's connections and aliases (settings.manage), as on Settings.
     const S = { Authorization: `Bearer ${sam.token}`, 'X-Team-Id': 'team_security', 'Content-Type': 'application/json' };
     // A connection to the run's fake OpenAI that signs in with OPENAI, and an alias on gpt-4.1-mini through it.
-    const fake = (await data(await fetch(`${models}/v1/models/providers`, { headers: S }))).data.find((p) => p.id === 'openai-local').baseUrl;
+    const fake = FAKE_V1;
     const made = await data(await fetch(`${models}/v1/models/providers`, { method: 'POST', headers: S, body: JSON.stringify({ name: 'openai-uc532', type: 'openai-compatible', baseUrl: fake, keyRef: KEY }) }));
     await data(await fetch(`${models}/v1/models/aliases`, { method: 'POST', headers: S, body: JSON.stringify({ name: ALIAS, kind: 'chat', providerId: made.id, modelId: MODEL, clearedSensitivity: 'confidential', inputPerMillion: '0.4', outputPerMillion: '1.6' }) }));
     const chat = () =>
