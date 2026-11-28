@@ -12,4 +12,7 @@ export interface ModelAliasesApi {
   create(input: ModelAliasInput & { name: string }): Promise<{ name: string; version: number }>;
   /** A new version under the same name. */
   newVersion(name: string, input: ModelAliasInput): Promise<{ name: string; version: number }>;
+  /** Deletes every version of the account's own alias, so its calls go back to the install's shared alias of that
+   * name; 409 `alias_in_use` when the account's agents name it and no shared alias would answer them. */
+  remove(name: string): Promise<void>;
 }

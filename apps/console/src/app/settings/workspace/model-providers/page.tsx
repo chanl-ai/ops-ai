@@ -11,6 +11,7 @@ import { DataTableWithViews } from '@/components/data-table-with-views';
 import { ConnectProviderDialog } from '@/components/models/connect-provider-dialog';
 import { ConnectionModelsSheet } from '@/components/models/connection-models-sheet';
 import { ModelSetupCard } from '@/components/models/model-setup-card';
+import { SharedModelCard } from '@/components/models/shared-model-card';
 import { SettingsPageLayout } from '@/components/settings/settings-page-layout';
 import { DeleteDialog } from '@/components/shared/delete-dialog';
 import { TextCell } from '@/components/shared/table-cells';
@@ -27,7 +28,7 @@ import { useCan } from '@/hooks/me-queries';
 import { serverPagination } from '@/components/shared/server-pagination';
 import { useCreatedRows } from '@/hooks/use-created-rows';
 import { useListParams } from '@/hooks/use-list-params';
-import { useProviderTypes } from '@/hooks/model-queries';
+import { useProviderTypes, useSharedDefault } from '@/hooks/model-queries';
 import { useProviderConnections } from '@/hooks/provider-connection-queries';
 import { useCheckProviderKey, useProviderKeys, useRemoveProviderKey, useSaveProviderKey } from '@/hooks/provider-key-queries';
 import { keyWhere, modelSetupOnly } from '@/lib/model-forms';
@@ -222,6 +223,9 @@ export default function ModelProvidersPage() {
   const keys = useProviderKeys(keyList.params, admin);
   const connections = useProviderConnections(connectionList.params, admin);
   const types = useProviderTypes(admin);
+  // With the install's shared model serving the workspace, its own connections are optional, so no setup card.
+  const shared = useSharedDefault(admin);
+  const offered = !!shared.data || (shared.isError && (shared.error as { status?: number }).status !== 404);
   const check = useCheckProviderKey();
   const [listing, setListing] = React.useState<ProviderConnection | null>(null);
   const newKeys = useCreatedRows<ProviderKey>();
@@ -267,16 +271,19 @@ export default function ModelProvidersPage() {
         <QueryError what="model provider keys" onRetry={() => keys.refetch()} retrying={keys.isFetching} error={keys.error} testId="provider-keys-error" />
       ) : (
         <div className="flex flex-col gap-8">
+          <SharedModelCard />
           <section className="flex flex-col gap-3" data-testid="provider-connections">
             <div className="flex items-center justify-between gap-3">
-              <h2 className="text-sm font-medium">Connections</h2>
+              <h2 className="text-sm font-medium">{offered ? 'Your own connections' : 'Connections'}</h2>
               <Button size="sm" variant="outline" onClick={() => setConnecting(true)} data-testid="provider-connect">
                 <Plus className="size-4" /> Connect a provider
               </Button>
             </div>
             {connections.isError && !connections.data ? (
               <QueryError what="provider connections" onRetry={() => connections.refetch()} retrying={connections.isFetching} error={connections.error} testId="provider-connections-error" />
-            ) : connections.data?.pagination.total === 0 && !connectionList.isFiltered ? (
+            ) : connections.data?.pagination.total === 0 && !connectionList.isFiltered && offered ? (
+              <ListEmpty icon={Cpu} noun="connections of your own" filtered={false} description="Connect a provider and choose it as your default to use your own key instead of the shared one." createLabel="Connect a provider" onCreate={() => setConnecting(true)} />
+            ) : connections.data?.pagination.total === 0 && !connectionList.isFiltered && !shared.isPending ? (
               <ModelSetupCard onSetup={() => setConnecting(true)} />
             ) : (
               <DataTableWithViews
