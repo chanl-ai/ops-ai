@@ -65,11 +65,12 @@ shared list: the shareable guide built from `guide/*.md` is meant to present the
 | `<!-- site: <figure> caption="..." -->` (journey, annotated, widget, preview, layers, before-after, sequence, state, decision, compare, timeline, exchange), directly above a list or two code blocks | That figure from the figure library; every kind with its markdown is on [Figures](contributing/figures.md) |
 | `> [!NOTE]`, `> [!WARNING]` (GitHub alerts) | A callout |
 | A ```` ```mermaid ```` block (flowchart, sequence, state, ER); `caption="..."` after the fence adds a caption | The diagram in the site's theme |
-| `![caption](../diagrams/<name>.svg)` where `diagrams/<name>.yaml` exists | The live architecture diagram drawn from that data file; GitHub shows the exported SVG |
+| `![caption](https://opsai.chanl.ai/docs/diagrams/<name>.svg)` where `diagrams/<name>.yaml` exists | The live architecture diagram drawn from that data file; GitHub shows the exported SVG |
 | Any other image alone in a paragraph | A framed figure with the alt text as its caption |
+| An image named by its site URL, `https://opsai.chanl.ai/docs/<path under docs/>` | The image from this commit, read from the repository; GitHub loads the same URL from the site, which publishes every image under `docs/` at that path |
 | A relative link, or a code span naming a file (`services/x/y.py:42`) | A link to the page here, or to the file on GitHub |
 
-A link to a page or file that does not exist fails the site build, and so does a diagram SVG that no longer matches
+A markdown image anywhere in the repository names its site URL: `make checks` refuses a relative image or a raw.githubusercontent.com one, and `python3 scripts/check_md_images.py --fix` rewrites relative ones. A link to a page or file that does not exist fails the site build, and so does a diagram SVG that no longer matches
 its data file. The sidebar is the list `SITE` in `apps/docs/src/lib/nav.mjs`: five tabs (Docs, Deploy and operate,
 Security, Reference, Contributing), each with groups in the order a reader needs them. Internals (architecture,
 standards, services, packages, use cases, designs, plans) go only in Contributing. On a Docs, Security or Reference
@@ -207,10 +208,10 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `guide/agents.md` | Author, publish and chat with agents from the SDK and `opsai agents` |
 | `guide/examples/README.md` | Examples for builders: who each page is for, how to connect, and how to read the examples |
 | `guide/examples/agents.md` | Agent examples per surface: create and publish, chat, knowledge, tools, test a draft, run modes, scoring with cases |
-| `guide/examples/skills.md` | Skill examples per surface: write and publish, attach to an agent, pick for one reply; skill verbs marked upcoming |
+| `guide/examples/skills.md` | Skill examples per surface: write and publish, attach to an agent, pick for one reply, and the skill verbs |
 | `guide/examples/workflows.md` | Workflow examples per surface: check, publish and run, a person's decision, an agent step, reading a run, refused starts |
-| `guide/examples/step-by-step-skills.md` | Upcoming: skills with numbered steps, rule checks, exits, approvals and sub-skills |
-| `guide/examples/coming-from-other-frameworks.md` | 22 agent patterns from LangChain and LangGraph, the OpenAI Agents SDK and Strands, each with the Ops AI way and the upcoming features |
+| `guide/examples/step-by-step-skills.md` | Skills with numbered steps, rule checks, exits, approvals and sub-skills, and the skill written as text |
+| `guide/examples/coming-from-other-frameworks.md` | 22 agent patterns from LangChain and LangGraph, the OpenAI Agents SDK and Strands, each with the Ops AI way and the features that are still upcoming |
 | `guide/workflow-example-coverage.md` | Generated: every built node type and the Example that teaches it |
 | `guide/agent-example-coverage.md` | Generated: every Agent Example and the capabilities it teaches |
 | `guide/developer-surface-coverage.md` | Generated: API, Python, TypeScript, CLI and UI proof per lifecycle operation |
@@ -441,7 +442,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/platform-service/oidc-sign-in-creates-a-chat-user.md` | uc-161: a first OIDC sign-in makes one chat-only member; the console offers SSO for the email |
 | `usecases/platform-service/saml-sign-in-and-step-up.md` | uc-162: SAML sign-in, and a step-up at the same provider that must ask again |
 | `usecases/platform-service/saml-group-grants-and-removal.md` | uc-711: leaving a provider group ends only the membership that group gave |
-| `usecases/platform-service/a-new-workspace-chats-and-writes.md` | uc-751: a new workspace chats and writes with no extra setup; the first admin is asked for a model key |
+| `usecases/platform-service/a-new-workspace-chats-and-writes.md` | uc-949: a new workspace chats and writes with no extra setup; the first admin is asked for a model key |
 | `usecases/platform-service/company-sign-in-required-and-break-glass.md` | uc-712: company sign-in required, with a break-glass Security admin |
 | `usecases/platform-service/saml-test-sign-in.md` | uc-713: an admin tests a company provider before anyone signs in through it |
 | `usecases/platform-service/mcp-company-sign-in.md` | uc-733: a person connects an assistant to a team's MCP address with their company sign-in; a console token, another address and a person who left the team are refused |

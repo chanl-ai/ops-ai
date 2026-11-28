@@ -90,10 +90,13 @@ def _ending(message: _Message, finish: object, *, answered: bool) -> ModelCallEr
 
 @dataclass(frozen=True)
 class Embedded:
-    """One vector per text, in the order sent, and the input tokens models-service charged for them."""
+    """One vector per text, in the order sent, the input tokens models-service charged for them, and the model that
+    made them (its provider and model id): an alias can be pointed at another model, and vectors of two models are not
+    comparable."""
 
     vectors: list[list[float]]
     input_tokens: int
+    model: str = ""
 
 
 @dataclass
@@ -155,6 +158,7 @@ class _Vector(TypedDict):
 
 class _EmbeddingsReply(TypedDict):
     data: list[_Vector]
+    model: str
     usage: NotRequired[_Counted | None]
 
 
@@ -215,11 +219,14 @@ def _embedded(r: httpx.Response, sent: int) -> Embedded:
         rows = sorted(data["data"], key=lambda d: int(d["index"]))
         vectors = [[float(x) for x in d["embedding"]] for d in rows]
         tokens = int((data.get("usage") or _Counted()).get("prompt_tokens", 0))
+        model = cast(object, data["model"])
+        if not isinstance(model, str) or not model:
+            raise TypeError("no model named the vectors")
     except (ValueError, KeyError, TypeError) as e:
         raise ModelCallError(f"models-service's embeddings answer could not be read: {e}", code=UNREADABLE) from e
     if len(vectors) != sent:
         raise ModelCallError(f"models-service returned {len(vectors)} vectors for {sent} texts", code=UNREADABLE)
-    return Embedded(vectors, tokens)
+    return Embedded(vectors, tokens, model)
 
 
 @dataclass
