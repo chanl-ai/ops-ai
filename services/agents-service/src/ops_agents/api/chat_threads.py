@@ -20,6 +20,7 @@ from typing import Any, Literal, cast
 from pydantic import TypeAdapter
 
 from ops_access import can
+from ops_agent_kernel.ask import NAME as ASK_TOOL
 from ops_agent_kernel.plan import NAME as PLAN_TOOL
 from ops_agent_kernel.search import NAME as SEARCH_TOOL
 from ops_agents.activities.catalog import Catalog
@@ -36,6 +37,8 @@ from ops_contracts.chat import (
     Citation,
     CitationsEvent,
     EffectiveSettings,
+    FormWidget,
+    FormWidgetField,
     GuardrailAudit,
     GuardrailHit,
     HandoffEvent,
@@ -283,6 +286,22 @@ class AssistantBuilder:
                     # The built-in present tool: the answer is the part, so no tool card is shown or kept. A search
                     # of the agent's own tools (search_tools) is shown like any call, so a person sees what it found.
                     view = json_object(data).get("view")
+                    if view and json_object(data).get("status") == "ok" and "question" in json_object(view):
+                        card = json_object(json_object(view)["question"])
+                        form = FormWidget(
+                            id=f"wg_{call.id}",
+                            title=f"A question from {m.agent_name}" if m.agent_name else "A question",
+                            app="kernel",
+                            tool=ASK_TOOL,
+                            tool_label="Asked you",
+                            as_of=m.at,
+                            description=str(card.get("question") or ""),
+                            fields=[FormWidgetField.model_validate(f) for f in json_list(card.get("fields"))],
+                            submit_label="Send answer",
+                            state="open",
+                        )
+                        m.widgets = [*(w for w in m.widgets or [] if w.id != form.id), form]
+                        return [WidgetEvent(widget=form)]
                     if (
                         view
                         and json_object(data).get("status") == "ok"
@@ -521,6 +540,8 @@ async def _thread_messages(
     per_run: dict[str, list[Any]] = {}
     superseded: set[str] = set()
     feedback: dict[str, JsonValue] = {}
+    # Each question card's answer, by card: the first answer stands (the route refuses a second).
+    answers: dict[str, Json] = {}
     finished_children: dict[str, list[Any]] = {}
     for e in events:
         if e.type == "superseded":
@@ -529,6 +550,8 @@ async def _thread_messages(
             finished_children.setdefault(str(json_object(e.data).get("parentRunId")), []).append(e)
         elif e.type == "feedback":
             feedback[str(json_object(e.data).get("messageId"))] = json_object(e.data).get("feedback")
+        elif e.type == ANSWERED:
+            answers.setdefault(str(json_object(e.data).get("widgetId")), json_object(e.data))
         elif e.run_id:
             per_run.setdefault(e.run_id, []).append(e)
     messages: list[ChatMessage] = []
@@ -578,6 +601,9 @@ async def _thread_messages(
     for m in messages:
         if m.id in feedback:
             m.feedback = MessageFeedback.model_validate(feedback[m.id]) if feedback[m.id] else None
+        for w in m.widgets or []:
+            if isinstance(w, FormWidget) and (a := answers.get(w.id)) is not None:
+                w.state, w.values, w.result = "submitted", cast(dict[str, str], a["values"]), answered_line(a)
     await _with_usage(rt, thread_id, runs, messages)
     return [m for m in messages if m.id not in superseded]
 
@@ -684,6 +710,18 @@ def may_read_thread(row: Json, me: Principal) -> bool:
     if person is None or not (person.email or meta.get("chat") or meta.get("owner")):
         return True
     return may_read({**meta, "ownerEmail": person.email} if person.email else meta, me)
+
+
+# The event a question card's answer is logged as (routers/chat.py widget_action).
+ANSWERED = "question_answered"
+
+
+def answered_line(answer: Json) -> str:
+    """The answered card's line, and the answer the person's next message sends: who answered, then each value."""
+    values = cast(dict[str, str], answer.get("values") or {})
+    return (
+        f"Answered by {answer.get('byName') or answer.get('by')}: " + ", ".join(v for v in values.values() if v) + "."
+    )
 
 
 def may_open_helper(me: Principal, team: str | None) -> bool:

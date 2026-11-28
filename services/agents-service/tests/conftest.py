@@ -62,6 +62,7 @@ STACK_ENV = ("OPS_EGRESS_RESOLVE", "OPS_MODELS_URL", "OPS_MODELS_KEY")
 _WIRE = re.compile(r"\bW-\d+\b")
 _START_WORKFLOW = re.compile(r"Start workflow (\w+):(.*)", re.S)
 _CALL = re.compile(r"\bcall (\w+) (\{.*\})", re.S)
+_GUESS = re.compile(r"\bguess (\w+) (\{.*\})", re.S)
 # Memory extraction: "My <key> is <value>" is a fact, "I prefer <value>" a preference, "maybe my <key> is
 # <value>" a guess below the confidence floor. The scripted model answers the extractor's schema with them.
 _FACT = re.compile(r"(maybe )?my ([a-z ]{2,40}?) is ([^.,;]+)", re.I)
@@ -208,6 +209,9 @@ def scripted(messages: list[Json], tools: list[Json]) -> Answer:
     # operation by name without a provider.
     if (call := _CALL.search(text)) and call.group(1) in offered:
         return Reply(tool_calls=[ToolCall(call.group(1), json.loads(call.group(2)))])
+    # "guess <tool> <json>" calls it though the turn did not offer it, as a real model sometimes does.
+    if guess := _GUESS.search(text):
+        return Reply(tool_calls=[ToolCall(guess.group(1), json.loads(guess.group(2)))])
     # A reply carrying a remote image, as text the model read could: the console must not load it (uc-074).
     if image := _IMAGE.search(text):
         return f"Here is the chart. ![balance chart]({image.group(1)})"

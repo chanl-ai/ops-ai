@@ -25,6 +25,7 @@ from sse_starlette import EventSourceResponse
 from ops_access import can
 from ops_access.check import DEFAULT as ACCESS
 from ops_agent_kernel import structured
+from ops_agent_kernel.ask import NAME as ASK_TOOL
 from ops_agents.activities.catalog import AgentDefinition
 from ops_agents.activities.overrides import limits_for, parse
 from ops_agents.activities.overrides import resolve as resolve_settings
@@ -44,11 +45,13 @@ from ops_contracts.chat import (
     DoneEvent,
     ErrorEvent,
     FeedbackInput,
+    FormWidget,
     KbRef,
     PaginationMeta,
     RejectAction,
     SendInput,
     StartEvent,
+    SubmitAction,
     TeamDefaultAgent,
     TeamDefaultAgentInput,
     ThreadList,
@@ -87,6 +90,7 @@ from ..chat_attachments import ChatAttachmentReader
 from ..chat_budget import ensure_budget
 from ..chat_history import COMPACT_AFTER, SUMMARY_PROMPT, compacted, history_entry
 from ..chat_threads import (
+    ANSWERED,
     CHAT_GRAPH,
     NEW_TITLE,
     THINK_HARDER,
@@ -771,6 +775,7 @@ async def send(rt: Rt, me: Me, thread_id: str, body: SendInput) -> EventSourceRe
         "message": question,
         "history": [*await _compacted(rt, thread_id, meta, [history_entry(m) for m in transcript])],
         "requested_by": me.email,
+        "asker": me.email,
     }
     # The / menu needs skills: view in the conversation's team; a part picked earlier keeps loading only while the
     # person still holds it.
@@ -1027,6 +1032,43 @@ async def feedback(rt: Rt, me: Me, thread_id: str, message_id: str, body: Feedba
     return ok(None)
 
 
+async def _answer(
+    rt: Runtime, me: Principal, row: StoredThread, *, message_id: str, widget: FormWidget, action: object
+) -> FormWidget:
+    """The agent's question, answered once by the person it asked, the thread's own person: anyone else is refused, and
+    a second answer leaves the first standing. The console then sends the answer line as that person's next message,
+    which the agent goes on from; nothing waits on a run."""
+    meta = _meta(row)
+    if not may_read(meta, me):
+        raise NotFound("Widget")
+    if str(meta.get("ownerEmail") or "") != me.email:
+        raise Forbidden("Only the person the agent asked answers its question.", code="not_asker")
+    if not isinstance(action, SubmitAction):
+        raise ValidationFailed("A question is answered with its form, not approved or rejected.")
+    if widget.state != "open":
+        raise Conflict("This question was already answered.", code="already_answered")
+    keys = {f.key for f in widget.fields}
+    missing = [f.label for f in widget.fields if f.required and not (action.values.get(f.key) or "").strip()]
+    if missing:
+        raise ValidationFailed(f"Fill in {', '.join(missing)}.")
+    values = {k: v.strip() for k, v in action.values.items() if k in keys}
+    await EventLog(graph_store(rt).engine).append(
+        thread_id=row.id,
+        team_id=row.team_id,
+        run_id=None,
+        type_=ANSWERED,
+        data={"messageId": message_id, "widgetId": widget.id, "values": values, "by": me.email, "byName": me.name},
+    )
+    messages = (await messages_of(rt, [row.id], reader=person_of(me), me=me))[row.id]
+    return next(
+        w
+        for m in messages
+        if m.id == message_id
+        for w in m.widgets or []
+        if w.id == widget.id and isinstance(w, FormWidget)
+    )
+
+
 @router.post("/threads/{thread_id}/messages/{message_id}/widgets/{widget_id}/actions")
 async def widget_action(
     *, rt: Rt, me: Me, thread_id: str, message_id: str, widget_id: str, raw: Annotated[dict[str, Any], Body()]
@@ -1044,6 +1086,8 @@ async def widget_action(
     if widget is None:
         raise NotFound("Widget")
     action = _ACTION.validate_python(raw)
+    if isinstance(widget, FormWidget) and widget.tool == ASK_TOOL:
+        return ok((await _answer(rt, me, row, message_id=message_id, widget=widget, action=action)).wire())
     if not isinstance(widget, ApprovalWidget):
         raise ValidationFailed("This widget has no actions.")
     if not isinstance(action, ApproveAction | RejectAction):
