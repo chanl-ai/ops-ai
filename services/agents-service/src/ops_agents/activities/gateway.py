@@ -408,9 +408,6 @@ class GatewayToolExecutor:
         signed_in = SignedIn.model_validate(signed) if isinstance(signed, dict) else None
         if not data["ok"]:
             return ToolOutcome(False, data["output"], for_model=carded(data["output"]), signed_in=signed_in)
-        if isinstance(view, dict) and "part" not in view and "fields" not in view:
-            # Not a card: a code tool's run trace ({run: {log, calls, trace}}). Its output is drawn as any result is.
-            view = None
         if data["ok"] and view is None:
             # A shaped result is drawn by the console's widget registry; the chat names it after the call (wp_<id>).
             op = await self._operation(tool)
