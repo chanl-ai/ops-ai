@@ -1,6 +1,6 @@
 # A test chat streams typed events and a turn can be stopped
 
-Status: draft. Id: `uc-950`. Service: `agents-service`. Layers: api. Design id: uc-agents-5.
+Status: draft. Id: `uc-950`. Service: `agents-service`. Layers: api, sdk. Design id: uc-agents-5.
 
 Short title: A test chat streams typed events and a turn can be stopped
 

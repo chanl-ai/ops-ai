@@ -35,10 +35,11 @@ from ops_agents.graphs.definition import CompiledCache, WorkflowDefinition
 from ops_agents.graphs.metering import MeteredModels
 from ops_agents.graphs.models import GatewayModels, GraphModels
 from ops_agents.graphs.registry import build_graphs
+from ops_contracts.thread_events import StreamFrame
 from ops_documents_client import DocumentsClient
 from ops_files_client import FilesClient
 from ops_identity import Auth, ServiceClient, install_auth
-from ops_service_kit.http import operation_id
+from ops_service_kit.http import declare_streams, operation_id
 from ops_service_kit.ids import now_iso
 from ops_service_kit.logging import get_logger
 from ops_service_kit.settings import Settings
@@ -133,6 +134,7 @@ from .schemas import ERROR_RESPONSES
 from .sweeper import sweep_forever
 from .team_names import PlatformTeamNames
 from .timers import poll_forever
+from .turn_stop import ThreadStops
 
 log = get_logger("ops_agents.api")
 
@@ -338,6 +340,7 @@ async def open_runtime(
             knowledge=knowledge,
             models=per_alias,
             tool_caches=ChatReads(),
+            stop=ThreadStops(GraphStore(db)),
         )
         if kernel_model
         else None
@@ -542,6 +545,8 @@ def create_app(
         generate_unique_id_function=operation_id,
     )
     install_auth(app, auth or Auth.from_settings(settings, audience="agents"))
+    # The thread stream's events, typed in the document (ops_contracts.thread_events) so each SDK reads them typed.
+    declare_streams(app, {"threads_stream_run": StreamFrame})
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

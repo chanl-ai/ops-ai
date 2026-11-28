@@ -1486,6 +1486,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "threads_cancel_run": {
+        "body": None,
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/threads/{thread_id}/runs/{run_id}/cancel",
+        "pathParams": ["thread_id", "run_id"],
+        "query": [],
+        "stream": False,
+    },
     "threads_create": {
         "body": "json",
         "headers": [],
@@ -3525,6 +3534,12 @@ class Operations:
         "Stream Run"
         return self._t.call(SERVICE, OPERATIONS["threads_stream_run"], {"thread_id": thread_id}, {}, {}, body)  # type: ignore[no-any-return]
 
+    def threads_cancel_run(self, thread_id: str, run_id: str) -> RunStopping:
+        "Cancel Run"
+        return self._t.call(
+            SERVICE, OPERATIONS["threads_cancel_run"], {"thread_id": thread_id, "run_id": run_id}, {}, {}, None
+        )  # type: ignore[no-any-return]
+
     def threads_reattach(
         self, thread_id: str, run_id: str, *, after: int | None = None, follow: bool | None = None
     ) -> Any:
@@ -5376,6 +5391,12 @@ class AsyncOperations:
     async def threads_stream_run(self, thread_id: str, body: RunInput) -> Any:
         "Stream Run"
         return await self._t.call(SERVICE, OPERATIONS["threads_stream_run"], {"thread_id": thread_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def threads_cancel_run(self, thread_id: str, run_id: str) -> RunStopping:
+        "Cancel Run"
+        return await self._t.call(
+            SERVICE, OPERATIONS["threads_cancel_run"], {"thread_id": thread_id, "run_id": run_id}, {}, {}, None
+        )  # type: ignore[no-any-return]
 
     async def threads_reattach(
         self, thread_id: str, run_id: str, *, after: int | None = None, follow: bool | None = None

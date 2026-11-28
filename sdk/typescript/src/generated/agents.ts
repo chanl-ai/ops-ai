@@ -3207,6 +3207,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/threads/{thread_id}/runs/{run_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Run
+         * @description Stops the thread's run while it runs, from any process: the run's turn makes no further model call, starts no
+         *     further tool, and ends with stop reason `cancelled` (api/turn_stop.py). Who may start a turn on the thread may stop
+         *     it, on a chat who may send it a message; a caller who cannot read the thread gets 404. A run that ended or paused is
+         *     refused (409 run_finished); a second stop of a run still stopping answers as the first did.
+         *     No request transaction: the flag is written through the store's own, as a routing request is.
+         */
+        post: operations["threads_cancel_run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/threads/{thread_id}/runs/{run_id}/events": {
         parameters: {
             query?: never;
@@ -7568,6 +7592,15 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[RunStopping] */
+        Envelope_RunStopping_: {
+            data: components["schemas"]["RunStopping"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[RunTrace] */
         Envelope_RunTrace_: {
             data: components["schemas"]["RunTrace"];
@@ -8864,6 +8897,36 @@ export interface components {
              */
             whenUnsure: "handoff" | "ask" | "decline";
         };
+        /**
+         * HandoffData
+         * @description The conversation went to another agent, with the message it starts from.
+         */
+        HandoffData: {
+            /** Message */
+            message: string;
+            /** To */
+            to: string;
+            /** Toname */
+            toName: string;
+        };
+        /** HandoffFrame */
+        HandoffFrame: {
+            data: components["schemas"]["HandoffData"];
+            /**
+             * Event
+             * @constant
+             */
+            event: "handoff";
+            /**
+             * Node
+             * @default null
+             */
+            node: string | null;
+            /** Runid */
+            runId: string;
+            /** Seq */
+            seq: number;
+        };
         /** Health */
         Health: {
             /** Checkedat */
@@ -9630,6 +9693,27 @@ export interface components {
             waitingAt: string[];
         };
         /**
+         * ModeFrame
+         * @description A way of working the turn used for the first time, at the step it started.
+         */
+        ModeFrame: {
+            data: components["schemas"]["ModeStep"];
+            /**
+             * Event
+             * @constant
+             */
+            event: "mode";
+            /**
+             * Node
+             * @default null
+             */
+            node: string | null;
+            /** Runid */
+            runId: string;
+            /** Seq */
+            seq: number;
+        };
+        /**
          * ModeStep
          * @description One way of working a turn used, named at its first use (docs/design/agents-v2/automatic-mode-and-loop-kinds.md).
          *     `fixed` when the builder set the loop kind.
@@ -10033,6 +10117,36 @@ export interface components {
             /** Ready */
             ready: boolean;
         };
+        /**
+         * PlanData
+         * @description The turn's plan, sent whole each time it changes; `revision` counts the replans.
+         */
+        PlanData: {
+            /** Revision */
+            revision: number;
+            /** Steps */
+            steps: components["schemas"]["PlanStepData"][];
+            /** Title */
+            title: string;
+        };
+        /** PlanFrame */
+        PlanFrame: {
+            data: components["schemas"]["PlanData"];
+            /**
+             * Event
+             * @constant
+             */
+            event: "plan";
+            /**
+             * Node
+             * @default null
+             */
+            node: string | null;
+            /** Runid */
+            runId: string;
+            /** Seq */
+            seq: number;
+        };
         /** PlanInput */
         PlanInput: {
             /** Resources */
@@ -10072,6 +10186,21 @@ export interface components {
             message: string;
             /** Suggestion */
             suggestion?: string | null;
+        };
+        /** PlanStepData */
+        PlanStepData: {
+            /**
+             * Note
+             * @default null
+             */
+            note: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "todo" | "doing" | "done" | "blocked" | "skipped";
+            /** Title */
+            title: string;
         };
         /** PlatformEventIn */
         PlatformEventIn: {
@@ -11156,6 +11285,21 @@ export interface components {
              * @enum {string}
              */
             status: "done" | "waiting" | "failed" | "skipped";
+        };
+        /**
+         * RunStopping
+         * @description A stop asked for: the run ends at its next model or tool call, with stop reason `cancelled`.
+         */
+        RunStopping: {
+            /** Runid */
+            runId: string;
+            /**
+             * Status
+             * @constant
+             */
+            status: "stopping";
+            /** Threadid */
+            threadId: string;
         };
         /** RunStory */
         RunStory: {
@@ -13225,6 +13369,25 @@ export interface components {
             restarted: components["schemas"]["TimerRestart"][];
             /** Type */
             type: string;
+        };
+        /**
+         * ThreadFrame
+         * @description Any other event: run_start, node_start, text, tool_start, tool_end, turn, interrupt, end, error and the rest.
+         */
+        ThreadFrame: {
+            /** @default null */
+            data: components["schemas"]["JsonValue"];
+            /** Event */
+            event: string;
+            /**
+             * Node
+             * @default null
+             */
+            node: string | null;
+            /** Runid */
+            runId: string;
+            /** Seq */
+            seq: number;
         };
         /** ThreadInput */
         ThreadInput: {
@@ -33280,8 +33443,111 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
-                    "text/event-stream": string;
+                    "text/event-stream": components["schemas"]["PlanFrame"] | components["schemas"]["ModeFrame"] | components["schemas"]["HandoffFrame"] | components["schemas"]["ThreadFrame"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    threads_cancel_run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thread_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RunStopping_"];
                 };
             };
             /** @description Invalid request */

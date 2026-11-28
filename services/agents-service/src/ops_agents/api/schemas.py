@@ -1138,6 +1138,14 @@ class ThreadState(Out):
     budget: BudgetCaps | None
 
 
+class RunStopping(Out):
+    """A stop asked for: the run ends at its next model or tool call, with stop reason `cancelled`."""
+
+    thread_id: str
+    run_id: str
+    status: Literal["stopping"]
+
+
 class RunJournalEntry(Out):
     run_id: str
     kind: str

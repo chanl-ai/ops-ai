@@ -9658,6 +9658,25 @@
         "title": "Envelope[RunStarted]",
         "type": "object"
       },
+      "Envelope_RunStopping_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RunStopping"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[RunStopping]",
+        "type": "object"
+      },
       "Envelope_RunTrace_": {
         "additionalProperties": false,
         "properties": {
@@ -12932,6 +12951,72 @@
         "title": "Guardrails",
         "type": "object"
       },
+      "HandoffData": {
+        "additionalProperties": false,
+        "description": "The conversation went to another agent, with the message it starts from.",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "to": {
+            "title": "To",
+            "type": "string"
+          },
+          "toName": {
+            "title": "Toname",
+            "type": "string"
+          }
+        },
+        "required": [
+          "to",
+          "toName",
+          "message"
+        ],
+        "title": "HandoffData",
+        "type": "object"
+      },
+      "HandoffFrame": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/HandoffData"
+          },
+          "event": {
+            "const": "handoff",
+            "title": "Event",
+            "type": "string"
+          },
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Node"
+          },
+          "runId": {
+            "title": "Runid",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runId",
+          "seq",
+          "event",
+          "data"
+        ],
+        "title": "HandoffFrame",
+        "type": "object"
+      },
       "Health": {
         "additionalProperties": false,
         "properties": {
@@ -15337,6 +15422,48 @@
         "title": "Migrated",
         "type": "object"
       },
+      "ModeFrame": {
+        "additionalProperties": false,
+        "description": "A way of working the turn used for the first time, at the step it started.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ModeStep"
+          },
+          "event": {
+            "const": "mode",
+            "title": "Event",
+            "type": "string"
+          },
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Node"
+          },
+          "runId": {
+            "title": "Runid",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runId",
+          "seq",
+          "event",
+          "data"
+        ],
+        "title": "ModeFrame",
+        "type": "object"
+      },
       "ModeStep": {
         "additionalProperties": false,
         "description": "One way of working a turn used, named at its first use (docs/design/agents-v2/automatic-mode-and-loop-kinds.md).\n`fixed` when the builder set the loop kind.",
@@ -16431,6 +16558,76 @@
         "title": "Plan",
         "type": "object"
       },
+      "PlanData": {
+        "additionalProperties": false,
+        "description": "The turn's plan, sent whole each time it changes; `revision` counts the replans.",
+        "properties": {
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/PlanStepData"
+            },
+            "minItems": 1,
+            "title": "Steps",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "steps",
+          "revision"
+        ],
+        "title": "PlanData",
+        "type": "object"
+      },
+      "PlanFrame": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PlanData"
+          },
+          "event": {
+            "const": "plan",
+            "title": "Event",
+            "type": "string"
+          },
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Node"
+          },
+          "runId": {
+            "title": "Runid",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runId",
+          "seq",
+          "event",
+          "data"
+        ],
+        "title": "PlanFrame",
+        "type": "object"
+      },
       "PlanInput": {
         "additionalProperties": false,
         "properties": {
@@ -16575,6 +16772,44 @@
           "message"
         ],
         "title": "PlanRefusal",
+        "type": "object"
+      },
+      "PlanStepData": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Note"
+          },
+          "status": {
+            "enum": [
+              "todo",
+              "doing",
+              "done",
+              "blocked",
+              "skipped"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "status"
+        ],
+        "title": "PlanStepData",
         "type": "object"
       },
       "PlatformEventIn": {
@@ -19981,6 +20216,32 @@
           "durationMs"
         ],
         "title": "RunStep",
+        "type": "object"
+      },
+      "RunStopping": {
+        "additionalProperties": false,
+        "description": "A stop asked for: the run ends at its next model or tool call, with stop reason `cancelled`.",
+        "properties": {
+          "runId": {
+            "title": "Runid",
+            "type": "string"
+          },
+          "status": {
+            "const": "stopping",
+            "title": "Status",
+            "type": "string"
+          },
+          "threadId": {
+            "title": "Threadid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "threadId",
+          "runId",
+          "status"
+        ],
+        "title": "RunStopping",
         "type": "object"
       },
       "RunStory": {
@@ -26167,6 +26428,47 @@
           "restarted"
         ],
         "title": "ThreadEventResult",
+        "type": "object"
+      },
+      "ThreadFrame": {
+        "additionalProperties": false,
+        "description": "Any other event: run_start, node_start, text, tool_start, tool_end, turn, interrupt, end, error and the rest.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/JsonValue",
+            "default": null
+          },
+          "event": {
+            "title": "Event",
+            "type": "string"
+          },
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Node"
+          },
+          "runId": {
+            "title": "Runid",
+            "type": "string"
+          },
+          "seq": {
+            "title": "Seq",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runId",
+          "seq",
+          "event"
+        ],
+        "title": "ThreadFrame",
         "type": "object"
       },
       "ThreadInput": {
@@ -66675,12 +66977,22 @@
         "responses": {
           "200": {
             "content": {
-              "application/json": {
-                "schema": {}
-              },
               "text/event-stream": {
                 "schema": {
-                  "type": "string"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PlanFrame"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ModeFrame"
+                    },
+                    {
+                      "$ref": "#/components/schemas/HandoffFrame"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ThreadFrame"
+                    }
+                  ]
                 }
               }
             },
@@ -66778,6 +67090,203 @@
           }
         },
         "summary": "Stream Run",
+        "tags": [
+          "threads"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/threads/{thread_id}/runs/{run_id}/cancel": {
+      "post": {
+        "description": "Stops the thread's run while it runs, from any process: the run's turn makes no further model call, starts no\nfurther tool, and ends with stop reason `cancelled` (api/turn_stop.py). Who may start a turn on the thread may stop\nit, on a chat who may send it a message; a caller who cannot read the thread gets 404. A run that ended or paused is\nrefused (409 run_finished); a second stop of a run still stopping answers as the first did.\nNo request transaction: the flag is written through the store's own, as a routing request is.",
+        "operationId": "threads_cancel_run",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RunStopping_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Degraded: no model, or the graph runtime did not start"
+          }
+        },
+        "summary": "Cancel Run",
         "tags": [
           "threads"
         ],

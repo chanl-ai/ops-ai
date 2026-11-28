@@ -74,8 +74,6 @@ with agents() as api:
         ended.status_code == 409 and ended.json()["error"]["code"] == "run_finished",
         ended.text[:300],
     )
-    hidden = api.post(cancel, headers=TEAMMATE)
-    check("4 a teammate who cannot read the chat cannot stop its turn (404)", hidden.status_code == 404, hidden.text[:300])
 
     chat = data(api.post("/chat/threads", json={"kbIds": []}, headers=ME))
     said = api.post(
@@ -91,5 +89,7 @@ with agents() as api:
         str(start.get("runId") or "").startswith("run"),
         start,
     )
+    hidden = api.post(f"/v1/threads/{chat['id']}/runs/{start.get('runId')}/cancel", headers=TEAMMATE)
+    check("4 a teammate who cannot read the chat cannot stop its turn (404)", hidden.status_code == 404, hidden.text[:300])
 
 finish()

@@ -1887,6 +1887,18 @@ export const agentsOperations = {
     "query": [],
     "stream": false
   },
+  "threads_cancel_run": {
+    "body": null,
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/threads/{thread_id}/runs/{run_id}/cancel",
+    "pathParams": [
+      "thread_id",
+      "run_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "threads_create": {
     "body": "json",
     "headers": [],

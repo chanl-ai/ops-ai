@@ -990,6 +990,20 @@ class GuardrailsOutput(TypedDict, closed=True):
     whenUnsure: Literal["handoff", "ask", "decline"]
 
 
+class HandoffData(TypedDict, closed=True):
+    message: str
+    to: str
+    toName: str
+
+
+class HandoffFrame(TypedDict, closed=True):
+    data: HandoffData
+    event: Literal["handoff"]
+    node: NotRequired[str | None]
+    runId: str
+    seq: int
+
+
 class Health(TypedDict, closed=True):
     checkedAt: str
     reason: NotRequired[str | None]
@@ -1438,6 +1452,12 @@ class PlanRefusal(TypedDict, closed=True):
     suggestion: NotRequired[str | None]
 
 
+class PlanStepData(TypedDict, closed=True):
+    note: NotRequired[str | None]
+    status: Literal["todo", "doing", "done", "blocked", "skipped"]
+    title: str
+
+
 class PlatformEventIn(TypedDict, closed=True):
     actor: NotRequired[str | None]
     key: str
@@ -1849,6 +1869,12 @@ class RunStep(TypedDict, closed=True):
     label: str
     nodeId: str
     status: Literal["done", "waiting", "failed", "skipped"]
+
+
+class RunStopping(TypedDict, closed=True):
+    runId: str
+    status: Literal["stopping"]
+    threadId: str
 
 
 class RunWaiting(TypedDict, closed=True):
@@ -2538,6 +2564,14 @@ class ThreadCreated(TypedDict, closed=True):
 
 class ThreadEvent(TypedDict, closed=True):
     type: Literal["customer_reply"]
+
+
+class ThreadFrame(TypedDict, closed=True):
+    data: NotRequired[JsonValue]
+    event: str
+    node: NotRequired[str | None]
+    runId: str
+    seq: int
 
 
 class ThreadInput(TypedDict, closed=True):
@@ -3587,6 +3621,11 @@ class EnvelopeRunStarted(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeRunStopping(TypedDict, closed=True):
+    data: RunStopping
+    success: Literal[True]
+
+
 class EnvelopeScheduleView(TypedDict, closed=True):
     data: ScheduleView
     success: Literal[True]
@@ -3952,6 +3991,14 @@ class MemoryExport(TypedDict, closed=True):
     person: str
 
 
+class ModeFrame(TypedDict, closed=True):
+    data: ModeStep
+    event: Literal["mode"]
+    node: NotRequired[str | None]
+    runId: str
+    seq: int
+
+
 class NodeTypeView(TypedDict, closed=True):
     description: str
     effects: str
@@ -3987,6 +4034,20 @@ class OverviewCounts(TypedDict, closed=True):
     runsInFlight: list[OverviewRunRow]
     urgentReviews: list[dict[str, JsonValue]]
     waitingForMe: list[OverviewTaskRow]
+
+
+class PlanData(TypedDict, closed=True):
+    revision: int
+    steps: list[PlanStepData]
+    title: str
+
+
+class PlanFrame(TypedDict, closed=True):
+    data: PlanData
+    event: Literal["plan"]
+    node: NotRequired[str | None]
+    runId: str
+    seq: int
 
 
 class PlanItem(TypedDict, closed=True):

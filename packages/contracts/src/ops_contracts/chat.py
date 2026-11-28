@@ -642,6 +642,8 @@ class StartEvent(WireModel):
     type: Literal["start"] = "start"
     user_message: ChatMessage | None = None
     message_id: str
+    # The run this reply is, which `POST /v1/threads/{thread}/runs/{run}/cancel` stops.
+    run_id: str | None = None
 
 
 class StatusEvent(WireModel):

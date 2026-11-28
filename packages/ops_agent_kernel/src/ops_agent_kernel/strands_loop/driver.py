@@ -10,13 +10,13 @@ from __future__ import annotations
 import copy
 import json
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any, cast
 
 import openai
 from strands import Agent
 from strands.agent.conversation_manager import NullConversationManager
-from strands.hooks import BeforeToolCallEvent, HookProvider, HookRegistry
+from strands.hooks import BeforeModelCallEvent, BeforeToolCallEvent, HookProvider, HookRegistry
 from strands.models.openai import OpenAIModel
 from strands.tools.executors import SequentialToolExecutor
 from strands.types._events import ToolResultEvent, ToolStreamEvent
@@ -42,6 +42,7 @@ from ..contract import (
     TextChunk,
     ToolEnded,
     ToolStarted,
+    TurnStopped,
 )
 from .state import PausedRun, decode, encode
 
@@ -53,8 +54,15 @@ REVIEW = "review"
 class _Run:
     """What one run shares between its model, its tools and its hook."""
 
-    def __init__(self, tools: list[LoopTool], step_limit: Callable[[], int | None]) -> None:
+    def __init__(
+        self,
+        tools: list[LoopTool],
+        step_limit: Callable[[], int | None],
+        stopped: Callable[[], Awaitable[bool]] | None = None,
+    ) -> None:
         self.tools = {t.name: t for t in tools}
+        # Asked before each model call and each tool call: whether a person stopped the run.
+        self.stopped = stopped
         self.step_limit = step_limit
         self.step = 0
         self.requests = 0
@@ -222,6 +230,22 @@ def _result(call_id: str, ok: bool, said: Any) -> ToolResultEvent:
     return ToolResultEvent({"toolUseId": call_id, "status": "success" if ok else "error", "content": [{"text": text}]})
 
 
+class _Stop(HookProvider):
+    """A run a person stopped makes no further model call and starts no further tool: Strands' own cancel, set at
+    the next call, ends the run with stop reason `cancelled` and the call not run."""
+
+    def __init__(self, run: _Run) -> None:
+        self.run = run
+
+    def register_hooks(self, registry: HookRegistry, **kwargs: Any) -> None:
+        registry.add_callback(BeforeModelCallEvent, self.before)
+        registry.add_callback(BeforeToolCallEvent, self.before)
+
+    async def before(self, event: BeforeModelCallEvent | BeforeToolCallEvent) -> None:
+        if self.run.stopped is not None and await self.run.stopped():
+            event.agent.cancel()
+
+
 class _Gate(HookProvider):
     """A gated call stops for a person before it runs. A refused one (`barred`) is not asked about: its body says
     why it does not run."""
@@ -233,6 +257,8 @@ class _Gate(HookProvider):
         registry.add_callback(BeforeToolCallEvent, self.before)
 
     def before(self, event: BeforeToolCallEvent) -> None:
+        if event.agent.cancel_signal.is_set():
+            return  # stopped (_Stop, registered first): the call does not run, so nobody is asked about it
         run, use = self.run, event.tool_use
         spec = run.tools.get(use["name"])
         call_id = str(use["toolUseId"])
@@ -265,7 +291,7 @@ def _agent(model: OpenAIModel, run: _Run, messages: list[Json]) -> Agent:
         model=model,
         messages=cast(Any, messages),
         tools=[_KernelTool(run, t) for t in run.tools.values()],
-        hooks=[_Gate(run)],
+        hooks=[_Stop(run), _Gate(run)],
         callback_handler=None,
         # The kernel keeps the whole history; Strands' default window would trim it.
         conversation_manager=NullConversationManager(),
@@ -290,11 +316,13 @@ async def run(
     response_format: Json | None = None,
     check: Callable[[str], str | None] | None = None,
     exchanged: list[Json] | None = None,
+    stopped: Callable[[], Awaitable[bool]] | None = None,
 ) -> AsyncIterator[LoopEvent]:
     """One run of the loop: a new one from `history` and `prompt`, or the run `paused` wrote, resumed with the
     person's `decision` (approved, and the words the model is told on a rejection). Ends with LoopPaused or LoopDone.
     `check` names what is wrong with a final answer (its schema); the model gets one more try. `exchanged` is kept
-    filled with the run's messages, so a caller still has them when the run raises."""
+    filled with the run's messages, so a caller still has them when the run raises. `stopped` says whether a person
+    stopped the run; asked before each model and tool call, a yes raises TurnStopped."""
     kept = exchanged if exchanged is not None else []
     async for event in _run(
         endpoint,
@@ -309,6 +337,7 @@ async def run(
         response_format,
         check,
         kept,
+        stopped,
     ):
         yield event
 
@@ -326,20 +355,21 @@ async def _run(  # noqa: PLR0917 - run()'s keywords, passed on in order
     response_format: Json | None,
     check: Callable[[str], str | None] | None,
     exchanged: list[Json],
+    stopped: Callable[[], Awaitable[bool]] | None,
 ) -> AsyncIterator[LoopEvent]:
-    loop = _Run(tools, step_limit)
+    loop = _Run(tools, step_limit, stopped)
     model = _GatewayModel(endpoint, loop, instructions, params, response_format)
     if paused is not None:
-        stopped = decode(paused)
+        was = decode(paused)
         agent = _agent(model, loop, [])
-        agent.load_snapshot(Snapshot.from_dict(stopped.snapshot))
+        agent.load_snapshot(Snapshot.from_dict(was.snapshot))
         approved, said = decision or (False, "")
         if approved:
-            loop.approved.add(stopped.tool_call_id)
+            loop.approved.add(was.tool_call_id)
         else:
-            loop.rejected[stopped.tool_call_id] = said
+            loop.rejected[was.tool_call_id] = said
         asked: Any = [
-            {"interruptResponse": {"interruptId": stopped.interrupt_id, "response": "approved" if approved else said}}
+            {"interruptResponse": {"interruptId": was.interrupt_id, "response": "approved" if approved else said}}
         ]
     else:
         agent = _agent(model, loop, copy.deepcopy(history))
@@ -380,6 +410,8 @@ async def _turns(
             yield queued
         loop.events.clear()
         loop.raise_held()
+        if result is not None and result.stop_reason == "cancelled":
+            raise TurnStopped
         if result is not None and result.stop_reason == "interrupt" and loop.paused is not None:
             call_id, name, arguments, reason, nested = loop.paused
             interrupt = result.interrupts[0].to_dict()

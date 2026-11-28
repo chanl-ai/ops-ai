@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -78,3 +79,5 @@ class KernelPorts:
     models: ModelSource | None = None
     # The reads of the conversation and person a call is made for (tool_cache.py); None reads every time.
     tool_caches: ToolCaches | None = None
+    # Whether a person stopped the turn under way, asked before each model call and each tool call; None never stops.
+    stop: Callable[[], Awaitable[bool]] | None = None

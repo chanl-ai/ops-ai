@@ -45,6 +45,9 @@ def main(argv: list[str]) -> int:
     say.add_argument("--input", action="append", metavar="NAME=VALUE", default=[], help="the skill's inputs")
     for name, text in (("show", "the conversation as the chat reads it"), ("calls", "its tool-call log")):
         sub.add_parser(name, parents=common, help=text).add_argument("thread")
+    stop = sub.add_parser("stop", parents=common, help="stop a reply while it runs")
+    stop.add_argument("thread")
+    stop.add_argument("run", help="the reply's run id (runId of its start frame)")
     done = sub.add_parser("connected", parents=common, help="the Connect card's follow-up after signing in")
     done.add_argument("thread")
     done.add_argument("app", nargs="?", help="the app named on the card; the newest card's when left out")
@@ -112,6 +115,9 @@ def _dispatch(ns: argparse.Namespace) -> int:
         return _show(ns, ops.chat.get(ns.thread))
     if ns.verb == "calls":
         return table(ns, calls(ops, ns.thread), "title", "outcome", "credential", "actingFor", "latencyMs")
+    if ns.verb == "stop":
+        stopped = ops.chat.stop(ns.thread, ns.run)
+        return emit(ns, stopped, text=f"{stopped.get('runId', ns.run)} {stopped.get('status', '')}".strip())
     if ns.verb == "connected":
         app = ns.app or (last_card(ops.chat.get(ns.thread)) or {}).get("connection") or "the app"
         seen = turn(ns, ops, ns.thread, followup(app))
