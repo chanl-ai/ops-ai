@@ -72,7 +72,7 @@ async def test_a_minted_token_lets_the_write_through_once(gateway: Gateway) -> N
 async def test_the_askers_own_approval_is_refused_under_the_two_person_rule(gateway: Gateway) -> None:
     refused = await approve(gateway, ARGS, "s1", [ASKER])
     assert refused.status_code == 403, refused.text
-    assert refused.json()["error"]["code"] == "requester_cannot_approve", refused.text
+    assert refused.json()["error"]["code"] == "own_request", refused.text
 
 
 async def test_a_step_that_already_sent_its_write_is_closed_to_another_approval(gateway: Gateway) -> None:

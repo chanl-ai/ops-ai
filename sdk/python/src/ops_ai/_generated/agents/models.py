@@ -1158,7 +1158,7 @@ class LoopKindOut(TypedDict, closed=True):
     name: str
     requires: list[Literal["agents", "sandbox", "workflow", "rubric"]]
     settingsSchema: dict[str, JsonValue]
-    unavailableReason: NotRequired[str | None]
+    unavailableReason: str | None
     whenToUse: str
 
 
@@ -1263,7 +1263,7 @@ class Migrated(TypedDict, closed=True):
 
 
 class ModeStep(TypedDict, closed=True):
-    atStep: NotRequired[int]
+    atStep: int
     fixed: bool
     mode: Literal["direct", "plan", "helpers", "sandbox"]
     reason: str
@@ -2620,9 +2620,9 @@ class ToolsNotAdded(TypedDict, closed=True):
 
 
 class TraceStep(TypedDict, closed=True):
-    callId: NotRequired[str | None]
-    detail: NotRequired[dict[str, Any] | None]
-    durationMs: NotRequired[int | None]
+    callId: str | None
+    detail: dict[str, JsonValue] | None
+    durationMs: int | None
     index: int
     kind: Literal[
         "model",
@@ -2634,11 +2634,11 @@ class TraceStep(TypedDict, closed=True):
         "interrupt",
         "guardrail",
     ]
-    model: NotRequired[str | None]
+    model: str | None
     startedAt: str
-    status: NotRequired[str | None]
+    status: str | None
     title: str
-    tool: NotRequired[str | None]
+    tool: str | None
 
 
 class TryStep(TypedDict, closed=True):
@@ -4134,12 +4134,12 @@ class RunRow(TypedDict, closed=True):
 
 
 class RunTrace(TypedDict, closed=True):
-    agentId: NotRequired[str | None]
-    loop: NotRequired[str | None]
+    agentId: str | None
+    loop: str | None
     modes: list[ModeStep]
     runId: str
     steps: list[TraceStep]
-    stopReason: NotRequired[str | None]
+    stopReason: str | None
     threadId: str
 
 

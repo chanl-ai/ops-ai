@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import Field, model_validator
 
@@ -75,7 +75,7 @@ class ApprovalBindingIn(In):
 class ApprovalIn(In):
     binding: ApprovalBindingIn
     # The call's input, decided again here; its hash must be the binding's.
-    input: dict[str, Any]
+    input: Json
     # The run the call is made in, as POST /v1/calls' runContext carries it: it picks the account, and so the answer.
     environment: str | None = None
     accounts: dict[str, str] | None = Field(default=None, max_length=50)
@@ -133,11 +133,11 @@ class ApprovalMint:
         confirms = decided.decided is not None and decided.decided.asker_confirms
         if acting is not None and not confirms:
             may_decide = await self.calls.asker_may_decide(caller.tenant_id, acting)
-            if asker_refusal(ACCESS, acting, caller.tenant_id, body.approvers, may_decide=may_decide) is not None:
-                raise Forbidden(
-                    "The person who asked for this cannot approve it: the team's approval policy needs someone else.",
-                    code="requester_cannot_approve",
-                )
+            # can()'s own_request refusal, through the team's requesterMayDecide (reviews.decide).
+            if (
+                own := asker_refusal(ACCESS, acting, caller.tenant_id, body.approvers, may_decide=may_decide)
+            ) is not None:
+                raise own
         now = self.clock()
         binding = Binding(
             thread, b.step, b.tool, b.input_hash, list(body.approvers), workflow=b.workflow, system=b.system

@@ -34,6 +34,7 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute, iter_route_contexts
 from jsonschema import Draft202012Validator
 from pydantic import BaseModel
+from pydantic import JsonValue as PydanticJsonValue
 
 from ops_contracts.templates import ServiceShape
 
@@ -150,8 +151,9 @@ def _out(t: Any, seen: frozenset[type] = frozenset()) -> bool:
     """Whether a reply type is an `Out` all the way down: an Out whose generic arguments (Envelope[T], ListResult[T])
     and whose field types are Outs or scalars, or a list, tuple, set, union, Literal or `dict[str, X]` of those, or a
     `JsonValue`. `Any`, `object` and a bare or `Any`-valued dict are not typed. A `ServiceShape` counts as an Out: it
-    refuses unknown fields the same way, and ops_contracts sits below this package, so it cannot subclass `Out`."""
-    if t is JsonValue or get_origin(t) is Literal:
+    refuses unknown fields the same way, and ops_contracts sits below this package, so it cannot subclass `Out`; for
+    the same reason a shared shape names pydantic's JsonValue, the type the kit's `JsonValue` aliases."""
+    if t is JsonValue or t is PydanticJsonValue or get_origin(t) is Literal:
         return True
     if isinstance(t, type) and issubclass(t, _SCALARS):
         return True

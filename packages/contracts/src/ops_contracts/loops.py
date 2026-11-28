@@ -3,18 +3,18 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import JsonValue
 
-from .chat import ModeName, ModeStep, WireModel
+from .chat import ModeName, ModeStep, ServiceShape
 
 __all__ = ["LoopKindOut", "ModeName", "ModeStep", "RunTrace", "TraceStep"]
 Requirement = Literal["agents", "sandbox", "workflow", "rubric"]
 StepKind = Literal["model", "tool", "mode", "plan", "agent_asked", "handoff", "interrupt", "guardrail"]
 
 
-class LoopKindOut(WireModel):
+class LoopKindOut(ServiceShape):
     """One loop kind an agent can run, with its own settings as JSON Schema; the console draws the form from it."""
 
     kind: str
@@ -28,7 +28,7 @@ class LoopKindOut(WireModel):
     unavailable_reason: str | None = None
 
 
-class TraceStep(WireModel):
+class TraceStep(ServiceShape):
     index: int
     kind: StepKind
     title: str
@@ -38,10 +38,10 @@ class TraceStep(WireModel):
     model: str | None = None
     tool: str | None = None
     call_id: str | None = None
-    detail: dict[str, Any] | None = None
+    detail: dict[str, JsonValue] | None = None
 
 
-class RunTrace(WireModel):
+class RunTrace(ServiceShape):
     """One run's steps, read back from the thread's event log: what ran, in order, and the modes it used."""
 
     run_id: str

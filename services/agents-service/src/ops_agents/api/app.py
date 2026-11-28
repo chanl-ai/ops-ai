@@ -316,7 +316,11 @@ async def open_runtime(
     )
     # Through models-service each call names its budget and replay key, and the gateway admits, replays and records it
     # (api/budgets.py). Without it no budget holds.
-    budgets = gateway_budgets(settings, models_http, db) if through_models is not None and models_http else None
+    budgets = (
+        gateway_budgets(service_client(settings, models_http, "models"), db)
+        if through_models is not None and models_http
+        else None
+    )
     kernel_model = (
         budgeted(model, budgets, settings.model_alias, headers=through_models is not None)
         if model is not None

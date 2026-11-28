@@ -17,9 +17,11 @@ from ops_agent_kernel.models import ModelsServiceModels
 from ops_agent_kernel.ports import BudgetReachedError, KernelPorts, ToolOutcome
 from ops_agent_kernel.testing import Answer, Reply, ToolCall, tool_names, trailing_tool_results
 from ops_agent_kernel.types import AgentSettings, Passage, PromptFragment, ToolGrant, TurnRequest
+from ops_agents.api.app import service_client
 from ops_agents.api.budgets import budgeted, gateway_budgets, spending_from, step_budget
 from ops_agents.graphs.metering import step_calls
 from ops_agents.store.tenancy import tenant_scope
+from ops_identity import ServiceClient
 from ops_metering import Budget
 from ops_service_kit.http import Json
 from ops_service_kit.settings import Settings
@@ -54,11 +56,15 @@ async def gateway(database_url: str) -> AsyncIterator[tuple[Models, AsyncEngine]
         await engine.dispose()
 
 
+def _models(m: Models, engine: AsyncEngine) -> ServiceClient | None:
+    return service_client(Settings(database_url=str(engine.url), seed_dir=SEED), m.client, "models")
+
+
 async def test_the_fourth_call_on_a_three_call_budget_is_refused_and_a_retry_makes_it(
     gateway: tuple[Models, AsyncEngine],
 ) -> None:
     m, engine = gateway
-    budgets = gateway_budgets(Settings(database_url=str(engine.url), seed_dir=SEED), m.client, engine)
+    budgets = gateway_budgets(_models(m, engine), engine)
     assert budgets is not None
     model = budgeted(
         ModelsServiceModels("http://models", m.secret, http_client=m.completions).model_for(ALIAS), budgets, ALIAS
@@ -96,7 +102,7 @@ async def test_a_turn_past_its_budget_stops_calling_the_provider(
     engine = create_async_engine(database_url)
     try:
         async with models_gateway(engine, script) as m:
-            budgets = gateway_budgets(Settings(database_url=str(engine.url), seed_dir=SEED), m.client, engine)
+            budgets = gateway_budgets(_models(m, engine), engine)
             assert budgets is not None
             model = budgeted(
                 ModelsServiceModels("http://models", m.secret, http_client=m.completions).model_for(ALIAS),

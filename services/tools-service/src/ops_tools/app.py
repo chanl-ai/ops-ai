@@ -649,7 +649,7 @@ def create_gateway_app(
     ) -> JSONResponse:
         """Internal (service token): the approval token for one call its approvers decided. The call is decided again,
         the person it acts for (X-Acting-For) counts as an approver only while the tenant's approval policy lets an
-        asker decide (403 requester_cannot_approve), and a step that already sent another write is closed (409
+        asker decide (403 own_request), and a step that already sent another write is closed (409
         interrupt_closed). The token is never stored. Off the request transaction, as a call."""
         acting = await resolved_auth.identity.acting_for(x_acting_for, caller) if x_acting_for else None
         minted = await minter.mint(caller, body, acting)

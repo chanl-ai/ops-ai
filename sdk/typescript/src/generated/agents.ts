@@ -9399,7 +9399,7 @@ export interface components {
                 [key: string]: components["schemas"]["JsonValue"];
             };
             /** Unavailablereason */
-            unavailableReason?: string | null;
+            unavailableReason: string | null;
             /** Whentouse */
             whenToUse: string;
         };
@@ -11175,9 +11175,9 @@ export interface components {
          */
         RunTrace: {
             /** Agentid */
-            agentId?: string | null;
+            agentId: string | null;
             /** Loop */
-            loop?: string | null;
+            loop: string | null;
             /** Modes */
             modes: components["schemas"]["ModeStep"][];
             /** Runid */
@@ -11185,7 +11185,7 @@ export interface components {
             /** Steps */
             steps: components["schemas"]["TraceStep"][];
             /** Stopreason */
-            stopReason?: string | null;
+            stopReason: string | null;
             /** Threadid */
             threadId: string;
         };
@@ -13655,13 +13655,13 @@ export interface components {
         /** TraceStep */
         TraceStep: {
             /** Callid */
-            callId?: string | null;
+            callId: string | null;
             /** Detail */
-            detail?: {
-                [key: string]: unknown;
+            detail: {
+                [key: string]: components["schemas"]["JsonValue"];
             } | null;
             /** Durationms */
-            durationMs?: number | null;
+            durationMs: number | null;
             /** Index */
             index: number;
             /**
@@ -13670,15 +13670,15 @@ export interface components {
              */
             kind: "model" | "tool" | "mode" | "plan" | "agent_asked" | "handoff" | "interrupt" | "guardrail";
             /** Model */
-            model?: string | null;
+            model: string | null;
             /** Startedat */
             startedAt: string;
             /** Status */
-            status?: string | null;
+            status: string | null;
             /** Title */
             title: string;
             /** Tool */
-            tool?: string | null;
+            tool: string | null;
         };
         /** TryPath */
         TryPath: {

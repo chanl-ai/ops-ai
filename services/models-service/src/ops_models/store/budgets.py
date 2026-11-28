@@ -167,15 +167,15 @@ class Budgets(Store):
             "expires_at": fields.expires_at,
         }
         change = t.update().where(*mine).values(**caps, updated_at=db_now())
-        first: dict[str, Any] = {
+        first = {
             "tenant_id": tenant_id,
             "id": budget_id,
             "kind": fields.kind,
             "parent_id": fields.parent_id,
             "team_id": fields.team_id,
             "created_by": fields.created_by,
-            "closing_keys": [],
-            "check_calls": {},
+            "closing_keys": list[str](),
+            "check_calls": dict[str, int](),
             **caps,
         }
         async with self.tx() as c:
@@ -291,13 +291,10 @@ class Budgets(Store):
             for hold in sorted(holds, key=lambda h: h.budget_id):
                 if await self._drop(c, tenant_id, hold):
                     await c.execute(
-                        t.update()
-                        .where(t.c.tenant_id == tenant_id, t.c.id == hold.budget_id)
-                        .values(
+                        _unreserve(tenant_id, hold).values(
                             spent_cost=t.c.spent_cost + cost,
                             spent_calls=t.c.spent_calls + 1,
                             spent_tokens=t.c.spent_tokens + tokens,
-                            **_unreserved(hold),
                         )
                     )
 
@@ -309,9 +306,7 @@ class Budgets(Store):
     async def _give_back(self, c: AsyncConnection, tenant_id: str, holds: Sequence[Hold]) -> None:
         for hold in sorted(holds, key=lambda h: h.budget_id):
             if await self._drop(c, tenant_id, hold):
-                await c.execute(
-                    t.update().where(t.c.tenant_id == tenant_id, t.c.id == hold.budget_id).values(**_unreserved(hold))
-                )
+                await c.execute(_unreserve(tenant_id, hold))
 
     async def _drop(self, c: AsyncConnection, tenant_id: str, hold: Hold) -> bool:
         """Deletes the reservation's row; whether it was still there, which is what lets the budget move."""
@@ -319,10 +314,15 @@ class Budgets(Store):
         return bool((await c.execute(gone)).rowcount)
 
 
-def _unreserved(hold: Hold) -> dict[str, Any]:
-    return {
-        "reserved_cost": t.c.reserved_cost - hold.cost,
-        "reserved_calls": t.c.reserved_calls - 1,
-        "reserved_tokens": t.c.reserved_tokens - hold.tokens,
-        "updated_at": db_now(),
-    }
+def _unreserve(tenant_id: str, hold: Hold) -> sa.Update:
+    """The budget's update that takes one reservation off it; a settle adds the call's spend to the same update."""
+    return (
+        t.update()
+        .where(t.c.tenant_id == tenant_id, t.c.id == hold.budget_id)
+        .values(
+            reserved_cost=t.c.reserved_cost - hold.cost,
+            reserved_calls=t.c.reserved_calls - 1,
+            reserved_tokens=t.c.reserved_tokens - hold.tokens,
+            updated_at=db_now(),
+        )
+    )

@@ -25,6 +25,14 @@ class WireModel(BaseModel):
         return self.model_dump(mode="json", by_alias=True, exclude_none=True)
 
 
+class ServiceShape(WireModel):
+    """A shape one service sends and another reads. Every field is sent, defaulted ones too: dump it with
+    `model_dump(by_alias=True)`, never `wire()`, which drops a None. Its schema therefore lists each field as required
+    and a reader finds it present."""
+
+    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
+
+
 class Citation(WireModel):
     n: int
     document_id: str
@@ -686,7 +694,7 @@ class CitationsEvent(WireModel):
 ModeName = Literal["direct", "plan", "helpers", "sandbox"]
 
 
-class ModeStep(WireModel):
+class ModeStep(ServiceShape):
     """One way of working a turn used, named at its first use (docs/design/agents-v2/automatic-mode-and-loop-kinds.md).
     `fixed` when the builder set the loop kind."""
 
