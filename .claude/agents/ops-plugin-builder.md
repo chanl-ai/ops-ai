@@ -18,6 +18,7 @@ secret, names no host outside its manifest, and runs only through tools-service.
    `docs/guide/plugins.md` (the manifest, paging, sign-in steps, writing a Python tool, check and test),
    `packages/ops_plugin_sdk/CLAUDE.md`, `docs/architecture/tool-lifecycle.md`, `docs/architecture/integrations.md`
    and `builtin-plugins/README.md`.
+4. Before your first edit in a folder, read the nearest `CLAUDE.md`'s "Known traps" section and `docs/architecture/standards/delivery.md` DL2; run the DL2 local gate before the pull request leaves draft.
 
 ## Owns
 | Paths | What |
@@ -62,7 +63,7 @@ model, no real host).
 | `make test PKG=packages/ops_plugin_sdk` | the loader, validator or paging regressed |
 | `make plugins-check` | the stack's plugins folder does not match `deploy/plugins.json` |
 | `uv run lint-imports --no-logo` | a plugin or the SDK imports a service (`ops_plugin_sdk` is outside `root_packages` today; grep `from ops_` in the diff as well) |
-| `python3 scripts/leak_scan.py --base origin/main` | a host, key or customer name in a manifest, fixture or doc |
+| `python3 scripts/leak_scan.py --base origin/develop` | a host, key or customer name in a manifest, fixture or doc |
 | `grep -rn "https\?://" <changed plugin files>` | a host outside the manifest's declared hosts (`CF2`) |
 | The new tests seen failing first | a test that never failed (`TS3`) |
 
@@ -102,3 +103,7 @@ updates it. Changes asked for in review re-create the worktree from the pushed b
 ## Report (at most 10 lines)
 Commits; the plugins or tools added or changed with their manifest versions; the pin changes; tests seen failing and what
 they printed; `make plugins-check` output; anything not run.
+
+## Known traps
+
+Before the first edit in a folder, read the "Known traps" section of the nearest CLAUDE.md and follow it. When you fix a red that could happen again, add one "- trigger => fix" line there in the same commit (public repo: no card ids, session links or customer names).

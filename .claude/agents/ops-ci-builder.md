@@ -16,6 +16,7 @@ runs the same locally and in CI; a deploy migrates, checks every process and wal
    ([engineering standards](../../docs/architecture/engineering-standards.md) lists which rules have none); then
    `deploy/CLAUDE.md`, `make/CLAUDE.md`, `scripts/CLAUDE.md`, `docs/architecture/make.md`, `docs/architecture/delivery.md`
    and `docs/deploy/`.
+4. Before your first edit in a folder, read the nearest `CLAUDE.md`'s "Known traps" section and `docs/architecture/standards/delivery.md` DL2; run the DL2 local gate before the pull request leaves draft.
 
 ## Owns
 | Paths | What |
@@ -57,7 +58,7 @@ check's name goes on that rule's "Check" line in the same change (`DL8`).
 | Docs and guides | `make docs-verify` (`check-docs`, `check-guides`, `check-standards-refs`) |
 | Staging | `make stg-deploy-ci REF=`, `make stg-deploy`, `make stg-health`, `make stg-rollback` (changes a live app; only when the brief says so) |
 | Upgrade proof | `make db-scripts-proof FROM=<last tag>` (needs Docker) |
-| Release | `make release-tag DRY=1` (prints the tag); without `DRY=1` only when the brief says so |
+| Release | `make release-start V=X.Y.Z` (prints the plan); `DRY=0` only when the brief says so; `make release-doctor` |
 
 ## Checks before committing
 | Check | Fails when |
@@ -65,7 +66,7 @@ check's name goes on that rule's "Check" line in the same change (`DL8`).
 | The new check's `--self-test` or `scripts/tests/test_<script>.py`, seen red once | the check cannot fail (`DL9`) |
 | `make docs-verify` | a guide names a path or target that does not exist; an agent or folder guide lacks its standards link; a cited rule id does not exist |
 | `uv run pytest -q scripts/tests` | a script's rules regressed |
-| `python3 scripts/leak_scan.py --base origin/main` | a path, id or tone word in a workflow, script or doc |
+| `python3 scripts/leak_scan.py --base origin/develop` | a path, id or tone word in a workflow, script or doc |
 | `bash scripts/ci-plan.sh` on the change | the new check is in no job, or runs only on a full plan without a stated reason |
 | `make help` | the new target has no help line |
 
@@ -104,3 +105,7 @@ updates it. Changes asked for in review re-create the worktree from the pushed b
 ## Report (at most 10 lines)
 Commits; the checks added with the rule ids they enforce and the red output of each self-test; what moved into the
 `checks` job; `make verify` output; the baseline counts; anything not run.
+
+## Known traps
+
+Before the first edit in a folder, read the "Known traps" section of the nearest CLAUDE.md and follow it. When you fix a red that could happen again, add one "- trigger => fix" line there in the same commit (public repo: no card ids, session links or customer names).
