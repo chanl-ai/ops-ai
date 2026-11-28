@@ -91,20 +91,20 @@ def make_team(
     """A team made the way a workspace admin makes one: `admin` creates it with `first_admin` (a seeded person's
     email), who invites each (email, role) in `members`; each accepts with a name and INVITED_PASSWORD. Returns the
     team and a client per member, acting in the team. Raises on any refusal."""
-    team = admin.raw.platform.teams_create_team({"name": name, "admin": first_admin})
+    team = admin.raw.platform.teams_create({"name": name, "admin": first_admin})
     if made:
         # The platform deletes a team only 30 days after it is archived, so archived is as clean as a run can leave it.
-        made.add(f"team {name}", lambda: admin.raw.platform.teams_archive_team(team["id"]))
+        made.add(f"team {name}", lambda: admin.raw.platform.teams_archive(team["id"]))
     # The workspace admin is not a member of the team it makes; the team's first admin invites the others.
     in_team = sign_in_as(first_admin, team=team["id"])
     people: dict[str, OpsAI] = {}
     for email, role in members or []:
-        sent = in_team.raw.platform.members_invite_members({"emails": [email], "role": role})
+        sent = in_team.raw.platform.members_invite({"emails": [email], "role": role})
         invites = sent.get("invites") or []
         if not invites or not invites[0].get("token"):
             raise RuntimeError(f"inviting {email} as {role} returned no invitation")
         person = email.split("@", maxsplit=1)[0].replace(".", " ").title()
-        session = in_team.raw.platform.invites_accept_invite(
+        session = in_team.raw.platform.invites_accept(
             invites[0]["token"], {"name": person, "password": INVITED_PASSWORD}
         )
         people[email] = OpsAI(

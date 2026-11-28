@@ -70,18 +70,18 @@ export async function makeTeam(
   name: string,
   { firstAdmin, members = [], made }: { firstAdmin: string; members?: { email: string; role: string }[]; made?: Made },
 ): Promise<{ team: { id: string; name: string }; people: Record<string, OpsAI> }> {
-  const team = (await admin.raw.platform.teams_create_team({ body: { name, admin: firstAdmin } })) as { id: string; name: string };
+  const team = (await admin.raw.platform.teams_create({ body: { name, admin: firstAdmin } })) as { id: string; name: string };
   // The platform deletes a team only 30 days after it is archived, so archived is as clean as a run can leave it.
-  made?.add(`team ${name}`, () => admin.raw.platform.teams_archive_team({ path: { team_id: team.id } }));
+  made?.add(`team ${name}`, () => admin.raw.platform.teams_archive({ path: { team_id: team.id } }));
   // The workspace admin is not a member of the team it makes; the team's first admin invites the others.
   const inTeam = await signInAs(firstAdmin, { team: team.id });
   const people: Record<string, OpsAI> = {};
   for (const { email, role } of members) {
-    const sent = (await inTeam.raw.platform.members_invite_members({ body: { emails: [email], role } })) as { invites?: { token: string }[] };
+    const sent = (await inTeam.raw.platform.members_invite({ body: { emails: [email], role } })) as { invites?: { token: string }[] };
     const token = sent.invites?.[0]?.token;
     if (!token) throw new Error(`inviting ${email} as ${role} returned no invitation`);
     const name = email.split('@')[0]!.replace(/\./g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-    const session = (await inTeam.raw.platform.invites_accept_invite({ path: { token }, body: { name, password: INVITED_PASSWORD } })) as { token: string; refreshToken: string };
+    const session = (await inTeam.raw.platform.invites_accept({ path: { token }, body: { name, password: INVITED_PASSWORD } })) as { token: string; refreshToken: string };
     people[email] = clientFor({ team: team.id, accessToken: session.token, session: { accessToken: session.token, refreshToken: session.refreshToken } });
   }
   return { team, people };
@@ -166,10 +166,10 @@ export async function allowBank(security: OpsAI, bank: { host: string; range: st
  */
 export async function securityAdminOn(teamAdmin: OpsAI, team = 'team_ops'): Promise<OpsAI> {
   const sam = await signInAs(PEOPLE.sam, { team: 'team_security' });
-  const sent = (await teamAdmin.raw.platform.members_invite_members({ body: { emails: [PEOPLE.sam], role: 'admin' } })) as { invites?: { token: string }[] };
+  const sent = (await teamAdmin.raw.platform.members_invite({ body: { emails: [PEOPLE.sam], role: 'admin' } })) as { invites?: { token: string }[] };
   const token = sent.invites?.[0]?.token;
   if (!token) throw new Error('inviting the Security admin returned no invitation');
-  await sam.raw.platform.invites_accept_invite({ path: { token }, body: { name: 'Sam Adeyemi' } as never });
+  await sam.raw.platform.invites_accept({ path: { token }, body: { name: 'Sam Adeyemi' } as never });
   return signInAs(PEOPLE.sam, { team });
 }
 

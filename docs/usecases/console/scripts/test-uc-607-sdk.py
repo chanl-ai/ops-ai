@@ -39,7 +39,7 @@ with apps_stack() as w:
     # and members hold as many rows as their first page says the list has.
     lists = {
         "secrets": ops.raw.tools.secrets_list_secrets,
-        "members": ops.raw.platform.members_list_members,
+        "members": ops.raw.platform.members_list,
     }
     for name, call in lists.items():
         first = call(page_size=2)

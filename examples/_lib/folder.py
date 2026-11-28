@@ -106,7 +106,7 @@ def ops_as(email: str) -> OpsAI:
 
 
 def sample_members(ops: OpsAI) -> list[dict[str, Any]]:
-    members = _listed(ops.raw.platform.members_list_members())
+    members = _listed(ops.raw.platform.members_list())
     return [item for item in members if item.get("status") == "active" and item.get("email")]
 
 

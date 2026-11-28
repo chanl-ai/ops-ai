@@ -134,7 +134,7 @@ def _dispatch(ns: argparse.Namespace) -> int:
 
 
 def _transcript(ops: OpsAI, thread: str, all_turns: bool) -> str:
-    me = ops.raw.platform.me_me()
+    me = ops.raw.platform.me_get()
     team = next((t["name"] for t in me.get("teams") or [] if t.get("id") == ops.config.team), ops.config.team or "-")
     return transcript(
         ops.chat.get(thread), person=me["user"]["name"], team=team, log=calls(ops, thread), all_turns=all_turns

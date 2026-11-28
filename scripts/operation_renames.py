@@ -43,12 +43,28 @@ CALLERS = (
     "docs/usecases",
     "docs/sdk",
     "docs/guide",
+    "docs/reference",
+    "examples",
+    "make",
+    "sdk/check.sh",
+    "sdk/CLAUDE.md",
     "scripts",
     "services",
     "packages",
 )
-SKIP = ("/_generated/", "/generated/", "/node_modules/", "openapi.json", "changelog", "operation-renames.tsv", ".venv")
-SUFFIXES = {".py", ".ts", ".tsx", ".mjs", ".js", ".md", ".json", ".sh"}
+# This script's own overrides and the gate's bad-name fixtures name old ids on purpose.
+SKIP = (
+    "/_generated/",
+    "/generated/",
+    "/node_modules/",
+    "openapi.json",
+    "changelog",
+    "operation-renames.tsv",
+    ".venv",
+    "/operation_renames.py",
+    "/test_openapi_gate.py",
+)
+SUFFIXES = {".py", ".ts", ".tsx", ".mjs", ".js", ".md", ".json", ".sh", ".mk"}
 # A typed-boundaries baseline keys a route's findings by its operation id, so its rows move with the rename.
 BASELINES = {"typed-boundaries-baseline.txt"}
 

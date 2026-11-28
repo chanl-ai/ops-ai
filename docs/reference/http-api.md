@@ -41,7 +41,7 @@ curl "https://ops.example.com/api/agents/v1/agents?pageSize=2" \
 <!-- site: cards -->
 | Area | What it covers |
 |---|---|
-| [Platform](https://opsai.chanl.ai/docs/services/platform-service/api/me/me_me) | You, teams, members, roles, API keys, policies, sign-in providers and the audit log |
+| [Platform](https://opsai.chanl.ai/docs/services/platform-service/api/me/me_get) | You, teams, members, roles, API keys, policies, sign-in providers and the audit log |
 | [Agents and workflows](https://opsai.chanl.ai/docs/services/agents-service/api/agents/agents_list_agents) | Agents, workflows, runs, Human tasks, cases, chats and skills |
 | [Tools](https://opsai.chanl.ai/docs/services/tools-service/api/apps/apps_list_apps) | Apps, tools, connections, secrets, the egress list and the MCP addresses |
 | [Knowledge](https://opsai.chanl.ai/docs/services/kb-service/api/knowledge-bases/knowledge_bases_list_knowledge_bases) | Knowledge bases, sources, items and search |
