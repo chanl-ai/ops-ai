@@ -1146,12 +1146,15 @@ def ensure_fake_aliases(fakes: dict[str, Any], admin: Session) -> None:
         for alias in aliases:
             versions = m.get(f"/v1/models/aliases/{alias}/versions")
             wanted = {"providerId": provider, "modelId": alias, "clearedSensitivity": "restricted", **FAKE_PRICE}
-            if versions.status_code == 404:
+            # The serving version, which the versions list (oldest first, a page at a time) may not reach. A `shared`
+            # one is the install's default showing through: the account has no alias of that name of its own yet.
+            current = None
+            if versions.status_code != 404:
+                current = items(data(m.get("/v1/models/aliases", params={"ids": alias})))[0]
+            if current is None or current.get("shared"):
                 data(m.post("/v1/models/aliases", json={"name": alias, "kind": "chat", **wanted}))
                 say("MADE", f"model alias {alias}", f"on {FAKE_PROVIDER}")
                 continue
-            # The serving version, which the versions list (oldest first, a page at a time) may not reach.
-            current = items(data(m.get("/v1/models/aliases", params={"ids": alias})))[0]
             if alias != fakes["modelAlias"] and current["providerId"] not in own:
                 # An admin pointed this alias at their own model (the console's model setup): it stays there.
                 say("SKIP", f"model alias {alias}", "left on the model an admin chose")
