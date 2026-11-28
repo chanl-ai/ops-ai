@@ -27,10 +27,12 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import importlib
 import io
 import json
 import os
 import secrets
+import ssl
 import sys
 import urllib.error
 import urllib.request
@@ -84,13 +86,26 @@ def dev_account(role: str) -> Account | None:
     return None
 
 
+def tls_context() -> ssl.SSLContext | None:
+    """The context for staging calls: certifi's bundle when SSL_CERT_FILE is unset, because the python.org macOS build
+    ships no CA store and cannot verify any host until its Install Certificates step runs. None (the default context)
+    when SSL_CERT_FILE is set or certifi is not installed."""
+    if os.environ.get("SSL_CERT_FILE"):
+        return None
+    try:
+        cafile = importlib.import_module("certifi").where()
+    except ImportError:
+        return None
+    return ssl.create_default_context(cafile=cafile)
+
+
 def _call(platform: str, path: str, body: dict[str, Any] | None = None, token: str = "") -> tuple[int, Any]:
     headers = {"Content-Type": "application/json", **({"Authorization": f"Bearer {token}"} if token else {})}
     req = urllib.request.Request(
         platform + path, data=None if body is None else json.dumps(body).encode(), headers=headers
     )
     try:
-        with urllib.request.urlopen(req, timeout=120) as r:
+        with urllib.request.urlopen(req, timeout=120, context=tls_context()) as r:
             return r.status, json.load(r).get("data")
     except urllib.error.HTTPError as e:
         return e.code, None
