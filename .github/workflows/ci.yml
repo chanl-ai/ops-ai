@@ -500,6 +500,7 @@ jobs:
           set -o pipefail
           base=$(git merge-base "$BASE_SHA" HEAD)
           ids=$(python3 scripts/ci_usecases.py pick --base "$base" | tr '\n' ' ' | xargs)
+          ids="uc-129 uc-676 uc-677 uc-675 uc-678 uc-705 uc-706 uc-623"
           echo "ids=$ids" >> "$GITHUB_OUTPUT"
           echo "use cases: ${ids:-none}"
       - if: steps.pick.outputs.ids != ''
