@@ -3,8 +3,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import type { EngineNode, EngineNodeType } from '../../../lib/types/engine.ts';
-import { outPorts, repeatsLine, repeatsOver } from './graph.ts';
+import type { EngineDefinition, EngineNode, EngineNodeType } from '../../../lib/types/engine.ts';
+import { attachAfter, outPorts, repeatsLine, repeatsOver } from './graph.ts';
 
 // ops.flow.humanReview as GET /v1/engine/node-types lists it.
 const review = {
@@ -86,4 +86,19 @@ test('a repeat line too long for a step keeps what it repeats over, so it is nev
   assert.equal(repeatsLine('For each attachment in the input'), 'For each attachment');
   assert.equal(repeatsLine('For each item from Check the read'), 'For each item');
   assert.equal(repeatsLine('For each item from Read'), 'For each item from Read');
+});
+
+// A new step joins after the selected one (it arrived unwired, so every wire was a drag between small handles).
+test('a new step is wired from the selected step\'s first free port, and stands alone with nothing selected', () => {
+  const ifType = { id: 'ops.flow.if', inputs: [{ name: 'in' }], outputs: [{ name: 'true' }, { name: 'false' }] } as unknown as EngineNodeType;
+  const check = { id: 'check', type: 'ops.flow.if', typeVersion: 1, position: { x: 100, y: 50 } } as EngineNode;
+  const added = { id: 'humanReview', type: 'ops.flow.humanReview', typeVersion: 1 } as EngineNode;
+  const reviewIn = { ...review, inputs: [{ name: 'in' }] } as unknown as EngineNodeType;
+  const def = { schemaVersion: 2, id: 'wf', nodes: [check], connections: [{ from: { node: 'check', port: 'true' }, to: { node: 'x', port: 'in' } }] } as EngineDefinition;
+  const after = attachAfter(def, added, reviewIn, { node: check, type: ifType }, { x: 0, y: 0 });
+  assert.deepEqual(after.connections.at(-1), { from: { node: 'check', port: 'false' }, to: { node: 'humanReview', port: 'in' } });
+  assert.deepEqual(after.nodes.at(-1)?.position, { x: 420, y: 190 });
+  const alone = attachAfter(def, added, reviewIn, null, { x: 7, y: 8 });
+  assert.equal(alone.connections.length, 1);
+  assert.deepEqual(alone.nodes.at(-1)?.position, { x: 7, y: 8 });
 });
