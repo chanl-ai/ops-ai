@@ -82,6 +82,15 @@ A_DATABASE="" A_DB_MODE="" A_MODEL="" A_MODEL_NAME="" A_MODEL_API_KEY="" A_VERSI
 A_MODEL_INPUT_PRICE="" A_MODEL_OUTPUT_PRICE="" A_MODEL_BUDGET=""
 F_SET=" "
 flag() { eval "A_$1=\$2"; F_SET="$F_SET$1 "; }
+# The model setup signs in as the first admin. The password line is deleted from the settings file after the first
+# sign-in, so a later run asks for it at a terminal, or needs --admin-password-file.
+admin_password() {
+  A_ADMIN_PASSWORD=${A_ADMIN_PASSWORD:-$(getenv OPS_BOOTSTRAP_ADMIN_PASSWORD)}
+  [ -z "$A_ADMIN_PASSWORD" ] || return 0
+  [ -t 0 ] || die "connecting the model signs in as the first admin, and $(basename "$ENV_FILE") no longer holds OPS_BOOTSTRAP_ADMIN_PASSWORD: pass --admin-password-file with the admin's current password"
+  read -rsp "First admin's current password (to connect the model): " A_ADMIN_PASSWORD; echo
+  [ -n "$A_ADMIN_PASSWORD" ] || die "no password given; the model is not connected"
+}
 need() { [ $# -ge 2 ] || die "$1 needs a value"; }
 readfile() { [ -r "$1" ] || die "cannot read $1"; head -n 1 "$1" | tr -d '\r\n'; }
 while [ $# -gt 0 ]; do
@@ -507,6 +516,7 @@ connect_model() {
     base=$(getenv OPS_INSTALL_MODEL_URL)
     model=$(getenv OPS_INSTALL_MODEL_NAME)
     if [ -n "$A_MODEL_API_KEY" ]; then
+      admin_password
       OPS_INSTALL_ADMIN_EMAIL=$(getenv OPS_BOOTSTRAP_ADMIN_EMAIL) OPS_INSTALL_ADMIN_PASSWORD=$A_ADMIN_PASSWORD \
         OPS_INSTALL_SECRET_NAME=$SECRET_NAME OPS_INSTALL_SECRET_VALUE=$A_MODEL_API_KEY api secret
     fi
@@ -516,8 +526,9 @@ connect_model() {
   fi
   for kid in agents documents; do
     [ -z "$(getenv "OPS_MODELS_KEY_$(upper $kid)")" ] || continue
+    admin_password
     # As the first admin, who owns the account's model setup; the password goes on stdin, never on a command line.
-    key=$(printf '%s\n' "${A_ADMIN_PASSWORD:-$(getenv OPS_BOOTSTRAP_ADMIN_PASSWORD)}" | compose run --rm -T --no-deps \
+    key=$(printf '%s\n' "$A_ADMIN_PASSWORD" | compose run --rm -T --no-deps \
       -e OPS_INSTALL_ADMIN_EMAIL="$(getenv OPS_BOOTSTRAP_ADMIN_EMAIL)" agents python /app/deploy/fly/connect_model.py \
       --models-url http://models:8730 --base-url "$base" ${ref[@]+"${ref[@]}"} --alias default --model "$model" \
       "${prices[@]}" --key-id "purpose:$kid" --password-stdin |

@@ -103,7 +103,10 @@ def main() -> None:
     # At a terminal it asks without echo; piped, it reads the first line.
     password = getpass.getpass("first admin's password: ") if sys.stdin.isatty() else sys.stdin.readline().rstrip("\n")
     if not password:
-        sys.exit("no password on stdin")
+        sys.exit(
+            "the first admin's password came empty on stdin: connecting signs in as that admin; give the current "
+            "password (install.sh: --admin-password-file, or OPS_BOOTSTRAP_ADMIN_PASSWORD in the settings file)"
+        )
     signed = httpx.post(
         f"{a.platform_url}/v1/auth/sign-in", json={"email": a.admin_email, "password": password}, timeout=20
     )
