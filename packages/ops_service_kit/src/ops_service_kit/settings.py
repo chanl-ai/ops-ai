@@ -96,6 +96,13 @@ class FilesEndpoint(Endpoint):
     timeout_s: float = Field(default=30.0, gt=0)
 
 
+class ConverterEndpoint(Endpoint):
+    """The converter worker (deploy/images/converter): drawing a long Word file as a PDF takes seconds, and the worker
+    stops its own conversion at 90, so one call waits longer than that."""
+
+    timeout_s: float = Field(default=120.0, gt=0)
+
+
 class RunnerWaits(BaseModel):
     """How runner-service's host waits on a guest (OPS_RUNNER_WAITS__*): the epoch tick a run's time limit is counted
     in, the grace after that limit for a guest that trapped but still holds its pipes, and how soon it looks again for
@@ -118,7 +125,17 @@ class PoolSettings(BaseModel):
 
 # The services a process reaches through an Endpoint. Each is set whole as OPS_<NAME>__URL (with __TIMEOUT_S and
 # __RETRIES beside it), or by its address alone as OPS_<NAME>_URL.
-ENDPOINTS = ("agents", "tools", "kb", "files", "documents", "models", "platform", "platform_internal")
+ENDPOINTS = (
+    "agents",
+    "tools",
+    "kb",
+    "files",
+    "documents",
+    "documents_converter",
+    "models",
+    "platform",
+    "platform_internal",
+)
 
 
 class Settings(BaseSettings):
@@ -151,6 +168,8 @@ class Settings(BaseSettings):
     kb: Endpoint | None = None
     files: FilesEndpoint | None = None
     documents: Endpoint | None = None
+    # The converter worker documents-service draws Word files and decks with (OPS_DOCUMENTS_CONVERTER_URL).
+    documents_converter: ConverterEndpoint | None = None
     # models-service (OPS_MODELS_URL), and platform-service's public port (OPS_PLATFORM_URL: floors, policies).
     models: ModelsEndpoint | None = None
     platform: Endpoint | None = None

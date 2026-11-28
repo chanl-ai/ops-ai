@@ -131,7 +131,7 @@ class ReadingRow(Out):
     def _whole_key(cls, data: object) -> object:
         if not isinstance(data, Mapping):
             return data
-        found: dict[str, object] = {str(k): v for k, v in cast(Mapping[object, object], data).items()}
+        found = {str(k): v for k, v in cast(Mapping[object, object], data).items()}
         if found.get("settings_full"):
             found["settings_key"] = found["settings_full"]
         return found

@@ -43,8 +43,9 @@ def build(settings: Settings) -> FastAPI:
     )
     files = Files(client)
     readings = Readings(files, ReadingsStore(engine))
-    if settings.documents_converter_url:
-        readings.renditions = Renditions(HttpConverter(settings.documents_converter_url), client)
+    if settings.documents_converter is not None:
+        worker = ServiceClient.for_settings(settings, service="documents", audience="documents_converter")
+        readings.renditions = Renditions(HttpConverter(worker), client)
     extractor = default_extractor(files, engine, settings, readings=readings)
     readings.pictures = picture_reading(extractor)
     types = default_document_types(files, engine, settings, extractor)

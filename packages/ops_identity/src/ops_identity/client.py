@@ -161,6 +161,19 @@ class ServiceClient:
             return _data(self.audience, r)
         raise AssertionError("unreachable")  # pragma: no cover
 
+    async def post_bytes(
+        self, path: str, content: bytes, *, params: Mapping[str, str] | None = None, signed: bool = True
+    ) -> tuple[int, bytes]:
+        """Bytes to a callee that answers bytes, not the envelope (the converter worker): its status and body. Never
+        tried again, as a write. ServiceUnreachable when it does not answer. `signed=False` sends no token, for a
+        worker that holds no keys and so has nothing to check one with."""
+        headers = self.headers() if signed else {}
+        try:
+            r = await self.http.post(path, params=dict(params or {}), content=content, headers=headers)
+        except httpx.TransportError as e:
+            raise ServiceUnreachable(f"{self.audience} did not answer: {type(e).__name__}") from e
+        return r.status_code, r.content
+
     async def get(self, path: str, **kw: Any) -> Any:
         return await self.request("GET", path, **kw)
 

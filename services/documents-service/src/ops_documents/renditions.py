@@ -15,11 +15,11 @@ import time
 from dataclasses import dataclass
 from typing import Protocol
 
-import httpx
 import pdfplumber
 
 from ops_documents.files import Who
 from ops_files_client import FileInfo, FileNotFound, FilesClient, FilesRefused
+from ops_identity import ServiceClient, ServiceUnreachable
 from ops_ingest.reading import Block, Page, page_text
 from ops_ingest.reading.pdf import MAX_PAGES
 from ops_service_kit.logging import get_logger
@@ -30,8 +30,6 @@ DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 DRAWN = (DOCX, PPTX)
 PURPOSE = "knowledge_rendition"
-# A conversion of a long Word file takes seconds; the worker stops its own at 90.
-CONVERT_TIMEOUT_S = 120.0
 # The words of a paragraph matched against a drawn page's text to find the page it is on.
 MATCH_CHARS = 60
 WHOLE_PAGE = [0.0, 0.0, 1.0, 1.0]
@@ -55,20 +53,19 @@ class Converter(Protocol):
 
 @dataclass
 class HttpConverter:
-    """The converter worker at `url`: POST /convert?name=<file name> with the bytes, answered with the PDF."""
+    """The converter worker on the `documents_converter` endpoint (its address and timeout): POST /convert?name=<file
+    name> with the bytes, answered with the PDF. No token is sent: the worker holds no keys."""
 
-    url: str
-    timeout_s: float = CONVERT_TIMEOUT_S
+    worker: ServiceClient
 
     async def to_pdf(self, data: bytes, *, name: str) -> bytes:
         try:
-            async with httpx.AsyncClient(base_url=self.url, timeout=self.timeout_s) as http:
-                response = await http.post("/convert", params={"name": name}, content=data)
-        except httpx.HTTPError as e:
-            raise ConverterError(f"the converter could not be reached: {type(e).__name__}") from e
-        if response.status_code != 200 or not response.content.startswith(b"%PDF"):
-            raise ConverterError(f"the converter answered {response.status_code}")
-        return response.content
+            status, body = await self.worker.post_bytes("/convert", data, params={"name": name}, signed=False)
+        except ServiceUnreachable as e:
+            raise ConverterError(f"the converter could not be reached: {e}") from e
+        if status != 200 or not body.startswith(b"%PDF"):
+            raise ConverterError(f"the converter answered {status}")
+        return body
 
 
 @dataclass
@@ -92,7 +89,8 @@ class Renditions:
                 who.tenant_id, who.team, pdf, name=f"{stem}.pdf", mime="application/pdf", purpose=PURPOSE,
                 uploaded_by="documents-service", idempotency_key=key, sensitivity=file.sensitivity,
             )  # fmt: skip
-        except (ConverterError, FilesRefused, httpx.HTTPError) as e:
+        # files-service out of reach raises on: the reading is tried again, as when the drawing is looked up.
+        except (ConverterError, FilesRefused) as e:
             log.warning("rendition_not_made", extra={"file": file.id, "error": str(e)})
             return None
         return stored.file.id
@@ -123,7 +121,7 @@ class Renditions:
     async def read(self, who: Who, file_id: str) -> bytes | None:
         try:
             return await self.files.read(who.tenant_id, who.team, file_id)
-        except (FilesRefused, httpx.HTTPError) as e:
+        except FilesRefused as e:
             log.warning("rendition_unread", extra={"file": file_id, "error": str(e)})
             return None
 

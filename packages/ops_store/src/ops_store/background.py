@@ -372,6 +372,7 @@ EXEMPT: dict[str, str] = {
     "ops_store.conformance._until": "the conformance suite waiting for a condition",
     "ops_agents.api.child_runs.ChildRuns._run_engine": "a chat turn waiting for the workflow run it started",
     "ops_tools.file_tools.FileTools._finished": "one file-tool call waiting, within its deadline, for its extraction",
+    "ops_documents.renditions.Renditions.scanned": "one reading waiting, up to scan_wait_s, for its drawing's scan",
 }
 
 State = Literal["running", "late", "stopped", "not_reported"]
