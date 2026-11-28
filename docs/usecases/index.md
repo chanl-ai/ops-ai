@@ -74,7 +74,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-103 | console | A builder edits a widget with forms; JSON stays the advanced view | ui | `console/widget-edited-with-forms.md` |
 | uc-104 | console | A guardrail has its own page and an agent pins one of its versions | ui | `console/guardrail-record-page.md` |
 | uc-105 | console | A Security admin sets where each purpose stores its files and with which credential | ui | `console/storage-settings-per-purpose.md` |
-| uc-108 | console | A chat shows when its budget is spent and the person continues; an admin raises it | ui | `console/chat-budget-continue.md` |
+| uc-108 | console | A chat shows when its budget is spent and the person continues; an admin raises it | ui, sdk | `console/chat-budget-continue.md` |
 | uc-109 | console | An agent embedded on an intranet page answers from another origin; an unlisted origin is refused | ui | `console/widget-embed-second-origin.md` |
 | uc-116 | console | A builder issues and revokes the mint key a bank's server starts widget sessions with; a viewer sees no key controls | ui | `console/widget-mint-keys.md` |
 | uc-119 | console | A bank page shows the full chat through the loader and the embed app; approvals wait for Human Tasks; forged messages and other pages are refused | ui | `console/embedded-chat-on-a-bank-page.md` |

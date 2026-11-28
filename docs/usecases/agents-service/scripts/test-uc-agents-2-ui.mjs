@@ -1,5 +1,5 @@
 // uc-agents-2 an agent is applied from a spec file, ui layer: docs/usecases/agents-service/an-agent-is-applied-from-a-spec-file.md,
-// steps 8 to 12. Headless Chromium against the console with platform sign-in. A builder opens the agent's Loop tab,
+// steps 16 to 20. Headless Chromium against the console with platform sign-in. A builder opens the agent's Loop tab,
 // where each kind the loops route lists is one card and a kind this release cannot run is disabled with its reason;
 // choosing a kind saves the spec's loop through PUT /spec with the version read, and no PATCH is sent. Helpers adds an
 // agent the same way. A save from a copy someone else replaced shows the newer-copy notice, and a viewer sees the
@@ -34,7 +34,7 @@ await withUiStack(
     const readSpec = async (h = J) => (await (await fetch(`${agents}/v1/agents/${agent.id}/spec`, { headers: h })).json()).data;
     const kinds = (await (await fetch(`${agents}/v1/agents/loops`, { headers: J })).json()).data ?? [];
     const later = kinds.find((k) => !k.available);
-    // Supervisor, so step 10's helper may be used as a tool: the spec allows that only under auto or supervisor.
+    // Supervisor, so step 18's helper may be used as a tool: the spec allows that only under auto or supervisor.
     const pick = kinds.find((k) => k.available && k.kind === 'supervisor') ?? kinds.find((k) => k.available && k.kind !== 'auto');
 
     const browser = await chromium.launch();

@@ -109,14 +109,13 @@
         "details": [
           {
             "loc": [
-              "body",
-              "name"
+              "body"
             ],
-            "msg": "Field required"
+            "msg": "Value error, Send a spec, or a name and a role."
           }
         ],
         "kind": "input",
-        "message": "name: Field required",
+        "message": "Value error, Send a spec, or a name and a role.",
         "requestId": "<req>",
         "retryable": false,
         "status": 400

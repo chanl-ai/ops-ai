@@ -53,9 +53,9 @@ from ops_contracts.chat import (
     RecordWidget,
     RememberedItem,
     ReplaceEvent,
-    ReplyUsage,
     SignedIn,
     StatusEvent,
+    StepUsage,
     TextEvent,
     ToolCall,
     ToolEndEvent,
@@ -626,7 +626,7 @@ async def _with_usage(rt: Runtime, thread_id: str, runs: list[RunRow], messages:
             m.usage = reply_usage(run, totals.get(run.id))
 
 
-def reply_usage(run: RunRow, spent: Totals | None) -> ReplyUsage | None:
+def reply_usage(run: RunRow, spent: Totals | None) -> StepUsage | None:
     """One run's spend as a reply and its trace both show it: the call log's sums, the seconds from start to finish."""
     if spent is None or not spent.calls:
         return None
@@ -636,7 +636,7 @@ def reply_usage(run: RunRow, spent: Totals | None) -> ReplyUsage | None:
         if started and finished
         else None
     )
-    return ReplyUsage(
+    return StepUsage(
         calls=spent.calls,
         input_tokens=spent.input_tokens,
         output_tokens=spent.output_tokens,

@@ -741,6 +741,7 @@
       },
       "AgentInput": {
         "additionalProperties": false,
+        "description": "A new agent: its whole spec document (docs/design/agents-v2/agent-spec-file.md), checked as a spec save checks\nit; or a name and a role with the fields beside them.",
         "properties": {
           "channels": {
             "items": {
@@ -772,10 +773,17 @@
             "type": "string"
           },
           "name": {
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Name",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
           },
           "protection": {
             "anyOf": [
@@ -793,10 +801,31 @@
             "title": "Protection"
           },
           "role": {
-            "maxLength": 400,
-            "minLength": 1,
-            "title": "Role",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "spec": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec"
           },
           "templateId": {
             "anyOf": [
@@ -812,10 +841,6 @@
             "title": "Templateid"
           }
         },
-        "required": [
-          "name",
-          "role"
-        ],
         "title": "AgentInput",
         "type": "object"
       },
@@ -1810,8 +1835,10 @@
                     }
                   ]
                 },
-                "maxItems": 50,
                 "type": "array"
+              },
+              {
+                "$ref": "#/components/schemas/GuardrailSet"
               },
               {
                 "type": "null"
@@ -2184,7 +2211,7 @@
             "type": "array"
           },
           "usage": {
-            "$ref": "#/components/schemas/TurnUsage"
+            "$ref": "#/components/schemas/StepUsage"
           },
           "wouldPause": {
             "anyOf": [
@@ -6816,6 +6843,38 @@
         "title": "ConnectWait",
         "type": "object"
       },
+      "ConversationBudget": {
+        "additionalProperties": false,
+        "description": "One chat conversation's budget; a missing value is the platform default, never unlimited.",
+        "properties": {
+          "maxCostUsd": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxcostusd"
+          },
+          "maxModelCalls": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxmodelcalls"
+          }
+        },
+        "title": "ConversationBudget",
+        "type": "object"
+      },
       "CopiedFrom": {
         "additionalProperties": false,
         "properties": {
@@ -6895,35 +6954,6 @@
           "detachedAt"
         ],
         "title": "CopyRef",
-        "type": "object"
-      },
-      "CostTotals": {
-        "additionalProperties": false,
-        "properties": {
-          "calls": {
-            "title": "Calls",
-            "type": "integer"
-          },
-          "cost": {
-            "title": "Cost",
-            "type": "string"
-          },
-          "inputTokens": {
-            "title": "Inputtokens",
-            "type": "integer"
-          },
-          "outputTokens": {
-            "title": "Outputtokens",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "calls",
-          "inputTokens",
-          "outputTokens",
-          "cost"
-        ],
-        "title": "CostTotals",
         "type": "object"
       },
       "CustomerRef": {
@@ -13539,6 +13569,40 @@
         "title": "GuardrailRef",
         "type": "object"
       },
+      "GuardrailSet": {
+        "additionalProperties": false,
+        "description": "The object form of `guardrails`: the rule pins and the topics the agent refuses, side by side.",
+        "properties": {
+          "blockedTopics": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Blockedtopics",
+            "type": "array"
+          },
+          "rules": {
+            "items": {
+              "anyOf": [
+                {
+                  "pattern": "^gr_[a-z0-9_]+$",
+                  "type": "string"
+                },
+                {
+                  "$ref": "#/components/schemas/GuardrailRef"
+                }
+              ]
+            },
+            "maxItems": 50,
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "title": "GuardrailSet",
+        "type": "object"
+      },
       "GuardrailStatusInput": {
         "additionalProperties": false,
         "properties": {
@@ -14907,6 +14971,37 @@
             "title": "Callersmayaddinstructions",
             "type": "boolean"
           },
+          "conversationBudget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConversationBudget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "publicKeyMay": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "tools",
+                    "knowledge",
+                    "budget",
+                    "outputSchema",
+                    "variables"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publickeymay"
+          },
           "switchableToolIds": {
             "anyOf": [
               {
@@ -14920,6 +15015,20 @@
               }
             ],
             "title": "Switchabletoolids"
+          },
+          "switchableWidgetIds": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Switchablewidgetids"
           },
           "temperature": {
             "anyOf": [
@@ -20063,47 +20172,6 @@
         "title": "ReplyPreview",
         "type": "object"
       },
-      "ReplyUsage": {
-        "additionalProperties": false,
-        "description": "What one reply spent: its model calls, tokens and cost from the model call records, and the seconds from\nits run starting to finishing.",
-        "properties": {
-          "calls": {
-            "title": "Calls",
-            "type": "integer"
-          },
-          "cost": {
-            "title": "Cost",
-            "type": "string"
-          },
-          "inputTokens": {
-            "title": "Inputtokens",
-            "type": "integer"
-          },
-          "outputTokens": {
-            "title": "Outputtokens",
-            "type": "integer"
-          },
-          "seconds": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Seconds"
-          }
-        },
-        "required": [
-          "calls",
-          "inputTokens",
-          "outputTokens",
-          "cost"
-        ],
-        "title": "ReplyUsage",
-        "type": "object"
-      },
       "ResumeBody": {
         "additionalProperties": true,
         "description": "The outside system's result, whatever its fields: the step goes on with it as its output, and a step that sets\nan answer schema names the fields later steps read.",
@@ -21405,7 +21473,7 @@
           "cost": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CostTotals"
+                "$ref": "#/components/schemas/StepUsage"
               },
               {
                 "type": "null"
@@ -22051,7 +22119,7 @@
           "usage": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ReplyUsage"
+                "$ref": "#/components/schemas/StepUsage"
               },
               {
                 "type": "null"
@@ -22822,11 +22890,18 @@
       },
       "Section": {
         "additionalProperties": false,
+        "description": "One headed section. `kind` is a fixed heading of the brief (purpose, goal, how_to_answer, hand_off, examples,\nnever, success), the id of a menu section in the workspace's list, or `custom` for a heading of the builder's\nown. A list heading (hand_off, never, success) holds one item a line.",
         "properties": {
           "heading": {
             "maxLength": 80,
             "minLength": 1,
             "title": "Heading",
+            "type": "string"
+          },
+          "kind": {
+            "default": "custom",
+            "pattern": "^[a-z][a-z0-9_]{0,39}$",
+            "title": "Kind",
             "type": "string"
           },
           "text": {
@@ -26691,25 +26766,61 @@
       },
       "StepUsage": {
         "additionalProperties": false,
-        "description": "One model step's calls and tokens, from its turn's record. Cost is the run's (RunTrace.usage), from the model\ngateway's call log, so no step carries a second cost.",
+        "description": "What a run, a reply, a test turn or a trace step spent, one shape for all of them: model calls and tokens from\nthe model call records. Cost is set where the gateway's call log prices it (a reply, a thread, a run), seconds on\na reply from its run starting to finishing, model on a test turn as the alias it ran on.",
         "properties": {
           "calls": {
             "title": "Calls",
             "type": "integer"
           },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
           "inputTokens": {
             "title": "Inputtokens",
             "type": "integer"
           },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
           "outputTokens": {
             "title": "Outputtokens",
             "type": "integer"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds"
           }
         },
         "required": [
           "calls",
           "inputTokens",
-          "outputTokens"
+          "outputTokens",
+          "cost",
+          "seconds",
+          "model"
         ],
         "title": "StepUsage",
         "type": "object"
@@ -29070,7 +29181,7 @@
           "cost": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CostTotals"
+                "$ref": "#/components/schemas/StepUsage"
               },
               {
                 "type": "null"
@@ -30180,31 +30291,6 @@
           "paths"
         ],
         "title": "TryTargets",
-        "type": "object"
-      },
-      "TurnUsage": {
-        "additionalProperties": false,
-        "description": "Tokens one test turn spent, on the alias it ran on.",
-        "properties": {
-          "inputTokens": {
-            "title": "Inputtokens",
-            "type": "integer"
-          },
-          "model": {
-            "title": "Model",
-            "type": "string"
-          },
-          "outputTokens": {
-            "title": "Outputtokens",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "inputTokens",
-          "outputTokens",
-          "model"
-        ],
-        "title": "TurnUsage",
         "type": "object"
       },
       "TypeRef": {
@@ -36394,6 +36480,7 @@
         "x-ops-public": "sdk"
       },
       "post": {
+        "description": "Creates a draft at version 1. With `spec`, the document is checked as a spec save checks it: 422 `spec_invalid`\nnaming each broken rule, 503 `dependency_unavailable` when a lookup cannot answer, and nothing is created.",
         "operationId": "agents_create",
         "parameters": [
           {
@@ -38964,7 +39051,7 @@
         },
         "summary": "List Helpers",
         "tags": [
-          "Agents"
+          "agents"
         ],
         "x-ops-public": "sdk"
       }

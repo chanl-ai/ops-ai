@@ -113,6 +113,8 @@ CODES: dict[str, Code] = {
     # 409s that name their clash: the base an edit started from moved, or the version is no longer a draft.
     "stale_base": Code("input", False, "This was changed since you opened it. Please reload and try again."),
     "not_a_draft": Code("input", False, "Only a draft can be changed this way."),
+    # A 422 naming each field of an agent spec that breaks a rule: the file is the caller's to fix.
+    "spec_invalid": Code("input", False, "The agent file breaks a rule. Fix the fields named and apply it again."),
     # 409s a rule decides: a review is still open, a role is set by a team rule, or Admin keeps every permission.
     "review_open": Code("refused", False, "A review of this is still open. Decide it first."),
     "role_set_by_rule": Code("refused", False, "This role is set by a team rule, so it cannot be changed here."),

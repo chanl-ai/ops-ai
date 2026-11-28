@@ -574,6 +574,7 @@ def create_app(
     mount(chat.router, "chat", include_in_schema=False)
     mount(chat.router, "chat", prefix="/v1", include_in_schema=False)
     mount(chat_settings_routes.router, "chat", include_in_schema=False)
+    mount(chat_settings_routes.router, "chat", prefix="/v1", include_in_schema=False)
     # A chat's connectors, for the composer's picker and the SDK's chat set_connectors.
     mount(chat_connectors_routes.router, "chat", include_in_schema=False)
     mount(chat_connectors_routes.router, "chat", prefix="/v1", include_in_schema=False)

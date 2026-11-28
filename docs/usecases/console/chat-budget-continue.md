@@ -1,6 +1,6 @@
 # A chat shows when its budget is spent and the person continues
 
-Status: current. Id: `uc-108`. Service: `console`. Layers: ui.
+Status: current. Id: `uc-108`. Service: `console`. Layers: ui, sdk.
 
 Every chat conversation starts with its agent's per-conversation caps (model calls and cost; empty fields are the
 platform defaults of 200 calls and 5.00, never unlimited). When a cap is reached, the next turn pauses and the chat
@@ -32,6 +32,7 @@ make one model call.
 | Layer | Script | State |
 |---|---|---|
 | ui | `console/scripts/test-uc-108-ui.mjs` | passing |
+| sdk | `console/scripts/test-uc-108-sdk.py` | step 3: the Python SDK's `chat.budget` reaches the budget route (the pause itself is proved on the ui layer) |
 
 ## Non-vacuous check
 

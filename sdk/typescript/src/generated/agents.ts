@@ -336,7 +336,11 @@ export interface paths {
          */
         get: operations["agents_list"];
         put?: never;
-        /** Create */
+        /**
+         * Create
+         * @description Creates a draft at version 1. With `spec`, the document is checked as a spec save checks it: 422 `spec_invalid`
+         *     naming each broken rule, 503 `dependency_unavailable` when a lookup cannot answer, and nothing is created.
+         */
         post: operations["agents_create"];
         delete?: never;
         options?: never;
@@ -4555,7 +4559,11 @@ export interface components {
             /** Unpriced */
             unpriced: boolean;
         };
-        /** AgentInput */
+        /**
+         * AgentInput
+         * @description A new agent: its whole spec document (docs/design/agents-v2/agent-spec-file.md), checked as a spec save checks
+         *     it; or a name and a role with the fields beside them.
+         */
         AgentInput: {
             /** Channels */
             channels?: ("voice" | "chat" | "email" | "api")[];
@@ -4567,11 +4575,15 @@ export interface components {
              */
             model: string;
             /** Name */
-            name: string;
+            name?: string | null;
             /** Protection */
             protection?: ("system" | "managed") | null;
             /** Role */
-            role: string;
+            role?: string | null;
+            /** Spec */
+            spec?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
             /** Templateid */
             templateId?: string | null;
         };
@@ -4827,7 +4839,7 @@ export interface components {
             collections?: string[] | null;
             evals?: components["schemas"]["Evals"] | null;
             /** Guardrails */
-            guardrails?: (string | components["schemas"]["GuardrailRef"])[] | null;
+            guardrails?: (string | components["schemas"]["GuardrailRef"])[] | components["schemas"]["GuardrailSet"] | null;
             hooks?: components["schemas"]["Hooks"] | null;
             /** Id */
             id?: string | null;
@@ -4899,7 +4911,7 @@ export interface components {
             toolCalls: components["schemas"]["ToolCallView"][];
             /** Tools */
             tools?: components["schemas"]["HeldTool"][];
-            usage: components["schemas"]["TurnUsage"];
+            usage: components["schemas"]["StepUsage"];
             wouldPause?: components["schemas"]["WouldPause"] | null;
         };
         /**
@@ -6362,6 +6374,16 @@ export interface components {
              */
             teamAccount: boolean;
         };
+        /**
+         * ConversationBudget
+         * @description One chat conversation's budget; a missing value is the platform default, never unlimited.
+         */
+        ConversationBudget: {
+            /** Maxcostusd */
+            maxCostUsd?: number | null;
+            /** Maxmodelcalls */
+            maxModelCalls?: number | null;
+        };
         /** CopiedFrom */
         CopiedFrom: {
             /** Id */
@@ -6391,17 +6413,6 @@ export interface components {
             templateId: string;
             /** Version */
             version: number;
-        };
-        /** CostTotals */
-        CostTotals: {
-            /** Calls */
-            calls: number;
-            /** Cost */
-            cost: string;
-            /** Inputtokens */
-            inputTokens: number;
-            /** Outputtokens */
-            outputTokens: number;
         };
         /** CustomerRef */
         CustomerRef: {
@@ -9020,6 +9031,16 @@ export interface components {
             /** Version */
             version?: number | null;
         };
+        /**
+         * GuardrailSet
+         * @description The object form of `guardrails`: the rule pins and the topics the agent refuses, side by side.
+         */
+        GuardrailSet: {
+            /** Blockedtopics */
+            blockedTopics?: string[];
+            /** Rules */
+            rules?: (string | components["schemas"]["GuardrailRef"])[];
+        };
         /** GuardrailStatusInput */
         GuardrailStatusInput: {
             /**
@@ -9480,8 +9501,13 @@ export interface components {
              * @default false
              */
             callersMayAddInstructions: boolean;
+            conversationBudget?: components["schemas"]["ConversationBudget"] | null;
+            /** Publickeymay */
+            publicKeyMay?: ("tools" | "knowledge" | "budget" | "outputSchema" | "variables")[] | null;
             /** Switchabletoolids */
             switchableToolIds?: string[] | null;
+            /** Switchablewidgetids */
+            switchableWidgetIds?: string[] | null;
             temperature?: components["schemas"]["Temperature"] | null;
         };
         /** LinkIn */
@@ -11205,23 +11231,6 @@ export interface components {
             to: string;
         };
         /**
-         * ReplyUsage
-         * @description What one reply spent: its model calls, tokens and cost from the model call records, and the seconds from
-         *     its run starting to finishing.
-         */
-        ReplyUsage: {
-            /** Calls */
-            calls: number;
-            /** Cost */
-            cost: string;
-            /** Inputtokens */
-            inputTokens: number;
-            /** Outputtokens */
-            outputTokens: number;
-            /** Seconds */
-            seconds?: number | null;
-        };
-        /**
          * ResumeBody
          * @description The outside system's result, whatever its fields: the step goes on with it as its output, and a step that sets
          *     an answer schema names the fields later steps read.
@@ -11652,7 +11661,7 @@ export interface components {
         };
         /** RunJournalEntry */
         RunJournalEntry: {
-            cost: components["schemas"]["CostTotals"] | null;
+            cost: components["schemas"]["StepUsage"] | null;
             /** Crashed */
             crashed: {
                 [key: string]: components["schemas"]["JsonValue"];
@@ -11839,7 +11848,7 @@ export interface components {
             stopReason: string | null;
             /** Threadid */
             threadId: string;
-            usage: components["schemas"]["ReplyUsage"] | null;
+            usage: components["schemas"]["StepUsage"] | null;
         };
         /** RunWaiting */
         RunWaiting: {
@@ -12048,10 +12057,20 @@ export interface components {
             /** Name */
             name: string;
         };
-        /** Section */
+        /**
+         * Section
+         * @description One headed section. `kind` is a fixed heading of the brief (purpose, goal, how_to_answer, hand_off, examples,
+         *     never, success), the id of a menu section in the workspace's list, or `custom` for a heading of the builder's
+         *     own. A list heading (hand_off, never, success) holds one item a line.
+         */
         Section: {
             /** Heading */
             heading: string;
+            /**
+             * Kind
+             * @default custom
+             */
+            kind: string;
             /** Text */
             text: string;
         };
@@ -13387,16 +13406,23 @@ export interface components {
         };
         /**
          * StepUsage
-         * @description One model step's calls and tokens, from its turn's record. Cost is the run's (RunTrace.usage), from the model
-         *     gateway's call log, so no step carries a second cost.
+         * @description What a run, a reply, a test turn or a trace step spent, one shape for all of them: model calls and tokens from
+         *     the model call records. Cost is set where the gateway's call log prices it (a reply, a thread, a run), seconds on
+         *     a reply from its run starting to finishing, model on a test turn as the alias it ran on.
          */
         StepUsage: {
             /** Calls */
             calls: number;
+            /** Cost */
+            cost: string | null;
             /** Inputtokens */
             inputTokens: number;
+            /** Model */
+            model: string | null;
             /** Outputtokens */
             outputTokens: number;
+            /** Seconds */
+            seconds: number | null;
         };
         /** Stopped */
         Stopped: {
@@ -14119,7 +14145,7 @@ export interface components {
         /** ThreadState */
         ThreadState: {
             budget: components["schemas"]["BudgetCaps"] | null;
-            cost: components["schemas"]["CostTotals"] | null;
+            cost: components["schemas"]["StepUsage"] | null;
             /** Digest */
             digest: string | null;
             /** Graph */
@@ -14496,18 +14522,6 @@ export interface components {
             name: string;
             /** Paths */
             paths: components["schemas"]["TryPath"][];
-        };
-        /**
-         * TurnUsage
-         * @description Tokens one test turn spent, on the alias it ran on.
-         */
-        TurnUsage: {
-            /** Inputtokens */
-            inputTokens: number;
-            /** Model */
-            model: string;
-            /** Outputtokens */
-            outputTokens: number;
         };
         /** TypeRef */
         TypeRef: {

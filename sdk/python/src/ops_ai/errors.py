@@ -3,7 +3,7 @@ branch on the class and quote the request id to support."""
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from ._generated.codes import CODES, STATUSES
 
@@ -99,6 +99,19 @@ class Conflict(OpsError):
     """409: the record's state does not allow it, such as a run already running or a task already decided."""
 
 
+class StaleBase(Conflict):
+    """409 `stale_base`: the copy a save was made on is no longer the newest. `version`, `saved_by` and `saved_at`
+    name the newer copy, so a caller can read it and apply again."""
+
+    def __init__(self, *args: Any, **kw: Any) -> None:
+        super().__init__(*args, **kw)
+        details: object = self.details
+        held = cast(dict[str, Any], details) if isinstance(details, dict) else {}
+        self.version: int | None = held.get("version")
+        self.saved_by: str | None = held.get("savedBy")
+        self.saved_at: str | None = held.get("savedAt")
+
+
 class RateLimited(OpsError):
     """429: over a budget or rate limit."""
 
@@ -114,6 +127,8 @@ _BY_STATUS: dict[int, type[OpsError]] = {
 
 def error_for(status: int, error: dict[str, Any], request_id: str | None, text: str) -> OpsError:
     cls = _BY_STATUS.get(status) or (ServerError if status >= 500 else OpsError)
+    if status == 409 and error.get("code") == "stale_base":
+        cls = StaleBase
     return cls(
         status,
         str(error.get("code") or "error"),

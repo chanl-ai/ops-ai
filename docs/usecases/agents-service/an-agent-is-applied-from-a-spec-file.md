@@ -1,6 +1,6 @@
 # An agent is applied from a spec file and read back the same
 
-Status: draft. Id: `uc-agents-2`. Service: `agents-service`. Layers: api, ui.
+Status: draft. Id: `uc-agents-2`. Service: `agents-service`. Layers: api, sdk, cli, ui.
 
 Short title: Apply an agent spec file
 
@@ -17,10 +17,12 @@ same saved version.
 | S2 | A bad file is refused with the field's path, and nothing is saved | api | 4-5 | 5 |
 | S3 | A changed copy shows what applying it would change | api | 6 | 6 |
 | S4 | A copy made from an older version is refused | api | 7 | 7 |
-| S5 | A builder picks the loop on the agent page, saved through the spec | ui | 8-9 | 9 |
-| S6 | A builder adds a helper agent, saved through the spec | ui | 10 | 10 |
-| S7 | A save from a replaced copy shows the newer copy and keeps theirs | ui | 11 | 11 |
-| S8 | A viewer cannot change the loop or the helpers | ui | 12 | 12 |
+| S5 | The SDK makes the agent from a new file in one call, saves a changed one, and raises StaleBase on an older copy | sdk | 8-11 | 11 |
+| S6 | `opsai agents` applies, exports and validates a file, with an exit code per outcome | cli | 12-15 | 15 |
+| S7 | A builder picks the loop on the agent page, saved through the spec | ui | 16-17 | 17 |
+| S8 | A builder adds a helper agent, saved through the spec | ui | 18 | 18 |
+| S9 | A save from a replaced copy shows the newer copy and keeps theirs | ui | 19 | 19 |
+| S10 | A viewer cannot change the loop or the helpers | ui | 20 | 20 |
 
 ## Preconditions
 
@@ -44,17 +46,25 @@ needs making. No model is called.
 | 5 | `PUT` that copy | 422 `spec_invalid` with the same paths; the agent's version and digest are those of step 3 |
 | 6 | `POST /v1/agents/{id}/spec/diff` with the budget ceiling raised | 200; one change, `replace` at `/limits/budget/ceilingUsd` |
 | 7 | `PUT` a file with the version and digest of step 1 | 409 `stale_base` |
-| 8 | Signed in as the builder, open the agent's Loop tab | One card per kind `GET /v1/agents/loops` lists; a kind with `available` false is disabled and shows its reason |
-| 9 | Choose an available kind and Save | One `PUT /spec` with the version and digest read, the rest of the document unchanged; `GET /spec` names the kind; no `PATCH` is sent |
-| 10 | Open Helpers, then add another agent from Add helper | The empty state first; then one `PUT /spec` whose `agents` holds that agent as a tool, shown as a row |
-| 11 | Someone else saves the spec, then the builder saves the loop from the copy they read | 409 `stale_base`; the newer-copy notice shows and their version stands |
-| 12 | Signed in as a viewer, open Loop and Helpers, then `PUT /spec` as them | Every control is disabled with the read-only notice, no Save or Add helper; the `PUT` answers 403 |
+| 8 | Signed in as a builder, `ops.agents.apply` a new spec file for loan payoff quotes, with a brief | `action` created at version 1; the team has one agent more |
+| 9 | Apply the same file again | `action` unchanged; no agent made, nothing saved |
+| 10 | Apply it with `whenUnsure` changed, then `ops.agents.export` | `action` saved; the export holds the change and the brief as applied |
+| 11 | `ops.agents.save_spec` with the copy read before step 10 | StaleBase, code `stale_base`, naming the newer version |
+| 12 | `opsai agents apply -f agent.yaml` with a new file for IT desk triage | exit 0, `action` created |
+| 13 | The same command again | exit 0, `action` unchanged |
+| 14 | `opsai agents export <id>` | exit 0; the file's fields read back as written |
+| 15 | `opsai agents validate -f broken.yaml` (an unknown loop field), then `apply -f` it | validate exits 1 naming `/loop/maxStepz`; apply exits 2 and no agent of that name exists |
+| 16 | Signed in as the builder, open the agent's Loop tab | One card per kind `GET /v1/agents/loops` lists; a kind with `available` false is disabled and shows its reason |
+| 17 | Choose an available kind and Save | One `PUT /spec` with the version and digest read, the rest of the document unchanged; `GET /spec` names the kind; no `PATCH` is sent |
+| 18 | Open Helpers, then add another agent from Add helper | The empty state first; then one `PUT /spec` whose `agents` holds that agent as a tool, shown as a row |
+| 19 | Someone else saves the spec, then the builder saves the loop from the copy they read | 409 `stale_base`; the newer-copy notice shows and their version stands |
+| 20 | Signed in as a viewer, open Loop and Helpers, then `PUT /spec` as them | Every control is disabled with the read-only notice, no Save or Add helper; the `PUT` answers 403 |
 
 ## Acceptance layers
 
 | Layer | Script | State |
 |---|---|---|
 | api | `agents-service/scripts/test-uc-agents-2-api.py` | Written, not yet run on a stack |
-| sdk | none | `ops.agents.apply`, `spec`, `validate` and `spec_diff` are not written yet |
-| cli | none | `opsai agents apply`, `export`, `validate` and `diff` are not written yet |
-| ui | `agents-service/scripts/test-uc-agents-2-ui.mjs` | Steps 8-12: the Loop and Helpers tabs. View as file is not built yet |
+| sdk | `agents-service/scripts/test-uc-agents-2-sdk.py` | Passes locally (steps 8 to 11) |
+| cli | `agents-service/scripts/test-uc-agents-2-cli.py` | Steps 12 to 15 |
+| ui | `agents-service/scripts/test-uc-agents-2-ui.mjs` | Steps 16-20: the Loop and Helpers tabs. View as file is not built yet |

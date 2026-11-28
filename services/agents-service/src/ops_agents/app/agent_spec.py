@@ -13,15 +13,18 @@ from typing import Protocol
 
 from ops_agents.domain.agent_spec import (
     AgentSpec,
-    GuardrailRef,
     LoopWorkflow,
     Problem,
     SkillRef,
+    brief_problems,
     document_problems,
+    guardrail_refs,
     parse,
     pointer,
 )
 from ops_service_kit.http import Json
+
+from .instruction_sections import SectionList, headings
 
 
 @dataclass(frozen=True)
@@ -48,6 +51,7 @@ class SpecRecords(Protocol):
     async def guardrails(self, guardrail_ids: list[str]) -> dict[str, Versions]: ...
     async def agent(self, agent_id: str) -> HelperFacts | None: ...
     async def aliases(self) -> set[str]: ...
+    async def sections(self) -> SectionList: ...
 
 
 @dataclass(frozen=True)
@@ -70,8 +74,10 @@ async def check(
     if spec is None:
         return Checked(None, problems)
     own = agent_id or spec.id
+    listing = await records.sections() if spec.brief is not None else None
     out = [
         *document_problems(spec),
+        *brief_problems(spec, headings(listing) if listing else (), listing.custom_max if listing else 0),
         *await _reference_problems(spec, records, team_id=team_id, agent_id=own, aliases=aliases),
     ]
     return Checked(spec, out)
@@ -104,7 +110,7 @@ async def _reference_problems(
     found = await records.skills([r.id for r in skill_refs]) if skill_refs else {}
     for i, ref in enumerate(skill_refs):
         out.extend(_versioned(found.get(ref.id), ref.id, ref.version, pointer("skills", i), "skill"))
-    guard_refs = [g if isinstance(g, GuardrailRef) else GuardrailRef(id=g) for g in spec.guardrails or []]
+    guard_refs = guardrail_refs(spec)
     found = await records.guardrails([r.id for r in guard_refs]) if guard_refs else {}
     for i, gref in enumerate(guard_refs):
         out.extend(_versioned(found.get(gref.id), gref.id, gref.version, pointer("guardrails", i), "guardrail"))

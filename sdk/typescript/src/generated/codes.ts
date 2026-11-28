@@ -216,6 +216,10 @@ export const CODES: Record<string, { kind: string; retryable: boolean }> = {
     "kind": "refused",
     "retryable": true
   },
+  "spec_invalid": {
+    "kind": "input",
+    "retryable": false
+  },
   "stale_base": {
     "kind": "input",
     "retryable": false

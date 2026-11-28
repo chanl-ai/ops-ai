@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import JsonValue
 
-from .chat import ModeName, ModeStep, ReplyUsage, ServiceShape
+from .chat import ModeName, ModeStep, ServiceShape, StepUsage
 
 __all__ = ["LoopKindOut", "ModeName", "ModeStep", "RunTrace", "StepUsage", "TraceStep"]
 Requirement = Literal["agents", "sandbox", "workflow", "rubric"]
@@ -26,15 +26,6 @@ class LoopKindOut(ServiceShape):
     # False when the install lacks what the kind requires, or the kind arrives in a later release.
     available: bool
     unavailable_reason: str | None = None
-
-
-class StepUsage(ServiceShape):
-    """One model step's calls and tokens, from its turn's record. Cost is the run's (RunTrace.usage), from the model
-    gateway's call log, so no step carries a second cost."""
-
-    calls: int
-    input_tokens: int
-    output_tokens: int
 
 
 class TraceStep(ServiceShape):
@@ -68,6 +59,6 @@ class RunTrace(ServiceShape):
     steps: list[TraceStep]
     stop_reason: str | None = None
     # What the run spent, the same figures its reply carries (ChatMessage.usage); absent with no call recorded.
-    usage: ReplyUsage | None = None
+    usage: StepUsage | None = None
     # The conversation's budget the run ran under, in USD; absent when none was set.
     budget_usd: float | None = None

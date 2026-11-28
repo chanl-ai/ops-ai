@@ -53,16 +53,6 @@ class AgentControls(TypedDict, closed=True):
     ]
 
 
-class AgentInput(TypedDict, closed=True):
-    channels: NotRequired[list[Literal["voice", "chat", "email", "api"]]]
-    instructions: NotRequired[str | None]
-    model: NotRequired[str]
-    name: str
-    protection: NotRequired[Literal["system", "managed"] | None]
-    role: str
-    templateId: NotRequired[str | None]
-
-
 class AgentPrompt(TypedDict, closed=True):
     text: str
     version: int
@@ -516,6 +506,11 @@ class ConnectWait(TypedDict, closed=True):
     teamAccount: NotRequired[bool]
 
 
+class ConversationBudget(TypedDict, closed=True):
+    maxCostUsd: NotRequired[float | None]
+    maxModelCalls: NotRequired[int | None]
+
+
 class CopiedFrom(TypedDict, closed=True):
     id: str
     version: int
@@ -538,13 +533,6 @@ class CopyRef(TypedDict, closed=True):
     source: str
     templateId: str
     version: int
-
-
-class CostTotals(TypedDict, closed=True):
-    calls: int
-    cost: str
-    inputTokens: int
-    outputTokens: int
 
 
 class CustomerRef(TypedDict, closed=True):
@@ -980,6 +968,14 @@ class GuardrailRef(TypedDict, closed=True):
     enabled: NotRequired[bool]
     id: str
     version: NotRequired[int | None]
+
+
+BlockedTopic: TypeAlias = str
+
+
+class GuardrailSet(TypedDict, closed=True):
+    blockedTopics: NotRequired[list[BlockedTopic]]
+    rules: NotRequired[list[str | GuardrailRef]]
 
 
 class GuardrailStatusInput(TypedDict, closed=True):
@@ -1804,14 +1800,6 @@ class ReplyPreview(TypedDict, closed=True):
     to: str
 
 
-class ReplyUsage(TypedDict, closed=True):
-    calls: int
-    cost: str
-    inputTokens: int
-    outputTokens: int
-    seconds: NotRequired[float | None]
-
-
 class ResumeBody(TypedDict):
     pass
 
@@ -1986,19 +1974,6 @@ class RunInput(TypedDict, closed=True):
     runId: NotRequired[str | None]
 
 
-class RunJournalEntry(TypedDict, closed=True):
-    cost: CostTotals | None
-    crashed: dict[str, JsonValue] | None
-    createdAt: str
-    finishedAt: str | None
-    generation: int | None
-    kind: str
-    nodes: list[str]
-    owner: str | None
-    runId: str
-    status: str
-
-
 class RunLink(TypedDict, closed=True):
     href: str
     id: str
@@ -2137,6 +2112,7 @@ class SecretGrant(TypedDict, closed=True):
 
 class Section(TypedDict, closed=True):
     heading: str
+    kind: NotRequired[str]
     text: str
 
 
@@ -2513,8 +2489,11 @@ class StepUpToken(TypedDict, closed=True):
 
 class StepUsage(TypedDict, closed=True):
     calls: int
+    cost: str | None
     inputTokens: int
+    model: str | None
     outputTokens: int
+    seconds: float | None
 
 
 class Stopped(TypedDict, closed=True):
@@ -2889,12 +2868,6 @@ class TryStep(TypedDict, closed=True):
     tool: NotRequired[str | None]
 
 
-class TurnUsage(TypedDict, closed=True):
-    inputTokens: int
-    model: str
-    outputTokens: int
-
-
 class TypeRef(TypedDict, closed=True):
     id: str
     version: NotRequired[int | None]
@@ -3235,6 +3208,17 @@ class ActorView(TypedDict, closed=True):
     via: NotRequired[AgentRef | None]
 
 
+class AgentInput(TypedDict, closed=True):
+    channels: NotRequired[list[Literal["voice", "chat", "email", "api"]]]
+    instructions: NotRequired[str | None]
+    model: NotRequired[str]
+    name: NotRequired[str | None]
+    protection: NotRequired[Literal["system", "managed"] | None]
+    role: NotRequired[str | None]
+    spec: NotRequired[dict[str, JsonValue] | None]
+    templateId: NotRequired[str | None]
+
+
 class AgentLimits(TypedDict, closed=True):
     allowedKnowledgeBaseIds: NotRequired[list[str]]
     allowedModels: list[str]
@@ -3302,7 +3286,7 @@ class AgentTestTurn(TypedDict, closed=True):
     tookMs: int
     toolCalls: list[ToolCallView]
     tools: NotRequired[list[HeldTool]]
-    usage: TurnUsage
+    usage: StepUsage
     wouldPause: NotRequired[WouldPause | None]
 
 
@@ -3961,11 +3945,6 @@ class EnvelopeListPromptVariable(TypedDict, closed=True):
     success: Literal[True]
 
 
-class EnvelopeListRunJournalEntry(TypedDict, closed=True):
-    data: list[RunJournalEntry]
-    success: Literal[True]
-
-
 class EnvelopeListVersion(TypedDict, closed=True):
     data: list[Version]
     success: Literal[True]
@@ -4141,7 +4120,10 @@ class Limits(TypedDict, closed=True):
     allowedModels: NotRequired[list[str] | None]
     budget: NotRequired[Budget | None]
     callersMayAddInstructions: NotRequired[bool]
+    conversationBudget: NotRequired[ConversationBudget | None]
+    publicKeyMay: NotRequired[list[Literal["tools", "knowledge", "budget", "outputSchema", "variables"]] | None]
     switchableToolIds: NotRequired[list[str] | None]
+    switchableWidgetIds: NotRequired[list[str] | None]
     temperature: NotRequired[Temperature | None]
 
 
@@ -4402,6 +4384,19 @@ class RunDecision(TypedDict, closed=True):
     reviewId: str
 
 
+class RunJournalEntry(TypedDict, closed=True):
+    cost: StepUsage | None
+    crashed: dict[str, JsonValue] | None
+    createdAt: str
+    finishedAt: str | None
+    generation: int | None
+    kind: str
+    nodes: list[str]
+    owner: str | None
+    runId: str
+    status: str
+
+
 class RunList(TypedDict, closed=True):
     data: list[AssuranceRun]
     facets: dict[str, dict[str, int]]
@@ -4444,7 +4439,7 @@ class RunTrace(TypedDict, closed=True):
     steps: list[TraceStep]
     stopReason: str | None
     threadId: str
-    usage: ReplyUsage | None
+    usage: StepUsage | None
 
 
 class Sandbox(TypedDict, closed=True):
@@ -4677,7 +4672,7 @@ class ThreadEventResult(TypedDict, closed=True):
 
 class ThreadState(TypedDict, closed=True):
     budget: BudgetCaps | None
-    cost: CostTotals | None
+    cost: StepUsage | None
     digest: str | None
     graph: str
     interrupt: dict[str, JsonValue] | None
@@ -5269,6 +5264,11 @@ class EnvelopeListNodeTypeView(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeListRunJournalEntry(TypedDict, closed=True):
+    data: list[RunJournalEntry]
+    success: Literal[True]
+
+
 class EvalCase(TypedDict, closed=True):
     context: NotRequired[CaseContext | None]
     expect: NotRequired[Expect | None]
@@ -5574,7 +5574,7 @@ class AgentSpec(TypedDict, closed=True):
     channels: NotRequired[list[Literal["voice", "chat", "email", "api"]] | None]
     collections: NotRequired[list[str] | None]
     evals: NotRequired[Evals | None]
-    guardrails: NotRequired[list[str | GuardrailRef] | None]
+    guardrails: NotRequired[list[str | GuardrailRef] | GuardrailSet | None]
     hooks: NotRequired[Hooks | None]
     id: NotRequired[str | None]
     instructions: NotRequired[str | None]

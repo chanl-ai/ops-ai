@@ -144,7 +144,61 @@ export class Agents {
     };
   }
 
+  /** The agent as a spec document, with the `version` and `digest` a save names as its base. */
+  spec(id: string, version?: number) {
+    return this.raw.agents.agents_read_spec({ path: { agent_id: id }, query: { version } as never });
+  }
+
+  /** Every rule a save checks, with nothing saved: `ok` and each problem with its JSON pointer. */
+  validateSpec(spec: Record<string, unknown>) {
+    return this.raw.agents.agents_validate_spec({ body: { spec } as never });
+  }
+
+  /** What saving `spec` would change on the draft (or the live version), one change per JSON pointer. */
+  diff(id: string, spec: Record<string, unknown>, against: 'draft' | 'live' = 'draft') {
+    return this.raw.agents.agents_diff_spec({ path: { agent_id: id }, body: { spec, against } as never });
+  }
+
+  /** The loop kinds a spec may name. */
+  loops() {
+    return this.raw.agents.agents_list_loops({});
+  }
+
+  /** Saves `spec` as the draft. `base` is the spec view it was made on; a newer copy throws StaleBase. */
+  saveSpec(id: string, spec: Record<string, unknown>, base: Read, note = '') {
+    const body = { spec, baseVersion: base.version, baseDigest: base.digest, ...(note ? { note } : {}) };
+    return this.raw.agents.agents_save_spec({ path: { agent_id: id }, body: body as never });
+  }
+
+  /** The agent as a spec document, the file `apply` takes back. */
+  async export(id: string) {
+    return (await this.spec(id)).spec;
+  }
+
+  /** Creates the agent from `spec`, or saves it on the agent with its id (else its name) based on the copy read here.
+   * A spec that changes nothing saves nothing. Answers `action` (created, saved or unchanged), `agentId` and `version`. */
+  async applySpec(spec: Record<string, unknown>, note = '') {
+    let current: (Read & { agentId: string }) | undefined;
+    if (typeof spec.id === 'string') current = await this.spec(spec.id).catch((e: { status?: number }) => (e?.status === 404 ? undefined : Promise.reject(e)));
+    if (!current && typeof spec.name === 'string') {
+      for await (const row of this.list({ search: spec.name, pageSize: 50 })) {
+        if ((row as { name?: string }).name === spec.name) {
+          current = await this.spec(String((row as { id: string }).id));
+          break;
+        }
+      }
+    }
+    if (!current) {
+      const made = await this.raw.agents.agents_create({ body: { spec } as never });
+      return { action: 'created', agentId: String(made.id), version: Number(made.version) };
+    }
+    if (!(await this.diff(current.agentId, spec)).changes.length) return { action: 'unchanged', agentId: current.agentId, version: current.version };
+    const saved = await this.saveSpec(current.agentId, spec, current, note);
+    return { action: 'saved', agentId: current.agentId, version: Number(saved.version) };
+  }
+
   apply(definition: Record<string, unknown>) {
+    if (definition.apiVersion === 'ops.ai/v2') return this.applySpec(definition);
     const body = {
       name: definition.name,
       role: definition.role,

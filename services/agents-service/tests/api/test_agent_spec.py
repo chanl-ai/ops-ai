@@ -5,6 +5,7 @@ read or written through the spec routes."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any, cast
 
@@ -190,3 +191,112 @@ async def test_another_tenants_agent_is_not_found_on_every_spec_route(database_u
         assert compared.status_code == 404, compared.text
         mine = _ok(await client.get(path, headers=person(a)))
         assert (mine["version"], mine["digest"]) == (view["version"], view["digest"])
+
+
+async def test_a_brief_saved_through_the_spec_is_the_prompt_the_runtime_reads(database_url: str) -> None:
+    a, _ = tenants()
+    async with started(database_url) as (client, rt):
+        rt.model_aliases = StaticModelAliases({"chat-default"})
+        who = person(a)
+        view = await _new_agent(client, who, "Card disputes")
+        brief = {
+            "sections": [
+                {"kind": "purpose", "heading": "Purpose", "text": "Opens a dispute for a card charge."},
+                {"kind": "tone", "heading": "Tone", "text": "Plain and short."},
+            ]
+        }
+        spec = {"apiVersion": "ops.ai/v2", "name": "Card disputes", "role": "Drafted", "brief": brief}
+        _ok(await _apply(client, who, view, {**spec, "promptMode": "brief"}))
+        aid = view["agentId"]
+        agent = _ok(await client.get(f"/v1/agents/{aid}", headers=who))
+        prompt = _ok(await client.get(f"/v1/agents/{aid}/prompt", headers=who))["text"]
+        assert agent["promptMode"] == "brief", agent.get("promptMode")
+        assert agent["brief"]["purpose"] == "Opens a dispute for a card charge."
+        assert [(s["kind"], s["text"]) for s in agent["brief"]["sections"]] == [("tone", "Plain and short.")]
+        assert "Opens a dispute for a card charge." in prompt and "Plain and short." in prompt, prompt
+        back = _ok(await client.get(f"/v1/agents/{aid}/spec", headers=who))
+        assert back["spec"]["brief"] == brief and back["spec"]["promptMode"] == "brief"
+        # A brief the console wrote reads back as sections, and saves back unchanged.
+        console = {"purpose": "Answers card questions.", "never": ["Never quote a fee"], "sections": []}
+        cur = _ok(await client.get(f"/v1/agents/{aid}", headers=who))
+        patch = {"brief": console, "baseVersion": cur["version"], "baseDigest": cur["digest"]}
+        _ok(await client.patch(f"/v1/agents/{aid}", json=patch, headers=who))
+        read = _ok(await client.get(f"/v1/agents/{aid}/spec", headers=who))
+        assert [(s["kind"], s["text"]) for s in read["spec"]["brief"]["sections"]] == [("never", "Never quote a fee")]
+        assert "instructions" not in read["spec"], read["spec"]
+        again = _ok(await _apply(client, who, read, read["spec"]))
+        assert _ok(await client.get(f"/v1/agents/{aid}", headers=who))["brief"]["never"] == ["Never quote a fee"]
+        assert again["spec"]["brief"] == read["spec"]["brief"]
+        # Validate refuses what the save would: a goal longer than the brief holds, at its section.
+        long_goal = {**spec, "brief": {"sections": [{"kind": "goal", "heading": "Goal", "text": "x" * 700}]}}
+        checked = _ok(await client.post("/v1/agents/spec/validate", json={"spec": long_goal}, headers=who))
+        assert [(p["path"], p["code"]) for p in checked["problems"]] == [("/brief/sections/0", "brief_section")]
+
+
+async def test_every_field_the_agent_page_saves_survives_a_spec_round_trip(database_url: str) -> None:
+    a, _ = tenants()
+    async with started(database_url) as (client, rt):
+        rt.model_aliases = StaticModelAliases({"chat-default"})
+        who = person(a)
+        view = await _new_agent(client, who, "Wire transfers")
+        aid = view["agentId"]
+        cur = _ok(await client.get(f"/v1/agents/{aid}", headers=who))
+        draft = {
+            "model": "chat-default",
+            "guardrails": {
+                "redactPii": False,
+                "maxToolCallsPerTurn": 6,
+                "maxModelCallsPerTurn": 9,
+                "maxModelCallsPerConversation": 40,
+                "maxCostPerConversation": 2.5,
+                "whenUnsure": "ask",
+                "blockedTopics": ["crypto"],
+            },
+            "limits": {
+                "allowedModels": ["chat-default"],
+                "defaultModel": "chat-default",
+                "temperature": {"min": 0.1, "max": 0.9, "default": 0.1},
+                "switchableToolIds": [],
+                "switchableWidgetIds": [],
+                "publicKeyMay": ["tools", "budget"],
+                "callersMayAddInstructions": True,
+            },
+            "patterns": {"thinking": "high", "parallelReads": False},
+            "baseVersion": cur["version"],
+            "baseDigest": cur["digest"],
+        }
+        _ok(await client.patch(f"/v1/agents/{aid}", json=draft, headers=who))
+        keys = ("guardrails", "limits", "patterns", "modelSettings", "model")
+        before = _ok(await client.get(f"/v1/agents/{aid}", headers=who))
+        read = _ok(await client.get(f"/v1/agents/{aid}/spec", headers=who))
+        _ok(await _apply(client, who, read, read["spec"]))
+        after = _ok(await client.get(f"/v1/agents/{aid}", headers=who))
+        assert {k: after.get(k) for k in keys} == {k: before.get(k) for k in keys}, json.dumps(
+            [{k: (before.get(k), after.get(k)) for k in keys if before.get(k) != after.get(k)}, read["spec"]]
+        )
+
+
+async def test_create_from_a_spec_makes_the_agent_in_one_call_or_nothing(database_url: str) -> None:
+    a, _ = tenants()
+    async with started(database_url) as (client, rt):
+        rt.model_aliases = StaticModelAliases({"chat-default"})
+        who = person(a)
+        spec = {
+            "apiVersion": "ops.ai/v2",
+            "name": "Payoff quotes",
+            "role": "Quotes loan payoff amounts.",
+            "model": "chat-default",
+            "whenUnsure": "ask",
+            "brief": {"sections": [{"kind": "never", "heading": "Never", "text": "Never waive a fee"}]},
+        }
+        made = _ok(await client.post("/v1/agents", json={"spec": spec}, headers=who), 201)
+        read = _ok(await client.get(f"/v1/agents/{made['id']}/spec", headers=who))
+        assert (read["version"], read["spec"]["name"], read["spec"]["whenUnsure"]) == (1, "Payoff quotes", "ask")
+        assert read["spec"]["brief"] == spec["brief"]
+        before = _ok(await client.get("/v1/agents", headers=who))
+        bad = {**spec, "name": "Second", "toolIds": ["no.such_tool"]}
+        refused = await client.post("/v1/agents", json={"spec": bad}, headers=who)
+        assert refused.status_code == 422, refused.text
+        problems = refused.json()["error"]["details"]["problems"]
+        assert [(p["path"], p["code"]) for p in problems] == [("/toolIds/0", "unknown_tool")]
+        assert len(_ok(await client.get("/v1/agents", headers=who))) == len(before)

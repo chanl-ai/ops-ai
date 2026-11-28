@@ -99,6 +99,18 @@ def action_body(action: str, *, reason: str | None = None, values: dict[str, str
     raise ValueError(f"a widget action is one of {', '.join(ACTIONS)}, not {action}")
 
 
+def budget_body(
+    action: str, *, pause: str | None = None, max_calls: int | None = None, max_cost: float | None = None
+) -> dict[str, Any]:
+    """A budget answer's body: `continue` (the conversation's owner) adds one more allotment; `raise` (who holds
+    chat.manage in its team) sets new caps for this conversation. `pause` names the pause it answers."""
+    body: dict[str, Any] = {"action": action}
+    for key, value in (("pauseId", pause), ("maxCalls", max_calls), ("maxCost", max_cost)):
+        if value is not None:
+            body[key] = value
+    return body
+
+
 def connect_card(call: dict[str, Any]) -> dict[str, Any] | None:
     """The card a failed tool call shows: the app to connect, why, and the sign-in link; with reason app_off, the app
     the team has off; with reason account_choice, the accounts to choose from."""
@@ -174,6 +186,20 @@ class Chat:
         """Stops the reply `run` (the `runId` of its start frame) while it runs: no further model or tool call."""
         return cast(dict[str, Any], self._call("stop", {"thread_id": thread, "run_id": run}))
 
+    def budget(
+        self,
+        thread: str,
+        action: str,
+        *,
+        pause: str | None = None,
+        max_calls: int | None = None,
+        max_cost: float | None = None,
+    ) -> dict[str, Any]:
+        """Answers a conversation paused on its budget (`budget_body`); the paused turn runs and the conversation
+        comes back with its reply. 403 for someone else's chat, 409 when it is not paused."""
+        body = budget_body(action, pause=pause, max_calls=max_calls, max_cost=max_cost)
+        return cast(dict[str, Any], self._call("budget", {"thread_id": thread}, body))
+
     def feedback(self, thread: str, message: str, feedback: str | None) -> Any:
         return self._call("feedback", {"thread_id": thread, "message_id": message}, {"feedback": feedback})
 
@@ -247,6 +273,18 @@ class AsyncChat:
 
     async def stop(self, thread: str, run: str) -> dict[str, Any]:
         return cast(dict[str, Any], await self._call("stop", {"thread_id": thread, "run_id": run}))
+
+    async def budget(
+        self,
+        thread: str,
+        action: str,
+        *,
+        pause: str | None = None,
+        max_calls: int | None = None,
+        max_cost: float | None = None,
+    ) -> dict[str, Any]:
+        body = budget_body(action, pause=pause, max_calls=max_calls, max_cost=max_cost)
+        return cast(dict[str, Any], await self._call("budget", {"thread_id": thread}, body))
 
     async def feedback(self, thread: str, message: str, feedback: str | None) -> Any:
         return await self._call("feedback", {"thread_id": thread, "message_id": message}, {"feedback": feedback})

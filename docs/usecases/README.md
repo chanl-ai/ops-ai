@@ -162,7 +162,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-103 | console | A builder edits a widget with forms; JSON stays the advanced view | ui | passing |
 | uc-104 | console | A guardrail has its own page and an agent pins one of its versions | ui | passing |
 | uc-105 | console | A Security admin sets where each purpose stores its files and with which credential | ui | passing |
-| uc-108 | console | A chat shows when its budget is spent and the person continues; an admin raises it | ui | passing |
+| uc-108 | console | A chat shows when its budget is spent and the person continues; an admin raises it | ui, sdk | passing |
 | uc-109 | console | An agent embedded on an intranet page answers from another origin; an unlisted origin is refused | ui | passing |
 | uc-116 | console | A builder issues and revokes the mint key a bank's server starts widget sessions with; a viewer sees no key controls | ui | passing |
 | uc-119 | console | A bank page shows the full chat through the loader and the embed app; approvals wait for Human Tasks; forged messages and other pages are refused | ui | passing |

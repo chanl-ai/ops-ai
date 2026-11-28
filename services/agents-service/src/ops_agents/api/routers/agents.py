@@ -17,7 +17,7 @@ from typing import Annotated, Literal, TypeAlias, cast
 
 from fastapi import APIRouter, Body, Depends, Query
 from fastapi.responses import JSONResponse, Response
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from ops_access import can, require_provisioner
 from ops_agent_kernel.layout import required_tools
@@ -125,8 +125,12 @@ class Guardrails(In):
 
 
 class AgentInput(In):
-    name: Name
-    role: str = Field(min_length=1, max_length=400)
+    """A new agent: its whole spec document (docs/design/agents-v2/agent-spec-file.md), checked as a spec save checks
+    it; or a name and a role with the fields beside them."""
+
+    spec: dict[str, JsonValue] | None = None
+    name: Name | None = None
+    role: str | None = Field(default=None, min_length=1, max_length=400)
     # A models-service alias; empty runs the agent on the runtime's alias.
     model: str = ""
     channels: list[Channel] = Field(default_factory=lambda: ["chat"])
@@ -134,6 +138,14 @@ class AgentInput(In):
     # Set by the provisioning service only; a person sending either is refused.
     template_id: str | None = Field(default=None, min_length=1, max_length=120)
     protection: Literal["system", "managed"] | None = None
+
+    @model_validator(mode="after")
+    def _one_shape(self) -> AgentInput:
+        if self.spec is not None and (self.name or self.role or self.model or self.instructions):
+            raise ValueError("Send the spec alone; its name and role are in the document.")
+        if self.spec is None and not (self.name and self.role):
+            raise ValueError("Send a spec, or a name and a role.")
+        return self
 
 
 class GuardrailPinInput(In):
@@ -482,6 +494,8 @@ async def changeable(rt: Runtime, me: Principal, agent_id: str, action: str) -> 
 
 @router.post("", name="create", tags=["agents"], response_model=Envelope[Agent], status_code=201)
 async def create_agent(rt: Rt, me: Mk, body: AgentInput) -> JSONResponse:
+    """Creates a draft at version 1. With `spec`, the document is checked as a spec save checks it: 422 `spec_invalid`
+    naming each broken rule, 503 `dependency_unavailable` when a lookup cannot answer, and nothing is created."""
     if not me.team_id:
         # A dev session naming no team acts across teams; an agent belongs to exactly one.
         raise ValidationFailed(
@@ -490,6 +504,14 @@ async def create_agent(rt: Rt, me: Mk, body: AgentInput) -> JSONResponse:
     require_builder(me, area="agents", team_id=me.team_id, action="create", what="an agent")
     if body.template_id is not None or body.protection is not None:
         require_provisioner(caller_of(me), "agents")
+    if body.spec is not None:
+        from .agent_spec import stored_for_new  # noqa: PLC0415 - agent_spec imports this module's changeable
+
+        stored = await stored_for_new(rt, me, me.team_id, body.spec)
+        aid = await registry(rt).create(
+            stored, by=me.email, team_id=me.team_id, template_id=body.template_id, protection=body.protection
+        )
+        return ok(await _view(rt, aid), status=201)
     spec: Json = {
         "name": body.name,
         "role": body.role,

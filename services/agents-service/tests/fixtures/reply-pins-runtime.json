@@ -135,6 +135,7 @@
     "frames": [
       {
         "messageId": "<m>",
+        "runId": "<run>",
         "type": "start",
         "userMessage": {
           "at": "<timeZ>",

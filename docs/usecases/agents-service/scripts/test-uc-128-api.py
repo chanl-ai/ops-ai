@@ -1,6 +1,6 @@
 """uc-128 chat starts on the team's default agent, api layer: docs/usecases/agents-service/team-default-agent.md.
 
-The agents service on the scripted model under dev auth, so the role checks are the unit suite's
+The agents service under dev auth, its turns through models-service on the scripted provider, so the role checks are the unit suite's
 (services/agents-service/tests/api/test_team_default_agent.py) and the ui layer's; here the flows run end to end."""
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from usecase_harness import agents, check, data, finish, save_agent, sse
+from usecase_harness import agents, check, data, finish, models, save_agent, sse
 
 ROOT = Path(__file__).resolve().parents[4]
 TEAM = {"X-Team-Id": "team_ops", "X-Dev-User": "m.okafor@harborpine.example"}
@@ -27,7 +27,8 @@ def say(api: Any, thread: str, text: str) -> list[dict[str, Any]]:
     return sse(res.text)
 
 
-with agents() as api:
+# Budgets are held at the model gateway, so turns run through models-service on its scripted provider.
+with models() as models_url, agents(models_url=models_url, models_key="mk_dev_agents", model_alias="bank-standard") as api:
     none = api.post("/chat/threads", json={"kbIds": []}, headers=TEAM)
     check(
         "1 no default yet: a chat without an agent starts on the team's Ops Assistant",
