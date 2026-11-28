@@ -24,7 +24,7 @@ Status: pilot. The pool is two boxes, `ops-ai-box-1` and `ops-ai-try`; no box is
 |---|---|
 | `make box-base NAME=` | Resets the box onto develop (fresh database cluster, so no role keeps old grants), stops it, and saves a checkpoint commented `box-base <hash>`. The hash covers `pnpm-lock.yaml`, `uv.lock` and the pinned versions in `box-setup.sh`; while it matches, the command does nothing (`FORCE=1` rebuilds). The base holds the toolchain, side programs, PostgreSQL, warm pnpm and uv caches, Chromium, the plugins repository and a built develop console. |
 | `make box-branch NAME= BRANCH=` | Restores the base, then runs the same `scripts/box-setup.sh` for the branch: incremental install, console build, migrate, seed, start. Prints the address. |
-| `make box-usecases NAME= [BRANCH=develop] [UC=] [LAYER=]` | Checks the branch out in the box, installs, runs `make usecase-test`, and copies `.logs/usecases` back to `.logs/usecases/box-<name>-<time>/`. It does not rebuild the box's console; each use case starts its own stack. |
+| `make box-usecases NAME= [BRANCH=develop] [UC=] [LAYER=]` | Moves a separate worktree (`~/uc`; the box's own checkout is untouched) to the branch's tip, installs, runs `make usecase-test`, and copies `.logs/usecases` back to `.logs/usecases/box-<name>-<time>/`. It does not rebuild the box's console; each use case starts its own stack. |
 
 Measured on `ops-ai-box-1` (8 cores), 2026-11-28:
 

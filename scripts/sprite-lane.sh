@@ -76,7 +76,9 @@ case "${1:-}" in
     # The address is public; the box's own gate (scripts/box-setup.sh) admits only browsers that opened the link from
     # `make box-url`. Fly's org-only setting would strip the app's Authorization header on every call.
     # The sprites API sometimes times out on this call; it is safe to repeat.
-    for _ in 1 2 3; do "$(sprite_bin)" config update -o "$org" -s "$sprite" --url-auth public >/dev/null && break; sleep 5; done
+    ok=
+    for _ in 1 2 3; do "$(sprite_bin)" config update -o "$org" -s "$sprite" --url-auth public >/dev/null && { ok=1; break; }; sleep 5; done
+    [ -n "$ok" ] || die "could not set $sprite's address to public after 3 tries"
     reset_flag=; [ "$verb" = reset ] && reset_flag=1
     "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- \
       env "BRANCH=$branch" "OPS_PUBLIC_ORIGIN=$origin" "BOX_RESET=$reset_flag" bash -s <"$(dirname "$0")/box-setup.sh"
@@ -122,20 +124,22 @@ case "${1:-}" in
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh usecases <name> [branch] [uc] [layer]}")
     branch=${3:-develop} uc=${4:-} layer=${5:-}
     exists "$sprite" || die "no box named $sprite"
-    # Only the checkout and the install: each use case starts its own stack on its own ports and database, so the box's
-    # console is not rebuilt for the branch. The box must have been set up once (make box-up or box-branch).
+    # A separate worktree of the branch, ~/uc, beside the box's checkout: ~/ops-ai is never cleaned or force-checked-out.
+    # It is made once and moved to the branch's tip on each run. Each use case starts its own stack on its own ports and
+    # database, so the box's console is not rebuilt. The box must have been set up once (make box-up or box-branch).
     "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- env "BRANCH=$branch" bash -c \
-      'cd ~/ops-ai && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 CI=true &&
-       git fetch -q origin "$BRANCH" && git checkout -q -f -B "$BRANCH" FETCH_HEAD &&
-       git clean -fdq -e node_modules -e .venv -e .run -e .logs -e .data -e .next -e .env &&
-       make -s install >/dev/null 2>&1 && echo "checked out $(git rev-parse --abbrev-ref HEAD)@$(git rev-parse --short HEAD)"'
+      'export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 CI=true &&
+       git -C ~/ops-ai fetch -q origin "$BRANCH" &&
+       if [ -d ~/uc/.git ] || [ -f ~/uc/.git ]; then git -C ~/uc checkout -q --detach FETCH_HEAD; else git -C ~/ops-ai worktree add -q --detach ~/uc FETCH_HEAD; fi &&
+       cd ~/uc && make -s install >/dev/null 2>&1 && echo "checked out $BRANCH@$(git rev-parse --short HEAD)"' \
+      || die "could not check $branch out in $sprite"
     out=".logs/usecases/box-$sprite-$(date +%Y%m%d-%H%M%S)"
     mkdir -p "$out"
     rc=0
     "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- env "UC=$uc" "LAYER=$layer" bash -c \
-      'cd ~/ops-ai && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 && rm -rf .logs/usecases && OPS_INFRA=external make usecase-test ${UC:+UC=$UC} ${LAYER:+LAYER=$LAYER}' 2>&1 | tee "$out/run.log" || rc=$?
+      'cd ~/uc && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 && rm .logs/usecases/*.log 2>/dev/null; OPS_PG_PORT=5432 OPS_INFRA=external make usecase-test ${UC:+UC=$UC} ${LAYER:+LAYER=$LAYER}' 2>&1 | tee "$out/run.log" || rc=$?
     "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c \
-      'cd ~/ops-ai && tar -cz .logs/usecases 2>/dev/null' | tar -xz -C "$out" 2>/dev/null || true
+      'cd ~/uc && tar -cz .logs/usecases 2>/dev/null' | tar -xz -C "$out" 2>/dev/null || true
     echo "logs: $out"
     exit "$rc"
     ;;
