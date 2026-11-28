@@ -225,7 +225,7 @@ class SearchTool:
 async def test_a_workflow_agent_step_searches_only_its_agents_bases_whatever_the_model_asks(local_tenant: None) -> None:
     """A workflow's agent step ran search_knowledge as the model asked: naming another base, or asking for the whole
     team's, read knowledge the agent was never given."""
-    asks = {"query": "salary bands", "collections": ["kb_hr_private"], "allTeamKnowledgeBases": True}
+    asks: Json = {"query": "salary bands", "collections": ["kb_hr_private"], "allTeamKnowledgeBases": True}
 
     def reply(messages: list[Json], tools: list[Json]) -> Answer:
         if not calls_in(messages):

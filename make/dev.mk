@@ -166,7 +166,7 @@ endif
 
 roles-check: ## make roles-check [ENV=staging]: sign in as each member role and check the role it holds; reads only
 ifeq ($(ENV),staging)
-	@. $(ROOT)/deploy/fly/stg_env.sh; python3 $(ROLE_ACCOUNTS) check --platform "https://$$STG_APP.fly.dev/api/platform"
+	@. $(ROOT)/deploy/fly/stg_env.sh; uv run --quiet --project $(ROOT) python $(ROLE_ACCOUNTS) check --platform "https://$$STG_APP.fly.dev/api/platform"
 else
 	@python3 $(ROLE_ACCOUNTS) check --dev --platform "$(OPS_PLATFORM_URL)"
 endif

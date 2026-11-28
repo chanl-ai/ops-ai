@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ops_agents.activities.catalog import SpecLoop
 from ops_agents.api.runs import config, resolve
 from tests.api.test_action_roles import ADMIN, VIEWER
 from tests.api.test_team_default_agent import (
@@ -26,7 +27,7 @@ async def test_a_hand_over_moves_the_conversation_and_keeps_each_agents_own_hist
     # The seeded agent made a swarm agent that may hand to the disputes agent, as its spec would say.
     at = next(i for i, a in enumerate(rt.catalog.agents) if a.id == "ag_branch")
     rt.catalog.agents[at] = rt.catalog.agents[at].model_copy(
-        update={"loop": {"kind": "swarm"}, "handoffs": ["ag_dispute"]}
+        update={"loop": SpecLoop(kind="swarm"), "handoffs": ["ag_dispute"]}
     )
     thread = (await start(c, VIEWER))["id"]
     events = await say(c, thread, HAND, VIEWER)
@@ -54,7 +55,7 @@ async def test_a_hand_over_to_another_teams_agent_is_refused(stack: Stack) -> No
     await move(rt, "ag_fraud", "team_fraud")  # a viewer of team_ops may not chat with it
     at = next(i for i, a in enumerate(rt.catalog.agents) if a.id == "ag_branch")
     rt.catalog.agents[at] = rt.catalog.agents[at].model_copy(
-        update={"loop": {"kind": "swarm"}, "handoffs": ["ag_fraud"]}
+        update={"loop": SpecLoop(kind="swarm"), "handoffs": ["ag_fraud"]}
     )
     thread = (await start(c, VIEWER))["id"]
     events = await say(c, thread, 'call hand_over {"agentId": "ag_fraud", "message": "Check this card"}', VIEWER)
