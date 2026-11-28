@@ -36,6 +36,10 @@ export const CODES: Record<string, { kind: string; retryable: boolean }> = {
     "kind": "refused",
     "retryable": false
   },
+  "files_unavailable": {
+    "kind": "upstream",
+    "retryable": true
+  },
   "forbidden": {
     "kind": "refused",
     "retryable": false
