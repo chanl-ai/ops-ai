@@ -23,6 +23,7 @@ from ops_kb.service import KnowledgeService
 from ops_kb.store import KnowledgeStore
 from ops_kb.store.knowledge import kb_sources
 from ops_service_kit.settings import FilesEndpoint, Settings
+from ops_store import isolation
 
 from .conftest import kb_client
 from .files_fake import FakeFilesService
@@ -461,3 +462,29 @@ async def test_start_up_waits_for_files_service_about_its_setting_not_a_probe_ti
     finally:
         server.close()
     assert time.monotonic() - started < 2
+
+
+async def test_another_team_cannot_change_a_sources_files(engine: AsyncEngine, tenant: str) -> None:
+    """A store call made for another team of the workspace added, moved or dropped the files of a source it cannot
+    see. Each one is refused and the source keeps its files."""
+    fake = _ScannedAtOnce()
+    async with kb_client(engine, tenant, files=FilesServiceIntake(fake.client())) as client:
+        src = await push_source(client)
+        data(await client.post(f"/v1/sources/{src}/items", json={"name": "window", "title": "W", "text": "Raised."}))
+        held = data(await client.get(f"/v1/sources/{src}"))["config"]["fileIds"]
+    store = KnowledgeStore(engine)
+    calls = (
+        lambda: store.add_file(tenant, src, "file_other", "window"),
+        lambda: store.swap_files(tenant, src, {held[0]: "file_other"}),
+        lambda: store.drop_files(tenant, src, set(held)),
+    )
+    refused = 0
+    with isolation.scope(tenant, "team_other"):
+        for call in calls:
+            try:
+                await call()
+            except Exception:
+                refused += 1
+    async with engine.connect() as c:
+        after = (await c.execute(sa.select(kb_sources.c.file_ids).where(kb_sources.c.id == src))).scalar_one()
+    assert refused == len(calls) and after == held, (refused, after, held)

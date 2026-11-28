@@ -1568,7 +1568,9 @@ class KnowledgeStore(Store):
             # A file sent again under its own name is that name's newest version again; under another name it keeps
             # its place, so the other name's newest version stays its newest.
             ids = [*ids, file_id] if held == name or file_id not in row.file_ids else list(row.file_ids)
-            await c.execute(sa.update(kb_sources).where(*key).values(file_ids=ids, file_names=names))
+            await c.execute(
+                sa.update(kb_sources).where(*key, team_visible(kb_sources)).values(file_ids=ids, file_names=names)
+            )
             return held
 
     async def swap_files(self, tenant: str, source_id: str, moved: dict[str, str]) -> None:
@@ -1580,7 +1582,9 @@ class KnowledgeStore(Store):
             given: dict[str, str] = dict(row.file_names or {})
             ids = [moved.get(f, f) for f in held]
             names = {moved.get(f, f): n for f, n in given.items()}
-            await c.execute(sa.update(kb_sources).where(*key).values(file_ids=ids, file_names=names))
+            await c.execute(
+                sa.update(kb_sources).where(*key, team_visible(kb_sources)).values(file_ids=ids, file_names=names)
+            )
 
     async def drop_files(
         self,
@@ -1615,7 +1619,7 @@ class KnowledgeStore(Store):
             kept: list[str] = [f for f in row.file_ids if f not in gone]
             await c.execute(
                 sa.update(kb_sources)
-                .where(*key)
+                .where(*key, team_visible(kb_sources))
                 .values(file_ids=kept, file_names={f: n for f, n in names.items() if f in kept})
             )
             return gone & set(row.file_ids) if newest is not None else gone
