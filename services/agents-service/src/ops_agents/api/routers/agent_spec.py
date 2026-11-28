@@ -200,8 +200,7 @@ async def _stored_from(rt: Runtime, me: Principal, spec: doc.AgentSpec, raw: Jso
         grants["skillPins"] = cast(JsonList, pins)
     skill_pins = cast(list[Json], grants["skillPins"])
     wanted: list[Json] = []
-    for g in spec.guardrails or []:
-        ref_g = g if isinstance(g, doc.GuardrailRef) else doc.GuardrailRef(id=g)
+    for ref_g in doc.guardrail_refs(spec):
         wanted.append({"guardrailId": ref_g.id, "version": ref_g.version or 0, "enabled": ref_g.enabled})
     guardrail_pins = await resolve_pins(rt, wanted, cast(list[Json], held.get("guardrailPins") or []))
     widget_pins: list[Json] = []

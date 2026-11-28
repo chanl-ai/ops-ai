@@ -13,12 +13,12 @@ from typing import Protocol
 
 from ops_agents.domain.agent_spec import (
     AgentSpec,
-    GuardrailRef,
     LoopWorkflow,
     Problem,
     SkillRef,
     brief_problems,
     document_problems,
+    guardrail_refs,
     parse,
     pointer,
 )
@@ -110,7 +110,7 @@ async def _reference_problems(
     found = await records.skills([r.id for r in skill_refs]) if skill_refs else {}
     for i, ref in enumerate(skill_refs):
         out.extend(_versioned(found.get(ref.id), ref.id, ref.version, pointer("skills", i), "skill"))
-    guard_refs = [g if isinstance(g, GuardrailRef) else GuardrailRef(id=g) for g in spec.guardrails or []]
+    guard_refs = guardrail_refs(spec)
     found = await records.guardrails([r.id for r in guard_refs]) if guard_refs else {}
     for i, gref in enumerate(guard_refs):
         out.extend(_versioned(found.get(gref.id), gref.id, gref.version, pointer("guardrails", i), "guardrail"))

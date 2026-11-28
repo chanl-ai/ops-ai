@@ -5,6 +5,7 @@ read or written through the spec routes."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any, cast
 
@@ -230,3 +231,46 @@ async def test_a_brief_saved_through_the_spec_is_the_prompt_the_runtime_reads(da
         long_goal = {**spec, "brief": {"sections": [{"kind": "goal", "heading": "Goal", "text": "x" * 700}]}}
         checked = _ok(await client.post("/v1/agents/spec/validate", json={"spec": long_goal}, headers=who))
         assert [(p["path"], p["code"]) for p in checked["problems"]] == [("/brief/sections/0", "brief_section")]
+
+
+async def test_every_field_the_agent_page_saves_survives_a_spec_round_trip(database_url: str) -> None:
+    a, _ = tenants()
+    async with started(database_url) as (client, rt):
+        rt.model_aliases = StaticModelAliases({"chat-default"})
+        who = person(a)
+        view = await _new_agent(client, who, "Wire transfers")
+        aid = view["agentId"]
+        cur = _ok(await client.get(f"/v1/agents/{aid}", headers=who))
+        draft = {
+            "model": "chat-default",
+            "guardrails": {
+                "redactPii": False,
+                "maxToolCallsPerTurn": 6,
+                "maxModelCallsPerTurn": 9,
+                "maxModelCallsPerConversation": 40,
+                "maxCostPerConversation": 2.5,
+                "whenUnsure": "ask",
+                "blockedTopics": ["crypto"],
+            },
+            "limits": {
+                "allowedModels": ["chat-default"],
+                "defaultModel": "chat-default",
+                "temperature": {"min": 0.1, "max": 0.9, "default": 0.1},
+                "switchableToolIds": [],
+                "switchableWidgetIds": [],
+                "publicKeyMay": ["tools", "budget"],
+                "callersMayAddInstructions": True,
+            },
+            "patterns": {"thinking": "high", "parallelReads": False},
+            "baseVersion": cur["version"],
+            "baseDigest": cur["digest"],
+        }
+        _ok(await client.patch(f"/v1/agents/{aid}", json=draft, headers=who))
+        keys = ("guardrails", "limits", "patterns", "modelSettings", "model")
+        before = _ok(await client.get(f"/v1/agents/{aid}", headers=who))
+        read = _ok(await client.get(f"/v1/agents/{aid}/spec", headers=who))
+        _ok(await _apply(client, who, read, read["spec"]))
+        after = _ok(await client.get(f"/v1/agents/{aid}", headers=who))
+        assert {k: after.get(k) for k in keys} == {k: before.get(k) for k in keys}, json.dumps(
+            [{k: (before.get(k), after.get(k)) for k in keys if before.get(k) != after.get(k)}, read["spec"]]
+        )

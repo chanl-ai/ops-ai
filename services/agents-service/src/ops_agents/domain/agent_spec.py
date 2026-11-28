@@ -72,6 +72,18 @@ class GuardrailRef(In):
     enabled: bool = True
 
 
+GuardrailItem = Annotated[str, Field(pattern=r"^gr_[a-z0-9_]+$")] | GuardrailRef
+
+
+class GuardrailSet(In):
+    """The object form of `guardrails`: the rule pins and the topics the agent refuses, side by side."""
+
+    rules: list[GuardrailItem] = Field(default_factory=list[GuardrailItem], max_length=50)
+    blocked_topics: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(
+        default_factory=list[str], max_length=50
+    )
+
+
 class Privacy(In):
     mask_personal_data: bool = True
 
@@ -102,8 +114,18 @@ class Temperature(In):
     max: float | None = Field(default=None, le=2)
 
 
+class ConversationBudget(In):
+    """One chat conversation's budget; a missing value is the platform default, never unlimited."""
+
+    max_model_calls: int | None = Field(default=None, ge=1)
+    max_cost_usd: float | None = Field(default=None, gt=0)
+
+
 class Limits(In):
     budget: Budget | None = None
+    conversation_budget: ConversationBudget | None = None
+    switchable_widget_ids: list[str] | None = None
+    public_key_may: list[Literal["tools", "knowledge", "budget", "outputSchema", "variables"]] | None = None
     allowed_models: list[str] | None = None
     temperature: Temperature | None = None
     allowed_knowledge_base_ids: list[str] | None = None
@@ -302,9 +324,7 @@ class AgentSpec(In):
     )
     skill_menu: Literal["team", "attached", "off"] = "team"
     accounts: dict[str, Annotated[str, Field(min_length=1, max_length=200)]] | None = Field(default=None, max_length=20)
-    guardrails: list[Annotated[str, Field(pattern=r"^gr_[a-z0-9_]+$")] | GuardrailRef] | None = Field(
-        default=None, max_length=50
-    )
+    guardrails: list[GuardrailItem] | GuardrailSet | None = Field(default=None)
     privacy: Privacy | None = None
     when_unsure: Literal["handoff", "ask", "decline"] = "handoff"
     memory: Memory | None = None
@@ -316,6 +336,15 @@ class AgentSpec(In):
     hooks: Hooks | None = None
     output: Output | None = None
     evals: Evals | None = None
+
+
+def guardrail_refs(spec: AgentSpec) -> list[GuardrailRef]:
+    held = spec.guardrails.rules if isinstance(spec.guardrails, GuardrailSet) else spec.guardrails or []
+    return [g if isinstance(g, GuardrailRef) else GuardrailRef(id=g) for g in held]
+
+
+def blocked_topics(spec: AgentSpec) -> list[str]:
+    return list(spec.guardrails.blocked_topics) if isinstance(spec.guardrails, GuardrailSet) else []
 
 
 @dataclass(frozen=True)
@@ -562,6 +591,7 @@ def to_stored(
     carried over. A brief is stored as the brief editor and the runtime read it; in brief mode the role and the
     instructions are written from it in `headings`' order, as a save from the brief editor writes them."""
     loop = spec.loop if not isinstance(spec.loop, LoopWorkflow) else None
+    conversation = spec.limits.conversation_budget if spec.limits is not None else None
     settings = {k: v for k, v in (spec.model_settings or {}).items() if k != "fallback"}
     out: Json = {
         "name": spec.name,
@@ -581,10 +611,10 @@ def to_stored(
             "redactPii": spec.privacy.mask_personal_data if spec.privacy is not None else True,
             "maxToolCallsPerTurn": loop.max_tool_calls if loop is not None else None,
             "maxModelCallsPerTurn": (loop.max_steps if loop is not None else None) or DEFAULT_STEPS,
-            "maxModelCallsPerConversation": None,
-            "maxCostPerConversation": None,
+            "maxModelCallsPerConversation": conversation.max_model_calls if conversation is not None else None,
+            "maxCostPerConversation": conversation.max_cost_usd if conversation is not None else None,
             "whenUnsure": spec.when_unsure,
-            "blockedTopics": [],
+            "blockedTopics": cast(JsonValue, blocked_topics(spec)),
         },
     }
     if spec.accounts:
@@ -641,7 +671,10 @@ def _stored_limits(spec: AgentSpec) -> Json:
         ),
         "switchableToolIds": list(lim.switchable_tool_ids or []),
         "callersMayAddInstructions": lim.callers_may_add_instructions,
+        "switchableWidgetIds": list(lim.switchable_widget_ids or []),
     }
+    if lim.public_key_may is not None:
+        out["publicKeyMay"] = list(lim.public_key_may)
     if lim.budget is not None:
         out["budget"] = {
             "ceilingUsd": lim.budget.ceiling_usd,
@@ -719,11 +752,14 @@ def canonical(stored: Mapping[str, JsonValue]) -> Json:
         out["modelSettings"] = settings
     if pins := cast(list[Json], stored.get("skillPins") or []):
         out["skills"] = [{"id": p["skillId"], "version": p["version"]} for p in pins]
-    if pins := cast(list[Json], stored.get("guardrailPins") or []):
-        out["guardrails"] = [
-            {"id": p["guardrailId"], "version": p["version"], **({} if p.get("enabled", True) else {"enabled": False})}
-            for p in pins
-        ]
+    rules: list[JsonValue] = [
+        {"id": p["guardrailId"], "version": p["version"], **({} if p.get("enabled", True) else {"enabled": False})}
+        for p in cast(list[Json], stored.get("guardrailPins") or [])
+    ]
+    if topics := cast(list[JsonValue], caps.get("blockedTopics") or []):
+        out["guardrails"] = {"rules": rules, "blockedTopics": topics}
+    elif rules:
+        out["guardrails"] = rules
     if "redactPii" in caps:
         out["privacy"] = {"maskPersonalData": bool(caps["redactPii"])}
     if caps.get("whenUnsure"):
@@ -737,6 +773,13 @@ def canonical(stored: Mapping[str, JsonValue]) -> Json:
         out["widgets"] = dict(widgets)
     if isinstance(limits := stored.get("limits"), dict):
         out["limits"] = _limits_of(cast(Json, limits))
+    budget: Json = {}
+    if caps.get("maxModelCallsPerConversation") is not None:
+        budget["maxModelCalls"] = caps["maxModelCallsPerConversation"]
+    if caps.get("maxCostPerConversation") is not None:
+        budget["maxCostUsd"] = caps["maxCostPerConversation"]
+    if budget:
+        out["limits"] = {**cast(Json, out.get("limits") or {}), "conversationBudget": budget}
     if (loop := _loop_of(doc, caps)) is not None:
         out["loop"] = loop
     for key in DOCUMENT_ONLY:
@@ -769,15 +812,21 @@ def spec_brief(stored: Json, role: str) -> Json:
     return {"sections": sections}
 
 
+# What a public widget key may override when the agent says nothing (activities/agent_limits.py PUBLIC_KEY_DEFAULT).
+_PUBLIC_KEY_DEFAULT: Final[list[JsonValue]] = ["tools", "knowledge", "budget", "outputSchema", "variables"]
+
+
 def _limits_of(limits: Json) -> Json:
     out: Json = {}
-    for key in ("budget", "allowedModels", "allowedKnowledgeBaseIds", "switchableToolIds"):
+    for key in ("budget", "allowedModels", "allowedKnowledgeBaseIds", "switchableToolIds", "switchableWidgetIds"):
         if limits.get(key) not in (None, []):
             out[key] = limits[key]
     if isinstance(t := limits.get("temperature"), dict):
         out["temperature"] = {"min": t.get("min"), "max": t.get("max")}
     if limits.get("callersMayAddInstructions"):
         out["callersMayAddInstructions"] = True
+    if limits.get("publicKeyMay") is not None and limits["publicKeyMay"] != _PUBLIC_KEY_DEFAULT:
+        out["publicKeyMay"] = limits["publicKeyMay"]
     return out
 
 
