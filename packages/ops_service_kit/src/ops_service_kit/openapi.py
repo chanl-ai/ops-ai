@@ -23,8 +23,8 @@ from .http import PUBLIC_MARK, PUBLIC_MARKS, tag_name
 
 HEADER = re.compile(r"^# (\d+) untyped operations")
 METHODS = ("get", "post", "put", "patch", "delete")
-# FastAPI's default operation name carries the path and ends in the route's own method,
-# `delete_file_v1_files_file_id_delete`; a handler such as `bulk_delete` on a POST is a real name.
+# FastAPI's default operation name carries the versioned path, `delete_file_v1_files_file_id_delete`; a handler named
+# for its verb (`me_get` on a GET) is a real name (sdk-v2 N2).
 DEFAULT_PATH = re.compile(r"_v\d+_")
 
 
@@ -96,11 +96,7 @@ def problems(doc: dict[str, Any], *, allowlist_path: Path, document_path: Path, 
             seen[oid] = where
             if not op.get("tags"):
                 out.append(f"{oid}: no tag")
-            elif (
-                not oid.startswith(f"{tag_name(op['tags'][0])}_")
-                or DEFAULT_PATH.search(oid)
-                or oid.endswith(f"_{method}")
-            ):
+            elif not oid.startswith(f"{tag_name(op['tags'][0])}_") or DEFAULT_PATH.search(oid):
                 out.append(f"{oid}: not named <tag>_<handler>; build the app with ops_service_kit.http.operation_id")
             if op.get(PUBLIC_MARK) not in PUBLIC_MARKS:
                 out.append(f"{oid}: {PUBLIC_MARK} is {op.get(PUBLIC_MARK)!r}, not one of {', '.join(PUBLIC_MARKS)}")

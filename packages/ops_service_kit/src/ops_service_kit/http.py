@@ -123,8 +123,8 @@ def error_responses(overrides: Mapping[int, str] | None = None) -> dict[int | st
 
 
 def tag_name(tag: str) -> str:
-    """A tag as it starts an operation name: `Knowledge-bases` -> `knowledge_bases`."""
-    return tag.lower().replace("-", "_").replace(" ", "_")
+    """A tag as an operation name starts: `Knowledge-bases` -> `knowledge_bases`, `agents.evals` -> `agents_evals`."""
+    return tag.lower().replace("-", "_").replace(" ", "_").replace(".", "_")
 
 
 def operation_id(route: APIRoute) -> str:

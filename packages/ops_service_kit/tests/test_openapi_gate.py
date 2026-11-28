@@ -67,8 +67,8 @@ def _doc(*ops: tuple[str, str, str, str]) -> dict[str, object]:
 
 
 def test_a_name_that_breaks_the_naming_rules_is_refused_and_a_good_one_passes(tmp_path: Path) -> None:
-    """sdk-v2 N1 to N6: the handler never repeats its tag, is at most three words, and a tag is one resource in lower
-    case, a sub-resource written parent.child."""
+    """sdk-v2 N1, N2, N3 and N5: the handler never repeats its tag, is at most three words, and a tag is one
+    resource in lower case, a sub-resource written parent.child."""
     allow = tmp_path / "openapi-untyped.txt"
     allow.write_text("# 0 untyped operations\n")
     bad = _doc(
