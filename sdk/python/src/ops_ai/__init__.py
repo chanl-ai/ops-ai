@@ -15,6 +15,7 @@ from .errors import (
     ServerError,
     Unauthorized,
 )
+from .frames import UnknownFrame, read_frame, read_frames
 
 __all__ = [
     "AsyncOpsAI",
@@ -29,6 +30,9 @@ __all__ = [
     "RunFailed",
     "ServerError",
     "Unauthorized",
+    "UnknownFrame",
     "WorkflowCheck",
+    "read_frame",
+    "read_frames",
 ]
 __version__ = "1.2.1"
