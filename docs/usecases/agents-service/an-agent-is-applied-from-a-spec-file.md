@@ -1,6 +1,6 @@
 # An agent is applied from a spec file and read back the same
 
-Status: draft. Id: `uc-agents-2`. Service: `agents-service`. Layers: api.
+Status: draft. Id: `uc-agents-2`. Service: `agents-service`. Layers: api, sdk, cli.
 
 Short title: Apply an agent spec file
 
@@ -17,6 +17,8 @@ same saved version.
 | S2 | A bad file is refused with the field's path, and nothing is saved | api | 4-5 | 5 |
 | S3 | A changed copy shows what applying it would change | api | 6 | 6 |
 | S4 | A copy made from an older version is refused | api | 7 | 7 |
+| S5 | The SDK makes the agent from a new file in one call, saves a changed one, and raises StaleBase on an older copy | sdk | 8-11 | 11 |
+| S6 | `opsai agents` applies, exports and validates a file, with an exit code per outcome | cli | 12-15 | 15 |
 
 ## Preconditions
 
@@ -40,12 +42,20 @@ needs making. No model is called.
 | 5 | `PUT` that copy | 422 `spec_invalid` with the same paths; the agent's version and digest are those of step 3 |
 | 6 | `POST /v1/agents/{id}/spec/diff` with the budget ceiling raised | 200; one change, `replace` at `/limits/budget/ceilingUsd` |
 | 7 | `PUT` a file with the version and digest of step 1 | 409 `stale_base` |
+| 8 | Signed in as a builder, `ops.agents.apply` a new spec file for loan payoff quotes, with a brief | `action` created at version 1; the team has one agent more |
+| 9 | Apply the same file again | `action` unchanged; no agent made, nothing saved |
+| 10 | Apply it with `whenUnsure` changed, then `ops.agents.export` | `action` saved; the export holds the change and the brief as applied |
+| 11 | `ops.agents.save_spec` with the copy read before step 10 | StaleBase, code `stale_base`, naming the newer version |
+| 12 | `opsai agents apply -f agent.yaml` with a new file for IT desk triage | exit 0, `action` created |
+| 13 | The same command again | exit 0, `action` unchanged |
+| 14 | `opsai agents export <id>` | exit 0; the file's fields read back as written |
+| 15 | `opsai agents validate -f broken.yaml` (an unknown loop field), then `apply -f` it | validate exits 1 naming `/loop/maxStepz`; apply exits 2 and no agent of that name exists |
 
 ## Acceptance layers
 
 | Layer | Script | State |
 |---|---|---|
 | api | `agents-service/scripts/test-uc-agents-2-api.py` | Written, not yet run on a stack |
-| sdk | none | `ops.agents.apply`, `spec`, `validate` and `spec_diff` are not written yet |
-| cli | none | `opsai agents apply`, `export`, `validate` and `diff` are not written yet |
+| sdk | `agents-service/scripts/test-uc-agents-2-sdk.py` | Passes locally (steps 8 to 11) |
+| cli | `agents-service/scripts/test-uc-agents-2-cli.py` | Steps 12 to 15 |
 | ui | none | View as file on the agent page is not built yet |

@@ -13,6 +13,7 @@ from .errors import (
     RateLimited,
     RunFailed,
     ServerError,
+    StaleBase,
     Unauthorized,
 )
 from .frames import UnknownFrame, read_frame, read_frames
@@ -29,6 +30,7 @@ __all__ = [
     "RateLimited",
     "RunFailed",
     "ServerError",
+    "StaleBase",
     "Unauthorized",
     "UnknownFrame",
     "WorkflowCheck",

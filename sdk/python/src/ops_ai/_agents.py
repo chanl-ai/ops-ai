@@ -16,6 +16,7 @@ from .errors import NotFound, OpsError
 _BACKGROUND: set[asyncio.Task[None]] = set()
 
 PLANNED = "This command is planned; the public API for it is not shipped."
+SPEC_VERSION = "ops.ai/v2"
 
 
 def _agent_graph(id: str) -> str:
@@ -60,6 +61,15 @@ def based(fields: dict[str, Any], read: dict[str, Any]) -> dict[str, Any]:
 def _read(base: dict[str, Any] | None) -> bool:
     # A list row carries no digest, so it cannot name a copy.
     return bool(base and base.get("digest"))
+
+
+def _is_spec(data: dict[str, Any]) -> bool:
+    """An agent spec document (docs/design/agents-v2/agent-spec-file.md) names its apiVersion."""
+    return data.get("apiVersion") == SPEC_VERSION
+
+
+def _applied(action: str, agent_id: str, version: int) -> dict[str, Any]:
+    return {"action": action, "agentId": agent_id, "version": version}
 
 
 def _eval_body(cases: Any, trigger: str | None) -> dict[str, Any]:
@@ -114,8 +124,58 @@ class Agents:
         on; left out, the agent is read first. A save from an older copy is refused with `stale_base`."""
         return self._raw.agents.agents_update(id, based(fields, base if _read(base) else self.get(id)))
 
+    def spec(self, id: str, *, version: int | None = None) -> dict[str, Any]:
+        """The agent as a spec document, with the `version` and `digest` a save names as its base."""
+        return self._raw.agents.agents_read_spec(id, version=version)  # type: ignore[no-any-return]
+
+    def validate_spec(self, spec: Definition) -> dict[str, Any]:
+        """Every rule a save checks, with nothing saved: `ok` and each problem with its JSON pointer."""
+        return self._raw.agents.agents_validate_spec({"spec": load_definition(spec)})  # type: ignore[no-any-return]
+
+    def diff(self, id: str, spec: Definition, *, against: str = "draft") -> dict[str, Any]:
+        """What saving `spec` would change on the draft (or the live version), one change per JSON pointer."""
+        body = {"spec": load_definition(spec), "against": against}
+        return self._raw.agents.agents_diff_spec(id, body)  # type: ignore[no-any-return]
+
+    def loops(self) -> list[dict[str, Any]]:
+        """The loop kinds a spec may name, with what each needs."""
+        return self._raw.agents.agents_list_loops()  # type: ignore[no-any-return]
+
+    def save_spec(self, id: str, spec: Definition, *, base: dict[str, Any], note: str = "") -> dict[str, Any]:
+        """Saves `spec` as the draft. `base` is the spec view it was made on; a newer copy raises StaleBase."""
+        body = {"spec": load_definition(spec), "baseVersion": base["version"], "baseDigest": base["digest"]}
+        if note:
+            body["note"] = note
+        return self._raw.agents.agents_save_spec(id, body)  # type: ignore[no-any-return]
+
+    def _spec_of(self, data: dict[str, Any]) -> dict[str, Any] | None:
+        if data.get("id"):
+            try:
+                return self.spec(str(data["id"]))
+            except NotFound:
+                pass
+        named = self._named(str(data.get("name") or ""))
+        return self.spec(str(named["id"])) if named else None
+
+    def apply_spec(self, spec: Definition, *, note: str = "") -> dict[str, Any]:
+        """Creates the agent from `spec`, or saves it on the agent with its id (else its name) based on the copy read
+        here. A spec that changes nothing saves nothing. Answers `action` (created, saved or unchanged), `agentId`
+        and `version`."""
+        data = load_definition(spec)
+        current = self._spec_of(data)
+        if current is None:
+            made = self._raw.agents.agents_create({"spec": data})
+            return _applied("created", str(made["id"]), int(made["version"]))
+        aid = str(current["agentId"])
+        if not self.diff(aid, data)["changes"]:
+            return _applied("unchanged", aid, int(current["version"]))
+        saved = self.save_spec(aid, data, base=current, note=note)
+        return _applied("saved", aid, int(saved["version"]))
+
     def apply(self, definition: Definition) -> Any:
         data = load_definition(definition)
+        if _is_spec(data):
+            return self.apply_spec(data)
         current = None
         wanted = data.get("id") or data.get("slug")
         if wanted:
@@ -197,7 +257,8 @@ class Agents:
         return self._raw.agents.agents_set_paused(id, {"paused": False})
 
     def export(self, id: str) -> Any:
-        return self.get(id)
+        """The agent as a spec document, the file `apply` takes back."""
+        return self.spec(id)["spec"]
 
     def chat(self, id: str, message: str, *, thread_id: str | None = None) -> Any:
         """Starts or continues a chat thread on the published agent and returns the collected reply."""
@@ -316,8 +377,51 @@ class AsyncAgents:
         read = base if _read(base) else await self.get(id)
         return await self._raw.agents.agents_update(id, based(fields, read))
 
+    async def spec(self, id: str, *, version: int | None = None) -> dict[str, Any]:
+        return await self._raw.agents.agents_read_spec(id, version=version)  # type: ignore[no-any-return]
+
+    async def validate_spec(self, spec: Definition) -> dict[str, Any]:
+        return await self._raw.agents.agents_validate_spec({"spec": load_definition(spec)})  # type: ignore[no-any-return]
+
+    async def diff(self, id: str, spec: Definition, *, against: str = "draft") -> dict[str, Any]:
+        body = {"spec": load_definition(spec), "against": against}
+        return await self._raw.agents.agents_diff_spec(id, body)  # type: ignore[no-any-return]
+
+    async def loops(self) -> list[dict[str, Any]]:
+        return await self._raw.agents.agents_list_loops()  # type: ignore[no-any-return]
+
+    async def save_spec(self, id: str, spec: Definition, *, base: dict[str, Any], note: str = "") -> dict[str, Any]:
+        body = {"spec": load_definition(spec), "baseVersion": base["version"], "baseDigest": base["digest"]}
+        if note:
+            body["note"] = note
+        return await self._raw.agents.agents_save_spec(id, body)  # type: ignore[no-any-return]
+
+    async def _spec_of(self, data: dict[str, Any]) -> dict[str, Any] | None:
+        if data.get("id"):
+            try:
+                return await self.spec(str(data["id"]))
+            except NotFound:
+                pass
+        named = await self._named(str(data.get("name") or ""))
+        return await self.spec(str(named["id"])) if named else None
+
+    async def apply_spec(self, spec: Definition, *, note: str = "") -> dict[str, Any]:
+        """As Agents.apply_spec."""
+        data = load_definition(spec)
+        current = await self._spec_of(data)
+        if current is None:
+            made = await self._raw.agents.agents_create({"spec": data})
+            return _applied("created", str(made["id"]), int(made["version"]))
+        aid = str(current["agentId"])
+        if not (await self.diff(aid, data))["changes"]:
+            return _applied("unchanged", aid, int(current["version"]))
+        saved = await self.save_spec(aid, data, base=current, note=note)
+        return _applied("saved", aid, int(saved["version"]))
+
     async def apply(self, definition: Definition) -> Any:
         data = load_definition(definition)
+        if _is_spec(data):
+            return await self.apply_spec(data)
         current = None
         wanted = data.get("id") or data.get("slug")
         if wanted:
@@ -394,7 +498,7 @@ class AsyncAgents:
         return await self._raw.agents.agents_set_paused(id, {"paused": False})
 
     async def export(self, id: str) -> Any:
-        return await self.get(id)
+        return (await self.spec(id))["spec"]
 
     async def chat(self, id: str, message: str, *, thread_id: str | None = None) -> Any:
         return await self.run(id, message, mode="wait", thread_id=thread_id)
