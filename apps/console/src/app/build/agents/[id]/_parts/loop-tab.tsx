@@ -93,7 +93,7 @@ export function AgentLoopTab({ agentId, blockedReason }: { agentId: string; bloc
       {!stale && <SaveProblem error={save.error} />}
       <SettingsSection title="Loop" description="How the agent works through a request. Every loop keeps approvals, the budget and the agent’s tool permissions.">
         <BuilderFieldset canEdit={canEdit}>
-          <RadioGroup value={current.kind} onValueChange={(kind) => setEdit({ kind, settings: kind === stored.kind ? stored.settings : {} })} className="grid gap-2 md:grid-cols-2" aria-label="Loop kind">
+          <RadioGroup value={current.kind} onValueChange={(kind) => setEdit({ kind, settings: kind === stored.kind ? stored.settings : {} })} className="grid gap-2" aria-label="Loop kind">
             {kinds.data.map((k) => (
               <LoopCard key={k.kind} kind={k} checked={k.kind === current.kind} />
             ))}

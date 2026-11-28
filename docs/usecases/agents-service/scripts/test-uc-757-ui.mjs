@@ -295,9 +295,9 @@ await withUiStack(
       check('15 the agent now holds the tool and its brief mentions it', after.toolIds.length === 1 && /@tool:/.test(after.brief.howToAnswer), { toolIds: after.toolIds, how: after.brief?.howToAnswer });
 
       // 16. The model and limits form stays closed until opened; the leave guard holds unsaved text.
-      await page.getByRole('tab', { name: 'Limits' }).click();
+      await page.getByTestId('agent-settings-tab-trigger').click();
       await page.getByTestId('agent-model-limits').waitFor({ timeout: 60_000 });
-      check('16 the Limits tab opens to the model, thinking and the rules and limits', (await page.getByTestId('agent-model-limits').isVisible()) && (await page.getByTestId('agent-rules-and-limits').isVisible()));
+      check('16 the Settings tab opens to the model, thinking and the rules and limits', (await page.getByTestId('agent-model-limits').isVisible()) && (await page.getByTestId('agent-rules-and-limits').isVisible()));
       // This agent has no model chosen, as every agent made from the SDK or the command line: how it thinks still saves.
       const thought = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith(`/v1/agents/${agent.id}`), { timeout: 60_000 });
       await page.locator('#ag-thinking').click();
@@ -314,7 +314,7 @@ await withUiStack(
       const refused = page.waitForResponse(agentSave, { timeout: 60_000 });
       // Thinking's save from step 16 lands first; the brief is read-only while a save is in flight.
       await page.locator('[data-testid="save-state"][data-state="saved"]').waitFor({ timeout: 30_000 });
-      await page.getByRole('tab', { name: 'Settings' }).click();
+      await page.getByTestId('agent-instructions-tab-trigger').click();
       // The brief's editor draws after the tab opens; text typed before it is ready goes nowhere.
       await brief.locator('[contenteditable="true"]').first().waitFor({ timeout: 30_000 });
       // The Job text itself: the group's middle can fall on its locked heading, which takes no cursor.
@@ -322,14 +322,14 @@ await withUiStack(
       await page.keyboard.press('End');
       await page.keyboard.insertText(' By phone or chat.');
       const typed = await brief.getByText('By phone or chat.').first().waitFor({ timeout: 10_000 }).then(() => true, () => false);
-      // Thinking sits in the same group of settings as the parallel reads she switched off, on the Limits tab; the
+      // Thinking sits in the same group of settings as the parallel reads she switched off, on the Settings tab; the
       // draft is kept across tabs.
-      await page.getByRole('tab', { name: 'Limits' }).click();
+      await page.getByTestId('agent-settings-tab-trigger').click();
       await page.locator('#ag-thinking').click();
       await page.getByRole('option', { name: 'Low' }).click();
       const refusedWith = (await refused).status();
-      // The notice sits above the brief, on Settings.
-      await page.getByRole('tab', { name: 'Settings' }).click();
+      // The notice sits above the brief, on Instructions.
+      await page.getByTestId('agent-instructions-tab-trigger').click();
       const told = await page.getByTestId('agent-stale-base').waitFor({ timeout: 30_000 }).then(() => page.getByTestId('agent-stale-base').innerText(), () => '');
       check('20 a change made after another person saved is refused, and the page says who saved', hers.ok && refusedWith === 409 && /p\.shah@harborpine\.example saved a newer draft/.test(told), { hers: hers.status, refusedWith, told });
       const resent = page.waitForResponse((r) => agentSave(r) && r.ok(), { timeout: 60_000 });
@@ -344,7 +344,7 @@ await withUiStack(
       const note = (r) => agentSave(r) && answers.push(r.status());
       page.on('response', note);
       const landed = page.waitForResponse((r) => agentSave(r) && r.ok(), { timeout: 60_000 });
-      await page.getByRole('tab', { name: 'Limits' }).click();
+      await page.getByTestId('agent-settings-tab-trigger').click();
       await page.locator('#ag-thinking').click();
       await page.getByRole('option', { name: 'High' }).click();
       const mine = (await (await landed).json()).data;
@@ -398,9 +398,9 @@ await withUiStack(
       await maya.getByTestId('agent-brief').waitFor({ timeout: 120_000 });
       await maya.getByTestId('read-only-notice').waitFor({ timeout: 60_000 });
       check('18 a reviewer sees the agent page as view only, with no Edit as plain text link', (await maya.getByTestId('agent-prompt-mode').count()) === 0);
-      // What the agent uses is a line of links under the brief; model and limits are on the Limits tab.
+      // What the agent uses is a line of links under the brief; model and limits are on the Settings tab.
       const sheet = await maya.getByTestId('agent-uses-link').waitFor({ timeout: 30_000 }).then(() => true, () => false);
-      await maya.getByRole('tab', { name: 'Limits' }).click();
+      await maya.getByTestId('agent-settings-tab-trigger').click();
       const limits = await maya.getByTestId('agent-model-limits').waitFor({ timeout: 15_000 }).then(() => true, () => false);
       check('18 a reviewer can open what the agent uses and its model and limits, with the fields off', sheet && limits && (await maya.locator('#ag-thinking').isDisabled()), { sheet, limits });
       await shootBothWidths(maya, AREA, 'uc-757-agent-member', async () => {});

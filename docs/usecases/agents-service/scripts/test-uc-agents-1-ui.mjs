@@ -51,7 +51,7 @@ await withUiStack(async (consoleUrl) => {
     page.on('request', (r) => r.method() === 'PATCH' && r.url() === `${agents}/v1/agents/${agent.id}` && patches.push(JSON.parse(r.postData() ?? '{}')));
     const appsRead = (search) => armed(page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname === appsPath && (search === undefined || new URL(r.url()).searchParams.get('search') === search), { timeout: 60_000 }));
 
-    await page.goto(`${consoleUrl}/build/agents/${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+    await page.goto(`${consoleUrl}/build/agents/${agent.id}/tools`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
     const trigger = page.getByTestId('agent-tools-picker');
     await trigger.first().waitFor({ timeout: 120_000 });
 

@@ -179,6 +179,7 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
   const detachSkill = useDetachSkill(agent.id);
   const pathname = usePathname();
   const { tab, compare } = tabOf(pathname);
+  const specTab = tab === 'loop' || tab === 'helpers';
   const setTab = (t: Tab) => router.push(`/build/agents/${agent.id}/${t}`, { scroll: false });
 
   const saved = React.useMemo(() => draftOf(agent), [agent]);
@@ -305,7 +306,7 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
   const notices = (
     <>
               <ReadOnlyNotice noun="agents" canEdit={agent.canEdit} teamId={agent.teamId} teamName={agent.teamName} />
-              <LeaveGuard unsaved={dirty && editable} failed={!!saveError} />
+              <LeaveGuard unsaved={dirty && editable} failed={!!saveError} within={`/build/agents/${agent.id}`} />
               <ReviewNotice
                 testId="agent-locked"
                 reviewId={waitingId}
@@ -384,8 +385,9 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
             newest?.state === 'draft' && agent.canPublish === false ? <LockedReason area="agents" action="publish" label="Request publish" /> : undefined
           ) : (
             <RecordActions
-              status={<SaveState status={stale ? 'stale' : update.isPending ? 'saving' : saveError ? 'failed' : dirty ? 'unsaved' : 'saved'} detail={stale ?? saveError ?? (dirty && !valid ? 'Fix the highlighted fields to save' : null)} onRetry={saveNow} />}
-              save={{ onSave: saveNow, disabled: !dirty || !valid || !editable || !!stale, saving: update.isPending, testId: 'agent-save' }}
+              // Loop and Helpers save the spec themselves and draw their own Save in this header, so the draft's is left out there.
+              status={specTab ? undefined : <SaveState status={stale ? 'stale' : update.isPending ? 'saving' : saveError ? 'failed' : dirty ? 'unsaved' : 'saved'} detail={stale ?? saveError ?? (dirty && !valid ? 'Fix the highlighted fields to save' : null)} onRetry={saveNow} />}
+              save={specTab ? undefined : { onSave: saveNow, disabled: !dirty || !valid || !editable || !!stale, saving: update.isPending, testId: 'agent-save' }}
               test={
                 <Button
                   variant="outline"
