@@ -65,6 +65,8 @@ class _Run:
         self.paused: tuple[str, str, Json, str | None, Json | None] | None = None
         self.purpose = "turn"
         self.offered: list[str] = []
+        # The Strands agent running this run, which an interrupt is raised on.
+        self.agent: Agent | None = None
 
     def raise_held(self) -> None:
         if self.held is not None:
@@ -91,7 +93,7 @@ class _GatewayModel(OpenAIModel):
         self.response_format = response_format
         self.call_headers: dict[str, str] = {}
 
-    def format_request(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+    def format_request(self, *args: Any, **kwargs: Any) -> Json:
         request = super().format_request(*args, **kwargs)
         request["extra_headers"] = {**self.call_headers}
         if self.response_format is not None:
@@ -172,7 +174,7 @@ class _KernelTool(AgentTool):
     def tool_type(self) -> str:
         return "python"
 
-    async def stream(self, tool_use: ToolUse, invocation_state: dict[str, Any], **kwargs: Any) -> ToolGenerator:
+    async def stream(self, tool_use: ToolUse, invocation_state: Json, **kwargs: Any) -> ToolGenerator:
         run, call_id = self.run, str(tool_use["toolUseId"])
         arguments = cast(Json, dict(tool_use.get("input") or {}))
         ctx = CallContext(call_id, run.step, call_id in run.approved)
@@ -196,9 +198,10 @@ class _KernelTool(AgentTool):
         except LoopPause as e:
             run.paused = (call_id, self.spec.name, arguments, e.reason, e.nested)
             # Raises Strands' interrupt: the run stops here and resumes at this call (driver.run).
-            ToolContext(
-                tool_use=tool_use, agent=invocation_state["agent"], invocation_state=invocation_state
-            ).interrupt(REVIEW, reason=e.reason)
+            assert run.agent is not None, "a tool runs only inside its run's agent"
+            ToolContext(tool_use=tool_use, agent=run.agent, invocation_state=invocation_state).interrupt(
+                REVIEW, reason=e.reason
+            )
             return
         except Exception as e:  # held and raised before the next request (module docstring)
             run.held = e
@@ -258,7 +261,7 @@ class _Gate(HookProvider):
 
 
 def _agent(model: OpenAIModel, run: _Run, messages: list[Json]) -> Agent:
-    return Agent(
+    run.agent = Agent(
         model=model,
         messages=cast(Any, messages),
         tools=[_KernelTool(run, t) for t in run.tools.values()],
@@ -270,6 +273,7 @@ def _agent(model: OpenAIModel, run: _Run, messages: list[Json]) -> Agent:
         tool_executor=SequentialToolExecutor(),
         retry_strategy=None,
     )
+    return run.agent
 
 
 async def run(

@@ -108,14 +108,6 @@ class ApprovalBindingIn(TypedDict, closed=True):
     workflow: NotRequired[str]
 
 
-class ApprovalIn(TypedDict, closed=True):
-    accounts: NotRequired[dict[str, str] | None]
-    approvers: list[str]
-    binding: ApprovalBindingIn
-    environment: NotRequired[str | None]
-    input: dict[str, Any]
-
-
 class ApprovalRequestIn(TypedDict, closed=True):
     environment: Literal["dev", "test", "production"]
     expiresInDays: int
@@ -1493,6 +1485,14 @@ class AppResource(TypedDict, closed=True):
     summary: NotRequired[str | None]
     title: str
     version: int
+
+
+class ApprovalIn(TypedDict, closed=True):
+    accounts: NotRequired[dict[str, str] | None]
+    approvers: list[str]
+    binding: ApprovalBindingIn
+    environment: NotRequired[str | None]
+    input: dict[str, JsonValue]
 
 
 class AuthKind(TypedDict, closed=True):

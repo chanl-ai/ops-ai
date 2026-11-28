@@ -277,7 +277,7 @@ class GatewayClient:
         """The approval token for one call its approvers decided, minted by the gateway (POST /v1/approvals), which
         holds the only signing key. `ask.asker` is the person the call acts for, sent as the acting-for token the
         gateway verifies, so it can hold the two-person rule; a refusal raises ServiceCallError with its code
-        (requester_cannot_approve, interrupt_closed)."""
+        (own_request, interrupt_closed)."""
         headers: dict[str, str] = {}
         if ask.asker is not None and isinstance(self.people, AskerHeaders):
             headers = await self.people.for_person(ask.asker, tenant_id=self.tools.tenant(), team_id=self.tools.team())

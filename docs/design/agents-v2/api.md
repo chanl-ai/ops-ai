@@ -151,7 +151,7 @@ This table is the one list of codes and statuses. Other pages use these and do n
 | `validation_failed` | 422 | Every route | A malformed body, as today |
 | `drafts_limit` | 429 | Draft and try routes | More drafts than one person may make in an hour |
 | `run_not_running` | 409 | Turn cancel | The turn already ended |
-| `interrupt_closed`, `requester_cannot_approve` | 409, 403 | `POST …/approvals` | Already answered; the tenant's approval policy does not let this person decide |
+| `interrupt_closed`, `own_request` | 409, 403 | `POST …/approvals` | Already answered; the tenant's approval policy does not let this person decide |
 | `stale_base` | 409 | `PUT …/spec` | The draft changed since it was read |
 | `use_spec` | 422 | `PATCH /v1/agents/{id}` | A behaviour field was sent |
 | `eval_gate` | 409 | Publish | No run for this draft, or below the pass rate |

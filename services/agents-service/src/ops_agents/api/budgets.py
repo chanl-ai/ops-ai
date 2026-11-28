@@ -27,7 +27,6 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Any, cast
 
-import httpx
 from langgraph.config import get_config
 
 from ops_agent_kernel.contract import ModelEndpoint
@@ -38,7 +37,6 @@ from ops_identity import ServiceCallError, ServiceClient
 from ops_metering import Budget, Exhausted, Totals
 from ops_service_kit.http import Json
 from ops_service_kit.ids import new_id
-from ops_service_kit.settings import Settings
 from ops_store import isolation
 
 from ..store.chains import ChainStore
@@ -223,16 +221,13 @@ def _site() -> _Site | None:
     return _Site(call.thread_id, call.run_id, call.node, f"turn:{call.thread_id}:{task}")
 
 
-def gateway_budgets(settings: Settings, http: httpx.AsyncClient, db: Any) -> GatewayBudgets | None:
-    """The tenant's budgets on models-service, or None when this process has no service signing key to ask with."""
-    try:
-        client = ServiceClient.for_settings(
-            settings, http, service="agents", audience="models", scopes=["models:budgets"],
-            tenant=current_tenant, team=_no_team,
-        )  # fmt: skip
-    except ValueError:
+def gateway_budgets(models: ServiceClient | None, db: Any) -> GatewayBudgets | None:
+    """The tenant's budgets on models-service, asked with the caller's client for it; None when the process has none
+    (no service signing key)."""
+    if models is None:
         return None
-    return GatewayBudgets(client, ChainStore(db))
+    scoped = replace(models, scopes=["models:budgets"], tenant=current_tenant, team=_no_team)
+    return GatewayBudgets(scoped, ChainStore(db))
 
 
 def _no_team() -> str | None:

@@ -7,6 +7,7 @@ from typing import Any, cast
 
 from httpx import AsyncClient
 
+from ops_agents.activities.catalog import SpecLoop
 from ops_agents.api.deps import Runtime
 from tests.api.test_action_roles import VIEWER
 from tests.api.test_ask_first_chat import (
@@ -89,7 +90,7 @@ async def test_a_plan_for_review_waits_until_someone_other_than_the_asker_approv
     rt = cast(Runtime, cast(Any, chat)._transport.app.state.runtime)
     at = next(i for i, a in enumerate(rt.catalog.agents) if a.id == "ag_dispute")
     rt.catalog.agents[at] = rt.catalog.agents[at].model_copy(
-        update={"loop": {"kind": "plan_execute", "reviewPlan": True}}
+        update={"loop": SpecLoop.model_validate({"kind": "plan_execute", "reviewPlan": True})}
     )
     strict = {"requesterMayDecide": False}
     james, maya = person("usr_james", ["team_ops"], policies=strict), person("usr_maya", ["team_ops"], policies=strict)

@@ -19,7 +19,15 @@ from ops_access import can
 from ops_agent_kernel.layout import required_tools
 from ops_agents.activities.agent_limits import limits_of
 from ops_agents.activities.agent_limits import wire as wire_limits
-from ops_agents.activities.catalog import AgentDefinition, Catalog, Fragment, GuardrailRule, SkillPinRule, WidgetPinRule
+from ops_agents.activities.catalog import (
+    AgentDefinition,
+    Catalog,
+    Fragment,
+    GuardrailRule,
+    SkillPinRule,
+    SpecLoop,
+    WidgetPinRule,
+)
 from ops_service_kit.errors import Conflict, NotFound, Unprocessable
 from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.logging import get_logger
@@ -277,7 +285,7 @@ def definition_of(agent_id: str, version: int, spec: Json) -> AgentDefinition:
         thinking=None if patterns.thinking == "default" else patterns.thinking,
         parallel_reads=patterns.parallel_reads,
         model_settings=model_settings_of(spec),
-        loop=json_object(document.get("loop")),
+        loop=SpecLoop.model_validate(json_object(document.get("loop"))),
         sandbox=document.get("sandbox") is not None,
         handoffs=[
             str(json_object(h).get("id"))

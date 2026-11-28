@@ -17,7 +17,7 @@ from typing import Any, cast
 
 import httpx2
 
-from ops_service_kit.http import Json
+from ops_service_kit.http import Json, JsonValue
 
 
 @dataclass(frozen=True)
@@ -26,7 +26,7 @@ class ToolCall:
     repeated request gets the same id and a later step a new one."""
 
     name: str
-    arguments: dict[str, Any] = field(default_factory=lambda: {})
+    arguments: Json = field(default_factory=lambda: {})
     id: str | None = None
 
 
@@ -132,9 +132,9 @@ class ScriptedModel(httpx2.AsyncBaseTransport):
         calls = _wire_calls(reply, len(messages))
         if body.get("stream"):
             return self._stream(reply, calls)
-        message: dict[str, Any] = {"role": "assistant", "content": reply.text or None}
+        message: Json = {"role": "assistant", "content": reply.text or None}
         if calls:
-            message["tool_calls"] = calls
+            message["tool_calls"] = list[JsonValue](calls)
         return httpx2.Response(
             200,
             json={

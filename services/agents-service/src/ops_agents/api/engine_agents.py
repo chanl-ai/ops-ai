@@ -13,8 +13,6 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Any, Protocol
 
-import httpx
-
 from ops_access import BY_KEY, who_can
 from ops_agent_kernel.events import TurnFinished
 from ops_agent_kernel.kernel import run_turn
@@ -279,6 +277,7 @@ def kernel_agents(
     gateway: GatewayClient | None,
     tools: ServiceClient | None,
     kb: ServiceClient | None,
+    models: ServiceClient | None,
 ) -> KernelAgents | None:
     """The agent port the worker hands the engine, built as create_app builds a chat turn's ports; None when no model
     is configured (an agent step then fails with that reason)."""
@@ -297,8 +296,8 @@ def kernel_agents(
             model = build_model(settings)
         except NoModelKeyError:
             return None
-    models_http = httpx.AsyncClient(base_url=settings.models_url or "", timeout=10) if through is not None else None
-    budgets = gateway_budgets(settings, models_http, db) if models_http is not None else None
+    # Through models-service each call names its budget; `models` is the worker's client for it.
+    budgets = gateway_budgets(models, db) if through is not None else None
     directory: ToolDirectory = ToolsOperations(tools) if tools is not None else CatalogTools(catalog)
     inner = GatewayToolExecutor(gateway, directory) if gateway is not None else LocalToolExecutor(catalog)
     # A failed call reaches the model in words, its code kept on the call log (error_words.py).

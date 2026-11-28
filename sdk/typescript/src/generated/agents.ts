@@ -9717,7 +9717,7 @@ export interface components {
                 [key: string]: components["schemas"]["JsonValue"];
             };
             /** Unavailablereason */
-            unavailableReason?: string | null;
+            unavailableReason: string | null;
             /** Whentouse */
             whenToUse: string;
         };
@@ -11678,13 +11678,13 @@ export interface components {
          */
         RunTrace: {
             /** Agentid */
-            agentId?: string | null;
+            agentId: string | null;
             /** Agentversion */
-            agentVersion?: number | null;
+            agentVersion: number | null;
             /** Budgetusd */
-            budgetUsd?: number | null;
+            budgetUsd: number | null;
             /** Loop */
-            loop?: string | null;
+            loop: string | null;
             /** Modes */
             modes: components["schemas"]["ModeStep"][];
             /** Runid */
@@ -11692,10 +11692,10 @@ export interface components {
             /** Steps */
             steps: components["schemas"]["TraceStep"][];
             /** Stopreason */
-            stopReason?: string | null;
+            stopReason: string | null;
             /** Threadid */
             threadId: string;
-            usage?: components["schemas"]["ReplyUsage"] | null;
+            usage: components["schemas"]["ReplyUsage"] | null;
         };
         /** RunWaiting */
         RunWaiting: {
@@ -14239,24 +14239,24 @@ export interface components {
         /** TraceStep */
         TraceStep: {
             /** Callid */
-            callId?: string | null;
+            callId: string | null;
             /** Detail */
-            detail?: {
-                [key: string]: unknown;
+            detail: {
+                [key: string]: components["schemas"]["JsonValue"];
             } | null;
             /** Durationms */
-            durationMs?: number | null;
+            durationMs: number | null;
             /** Index */
             index: number;
-            input?: components["schemas"]["JsonValue"];
+            input: components["schemas"]["JsonValue"];
             /**
              * Kind
              * @enum {string}
              */
             kind: "model" | "tool" | "mode" | "plan" | "agent_asked" | "handoff" | "interrupt" | "guardrail";
             /** Model */
-            model?: string | null;
-            output?: components["schemas"]["JsonValue"];
+            model: string | null;
+            output: components["schemas"]["JsonValue"];
             /**
              * Replayed
              * @default false
@@ -14265,12 +14265,12 @@ export interface components {
             /** Startedat */
             startedAt: string;
             /** Status */
-            status?: string | null;
+            status: string | null;
             /** Title */
             title: string;
             /** Tool */
-            tool?: string | null;
-            usage?: components["schemas"]["StepUsage"] | null;
+            tool: string | null;
+            usage: components["schemas"]["StepUsage"] | null;
         };
         /** TryPath */
         TryPath: {

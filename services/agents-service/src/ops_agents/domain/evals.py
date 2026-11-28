@@ -89,7 +89,7 @@ class EvalCheck:
     tool: str | None = None
     text: str | None = None
     rubric: str | None = None
-    fields: Mapping[str, Any] | None = None
+    fields: Json | None = None
     modes: tuple[str, ...] = ()
     kind: str | None = None
     agent: str | None = None
@@ -294,7 +294,7 @@ def turn_from_test(data: Json) -> TurnView:
     )
 
 
-def _output_holds(output: Any, fields: Mapping[str, Any]) -> bool:
+def _output_holds(output: Any, fields: Json) -> bool:
     if not fields or not isinstance(output, dict):
         return False
     have = cast(Json, output)

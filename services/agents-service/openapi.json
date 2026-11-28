@@ -15721,7 +15721,8 @@
           "whenToUse",
           "settingsSchema",
           "requires",
-          "available"
+          "available",
+          "unavailableReason"
         ],
         "title": "LoopKindOut",
         "type": "object"
@@ -16919,7 +16920,8 @@
         "required": [
           "mode",
           "reason",
-          "fixed"
+          "fixed",
+          "atStep"
         ],
         "title": "ModeStep",
         "type": "object"
@@ -21799,8 +21801,14 @@
         "required": [
           "runId",
           "threadId",
+          "agentId",
+          "loop",
+          "agentVersion",
           "modes",
-          "steps"
+          "steps",
+          "stopReason",
+          "usage",
+          "budgetUsd"
         ],
         "title": "RunTrace",
         "type": "object"
@@ -29582,7 +29590,9 @@
           "detail": {
             "anyOf": [
               {
-                "additionalProperties": true,
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
                 "type": "object"
               },
               {
@@ -29687,7 +29697,17 @@
           "index",
           "kind",
           "title",
-          "startedAt"
+          "startedAt",
+          "durationMs",
+          "status",
+          "model",
+          "tool",
+          "callId",
+          "detail",
+          "usage",
+          "input",
+          "output",
+          "replayed"
         ],
         "title": "TraceStep",
         "type": "object"

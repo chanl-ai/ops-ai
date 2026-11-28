@@ -91,8 +91,6 @@ def upgrade() -> None:
     dialect = op.get_context().dialect.name
     scoped = [_scoped(name) for name in TABLES]
     if dialect == "postgresql":
-        # The migrating role may own the tables; once FORCE is on, row-level security would hide rows from it.
-        op.execute("SET LOCAL row_security = off")
         for name in TABLES:
             op.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON {name} TO {ROLE}")
     elif dialect == "mssql":

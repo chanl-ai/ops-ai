@@ -1240,7 +1240,7 @@ class LoopKindOut(TypedDict, closed=True):
     name: str
     requires: list[Literal["agents", "sandbox", "workflow", "rubric"]]
     settingsSchema: dict[str, JsonValue]
-    unavailableReason: NotRequired[str | None]
+    unavailableReason: str | None
     whenToUse: str
 
 
@@ -1397,7 +1397,7 @@ class Migrated(TypedDict, closed=True):
 
 
 class ModeStep(TypedDict, closed=True):
-    atStep: NotRequired[int]
+    atStep: int
     fixed: bool
     mode: Literal["direct", "plan", "helpers", "sandbox"]
     reason: str
@@ -2816,11 +2816,11 @@ class ToolsNotAdded(TypedDict, closed=True):
 
 
 class TraceStep(TypedDict, closed=True):
-    callId: NotRequired[str | None]
-    detail: NotRequired[dict[str, Any] | None]
-    durationMs: NotRequired[int | None]
+    callId: str | None
+    detail: dict[str, JsonValue] | None
+    durationMs: int | None
     index: int
-    input: NotRequired[JsonValue]
+    input: JsonValue
     kind: Literal[
         "model",
         "tool",
@@ -2831,14 +2831,14 @@ class TraceStep(TypedDict, closed=True):
         "interrupt",
         "guardrail",
     ]
-    model: NotRequired[str | None]
-    output: NotRequired[JsonValue]
-    replayed: NotRequired[bool]
+    model: str | None
+    output: JsonValue
+    replayed: bool
     startedAt: str
-    status: NotRequired[str | None]
+    status: str | None
     title: str
-    tool: NotRequired[str | None]
-    usage: NotRequired[StepUsage | None]
+    tool: str | None
+    usage: StepUsage | None
 
 
 class TryStep(TypedDict, closed=True):
@@ -4374,16 +4374,16 @@ class RunRow(TypedDict, closed=True):
 
 
 class RunTrace(TypedDict, closed=True):
-    agentId: NotRequired[str | None]
-    agentVersion: NotRequired[int | None]
-    budgetUsd: NotRequired[float | None]
-    loop: NotRequired[str | None]
+    agentId: str | None
+    agentVersion: int | None
+    budgetUsd: float | None
+    loop: str | None
     modes: list[ModeStep]
     runId: str
     steps: list[TraceStep]
-    stopReason: NotRequired[str | None]
+    stopReason: str | None
     threadId: str
-    usage: NotRequired[ReplyUsage | None]
+    usage: ReplyUsage | None
 
 
 class Sandbox(TypedDict, closed=True):

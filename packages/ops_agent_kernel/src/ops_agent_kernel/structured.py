@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import time
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import cast
 
 import openai
 
@@ -69,7 +69,7 @@ async def ask(
     """One request: `system`, then `messages` (OpenAI chat messages, a run's exchange so far), then `prompt` as the
     person's message. Raises BudgetReachedError at the budget, CallRefused for any other refusal, and whatever the
     client raised for a call that never got an answer."""
-    body: dict[str, Any] = {
+    body: Json = {
         "messages": [
             {"role": "system", "content": system},
             *(messages or []),
