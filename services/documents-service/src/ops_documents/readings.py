@@ -13,6 +13,7 @@ carries on from the next page. A reading ends done or failed with a reason, and 
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from collections.abc import Callable, Sequence
 from contextlib import ExitStack
@@ -40,6 +41,9 @@ from ops_service_kit.logging import get_logger
 from ops_store import background, isolation
 
 log = get_logger("ops_documents.readings")
+# A reason can name the file or its place on disk, which logs must not carry.
+_PATH = re.compile(r"(?:[A-Za-z]:)?(?:[\\/][^\s\\/:]+)+[\\/]?")
+_FILE_NAME = re.compile(r"[\w.()-]+\.[A-Za-z][A-Za-z0-9]{1,4}\b")
 
 # A file up to this size and page count, with no page to OCR, is read inside the request that asks for it.
 SYNC_PAGES = 5
@@ -333,7 +337,7 @@ class Readings:
             done = await self.store.get(row.team, row.digest, row.version, row.key)
             await self.store.finish(done or row, status="done", at=self.clock(), duration_ms=took)
         except ReadingError as e:
-            await self._fail(row, e.code, str(e))
+            await self._fail(row, e.code, str(e), name=file.name)
         except Exception as e:
             if tries >= MAX_TRIES:
                 await self._fail(row, "too_many_tries", f"{TOO_MANY_TRIES}: {e}")
@@ -345,12 +349,19 @@ class Readings:
         finally:
             stack.close()
 
-    async def _fail(self, row: ReadingRow, code: str, error: str) -> None:
-        """A background reading ended failed: kept with its reason and reported, and its code logged so an operator
-        sees why; the reason itself can name the file, so it stays on the reading."""
+    async def _fail(self, row: ReadingRow, code: str, error: str, *, name: str | None = None) -> None:
+        """A background reading ended failed: kept with its reason and reported, and logged with its code and the
+        reason, with the file's name and any path in it replaced, so an operator sees why without the file named."""
         await self.store.finish(row, status="failed", at=self.clock(), error_code=code, error=error)
-        log.warning("reading_failed", team=row.team, digest=row.digest[:12], code=code)
+        log.warning("reading_failed", team=row.team, digest=row.digest[:12], code=code, error=_scrubbed(error, name))
 
     @staticmethod
     def _open(stack: ExitStack, data: bytes, file: FileInfo, settings: ReadingSettings) -> FileReader:
         return stack.enter_context(open_file(data, filename=file.name, mime_type=file.mime, settings=settings))
+
+
+def _scrubbed(error: str, name: str | None) -> str:
+    """The reason with the file's name and any path or file name in it replaced, so it can be logged."""
+    if name:
+        error = error.replace(name, "<file>")
+    return _FILE_NAME.sub("<file>", _PATH.sub("<path>", error))
