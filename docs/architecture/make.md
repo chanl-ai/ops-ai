@@ -30,7 +30,7 @@ beside it.
 | `make wt-list` | Each preview's branch, console URL and age; rewrites a page listing them, `.run/previews.html` by default (`PREVIEW_PAGE=` another path) |
 | `make wt-stop BRANCH=<name>` | Stops that preview by its pids and compose project and drops that offset's database volume (`ops-runtime-<offset>_ops-runtime-pgvector`, by exact name); the worktree stays |
 | `make review-main` | Checks the review worktree out at the latest `origin/main` and restarts the :3016 stack from it (`AUTH=platform OPS_CONSOLE_PORT=3016 make restart`). Restart only: no reset, the database stays. Refuses when the review worktree has uncommitted changes |
-| `make test PKG=<folder>` | One member's tests (`T=` some files), on a throwaway database of its own on the stack's PostgreSQL; with no `PKG`, the suites of what changed since `origin/main` (`scripts/verify-changed.sh`) |
+| `make test PKG=<folder>` | One member's tests (`T=` some files), on a throwaway database of its own on the stack's PostgreSQL; with no `PKG`, the suites of what changed since `origin/develop` (`scripts/verify-changed.sh`) |
 
 A branch made before this change has the old make files, which refuse to run a stack from a worktree: merge `main`
 into it before reviewing it.
@@ -199,9 +199,9 @@ data volume.
 | Watch one service | `make logs SVC=agents` |
 | Restart after a settings change | `make restart SVC=agents` |
 | New migration, then apply | `make migration NAME="add cases"` (`SVC=kb` for another service; the id is `20261122_1405_add_cases`, a UTC timestamp, so two branches never take one number) then `make migrate` |
-| Before committing | `make verify` |
+| Before pushing | `make test` (what changed since `origin/develop`); the hosted run gates |
 | One package's or service's tests | `make test PKG=packages/ops_access` or `make test PKG=services/agents-service` |
-| Tests of what changed since `origin/main` | `make test` |
+| Tests of what changed since `origin/develop` | `make test` |
 | Run the core and impacted UI use cases (about 10 minutes, one line per use case) | `make uc-impacted` |
 | Run an experiment | `make experiment E=1` |
 | Stop everything | `make down` (`KEEP_DB=1` keeps PostgreSQL and OPA) |
@@ -261,7 +261,7 @@ only against a local stack. A chat that saves really writes to the org, so use a
 
 | Target | What it does | Variables |
 |---|---|---|
-| `make ci-local` | Runs the jobs CI would run for this change, side by side. `scripts/ci-plan.sh` prints the plan, each job's `if:` in `.github/workflows/ci.yml` is evaluated against it, a matrix job (`service`, `package`) takes its entries from the plan's JSON and runs the step's own `run:` text, and every other job runs its twins from `scripts/ci_steps.json`. Each job has its own test database (the stack's `OPS_TEST_DATABASE_URL` plus a job suffix) and its own service ports (the stack's plus 100 per job). One table at the end: job, result, seconds, log (`.run/ci-local/<time>/<job>.log`); the last lines of each failed log follow it; exit 1 on any failure. `store-mssql` runs against the shared Fly SQL Server (`deploy/database/mssql_remote.sh up`, then `test`; never `down` or `sweep`, the PM stops it) when the change touches a store, a migration, `ops_store` or `deploy/database/` (the plan's `store` key, which also lets CI run `store-mssql` on a pull request), and only for the services touched (every service when `ops_store` or the database scripts change). Jobs with no local twin (`release-proof`, `maintainer-review`) are listed as skipped with the reason. The plan reads committed changes: commit first | `BASE` (default `origin/develop`), `JOBS` (default half the cores), `JOB=<ci.yml job>`, `FULL=1` (every job, as `[ci full]`), `PLAN=1` (print the jobs and commands only) |
+| `make ci-local` | Runs the jobs CI would run for this change, side by side. `scripts/ci-plan.sh` prints the plan, each job's `if:` in `.github/workflows/ci.yml` is evaluated against it, a matrix job (`service`, `package`) takes its entries from the plan's JSON and runs the step's own `run:` text, and every other job runs its twins from `scripts/ci_steps.json`. Each job has its own test database (the stack's `OPS_TEST_DATABASE_URL` plus a job suffix) and its own service ports (the stack's plus 100 per job). One table at the end: job, result, seconds, log (`.run/ci-local/<time>/<job>.log`); the last lines of each failed log follow it; exit 1 on any failure. `store-mssql` runs against the shared Fly SQL Server (`deploy/database/mssql_remote.sh up`, then `test`; never `down` or `sweep`, the PM stops it) when the change touches a store, a migration, `ops_store` or `deploy/database/`, and only for the services touched (every service when `ops_store` or the database scripts change). Jobs with no local twin (`release-proof`, `maintainer-review`) are listed as skipped with the reason. The plan reads committed changes: commit first | `BASE` (default `origin/develop`), `JOBS` (default half the cores), `JOB=<ci.yml job>`, `FULL=1` (every job, as `[ci full]`), `PLAN=1` (print the jobs and commands only) |
 | `make gha-verify BRANCH=x` | Starts `verify-full.yml` (the whole `make verify`) on the branch on GitHub, watches the run and, when it is red, prints each failed job with the first error line of its log (`scripts/pr_flow.py verify`). Heavy runs happen there, never on a laptop |
 | `make requeue PR=N` | Takes pull request N out of the merge queue (GraphQL `dequeuePullRequest`), waits until GitHub reports it out, then turns auto-merge on so it joins the end of the queue when its checks pass (`scripts/requeue.sh`). For a fix pushed to a branch that was already queued |
 | `make lane BRANCH=x` | A worktree on a new branch off `origin/develop` under `ops-ai-worktrees`, with the main checkout's `.venv` and `node_modules` linked in and the lane written to `.git/lanes.tsv` (`scripts/lane.sh`). The commit hook links a missing `.venv` the same way |
