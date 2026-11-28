@@ -133,6 +133,9 @@ async def one_test_turn(
         "guardrails": [{"name": g.get("name"), "version": g.get("version")} for g in result.guardrails_checked],
         "searched": bool(req.kb_ids),
     }
+    if result.error and not result.text.strip():
+        # A turn that failed without a reply says why (an eval shows it as No reply, not a fail).
+        out["error"] = result.error
     fired = result.guardrail if result.stop_reason == "guardrail" else None
     if fired is not None and fired.get("when") in ("before", "after"):
         out["blockedBy"] = {"name": fired["name"], "topic": fired["topic"], "when": fired["when"]}
