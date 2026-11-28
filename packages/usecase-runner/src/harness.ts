@@ -565,6 +565,8 @@ export interface StackOptions {
   agentsEnv?: Record<string, string>;
   /** Settings for platform-service when `platform` is on, e.g. `{ OPS_TEAM_DELETE_AFTER_DAYS: '0' }`. */
   platformEnv?: Record<string, string>;
+  /** Settings for models-service with `demo`, applied last: the install's own model (OPENAI_API_BASE, OPS_PROVIDER_MODEL_ID, OPS_PRICES) and its tenancy. */
+  modelsEnv?: Record<string, string>;
   /**
    * Settings for kb-service, applied last: the tools-service it reads plugin sources through (OPS_TOOLS_URL) and the
    * plugins it may read (OPS_PLUGIN_PATHS), for a use case whose sources come from a plugin.
@@ -838,6 +840,7 @@ export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) =>
       // The console calls its provider key routes (Settings > Model providers) as the signed-in account admin.
       OPS_CORS_ORIGINS: JSON.stringify([consoleUrl]),
       ...(options.platform ? { OPS_AUTH_MODE: 'platform', OPS_PLATFORM_URL: `http://127.0.0.1:${PLATFORM_PORT}`, OPS_PLATFORM_INTERNAL_PORT: String(PLATFORM_INTERNAL_PORT), OPS_PLATFORM_INTERNAL_URL: `http://127.0.0.1:${PLATFORM_INTERNAL_PORT}` } : {}),
+      ...options.modelsEnv,
     });
     await runToEnd('models-migrate', ['uv', 'run', 'alembic', 'upgrade', 'head'], modelsDir, modelsEnv);
     modelsProc = await serve('models', MODELS_PORT, ['uv', 'run', 'python', '-m', 'ops_models'], modelsDir, modelsEnv, `http://127.0.0.1:${MODELS_PORT}/health`, 90_000);
