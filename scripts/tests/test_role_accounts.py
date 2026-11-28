@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import ssl
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -160,6 +161,7 @@ def test_seed_invites_only_the_missing_account_and_never_invents_or_prints_one(
 
 def test_staging_calls_verify_with_certifi_unless_ssl_cert_file_is_set(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SSL_CERT_FILE", raising=False)
-    assert role_accounts.tls_context() is not None
+    ctx = role_accounts.tls_context()
+    assert ctx is not None and ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname is True
     monkeypatch.setenv("SSL_CERT_FILE", "/etc/ssl/cert.pem")
     assert role_accounts.tls_context() is None
