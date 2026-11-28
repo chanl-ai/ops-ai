@@ -26,6 +26,8 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from ops_models.providers import Completion, ScriptedProvider, completion_chunks
+from ops_service_kit.http import Json
+from ops_service_kit.narrow import json_list, json_object
 
 GIST_WORDS = 12
 # The output tool a structured call (a guardrail or memory check) offers for its answer: not a tool to act with.
@@ -226,7 +228,7 @@ async def answer(script: Script, model: str, body: dict[str, Any]) -> Completion
         if matched.tool:
             wanted = next((f.get("parameters") for f in functions if f.get("name") == matched.tool), None)
             filled = _fit(_fill(matched.arguments, captured), _declared(wanted))
-            call = {
+            call: Json = {
                 "id": f"call_fake_{len(messages)}",
                 "type": "function",
                 "function": {"name": matched.tool, "arguments": json.dumps(filled)},
@@ -238,7 +240,7 @@ async def answer(script: Script, model: str, body: dict[str, Any]) -> Completion
         asked = _text(last)
         specialists = sorted(n for n in offered if n.startswith("agent__"))
         if specialists and re.search(r"(?i)research|handbook|delegate|specialist", asked):
-            call = {
+            call: Json = {
                 "id": f"call_fake_{len(messages)}",
                 "type": "function",
                 "function": {"name": specialists[0], "arguments": json.dumps({"question": asked})},
@@ -249,7 +251,7 @@ async def answer(script: Script, model: str, body: dict[str, Any]) -> Completion
             args: dict[str, Any] = {}
             if named := re.search(r"(?i)hold for (.+?) for ([\d.]+)", asked):
                 args = {"customer": named.group(1).strip(), "amount": float(named.group(2))}
-            call = {
+            call: Json = {
                 "id": f"call_fake_{len(messages)}",
                 "type": "function",
                 "function": {"name": workflows[0], "arguments": json.dumps(args)},
@@ -357,7 +359,7 @@ def create_app(script: Script, api_key: str | None = None, azure_region: str = "
                             frame = {**base, "object": "chat.completion.chunk", "choices": [checked]}
                             yield f"data: {json.dumps(frame)}\n\n"
                     elif azure:
-                        choices: list[dict[str, Any]] = chunk["choices"]
+                        choices = [json_object(c) for c in json_list(chunk["choices"])]
                         out = {**chunk, "choices": [{**c, "content_filter_results": {}} for c in choices]}
                     yield f"data: {json.dumps({**base, **out})}\n\n"
                 yield "data: [DONE]\n\n"

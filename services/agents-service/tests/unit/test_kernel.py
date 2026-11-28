@@ -24,7 +24,7 @@ from ops_agent_kernel.types import (
     TurnResult,
 )
 from ops_agents.graphs.common import interrupt_from_state, interrupt_to_state
-from ops_service_kit.http import Json
+from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.ids import input_hash
 from tests.conftest import looping_model, model_on, scripted, scripted_model
 
@@ -383,7 +383,7 @@ SEARCH = ToolGrant(
 
 def searching_model(collections: list[str]) -> ModelEndpoint:
     """A model that searches knowledge once, naming `collections`, then answers."""
-    args = {"query": "wire limits", "collections": collections}
+    args: Json = {"query": "wire limits", "collections": list[JsonValue](collections)}
 
     def script(messages: list[Json], tools: list[Json]) -> Answer:
         return Reply(tool_calls=[ToolCall("search_knowledge", args, id="s1")]) if first_step(messages) else ANSWERED

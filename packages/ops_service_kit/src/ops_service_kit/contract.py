@@ -36,7 +36,7 @@ from jsonschema import Draft202012Validator
 from pydantic import BaseModel
 from pydantic import JsonValue as PydanticJsonValue
 
-from ops_contracts.templates import ServiceShape
+from ops_contracts.chat import ServiceShape
 
 from .http import In, JsonValue, Out, Passthrough
 

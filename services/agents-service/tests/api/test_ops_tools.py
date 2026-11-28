@@ -27,6 +27,7 @@ from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.tenancy import tenant_scope
 from ops_contracts.chat import ChatMessage, ToolCall
 from ops_engine.store import RunStore
+from ops_service_kit.narrow import json_list, json_object
 from ops_store.isolation import scope
 from tests.api.test_action_roles import ADMIN, VIEWER
 from tests.api.test_case_routes import started_run
@@ -197,10 +198,11 @@ async def test_three_or_more_cases_draw_as_one_table_and_fewer_as_cards(stack: S
     with scope(TENANT, "team_ops"), acting_for(viewer()):
         many = await ops.run("find_cases", {"search": "Loan application"})
         few = await ops.run("find_cases", {"search": "Coastal Freight"})
-    part = (many.view or {})["part"]
+    part = json_object((many.view or {})["part"])
+    rows = json_list(part["data"])
     assert part["shape"] == "rows" and many.output["cards"] == [], many
-    assert len(part["data"]) == 3
-    assert {"subject", "customer", "status", "due", "id"} == set(part["data"][0])
+    assert len(rows) == 3
+    assert {"subject", "customer", "status", "due", "id"} == set(json_object(rows[0]))
     assert few.view is None and len(few.output["cards"]) == 1, few
 
 
