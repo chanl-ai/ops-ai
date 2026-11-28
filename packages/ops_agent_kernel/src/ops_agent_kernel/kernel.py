@@ -798,7 +798,7 @@ def _revealed(history: bytes) -> set[str]:
 
     def walk(node: Any) -> None:
         if isinstance(node, dict):
-            for value in cast(dict[str, Any], node).values():
+            for value in cast(Json, node).values():
                 walk(value)
         elif isinstance(node, list):
             for value in cast(list[Any], node):
@@ -918,7 +918,7 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
             drawn = [
                 p for r in state.records.values() if r is not rec and isinstance(p := (r.view or {}).get("part"), dict)
             ]
-            if part and present.already_shown(part, drawn):
+            if isinstance(part, dict) and part and present.already_shown(part, drawn):
                 # A record or rows an earlier call this turn already drew (a query's row, then the same record read by
                 # id): drawn once.
                 rec.view = None

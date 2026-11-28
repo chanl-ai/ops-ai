@@ -18,7 +18,7 @@ class ToolOutcome:
     ok: bool
     output: Any
     # A view payload (spec 07 CD-4) the tool returned with its result, rendered as a widget by the host.
-    view: dict[str, Any] | None = None
+    view: Json | None = None
     # Why the call must wait for a person before it runs (the gateway's check before sending); the kernel
     # pauses the turn for approval with it, as a gated write's.
     needs_review: str | None = None
@@ -29,7 +29,7 @@ class ToolOutcome:
     signed_in: SignedIn | None = None
     # With `needs_review`: the pause belongs to another turn this call ran (a helper agent's, on its own thread), so the
     # asking turn's interrupt names it ({threadId, interruptId}) and its decision is that turn's.
-    nested: dict[str, Any] | None = None
+    nested: Json | None = None
 
 
 class ToolExecutor(Protocol):

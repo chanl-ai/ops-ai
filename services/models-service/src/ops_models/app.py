@@ -313,9 +313,9 @@ def refusal(status: int, code: str, message: str) -> ApiError:
 def refused(status: int, code: str, message: str, details: Json | None = None) -> JSONResponse:
     """A refusal returned rather than raised, by a model call whose call-log row must commit with it: the kit's error
     body, as the handler would render it, with `details` when the refusal has some."""
-    body: dict[str, Any] = dict(error_body(status, code, message))
+    body = error_body(status, code, message)
     if details is not None:
-        body["error"] = {**body["error"], "details": details}
+        body["error"]["details"] = details
     return JSONResponse(body, status_code=status)
 
 

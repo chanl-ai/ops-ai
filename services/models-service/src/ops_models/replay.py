@@ -6,9 +6,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from typing import Any
 
 from ops_service_kit.http import Json
 from ops_service_kit.narrow import json_object
@@ -59,7 +58,7 @@ def call_headers(
     return CallHeaders(ids, key or None, chosen)
 
 
-def request_hash(body: Mapping[str, Any], strip: Iterable[str] = ()) -> str:
+def request_hash(body: Json, strip: Iterable[str] = ()) -> str:
     """SHA-256 of the body as the caller sent it, as canonical JSON with keys sorted, the per-attempt fields left out:
     the same bytes on a re-run give the same hash, and any change to what is asked gives another."""
     left_out = {*UNHASHED, *strip}
@@ -105,12 +104,24 @@ def replayed(response: str) -> Completion:
 
 
 @dataclass
+class _StreamedCall:
+    """One tool call of a streamed reply, its argument fragments joined in order."""
+
+    id: str = ""
+    name: str = ""
+    arguments: str = ""
+
+    def wire(self) -> Json:
+        return {"id": self.id, "type": "function", "function": {"name": self.name, "arguments": self.arguments}}
+
+
+@dataclass
 class StreamedAnswer:
     """A streamed reply put back together from its chunks, so a stream's replay row holds the same message a
     non-streamed reply would: the text concatenated, and each tool call's argument fragments joined by index."""
 
     parts: list[str] = field(default_factory=lambda: [])
-    calls: dict[int, dict[str, Any]] = field(default_factory=lambda: {})
+    calls: dict[int, _StreamedCall] = field(default_factory=lambda: {})
     ended: str | None = None
 
     def add(self, chunk: Json) -> None:
@@ -130,19 +141,18 @@ class StreamedAnswer:
                     self._call(json_object(call))
 
     def _call(self, call: Json) -> None:
-        index = int(str(call.get("index") or 0))
-        found = self.calls.setdefault(index, {"id": "", "type": "function", "function": {"name": "", "arguments": ""}})
+        found = self.calls.setdefault(int(str(call.get("index") or 0)), _StreamedCall())
         if call.get("id"):
-            found["id"] = str(call["id"])
+            found.id = str(call["id"])
         function = call.get("function")
         if isinstance(function, dict):
             fn = json_object(function)
             if fn.get("name"):
-                found["function"]["name"] = str(fn["name"])
-            found["function"]["arguments"] += str(fn.get("arguments") or "")
+                found.name = str(fn["name"])
+            found.arguments += str(fn.get("arguments") or "")
 
     def completion(self, input_tokens: int, output_tokens: int) -> Completion:
-        calls = [self.calls[i] for i in sorted(self.calls)]
+        calls = [self.calls[i].wire() for i in sorted(self.calls)]
         text = "".join(self.parts)
         # A reply of tool calls only has no text, as a non-streamed one says with a null content.
         return Completion(

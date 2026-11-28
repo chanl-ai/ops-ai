@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Any
+
+from ops_service_kit.http import Json
 
 LOOP = "strands"
 # Raised when the snapshot's shape changes; a pause written under another version is refused, never half-read.
@@ -13,7 +14,7 @@ VERSION = 1
 
 @dataclass(frozen=True)
 class PausedRun:
-    snapshot: dict[str, Any]
+    snapshot: Json
     interrupt_id: str
     tool_call_id: str
 

@@ -16,7 +16,7 @@ import json
 import re
 from collections.abc import AsyncIterator, Iterator, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal, Protocol, cast, get_args
+from typing import Literal, Protocol, cast, get_args
 from urllib.parse import quote
 
 import httpx
@@ -45,7 +45,7 @@ class Completion:
     input_tokens: int
     output_tokens: int
     # The calls as the model wrote them (OpenAI's `tool_calls`); the reply keeps only the keys OpenAI's format names.
-    tool_calls: list[dict[str, Any]] = field(default_factory=lambda: [])
+    tool_calls: list[Json] = field(default_factory=lambda: [])
     # The provider's own word for how the reply ended (None when it sent none).
     ended: str | None = None
     # The model's words when it declined (OpenAI's `message.refusal`).
@@ -123,10 +123,10 @@ def refusal_reason(r: httpx.Response) -> str:
         body = r.json()
     except ValueError:
         return r.text[:160]
-    error = cast(dict[str, object], body).get("error") if isinstance(body, dict) else None
+    error = cast(Json, body).get("error") if isinstance(body, dict) else None
     if not isinstance(error, dict):
         return json.dumps(body)[:160]
-    fields = cast(dict[str, object], error)
+    fields = cast(Json, error)
     return f"code={fields.get('code')} param={fields.get('param')} message={str(fields.get('message') or '')[:160]}"
 
 
@@ -229,7 +229,7 @@ class ScriptedProvider:
             yield chunk
 
 
-def completion_chunks(done: Completion) -> Iterator[dict[str, Any]]:
+def completion_chunks(done: Completion) -> Iterator[Json]:
     """A finished completion as OpenAI `chat.completion.chunk` objects: a role delta, the text word by word or each
     tool call whole, the finish reason, then the usage-only chunk `stream_options.include_usage` asks for."""
     yield _chunk(ChunkDelta(role="assistant", content=""))
