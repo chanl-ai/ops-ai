@@ -38,7 +38,7 @@ No real Azure resource is called: none is available to this repository, so a rea
 | 4 | Rebind `claims-azure` naming only its base URL and key | api-version and region are kept; the next call still answers 200 |
 | 5 | Connect `claims-wrong-region` (region eastus) and call an alias on it | 200; the list shows `observedRegion` Sweden Central; the call log row is `ok` with reason `answered from Sweden Central, expected eastus` |
 | 6 | Read the list, the call log and every refusal | No part of the key appears; a connection missing its api-version, or with 2024-02-01, is refused 400 naming the field |
-| 7 | Start models-service with OPENAI_API_TYPE=azure, OPENAI_API_BASE (the fake), OPENAI_API_VERSION=2024-10-21, OPENAI_API_REGION=swedencentral and the dev key `openai` | `openai-local` is the Azure connection and alias `default` answers through it |
+| 7 | Start models-service with OPENAI_API_TYPE=azure, OPENAI_API_BASE (the fake), OPENAI_API_VERSION=2024-10-21, OPENAI_API_REGION=swedencentral and the dev key `openai` | The install's shared default (`GET /v1/models/providers/shared`) is that Azure resource and alias `default` answers through it |
 | 8 | Start it again with OPENAI_API_VERSION unset | It exits non-zero, and its output names OPENAI_API_VERSION |
 | 9 | Sam, an account admin, opens Connect a provider on Settings, Models, Connections and picks Azure OpenAI from the searched list | The form shows Endpoint, API version, Region and API key; OpenAI-compatible URL asks a base URL and a key only |
 | 10 | Sam enters API version 2024-06-01 and connects | Refused under API version, naming 2024-10-21 |

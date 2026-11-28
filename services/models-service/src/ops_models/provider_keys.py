@@ -4,7 +4,8 @@ for is used; a call that names none is refused before it gets here. A key is kep
 on the database, and an admin's save or delete drops it at once.
 
 Dev-only exception: the shared dev stack's key may come from settings (`OPS_MODEL_PROVIDER_KEYS`,
-filled from .env by scripts/stack.sh); a key an admin saved wins over it. Outside dev a key in settings stops start-up
+filled from .env by scripts/stack.sh), for the install's shared scope only (the shared default model's key); a key
+saved there wins over it, and no account's own connection reads it. Outside dev a key in settings stops start-up
 (see __main__)."""
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from collections.abc import Callable, Mapping
 
 from ops_policy import CipherError
 from ops_service_kit.logging import get_logger
+from ops_service_kit.tenancy import SHARED_SCOPE
 from ops_store import isolation
 
 from .store import ProviderKeyStore
@@ -38,14 +40,14 @@ class ProviderKeys:
         self._cache: dict[tuple[str, str], tuple[float, str | None]] = {}
 
     async def get(self, name: str, tenant_id: str) -> str | None:
-        """The key saved as `name` for the call's tenant, or None when neither the account nor the dev settings hold
-        it."""
+        """The key saved as `name` for the call's tenant (an account, or the shared scope for a call the shared default
+        serves), or None when it holds none; the dev settings' keys answer the shared scope only."""
         at = (tenant_id, name)
         hit = self._cache.get(at)
         if hit is not None and self.clock() - hit[0] < self.ttl_s:
             return hit[1]
         value = await self._read(*at)
-        if value is None:
+        if value is None and tenant_id == SHARED_SCOPE:
             value = self.fallback.get(name)
         self._cache[at] = (self.clock(), value)
         return value

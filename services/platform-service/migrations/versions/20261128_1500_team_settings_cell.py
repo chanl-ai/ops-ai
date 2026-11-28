@@ -11,7 +11,7 @@ every tenant's rows, and each tenant's permission version rises so the next requ
 again adds nothing. The downgrade removes the rows: the code before this revision refuses a cell outside its catalogue.
 
 Revision ID: 20261128_1500_team_settings_cell
-Revises: 20261125_1300_install_owner
+Revises: 20261128_1200_install_right
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from alembic import op
 from ops_store.schema import TENANT_SCOPED, backfill_ddl
 
 revision = "20261128_1500_team_settings_cell"
-down_revision = "20261125_1300_install_owner"
+down_revision = "20261128_1200_install_right"
 branch_labels = None
 depends_on = None
 

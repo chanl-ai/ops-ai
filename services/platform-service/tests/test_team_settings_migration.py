@@ -15,7 +15,7 @@ from ops_service_kit.ids import new_id, now_iso
 
 from .conftest import alembic_config
 
-BEFORE = "20261125_1300_install_owner"
+BEFORE = "20261128_1200_install_right"
 
 
 async def _run(url: str, statements: list[tuple[str, dict[str, Any]]]) -> list[list[Any]]:

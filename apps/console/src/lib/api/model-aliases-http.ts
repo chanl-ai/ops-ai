@@ -11,5 +11,6 @@ export function createModelAliasesHttp(get: Get, send: Send, qs: (p: ListParams)
     list: (p) => get(`/models/aliases?${qs(p)}`),
     create: (input) => send('POST', '/models/aliases', input),
     newVersion: (name, input) => send('POST', `/models/aliases/${encodeURIComponent(name)}/versions`, input),
+    remove: (name) => send('DELETE', `/models/aliases/${encodeURIComponent(name)}`),
   };
 }

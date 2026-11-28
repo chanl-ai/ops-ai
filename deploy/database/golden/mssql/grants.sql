@@ -195,6 +195,7 @@ REVOKE DELETE ON dbo.model_key_tenants FROM ops_models_runtime;
 GRANT SELECT, INSERT, UPDATE ON dbo.model_key_tenants TO ops_models_runtime;
 REVOKE UPDATE, DELETE ON dbo.model_call_log FROM ops_models_runtime;
 GRANT SELECT, INSERT ON dbo.model_call_log TO ops_models_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.models_outbox TO ops_models_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.model_calls_untenanted TO ops_models_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.model_key_spend TO ops_models_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.model_aliases TO ops_models_runtime;

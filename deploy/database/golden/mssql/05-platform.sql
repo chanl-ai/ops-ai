@@ -12,7 +12,8 @@ CREATE TABLE tenants (
 	default_team_id VARCHAR(64) NULL, 
 	closed_at VARCHAR(40) NULL, 
 	closed_by VARCHAR(64) NULL, 
-	CONSTRAINT tenants_pkey PRIMARY KEY (id)
+	CONSTRAINT tenants_pkey PRIMARY KEY (id), 
+	CONSTRAINT ck_tenants_id_not_reserved CHECK (SUBSTRING(id, 1, 1) <> '_')
 );
 GO
 CREATE TABLE signin_email_failures (

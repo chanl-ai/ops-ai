@@ -1,0 +1,274 @@
+"""The install's shared default model (ops_service_kit.tenancy.SHARED_SCOPE): who may act on it, where it lives, and
+what start-up writes there.
+
+Start-up writes the shared connection and the aliases `default` and `assistant` from the install's settings
+(OPENAI_API_*, OPS_PROVIDER_MODEL_ID, OPS_PROVIDER_KEY_NAME and the OPS_PRICES entries of the two aliases) when no
+shared connection exists or those settings differ from the ones it last wrote (`written_from`); otherwise it leaves the
+stored default alone, so a change made on the page survives restarts. With a key name and no shared key of that name,
+it copies the install account's saved key into the shared scope. In development the shared scope also holds the
+scripted connection and its bank aliases, and the fake OpenAI stands in when no model is configured. With public
+sign-up on, no shared default is offered and nothing is written."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass
+from decimal import Decimal
+
+from pydantic import JsonValue
+
+from ops_identity.fastapi import DEV_TENANT
+from ops_service_kit.ids import now_iso
+from ops_service_kit.logging import get_logger
+from ops_service_kit.settings import Settings, shared_default_on
+from ops_service_kit.tenancy import SHARED_SCOPE
+from ops_store import isolation
+from ops_store.database import Database
+
+from .connection_settings import ModelConnectionSettings
+from .store import Aliases, ProviderKeyStore, Providers
+from .store.aliases import AliasFields
+from .store.audit import SharedAudit
+from .store.providers import InstallConnection, NewProvider
+
+log = get_logger(__name__)
+
+# The shared scope's rows. A connection id is unique across the install, so these differ from any account's ids.
+SHARED_CONNECTION = "prov_install_default"
+SHARED_CONNECTION_NAME = "install-default"
+SHARED_SCRIPTED = "prov_install_scripted"
+SHARED_ALIASES = ("default", "assistant")
+# Who start-up's audit entries name.
+STARTUP_ACTOR = "models-service start-up"
+# OpenAI's own endpoint, for OPENAI_API_TYPE=openai with no OPENAI_API_BASE.
+OPENAI_URL = "https://api.openai.com/v1"
+# The key name the dev stack saves OPENAI_API_KEY under (scripts/stack.sh, OPS_MODEL_PROVIDER_KEYS).
+DEV_KEY_NAME = "openai"
+# Development's scripted aliases: alias -> (kind, model id, cleared sensitivity, input and output price per million).
+DEV_ALIASES: dict[str, tuple[str, str, str, str, str]] = {
+    "bank-standard": ("chat", "scripted-standard", "confidential", "1.25", "10"),
+    "bank-reasoning": ("chat", "scripted-reasoning", "internal", "5", "20"),
+    "bank-embed": ("embedding", "scripted-embed", "confidential", "0.10", "0"),
+}
+# Development's price for `default` and `assistant` when OPS_PRICES names neither: a dev key's caps then still spend.
+DEV_PRICE = ("1.25", "10")
+
+
+def install_account(settings: Settings) -> str | None:
+    """The install's own account, where the install right is held and the shared scope's audit entries go: the
+    bootstrap tenant in either mode, else the development tenant on a single-tenant install; None on a multi-tenant
+    install with no bootstrap tenant. The same rule as ops_platform.tenants.install_account, which models-service
+    cannot import."""
+    if settings.bootstrap_tenant_id:
+        return settings.bootstrap_tenant_id
+    return DEV_TENANT if settings.tenancy_mode == "single" else None
+
+
+def install_connection(connection: ModelConnectionSettings) -> InstallConnection | None:
+    """The shared connection's fields from the install's model settings, or None when neither OPENAI_API_TYPE nor
+    OPENAI_API_BASE is set. A base with no type is an OpenAI-compatible endpoint; no key name is a keyless endpoint.
+    The settings class has already refused a combination that cannot work."""
+    if connection.openai_api_type is None and connection.openai_api_base is None:
+        return None
+    if connection.openai_api_type == "azure":
+        return {
+            "type": "azure-openai",
+            "base_url": connection.openai_api_base,
+            "api_version": connection.openai_api_version,
+            "region": connection.openai_api_region,
+            "key_ref": connection.provider_key_name,
+        }
+    return {
+        "type": "openai-compatible",
+        "base_url": connection.openai_api_base or OPENAI_URL,
+        "api_version": None,
+        "region": None,
+        "key_ref": connection.provider_key_name,
+    }
+
+
+@dataclass(frozen=True)
+class SharedDefault:
+    """What start-up writes in the shared scope: the connection, and each alias's model and prices."""
+
+    connection: InstallConnection
+    model_id: str | None
+    prices: dict[str, tuple[Decimal, Decimal]]
+
+    def digest(self) -> str:
+        """The digest `written_from` holds: equal settings give the same digest on every start."""
+        given = {
+            **self.connection,
+            "model_id": self.model_id,
+            "prices": {k: [str(i), str(o)] for k, (i, o) in sorted(self.prices.items())},
+        }
+        return hashlib.sha256(json.dumps(given, sort_keys=True).encode()).hexdigest()
+
+
+def wanted(settings: Settings, connection: ModelConnectionSettings) -> SharedDefault | None:
+    """The shared default today's settings describe; None when they name no model. In development the fake OpenAI
+    (OPS_MODELS_FAKE_OPENAI_URL) stands in, keyless, and a real provider's key is the dev stack's `openai`."""
+    dev = settings.environment == "dev"
+    found = install_connection(connection)
+    if found is not None and dev and found["key_ref"] is None and DEV_KEY_NAME in settings.model_provider_keys:
+        found["key_ref"] = DEV_KEY_NAME
+    if found is None and dev and settings.models_fake_openai_url:
+        found = InstallConnection(
+            type="openai-compatible",
+            base_url=settings.models_fake_openai_url,
+            api_version=None,
+            region=None,
+            key_ref=None,
+        )
+    if found is None:
+        return None
+    prices: dict[str, tuple[Decimal, Decimal]] = {}
+    for name in SHARED_ALIASES:
+        entry = settings.prices.get(name)
+        if entry is not None:
+            prices[name] = (Decimal(entry.get("input", "0")), Decimal(entry.get("output", "0")))
+        elif dev and not settings.prices:
+            prices[name] = (Decimal(DEV_PRICE[0]), Decimal(DEV_PRICE[1]))
+        else:
+            # Unpriced: a call under any spend cap is refused (no_price) rather than counted as free.
+            prices[name] = (Decimal(0), Decimal(0))
+    return SharedDefault(found, connection.provider_model_id, prices)
+
+
+async def write_shared_default(
+    db: Database, settings: Settings, connection: ModelConnectionSettings, keys: ProviderKeyStore
+) -> bool:
+    """Writes the shared default when none exists or today's settings differ from the ones last written; True when it
+    wrote. In its own store, with no API call."""
+    if not shared_default_on(settings):
+        return False
+    providers, aliases = Providers(db), Aliases(db)
+    if settings.environment == "dev":
+        await _dev_scripted(providers, aliases)
+    shared = wanted(settings, connection)
+    if shared is None:
+        return False
+    digest = shared.digest()
+    with isolation.scope(SHARED_SCOPE, None):
+        exists, last = await providers.written_from(SHARED_CONNECTION)
+        if exists and last == digest:
+            return False
+        async with isolation.request_transaction():
+            if not exists:
+                c = shared.connection
+                await providers.ensure(
+                    NewProvider(
+                        id=SHARED_CONNECTION,
+                        name=SHARED_CONNECTION_NAME,
+                        type=c["type"],
+                        base_url=c["base_url"],
+                        key_ref=c["key_ref"],
+                        api_version=c["api_version"],
+                        region=c["region"],
+                        created_at=now_iso(),
+                    )
+                )
+            await providers.rewrite(SHARED_CONNECTION, shared.connection, written_from=digest)
+            for name in SHARED_ALIASES:
+                price_in, price_out = shared.prices[name]
+                fields = AliasFields(
+                    provider_id=SHARED_CONNECTION,
+                    model_id=shared.model_id or name,
+                    cleared_sensitivity="confidential",
+                    input_per_million=price_in,
+                    output_per_million=price_out,
+                )
+                if await aliases.create(name, "chat", fields) is False:
+                    await aliases.add_version(name, fields)
+            await _audit(
+                db,
+                settings,
+                action="shared_default.written",
+                target=SHARED_CONNECTION,
+                summary="Start-up wrote the install's shared default model from its settings",
+                detail={"aliases": list[JsonValue](SHARED_ALIASES), "type": shared.connection["type"]},
+            )
+    log.info("shared_default_written", connection=SHARED_CONNECTION, created=not exists)
+    key_name = shared.connection["key_ref"]
+    if key_name:
+        await adopt_key(db, settings, keys, key_name)
+    return True
+
+
+async def adopt_key(db: Database, settings: Settings, keys: ProviderKeyStore, name: str) -> bool:
+    """Copies the install account's saved key `name` into the shared scope when the shared scope has none of that
+    name. The value is unsealed in the account and sealed anew: the tenant and name are the cipher's associated data,
+    so the stored value cannot be copied as it is. True when it copied."""
+    account = install_account(settings)
+    if account is None:
+        return False
+    with isolation.scope(SHARED_SCOPE, None):
+        if await keys.value(SHARED_SCOPE, name) is not None:
+            return False
+    with isolation.scope(account, None):
+        value = await keys.value(account, name)
+    if value is None:
+        return False
+    with isolation.scope(SHARED_SCOPE, None):
+        async with isolation.request_transaction():
+            await keys.save(SHARED_SCOPE, name, value, by=STARTUP_ACTOR)
+            await _audit(
+                db,
+                settings,
+                action="shared_default.key_adopted",
+                target=name,
+                summary=f"Start-up copied the install account's provider key {name} to the shared default model",
+                detail={"key": name},
+            )
+    log.info("shared_default_key_adopted", key=name)
+    return True
+
+
+async def _audit(
+    db: Database, settings: Settings, *, action: str, target: str, summary: str, detail: dict[str, JsonValue]
+) -> None:
+    """Start-up's entry in the install account's audit log, under its Security team; none, with a log line, on an
+    install with no install account."""
+    account = install_account(settings)
+    if account is None:
+        log.info("shared_default_audit_skipped", action=action, why="no install account")
+        return
+    await SharedAudit(db).record(
+        account=account,
+        team=settings.security_team_id,
+        actor=STARTUP_ACTOR,
+        action=action,
+        target_kind="model_connection" if action == "shared_default.written" else "provider_key",
+        target_id=target,
+        summary=summary,
+        detail=detail,
+    )
+
+
+async def _dev_scripted(providers: Providers, aliases: Aliases) -> None:
+    """Development's scripted connection and bank aliases in the shared scope, so every dev account can call them;
+    rows that exist are left alone."""
+    with isolation.scope(SHARED_SCOPE, None):
+        await providers.ensure(
+            {
+                "id": SHARED_SCRIPTED,
+                "name": "scripted",
+                "type": "scripted",
+                "base_url": None,
+                "key_ref": None,
+                "created_at": now_iso(),
+            }
+        )
+        for name, (kind, model, ceiling, price_in, price_out) in DEV_ALIASES.items():
+            await aliases.create(
+                name,
+                kind,
+                AliasFields(
+                    provider_id=SHARED_SCRIPTED,
+                    model_id=model,
+                    cleared_sensitivity=ceiling,
+                    input_per_million=Decimal(price_in),
+                    output_per_million=Decimal(price_out),
+                ),
+            )

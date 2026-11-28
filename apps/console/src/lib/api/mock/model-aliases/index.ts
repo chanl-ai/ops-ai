@@ -78,5 +78,9 @@ export function createMockModelAliases(catalogOf: (providerId: string) => Catalo
       rows = rows.map((r) => (r.name === name ? { ...r, version, providerId: input.providerId, modelId: input.modelId, clearedSensitivity: input.clearedSensitivity, ...price } : r));
       return { name, version };
     },
+    remove: async (name) => {
+      if (!rows.some((r) => r.name === name)) throw new ApiError(`No alias ${name}.`, 404, undefined, 'alias_not_found');
+      rows = rows.filter((r) => r.name !== name);
+    },
   };
 }

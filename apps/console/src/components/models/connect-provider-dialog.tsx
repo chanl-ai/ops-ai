@@ -33,7 +33,7 @@ const NAMED = ['baseUrl', 'apiVersion', 'region', 'keyRef', 'name'];
  * key. A key is saved with the connection and tested after it, because the test reads the sealed key; a refused key
  * is shown with its reason and tested again after the key is replaced on this page. No provider is named here.
  */
-export function ConnectProviderDialog({ open, onOpenChange, onConnected }: { open: boolean; onOpenChange: (open: boolean) => void; onConnected?: (row: ProviderConnection) => void }) {
+export function ConnectProviderDialog({ open, onOpenChange, onConnected, scope }: { open: boolean; onOpenChange: (open: boolean) => void; onConnected?: (row: ProviderConnection) => void; /** install: a connection of the install's shared default model, for every account on the install. */ scope?: 'install' }) {
   const types = useProviderTypes(open);
   const create = useCreateProviderConnection();
   const check = useCheckProviderKey();
@@ -78,8 +78,10 @@ export function ConnectProviderDialog({ open, onOpenChange, onConnected }: { ope
     if (Object.keys(found).length) return setErrors(found);
     const body = connectionBody(type, name, values);
     try {
-      const saved = await create.mutateAsync(body);
+      const saved = await create.mutateAsync({ input: body, scope });
       onConnected?.({ id: saved.id, name: body.name, type: body.type, baseUrl: body.baseUrl ?? null, keyRef: body.keyRef ?? null, apiVersion: body.apiVersion ?? null, region: body.region ?? null, observedRegion: null, regionMismatch: null });
+      // The key test reads the account's own keys, so a shared connection is not tested from here.
+      if (scope) return onOpenChange(false);
       setStep(3);
       await test(body);
     } catch (e) {
@@ -128,8 +130,8 @@ export function ConnectProviderDialog({ open, onOpenChange, onConnected }: { ope
       open={open}
       onOpenChange={onOpenChange}
       size="lg"
-      title={step === 1 || !type ? 'Connect a model provider' : `Connect ${type.label}`}
-      description="Only an account admin connects a provider. A key is kept by the models service and never shown again."
+      title={scope ? 'Change the shared default model' : step === 1 || !type ? 'Connect a model provider' : `Connect ${type.label}`}
+      description={scope ? 'This connection serves every workspace on the install that has no default model of its own. A key is kept by the models service and never shown again.' : 'Only an account admin connects a provider. A key is kept by the models service and never shown again.'}
       headerExtra={<Stepper steps={STEPS} current={step} className="pt-3" testId="provider-connect-steps" />}
       onSubmit={step === 2 ? connect : undefined}
       footer={footer}
