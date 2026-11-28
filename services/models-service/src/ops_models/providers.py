@@ -148,6 +148,13 @@ class Provider(Protocol):
         ...
 
 
+def _text(content: JsonValue) -> str:
+    """A message's text, whether sent as one string or as OpenAI content parts."""
+    if isinstance(content, list):
+        return "\n".join(str(json_object(p).get("text") or "") for p in content)
+    return str(content or "")
+
+
 def _words(messages: JsonList) -> int:
     return sum(len(str(json_object(m).get("content") or "").split()) for m in messages)
 
@@ -170,6 +177,8 @@ _VECTOR: TypeAdapter[list[float]] = TypeAdapter(list[float])
 
 
 _CALL = re.compile(r"\bcall (\w+)")
+# The first passage of the knowledge block the agent kernel writes into a user turn (ops_agent_kernel/context.py).
+_PASSAGE = re.compile(r"<knowledge>\n\[(\d+)\]")
 
 
 def _call_arguments(rest: str) -> Json | None:
@@ -213,6 +222,10 @@ class ScriptedProvider:
             }
             return Completion(None, prompt_tokens, 1, [call])
         text = f"scripted reply from {model_id}"
+        # A turn given passages cites the first, as a model told to cite does; uncited, the agent's end-clean check
+        # spends one more call correcting it, and a use case counting calls against a budget reads one too many.
+        if cited := _PASSAGE.search(_text(last.get("content"))):
+            text = f"{text} [{cited.group(1)}]"
         return Completion(text, prompt_tokens, len(text.split()))
 
     async def complete(self, model_id: str, body: Json) -> Completion:
