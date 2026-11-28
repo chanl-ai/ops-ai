@@ -93,14 +93,17 @@ await withUiStack(
         const seen = await text(holder);
         await holder.screenshot({ path: join(SHOTS, 'holder-1440.png') });
         const change = await holder.getByRole('button', { name: 'Change' }).count();
-        check('6 the holder reads the endpoint and the key row and has Change', seen.includes(`127.0.0.1:${FAKE_PORT}`) && seen.includes('Endpoint') && change > 0, { change, text: seen.slice(0, 300) });
+        // The label's own text is sentence case; FieldRow shows every label in small capitals, which innerText reports.
+        const endpointLabel = await holder.getByText('Endpoint', { exact: true }).count();
+        const endpoint = seen.includes(`127.0.0.1:${FAKE_PORT}`);
+        check('6 the holder reads the endpoint and the key row and has Change', endpoint && endpointLabel > 0 && change > 0, { change, endpoint, endpointLabel });
       });
 
       const member = await consoleSignIn(browser, consoleUrl, MEMBER, PASSWORD, errors);
       member.setDefaultTimeout(30_000);
       await step('7 a member has no Connections page and sees nothing of the shared default there', async () => {
         await member.goto(`${consoleUrl}${PAGE}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        await member.getByText('Only an admin').first().waitFor({ timeout: 60_000 });
+        await member.getByText('Only an account admin').first().waitFor({ timeout: 60_000 });
         const seen = await text(member);
         await member.screenshot({ path: join(SHOTS, 'member-1440.png') });
         check('7 the page tells a member only an admin sees connections, with no shared card', !seen.includes('Shared default model') && !seen.includes(`127.0.0.1:${FAKE_PORT}`), seen.slice(0, 300));
