@@ -39,6 +39,12 @@ properties:
           additionalProperties: false
           required: [heading, text]
           properties:
+            kind:
+              description: >-
+                A fixed heading (purpose, goal, how_to_answer, hand_off, examples, never, success; the last three one
+                item a line), a menu section id from the workspace's list, or custom (the default).
+              type: string
+              pattern: "^[a-z][a-z0-9_]{0,39}$"
             heading: { type: string, minLength: 1, maxLength: 80 }
             text: { type: string, maxLength: 8000 }
   promptMode:

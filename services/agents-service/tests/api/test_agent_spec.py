@@ -190,3 +190,28 @@ async def test_another_tenants_agent_is_not_found_on_every_spec_route(database_u
         assert compared.status_code == 404, compared.text
         mine = _ok(await client.get(path, headers=person(a)))
         assert (mine["version"], mine["digest"]) == (view["version"], view["digest"])
+
+
+async def test_a_brief_saved_through_the_spec_is_the_prompt_the_runtime_reads(database_url: str) -> None:
+    a, _ = tenants()
+    async with started(database_url) as (client, rt):
+        rt.model_aliases = StaticModelAliases({"chat-default"})
+        who = person(a)
+        view = await _new_agent(client, who, "Card disputes")
+        brief = {
+            "sections": [
+                {"kind": "purpose", "heading": "Purpose", "text": "Opens a dispute for a card charge."},
+                {"kind": "tone", "heading": "Tone", "text": "Plain and short."},
+            ]
+        }
+        spec = {"apiVersion": "ops.ai/v2", "name": "Card disputes", "role": "Drafted", "brief": brief}
+        _ok(await _apply(client, who, view, {**spec, "promptMode": "brief"}))
+        aid = view["agentId"]
+        agent = _ok(await client.get(f"/v1/agents/{aid}", headers=who))
+        prompt = _ok(await client.get(f"/v1/agents/{aid}/prompt", headers=who))["text"]
+        assert agent["promptMode"] == "brief", agent.get("promptMode")
+        assert agent["brief"]["purpose"] == "Opens a dispute for a card charge."
+        assert [(s["kind"], s["text"]) for s in agent["brief"]["sections"]] == [("tone", "Plain and short.")]
+        assert "Opens a dispute for a card charge." in prompt and "Plain and short." in prompt, prompt
+        back = _ok(await client.get(f"/v1/agents/{aid}/spec", headers=who))
+        assert back["spec"]["brief"] == brief and back["spec"]["promptMode"] == "brief"

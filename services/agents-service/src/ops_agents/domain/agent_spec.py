@@ -21,6 +21,7 @@ from typing import Annotated, Final, Literal, cast
 from pydantic import Field, ValidationError, model_validator
 
 from ops_agent_kernel.layout import LayoutError, check_schema
+from ops_agent_kernel.prompt_writer import DEFAULT_HEADINGS, Brief, BriefSection, Heading, head
 from ops_service_kit.http import In, Json, JsonValue
 from ops_service_kit.ids import canonical_json
 from ops_service_kit.names import Name, Name80
@@ -47,6 +48,11 @@ SecretName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
 
 
 class Section(In):
+    """One headed section. `kind` is a fixed heading of the brief (purpose, goal, how_to_answer, hand_off, examples,
+    never, success), the id of a menu section in the workspace's list, or `custom` for a heading of the builder's
+    own. A list heading (hand_off, never, success) holds one item a line."""
+
+    kind: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")] = "custom"
     heading: str = Field(min_length=1, max_length=80)
     text: str = Field(max_length=8000)
 
@@ -496,10 +502,40 @@ class Resolved:
     widget_pins: list[Json]
 
 
-def to_stored(spec: AgentSpec, raw: Json, resolved: Resolved, *, kept: Mapping[str, JsonValue]) -> Json:
+# The brief's fixed headings a section may name as its kind, and those that hold one item a line.
+BRIEF_TEXT: Final = frozenset({"purpose", "goal", "how_to_answer", "examples"})
+BRIEF_LISTS: Final = frozenset({"hand_off", "never", "success"})
+
+
+def stored_brief(spec: AgentSpec) -> Brief | None:
+    """The brief the runtime reads for the document's: each fixed heading in its field, every other section as a
+    section of the brief. The purpose is the role when no section holds it."""
+    if spec.brief is None:
+        return None
+    fields: dict[str, object] = {"purpose": spec.role}
+    added: list[BriefSection] = []
+    for s in spec.brief.sections:
+        if s.kind in BRIEF_TEXT:
+            fields[s.kind] = s.text
+        elif s.kind in BRIEF_LISTS:
+            fields[s.kind] = [line.strip() for line in s.text.splitlines() if line.strip()]
+        else:
+            added.append(BriefSection(kind=s.kind, name=s.heading if s.kind == "custom" else "", text=s.text))
+    return Brief.model_validate({**fields, "sections": added})
+
+
+def to_stored(
+    spec: AgentSpec,
+    raw: Json,
+    resolved: Resolved,
+    *,
+    kept: Mapping[str, JsonValue],
+    headings: tuple[Heading, ...] = DEFAULT_HEADINGS,
+) -> Json:
     """The version a save stores for `spec`: today's keys, written from the document, plus the document itself.
     `kept` is the previous version; only what the document never holds (suggestions, the console's patterns) is
-    carried over."""
+    carried over. A brief is stored as the brief editor and the runtime read it; in brief mode the role and the
+    instructions are written from it in `headings`' order, as a save from the brief editor writes them."""
     loop = spec.loop if not isinstance(spec.loop, LoopWorkflow) else None
     settings = {k: v for k, v in (spec.model_settings or {}).items() if k != "fallback"}
     out: Json = {
@@ -543,6 +579,14 @@ def to_stored(spec: AgentSpec, raw: Json, resolved: Resolved, *, kept: Mapping[s
         out["limits"] = _stored_limits(spec)
     if "patterns" in kept:
         out["patterns"] = kept["patterns"]
+    if (brief := stored_brief(spec)) is not None:
+        out["brief"] = brief.model_dump(by_alias=True)
+        out["promptMode"] = spec.prompt_mode or "brief"
+        if out["promptMode"] == "brief":
+            out["role"] = brief.purpose.strip()[:400]
+            out["instructions"] = head(spec.name, brief, headings)
+    elif spec.prompt_mode is not None:
+        out["promptMode"] = spec.prompt_mode
     doc = written(raw)
     out[DOCUMENT_KEY] = {"written": doc, "digests": {}}
     canon = canonical(out)
