@@ -84,6 +84,10 @@ export interface LiveTurn {
   streaming: boolean;
   /** The request failed before the server stored anything; the typed message is kept so it can be resent. */
   failed?: { message: string; input: SendInput };
+  /** The reply's run, from its first frame: Stop cancels it on the server. */
+  runId?: string;
+  /** Stop was pressed and the cancel sent; the stream ends on its own with the reply marked stopped. */
+  stopping?: boolean;
 }
 
 let turns: Record<string, LiveTurn> = {};
@@ -138,7 +142,12 @@ async function run(qc: QueryClient, threadId: string, input: SendInput, cutFrom?
       if (ev.type === 'start') {
         messageId = ev.messageId;
         started = true;
-        patch(threadId, (t) => ({ ...t, userMessage: ev.userMessage ?? t.userMessage, assistant: { ...t.assistant, id: ev.messageId }, phase: 'thinking' }));
+        patch(threadId, (t) => ({ ...t, userMessage: ev.userMessage ?? t.userMessage, assistant: { ...t.assistant, id: ev.messageId }, phase: 'thinking', runId: ev.runId ?? undefined }));
+        // Stop pressed before the run was named: cancel it now; a server that names no run gets the stream closed.
+        if (turns[threadId]?.stopping) {
+          if (ev.runId) cancelRun(threadId, ev.runId);
+          else ctrl.abort();
+        }
       } else if (ev.type === 'status') patch(threadId, (t) => ({ ...t, phase: ev.phase }));
       else if (ev.type === 'tool_start') patch(threadId, (t) => ({ ...t, assistant: { ...t.assistant, toolCalls: [...(t.assistant.toolCalls ?? []), ev.call] } }));
       else if (ev.type === 'tool_end') patch(threadId, (t) => ({ ...t, assistant: { ...t.assistant, toolCalls: (t.assistant.toolCalls ?? []).map((c) => (c.id === ev.call.id ? ev.call : c)) } }));
@@ -204,6 +213,26 @@ export function useStreamingThreadIds() {
   return React.useMemo(() => new Set(ids ? ids.split(',') : []), [ids]);
 }
 
+/** Asks the server to cancel the reply's run; when the run already ended (409) or the call fails, the stream is closed. */
+function cancelRun(threadId: string, runId: string) {
+  api.chat.stop(threadId, runId).catch(() => controllers[threadId]?.abort());
+}
+
+/**
+ * Stops the reply in a thread: the server is asked to cancel its run, so no further model or tool call starts, and the
+ * stream ends with the reply stored as stopped. Closing the stream alone would not stop the run, which goes on for a
+ * reader who left. A press before the first frame names the run is kept and sent when it does; a second press does
+ * nothing.
+ */
+function stopReply(threadId: string) {
+  const t = turns[threadId];
+  if (!t?.streaming || t.stopping) return;
+  patch(threadId, (x) => ({ ...x, stopping: true }));
+  if (t.runId) cancelRun(threadId, t.runId);
+  // Started without a run named (the mock): closing the stream is all there is.
+  else if (t.phase !== 'sending') controllers[threadId]?.abort();
+}
+
 /** Stops every reply in flight; the chat pages call it when the person leaves chat altogether. */
 export const abortAllReplies = () => Object.values(controllers).forEach((c) => c.abort());
 
@@ -212,7 +241,7 @@ export function useSendMessage() {
   return React.useMemo(
     () => ({
       send: (threadId: string, input: SendInput, cutFrom?: string) => void run(qc, threadId, input, cutFrom),
-      stop: (threadId: string) => controllers[threadId]?.abort(),
+      stop: stopReply,
       dismiss: (threadId: string) => clear(threadId),
     }),
     [qc],

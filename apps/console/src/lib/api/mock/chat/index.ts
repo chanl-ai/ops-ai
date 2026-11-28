@@ -626,6 +626,9 @@ export function createChatMock(deps: Deps): ChatApi {
       yield { type: 'done', message: snapshot() };
     },
 
+    // Mock replies name no run, so Stop aborts their stream instead of reaching this.
+    stop: (tid) => respond(() => void threadOr404(tid)),
+
     feedback: (tid, mid, fb) =>
       respond(() => {
         const msg = threadOr404(tid).messages.find((x) => x.id === mid) ?? notFound('Message');

@@ -62,6 +62,7 @@ because the route returns it is fixed in the service, never in the hook or compo
 ## Known traps
 
 - A link built from stored or model-written data => pass it through `safeHref` or `consolePath` (`src/lib/safe-href.ts`); CodeQL does not recognise them as a sanitizer and may still flag the sink, so write no second link check to quiet it and say so on the pull request
+- A chat client call to a `/v1/...` route written as `/threads/...` => the chat client's base is the service root (its `/chat/...` paths carry no prefix), so the call 404s; write the `/v1` in the path as the other area clients do
 - `next dev` exits on an agent-detection security nudge when `AI_AGENT`, `CLAUDECODE` or `CLAUDE_CODE_ENTRYPOINT` are set => unset them for the dev server
 - A record page split into tabs that are routes, with `LeaveGuard` on its form => pass `within` the record's path, or every tab link with unsaved text asks to leave
 

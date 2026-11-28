@@ -57,6 +57,7 @@ export function createChatHttp(get: Get, send: Send, qs: (p: ListParams) => stri
       }
       yield* readSse(res);
     },
+    stop: (threadId, runId) => send('POST', `/v1/threads/${encodeURIComponent(threadId)}/runs/${encodeURIComponent(runId)}/cancel`),
     feedback: (threadId, messageId, feedback) => send('PUT', `/chat/threads/${threadId}/messages/${messageId}/feedback`, { feedback }),
     widgetAction: (threadId, messageId, widgetId, action) => send('POST', `/chat/threads/${threadId}/messages/${messageId}/widgets/${widgetId}/actions`, action),
     budget: (threadId, answer) => send('POST', `/chat/threads/${threadId}/budget`, answer),

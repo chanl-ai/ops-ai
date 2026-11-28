@@ -526,7 +526,7 @@ export interface SkillPick {
  * production client can swap the hook internals for `useChat` with a custom transport.
  */
 export type ChatStreamEvent =
-  | { type: 'start'; userMessage?: ChatMessage; messageId: string }
+  | { type: 'start'; userMessage?: ChatMessage; messageId: string; /** The run this reply is; Stop cancels it. */ runId?: string | null }
   | { type: 'status'; phase: 'thinking' | 'retrieving' | 'calling_tool' | 'writing' | 'checking' }
   | { type: 'tool_start'; call: ToolCall }
   | { type: 'tool_end'; call: ToolCall }

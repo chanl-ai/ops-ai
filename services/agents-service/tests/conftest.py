@@ -316,9 +316,21 @@ def model_on(script: Script, *, chunk: int = 7) -> ModelEndpoint:
     return wired(script, chunk=chunk)[0]
 
 
+# "(hold N seconds)" in the person's message holds the turn's first model call that long, so a use case can press Stop
+# while the turn runs; the answer after it is the one the rest of the message scripts.
+_HOLD = re.compile(r"\(hold (\d{1,2}) seconds\)")
+
+
+async def _held(messages: list[Json], tools: list[Json]) -> Answer:
+    # Only a call that offers the turn's tools: a guardrail or memory check before the reply starts is not held.
+    if tools and (hold := _HOLD.search(last_user_text(messages))) and not trailing_tool_results(messages):
+        await asyncio.sleep(int(hold.group(1)))
+    return scripted(messages, tools)
+
+
 def scripted_model() -> ModelEndpoint:
     # Looked up at each call, so a test that replaces conftest.scripted (to count or hold its calls) is answered by it.
-    return model_on(lambda messages, tools: scripted(messages, tools))  # noqa: PLW0108
+    return model_on(_held)
 
 
 LOOP_ROWS: JsonList = [{"limit": "ATM withdrawal, per day", "amount": "1,000"}]
