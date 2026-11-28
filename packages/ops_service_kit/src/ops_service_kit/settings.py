@@ -22,6 +22,7 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from .flags import Flags
 from .flags import check as check_flags
+from .tenancy import reserved_problem
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 # Each service's dev seed lives in its own seed/ folder. A running service reads no tests/ path
@@ -481,6 +482,10 @@ class Settings(BaseSettings):
     # the dev seed's `local`) or many on one deployment (`multi`, created by the provisioner). Every code path
     # and isolation rule is the same in both; single only refuses creating any other tenant, 409 single_tenant.
     tenancy_mode: Literal["single", "multi"] = "single"
+    # Strangers may make their own accounts (the hosted install). Off on a company's own install, with one account or
+    # many; refused in single mode and with no mail provider. While off, every account may call the install's shared
+    # default model (`shared_default_on`); while on, each account brings its own.
+    public_signup: bool = False
     bootstrap_team_name: str | None = None
     bootstrap_admin_email: str | None = None
     bootstrap_admin_name: str | None = None
@@ -763,6 +768,16 @@ class Settings(BaseSettings):
         return bool(self.plugin_folders) or _installed_plugins()
 
     @model_validator(mode="after")
+    def _signup_and_reserved_tenant(self) -> Settings:
+        if self.public_signup and self.tenancy_mode == "single":
+            raise ValueError("public_signup is on, but tenancy_mode is single: sign-up makes accounts, set multi")
+        if self.public_signup and self.mail_provider == "none":
+            raise ValueError("public_signup is on, but mail_provider is none: sign-up mails a code, set a provider")
+        if problem := reserved_problem(self.bootstrap_tenant_id, "bootstrap_tenant_id"):
+            raise ValueError(problem)
+        return self
+
+    @model_validator(mode="after")
     def _dev_platform_scopes(self) -> Settings:
         # models-service writes a new account's dev models, `default` among them, when platform-service reports the
         # account's first team; outside dev no account is seeded, so a platform token never holds the admin cell.
@@ -892,3 +907,9 @@ def isolate_from_stack() -> None:
     for name in STACK_SERVICE_ENV:
         os.environ.pop(name, None)
     os.environ.setdefault("OPS_AUTH_MODE", "dev")
+
+
+def shared_default_on(settings: Settings) -> bool:
+    """Whether every account may call the install's shared default model: on a company's own install, off when public
+    sign-up is on (hosted), where each account brings its own key. The one owner of the fact is the sign-up setting."""
+    return not settings.public_signup
