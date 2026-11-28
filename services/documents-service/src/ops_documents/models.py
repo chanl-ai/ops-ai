@@ -126,6 +126,8 @@ class Extraction(Out):
     asked: list[dict[str, JsonValue]] | None = Field(default=None, alias="schema")
     # How many pages an unreadable file has; a full-text read's pages, each {number, text, tables}.
     pages: int | list[dict[str, JsonValue]] | None = None
+    # Why an unreadable file could not be read: {code, message}, such as a broken PDF or a file with no text.
+    reason: ExtractionError | None = None
     # A full-text read's text, page after page in reading order.
     text: str | None = None
     # A proposed read's fields in the document type's shape and a suggested name.

@@ -369,3 +369,16 @@ async def test_a_queued_read_whose_task_cannot_start_is_settled_and_drain_return
         body = (await c.get(f"/v1/documents/extractions/{again['id']}", headers=OPS)).json()["data"]
     assert first.status_code >= 500, first.text
     assert again["status"] == "queued" and body["status"] == "done", (again, body)
+
+
+async def test_a_broken_pdf_is_unreadable_with_the_readers_reason(make: Make) -> None:
+    """Failure mode: a PDF no reader opens raised out of the read, answered 500 and failed the workflow step, when the
+    step has an Unreadable path for it; the reason was kept only in the server's log."""
+    s = make(Models(GOOD), Floor())
+    async with s.client as cl:
+        fid = await s.stored(b"%PDF-1.7\n1 0 obj <<", name="cut-off.pdf", mime="application/pdf")
+        r = await extract(cl, fid)
+    assert r.status_code == 200, r.text
+    body = r.json()["data"]
+    assert (body["status"], body["outcome"], body["reason"]["code"]) == ("unreadable", "unreadable", "unreadable_file")
+    assert "not a readable PDF" in body["reason"]["message"], body

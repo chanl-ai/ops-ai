@@ -647,6 +647,7 @@ class Extraction(TypedDict, closed=True):
     path: NotRequired[Literal["template", "model"] | None]
     proposal: NotRequired[dict[str, JsonValue] | None]
     readPages: NotRequired[int | None]
+    reason: NotRequired[ExtractionError | None]
     records: NotRequired[list[dict[str, JsonValue]] | None]
     rereadTokens: NotRequired[dict[str, int] | None]
     schema: NotRequired[list[dict[str, JsonValue]] | None]
