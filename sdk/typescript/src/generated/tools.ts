@@ -2390,7 +2390,7 @@ export interface components {
             environment?: string | null;
             /** Input */
             input: {
-                [key: string]: unknown;
+                [key: string]: components["schemas"]["JsonValue"];
             };
         };
         /** ApprovalRequestIn */
