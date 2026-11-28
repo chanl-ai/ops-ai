@@ -18,6 +18,10 @@ from ops_store.store import Store
 from .provider_keys import ROLE
 from .tables import models_outbox
 
+# The relay's role (BYPASSRLS on PostgreSQL, a user it impersonates on SQL Server), granted models_outbox alone
+# (models 20261129_0900).
+SYSTEM_ROLE = "ops_models_system"
+
 RELAY_KEY = background.register(
     background.Process(
         "models_relay",
@@ -63,15 +67,15 @@ class SharedAudit(Store):
 
 
 def outbox_relay(engine: AsyncEngine, platform: Poster | None) -> Relay:
-    """models_outbox's relay to platform-service's audit log, the entry's team in the token. The table carries no
-    tenant policy, so the relay reads it as the service's own login. With no platform-service the entries wait."""
+    """models_outbox's relay to platform-service's audit log, the entry's team in the token, read across tenants as
+    SYSTEM_ROLE. With no platform-service the entries wait."""
     targets = {"platform": platform} if platform is not None else {}
     return relay(
         engine,
         models_outbox,
         routes={AUDIT_EVENT: ("platform",)},
         targets=targets,
-        role=None,
+        role=SYSTEM_ROLE,
         team_in_token=frozenset({"platform"}),
         path_by_target={"platform": AUDIT_ROUTE},
     )
