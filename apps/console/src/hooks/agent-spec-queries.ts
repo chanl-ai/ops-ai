@@ -1,0 +1,56 @@
+'use client';
+
+/**
+ * An agent's spec on the generated SDK: the document, the loop kinds it can run and the helper agents it names. A tab
+ * that saves here changes only its own key of the spec it read, and sends the version and digest it read, so a save
+ * made from an older copy is refused (409 `stale_base`) instead of writing over someone else's.
+ */
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+
+import { sdk } from '@/lib/api/ops-sdk';
+import type { OpsAI } from '@chanl-ai/ops-ai';
+
+import { useTeamQuery } from './team-query';
+
+type Agents = OpsAI['raw']['agents'];
+export type SpecView = Awaited<ReturnType<Agents['agents_read_spec']>>;
+export type AgentSpec = SpecView['spec'];
+export type LoopKind = Awaited<ReturnType<Agents['agents_list_loops']>>[number];
+export type HelperView = Awaited<ReturnType<Agents['agents_list_helpers']>>[number];
+/** The spec's keys a tab saves on its own. */
+export type SpecPart = 'loop' | 'agents';
+
+const specKey = (id: string) => ['agent', id, 'spec'] as const;
+
+/** The agent's newest spec, with the version and digest a save names and whether this person may change it. */
+export const useAgentSpec = (agentId: string) =>
+  useTeamQuery({ queryKey: specKey(agentId), queryFn: () => sdk((ops) => ops.raw.agents.agents_read_spec({ path: { agent_id: agentId } })) });
+
+/** The loop kinds the install offers, each with whether it can run here and why not. */
+export const useLoopKinds = () =>
+  useTeamQuery({ queryKey: ['agent-loops'], queryFn: () => sdk((ops) => ops.raw.agents.agents_list_loops()), staleTime: 300_000 });
+
+/** The helper agents the spec names, joined on the server; one the person may not open comes back hidden. */
+export const useAgentHelpers = (agentId: string) =>
+  useTeamQuery({ queryKey: ['agent', agentId, 'helpers'], queryFn: () => sdk((ops) => ops.raw.agents.agents_list_helpers({ path: { agent_id: agentId } })) });
+
+/**
+ * Saves one key of the spec as read: the rest of the document goes back as it came, with its version and digest. The
+ * agent and its helpers are read again after, so the page's other saves start from the new version.
+ */
+export function useSaveSpecPart(agentId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ base, part, value }: { base: SpecView; part: SpecPart; value: AgentSpec[SpecPart] }) =>
+      sdk((ops) =>
+        ops.raw.agents.agents_save_spec({
+          path: { agent_id: agentId },
+          body: { spec: { ...base.spec, [part]: value }, baseVersion: base.version, baseDigest: base.digest },
+        }),
+      ),
+    onSuccess: (view) => {
+      qc.setQueriesData({ queryKey: specKey(agentId) }, view);
+      return qc.invalidateQueries({ queryKey: ['agent', agentId] });
+    },
+  });
+}
