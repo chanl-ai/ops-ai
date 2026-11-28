@@ -2,7 +2,7 @@
 
 A box is a Fly Sprite that holds its own checkout of the repository and runs the whole stack, so feature work and its preview never touch the shared staging app. A box has no Docker: PostgreSQL, OPA, Mailpit and GreenMail run as programs the box keeps running (`sprite-env services`), and the console and its services run as `make up` starts them on a laptop.
 
-Status: pilot, one box (`ops-ai-box-1`).
+Status: pilot. The pool is two boxes, `ops-ai-box-1` and `ops-ai-try`; no box is created for a branch.
 
 ## Commands
 
@@ -15,6 +15,29 @@ Status: pilot, one box (`ops-ai-box-1`).
 | `make box-sleep NAME=` | Closes sessions, leaves the stack running, and waits until the status is `cold`. Fly suspends an idle box with its processes intact, so the next wake is instant. |
 | `make box-stop NAME=` | As `box-sleep`, after stopping the stack and the box's services. |
 | `make box-reset NAME= [BRANCH=]` | Fresh main (or the branch) and the database back to the seeded state. |
+
+## Any branch from a base checkpoint
+
+`sprite checkpoint` is copy-on-write and belongs to one sprite; the CLI has no clone or fork across sprites. So each pooled box keeps its own base checkpoint, and a branch is brought up by restoring it.
+
+| Command | What it does |
+|---|---|
+| `make box-base NAME=` | Resets the box onto develop (fresh database cluster, so no role keeps old grants), stops it, and saves a checkpoint commented `box-base <hash>`. The hash covers `pnpm-lock.yaml`, `uv.lock` and the pinned versions in `box-setup.sh`; while it matches, the command does nothing (`FORCE=1` rebuilds). The base holds the toolchain, side programs, PostgreSQL, warm pnpm and uv caches, Chromium, the plugins repository and a built develop console. |
+| `make box-branch NAME= BRANCH=` | Restores the base, then runs the same `scripts/box-setup.sh` for the branch: incremental install, console build, migrate, seed, start. Prints the address. |
+| `make box-usecases NAME= [BRANCH=develop] [UC=] [LAYER=]` | Moves a separate worktree (`~/uc`; the box's own checkout is untouched) to the branch's tip, installs, runs `make usecase-test`, and copies `.logs/usecases` back to `.logs/usecases/box-<name>-<time>/`. It does not rebuild the box's console; each use case starts its own stack. |
+
+Measured on `ops-ai-box-1` (8 cores), 2026-11-28:
+
+| Run | Time |
+|---|---|
+| `box-base` (develop, from an old box) | 236 s |
+| `box-reset` develop on the warm box (the old path, includes a new cluster) | 258 s |
+| `box-branch BRANCH=develop` (restore 21 s, same commit as the base, console already built) | 151 s |
+| `box-branch BRANCH=<open feature branch>` (restore 40 s, console built again for the new commit) | 373 s |
+
+The base saves the install and the downloads; the console's production build for a commit that is not the base's is now the largest step (about 250 s) and the base does not shorten it. A restored box also reads its disk slowly the first time. A second box needs its own `make box-base`; there is no shared store for the toolchain yet.
+
+Known: on develop's tip, `make up` in a box ends with `make health` failing on the relay loops (`DBAPIError`, role not found) although every service answers and the use cases pass. `box-setup.sh` waits 30 s, re-reads health, and carries on when every service row is ok.
 
 ## How it is wired
 
