@@ -85,6 +85,7 @@ Defined in `apps/console/src/lib/nav.ts`. Routes keep their paths. A route liste
 | `/account` | Your profile: initials avatar, editable name, read-only email, team, role and how you sign in. Profile and Security are route tabs (not a sidebar item) | `useAccountProfile`, `useUpdateProfile` → `account.profile`, `account.updateProfile` | none |
 | `/account/security` | Password change (password accounts only; checks the current password through the AuthProvider first), two-step methods (authenticator, recovery codes with Regenerate shown once), sessions (device, location and IP, last seen, This device badge, Sign out per row, Sign out everywhere else) | `useMfaDevices`, `useAccountSessions`, `useChangePassword`, `useRegenerateRecoveryCodes`, `useRevokeSession`, `useRevokeOtherSessions` → `account.*`; `useReauthenticate` | Recovery codes (md), Sign out everywhere else (sm) |
 | `/chat/conversations` | Find any of your own chats by title, agent, knowledge base or state; reached from Chat in the sidebar | `useChatThreads(params)` → `chat.threads.list` | Bulk pin, archive (confirm), delete (confirm); row actions |
+| `/chat/[threadId]/runs/[runId]` | One chat turn's run: its loop, why it stopped and every step in order, read from the thread's event log; opened by Run trace in an agent's test chat | `useRunTrace` → agents `threads_run_trace` (SDK) | Step sheet (detail) |
 
 ## States designed per page
 
