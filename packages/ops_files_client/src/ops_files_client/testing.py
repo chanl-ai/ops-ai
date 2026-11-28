@@ -66,6 +66,7 @@ class FakeFilesService:
                 "id": fid, "tenant": tenant, "team": team, "name": p["name"], "mime": request.headers["Content-Type"],
                 "size": len(data), "digest": digest, "purpose": p["purpose"], "uploadedBy": p["uploadedBy"],
                 "scan": {"status": "clean" if p["purpose"] in self.clean_on_write else "pending"}, "referenceCount": 0,
+                "sensitivity": p.get("sensitivity", "internal"),
             }  # fmt: skip
             self.blobs[fid] = data
             return httpx.Response(201, json={"data": {"file": self._info(self.files[fid]), "deduplicated": False}})

@@ -3932,7 +3932,7 @@
         "x-ops-public": "sdk"
       },
       "post": {
-        "description": "A file written in one request, the bytes as the body, with the same checks as a browser upload (files F19).\nA service names the person it writes for in `uploadedBy`; a person is always the uploader.",
+        "description": "A file written in one request, the bytes as the body, with the same checks as a browser upload (files F19).\nA service names the person it writes for in `uploadedBy`; a person is always the uploader. A file made from\nanother one (a drawn page set) passes that file's `sensitivity`; left out, the purpose's level applies.",
         "operationId": "files_write_file",
         "parameters": [
           {
@@ -3982,6 +3982,28 @@
                 }
               ],
               "title": "Uploadedby"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sensitivity",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "public",
+                    "internal",
+                    "confidential",
+                    "restricted"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sensitivity"
             }
           },
           {

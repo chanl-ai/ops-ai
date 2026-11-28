@@ -150,11 +150,13 @@ class Service:
         team: str = "team_ops",
         clean: bool = True,
         mime: str = "text/plain",
+        sensitivity: str | None = None,
     ) -> str:
         """A file in the faked files-service, in `team`, scanned clean unless `clean=False`."""
         f = await self.files.client().write(
-            self.tenant, team, body, name=name, mime=mime, purpose="case_attachment", uploaded_by="x"
-        )
+            self.tenant, team, body, name=name, mime=mime, purpose="case_attachment", uploaded_by="x",
+            sensitivity=sensitivity,
+        )  # fmt: skip
         if clean:
             await self.files.client(service="scanner", scopes=["files:decide"]).report_scan(
                 self.tenant, f.file.id, status="clean", engine="clamav"

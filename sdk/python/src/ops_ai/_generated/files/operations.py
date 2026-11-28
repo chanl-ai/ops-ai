@@ -187,7 +187,7 @@ OPERATIONS: dict[str, Operation] = {
         "method": "POST",
         "path": "/v1/files",
         "pathParams": [],
-        "query": ["name", "purpose", "uploadedBy"],
+        "query": ["name", "purpose", "uploadedBy", "sensitivity"],
         "stream": False,
     },
     "health_health": {
@@ -406,6 +406,7 @@ class Operations:
         name: str | None = None,
         purpose: str | None = None,
         uploaded_by: str | None = None,
+        sensitivity: str | None = None,
         content_type: str | None = None,
         content_length: str | None = None,
         idempotency_key: str | None = None,
@@ -415,7 +416,7 @@ class Operations:
             SERVICE,
             OPERATIONS["files_write_file"],
             {},
-            {"name": name, "purpose": purpose, "uploadedBy": uploaded_by},
+            {"name": name, "purpose": purpose, "uploadedBy": uploaded_by, "sensitivity": sensitivity},
             {"content-type": content_type, "content-length": content_length, "Idempotency-Key": idempotency_key},
             None,
         )  # type: ignore[no-any-return]
@@ -692,6 +693,7 @@ class AsyncOperations:
         name: str | None = None,
         purpose: str | None = None,
         uploaded_by: str | None = None,
+        sensitivity: str | None = None,
         content_type: str | None = None,
         content_length: str | None = None,
         idempotency_key: str | None = None,
@@ -701,7 +703,7 @@ class AsyncOperations:
             SERVICE,
             OPERATIONS["files_write_file"],
             {},
-            {"name": name, "purpose": purpose, "uploadedBy": uploaded_by},
+            {"name": name, "purpose": purpose, "uploadedBy": uploaded_by, "sensitivity": sensitivity},
             {"content-type": content_type, "content-length": content_length, "Idempotency-Key": idempotency_key},
             None,
         )  # type: ignore[no-any-return]
