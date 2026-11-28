@@ -85,7 +85,7 @@ from ...store.tenancy import current_tenant
 from .. import chat_turns, hitl_facade
 from ..agent_calls import agent_team
 from ..agent_registry import definition_of, live_agent, pinned_definition, refuse_new_turns, registry
-from ..auth import Principal, caller_of, principal, require_chat_use
+from ..auth import Principal, caller_of, principal, require_asker, require_chat_use
 from ..chat_attachments import ChatAttachmentReader
 from ..chat_budget import ensure_budget
 from ..chat_history import COMPACT_AFTER, SUMMARY_PROMPT, compacted, history_entry
@@ -1041,8 +1041,7 @@ async def _answer(
     meta = _meta(row)
     if not may_read(meta, me):
         raise NotFound("Widget")
-    if str(meta.get("ownerEmail") or "") != me.email:
-        raise Forbidden("Only the person the agent asked answers its question.", code="not_asker")
+    require_asker(me, str(meta.get("ownerEmail") or ""), what="the agent's question")
     if not isinstance(action, SubmitAction):
         raise ValidationFailed("A question is answered with its form, not approved or rejected.")
     if widget.state != "open":

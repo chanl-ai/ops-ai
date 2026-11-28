@@ -4,8 +4,6 @@ short form. The turn ends at the question; the person's answer is their next mes
 
 from __future__ import annotations
 
-from typing import Any
-
 from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.narrow import json_list, json_object
 
@@ -57,7 +55,7 @@ def given(arguments: Json) -> tuple[Json | None, str | None]:
         return None, "Send the question to ask."
     fields: list[JsonValue] = []
     for raw in json_list(arguments.get("fields"))[:MAX_FIELDS]:
-        f: dict[str, Any] = json_object(raw)
+        f = json_object(raw)
         key, label, kind = str(f.get("key") or ""), str(f.get("label") or ""), f.get("type")
         options: list[JsonValue] = [str(o) for o in json_list(f.get("options"))]
         if not key or not label or kind not in TYPES or (kind == "select" and not options):
