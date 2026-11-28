@@ -1601,7 +1601,8 @@ class KnowledgeStore(Store):
             key = (kb_sources.c.tenant_id == tenant, kb_sources.c.id == source_id)
             row = await self._files_of(c, key)
             if owner is not None:
-                holder = (await c.execute(sa.select(kb_sources.c.lease_owner).where(*key))).scalar_one_or_none()
+                q = sa.select(kb_sources.c.lease_owner).where(*key, team_visible(kb_sources))
+                holder = (await c.execute(q)).scalar_one_or_none()
                 if holder != owner:
                     return None
             names: dict[str, str] = row.file_names or {}
