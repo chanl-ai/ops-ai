@@ -193,8 +193,8 @@ def judge_live(state: dict) -> list[str]:
     required = state.get("main_required", "not read")
     if required != "not read" and (required is None or "release-gate" not in required):
         out.append(
-            "release-gate is not a required check on main (or its protection could not be read), so a release pull request "
-            "can merge unproven. Fix: add `release-gate` to the required status checks of the main branch protection"
+            "release-gate is not a required check on main (or the rules of main could not be read), so a release pull request "
+            "can merge unproven. Fix: add `release-gate` to the required status checks of main's ruleset"
         )
     return out
 
@@ -216,6 +216,23 @@ def proof_of(sha: str) -> tuple[str | None, str | None]:
     return release.proof_problem(jobs), str(runs[0]["id"])
 
 
+def main_required_checks() -> list[str] | None:
+    """The status checks every ruleset requires on main together (the rules that apply to the branch, merged), read from
+    GET /repos/{owner}/{repo}/rules/branches/main; None when the read fails, which the doctor reports as a failure."""
+    try:
+        return json.loads(
+            sh(
+                "gh",
+                "api",
+                "repos/{owner}/{repo}/rules/branches/main",
+                "--jq",
+                '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context]',
+            )
+        )
+    except (subprocess.CalledProcessError, json.JSONDecodeError):
+        return None
+
+
 def live_state() -> dict:
     sh("git", "fetch", "--quiet", "--tags", "origin", "main", "develop")
     listing = sh("git", "ls-remote", "--heads", "origin", "refs/heads/release/[0-9]*", "refs/heads/hotfix/*")
@@ -235,18 +252,7 @@ def live_state() -> dict:
     prs = json.loads(
         sh("gh", "pr", "list", "--base", "develop", "--state", "open", "--json", "number,headRefName,autoMergeRequest")
     )
-    try:
-        required = json.loads(
-            sh(
-                "gh",
-                "api",
-                "repos/{owner}/{repo}/branches/main/protection/required_status_checks",
-                "--jq",
-                "[.contexts[], .checks[].context]",
-            )
-        )
-    except (subprocess.CalledProcessError, json.JSONDecodeError):
-        required = None
+    required = main_required_checks()
     return {
         "main_required": required,
         "branches": branches,
