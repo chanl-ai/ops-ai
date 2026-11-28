@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime as dt
+import hashlib
 import io
 import json
 import re
@@ -45,6 +46,12 @@ ROW = re.compile(r"^\|\s*(uc-[a-z0-9]+(?:-[a-z0-9]+)*)\s*\|[^|]*\|[^|]*\|\s*([^|
 NOT_RUN = ("retired", "superseded", "draft", "page")
 
 
+def _order(uc: str) -> tuple[int, int, str]:
+    """Numbered ids first in number order, then the named ones (uc-workflows-1) in name order."""
+    n = uc.split("-")[1]
+    return (0, int(n), "") if n.isdigit() else (1, 0, uc)
+
+
 def runnable(registry: str) -> list[str]:
     """Ids of the registry rows with at least one layer and a status other than the ones above, in id order."""
     ids = []
@@ -52,23 +59,45 @@ def runnable(registry: str) -> list[str]:
         m = ROW.match(line)
         if m and m.group(2) and not any(w in m.group(3).lower().split() for w in NOT_RUN):
             ids.append(m.group(1))
-    # Numbered ids first in number order, then the named ones (uc-workflows-1) in name order.
-    return sorted(ids, key=lambda s: (0, int(s.split("-")[1]), "") if s.split("-")[1].isdigit() else (1, 0, s))
+    return sorted(ids, key=_order)
 
 
 # Use cases one pull request run may pick: 45 minutes on three slots fits about this many; a wider pick (a diff that
-# touches shared code) is left to the nightly, which runs every one.
+# touches shared code) is cut to this many and the rest is left to the nightly, which runs every one.
 MAX_PICK = 40
+PAGE_ID = re.compile(r"^\|\s*Id\s*\|\s*`(uc-[a-z0-9]+(?:-[a-z0-9]+)*)`", re.MULTILINE)
 
 
-def cap(chosen: list[str], limit: int = MAX_PICK) -> tuple[list[str], str]:
-    """The pick, or nothing with the reason when it is larger than one run can finish."""
-    if len(chosen) <= limit:
-        return chosen, ""
+def own_cases(paths: list[str], known: list[str], root: Path = ROOT) -> list[str]:
+    """The use cases the diff itself adds or changes: a file under docs/usecases named for an id (its scripts) or a page
+    whose table names one. The nightly runs develop, so a branch's own use case runs nowhere else before it merges."""
+    found: set[str] = set()
+    for path in paths:
+        if not path.startswith("docs/usecases/"):
+            continue
+        # A script is named for its id and its layer (test-uc-951-api.py), so an id is matched as a whole token.
+        found.update(uc for uc in known if re.search(rf"(?<![a-z0-9]){re.escape(uc)}(?![a-z0-9])", Path(path).name))
+        if path.endswith(".md") and (root / path).is_file():
+            found.update(PAGE_ID.findall((root / path).read_text(encoding="utf-8")))
+    return [uc for uc in known if uc in found]
+
+
+def cap(chosen: list[str], own: list[str] | None = None, limit: int = MAX_PICK) -> tuple[list[str], str]:
+    """The pick when it fits. Over the limit: the diff's own use cases (all of them, even past the limit), then a sample
+    of the rest in a fixed order (by hash of the id, so it does not shift when ids are added) up to the limit, and the
+    message names what was left out."""
+    own = list(own or [])
+    merged = sorted(set(chosen) | set(own), key=_order)
+    if len(merged) <= limit:
+        return merged, ""
+    rest = sorted((uc for uc in merged if uc not in own), key=lambda uc: hashlib.sha1(uc.encode()).hexdigest())
+    kept = set(own) | set(rest[: max(0, limit - len(own))])
+    skipped = [uc for uc in merged if uc not in kept]
     return (
-        [],
-        f"{len(chosen)} use cases affected, more than the {limit} one run fits: "
-        "left to the nightly (nightly-usecases.yml)",
+        [uc for uc in merged if uc in kept],
+        f"{len(merged)} use cases affected, more than the {limit} one run fits: running the {len(own)} the diff adds "
+        f"or changes and {len(kept) - len(own)} sampled; skipped for the nightly (nightly-usecases.yml): "
+        + " ".join(skipped),
     )
 
 
@@ -182,8 +211,11 @@ def self_test() -> int:
         [r["status"] for r in results]
         == ["quarantined", "failed", "passed", "failed"],  # layer-exact; expired gates again
         named == ["uc-007", "uc-workflows-2"],  # a named id runs too, after the numbered ones
-        cap(["uc-1", "uc-2", "uc-3"], 5) == (["uc-1", "uc-2", "uc-3"], ""),
-        cap(["uc-1", "uc-2", "uc-3"], 2)[0] == [] and "nightly" in cap(["uc-1", "uc-2", "uc-3"], 2)[1],
+        cap(["uc-1", "uc-2", "uc-3"], [], 5) == (["uc-1", "uc-2", "uc-3"], ""),
+        cap(["uc-1", "uc-2", "uc-3"], [], 2)[0] == cap(["uc-1", "uc-2", "uc-3"], [], 2)[0]
+        and len(cap(["uc-1", "uc-2", "uc-3"], [], 2)[0]) == 2
+        and "nightly" in cap(["uc-1", "uc-2", "uc-3"], [], 2)[1],
+        "uc-3" in cap(["uc-1", "uc-2", "uc-3"], ["uc-3"], 2)[0],  # the diff's own use case is never the one left out
         shard(["a", "b", "c", "d", "e"], "2/3") == ["b", "e"],
         sorted(x for i in (1, 2, 3) for x in shard(list("abcdefg"), f"{i}/3")) == list("abcdefg"),
     ]
@@ -271,8 +303,12 @@ def main(argv: list[str]) -> int:
     if args.cmd == "pick":
         paths = git_changed(args.base, args.head)
         chosen = pick(paths, affected_usecases.load_map(), known)
-        print(f"ci_usecases: {len(paths)} files changed, {len(chosen)} use cases", file=sys.stderr)
-        chosen, why = cap(chosen)
+        own = own_cases(paths, known)
+        print(
+            f"ci_usecases: {len(paths)} files changed, {len(chosen)} use cases, {len(own)} of them the diff's own",
+            file=sys.stderr,
+        )
+        chosen, why = cap(chosen, own)
         if why:
             print(f"ci_usecases: {why}", file=sys.stderr)
         if chosen:
