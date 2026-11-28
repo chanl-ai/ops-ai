@@ -34,9 +34,9 @@ answers only Alder's key stands for Alder's own model.
 | S2 | An account never reads the install's endpoint, region or key name, and a missing shared key says only that the install's model is not set up | api | 2 | 2 |
 | S3 | An account's own default wins for it alone and cannot be bound to the shared connection; deleting it brings the shared one back | api | 3 | 3 |
 | S4 | Shared calls are priced and stop at the calling account's budget | api | 4 | 4 |
-| S5 | An admin sees the shared default in use, then replaced, and an error loading it leaves the page | ui | 5 | 5, 5a |
-| S6 | The install's Owner alone sees the endpoint, and a member has no Connections page | ui | 6-7 | 6, 7 |
-| S7 | The SDKs and the command line carry the shared flag and the redacted read | sdk | 8 | 8, 8a, 8b |
+| S5 | An admin sees the shared default in use, then replaced, and an error loading it leaves the page | ui | 5 | 5 |
+| S6 | The install's Owner alone sees the endpoint, and a member has no Connections page | ui | 6-7 | 7 |
+| S7 | The SDKs and the command line carry the shared flag and the redacted read | sdk | 8 | 8 |
 
 ## Preconditions
 

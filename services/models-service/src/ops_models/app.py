@@ -655,7 +655,8 @@ def create_models_app(
 
     # The /v1/models/* routes under `guard` take only a calling service's Ed25519 token: a person's token, an API key or
     # none is refused with 401 before the route runs, so no person's permission is decided here. A route a person
-    # calls (provider connections, provider keys) takes the tenant caller and asks can(), as `connections_caller`.
+    # calls (provider connections, provider keys, the call log) takes the tenant caller and asks can(), as
+    # `connections_caller`.
     guard = Depends(current_service)
 
     async def connections_caller(request: Request, p: CurrentTenantCaller) -> Principal:
@@ -676,6 +677,15 @@ def create_models_app(
         return p
 
     alias_write_guard = Depends(alias_writer)
+
+    async def calls_reader(p: CurrentTenantCaller) -> Principal:
+        """An account's call log is its own model spend: its admin reads it with the cell for the account's model
+        setup (settings.manage); a calling service reads the tenant it names, as before."""
+        if p.kind != "service":
+            access.can(p, "settings", "manage", what="the model call log", code="admin_only")
+        return p
+
+    calls_guard = Depends(calls_reader)
     offers_shared = shared_default_on(settings)
     shared_audit = SharedAudit(db)
 
@@ -779,15 +789,15 @@ def create_models_app(
             if holder
             else {}
         )
-        return typed(
-            SharedDefaultOut(
-                type=connection.type,
-                model_id=lead.model_id,
-                aliases=listed,
-                status="replaced" if all(a.own_serves for a in listed) else "in_use",
-                **detail,
-            )
+        shared = SharedDefaultOut(
+            type=connection.type,
+            model_id=lead.model_id,
+            aliases=listed,
+            status="replaced" if all(a.own_serves for a in listed) else "in_use",
+            **detail,
         )
+        # Unset, not null: an account's read carries no endpoint, key name or region field at all.
+        return ok(shared.model_dump(by_alias=True, exclude_unset=True))
 
     @app.post(
         "/v1/models/providers",
@@ -1474,7 +1484,11 @@ def create_models_app(
         return typed(KeyRotated(id=key_id, secret=secret, previous_valid_until=until))
 
     @app.get(
-        "/v1/models/calls", dependencies=[guard], tags=["calls"], response_model=Envelope[CallPage], responses=ERRORS
+        "/v1/models/calls",
+        dependencies=[calls_guard],
+        tags=["calls"],
+        response_model=Envelope[CallPage],
+        responses=ERRORS,
     )
     async def list_calls(  # pyright: ignore[reportUnusedFunction]
         _: Tx,
