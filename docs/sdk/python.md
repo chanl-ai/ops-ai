@@ -1,44 +1,31 @@
 # Python SDK
 
-Status: current, version 1.0.0.
+Status: current.
 
-Call Ops AI from Python: start workflow runs and wait for them, decide the human tasks they open, and work with agents,
-cases, tools, knowledge and files, as one person acting in one team.
+A nightly job collects the day's disputed card charges and has to start a dispute workflow for each one. Some of those
+runs stop at a Human task, where a disputes lead approves a credit, and your job needs to know how each run ended. The
+Python SDK, version 1.0.0, starts the runs, waits for them and decides their tasks, and it works with agents, cases,
+tools, knowledge and files as one person acting in one team.
 
-## Install
+## Start a workflow from a script
 
-```bash
-pip install ops-ai
-```
-
-The package holds the SDK and the `opsai` command line. It is not on the public package index yet (planned), so install
-it from your company's package mirror or from a clone of the repository, as [Install the CLI](../guide/install-cli.md)
-shows.
-
-## Connect
-
-Create an API key in the console under Settings > Team > API keys, in the team the script acts in.
+<!-- site: steps -->
+1. **Install the package.** With a company package mirror, run `pip install ops-ai`. To install from a clone of the repository instead, [Install the CLI](../guide/install-cli.md) shows how; it installs the same package. The package is not on the public package index yet, which is planned.
+2. **Create an API key.** In the console, open Settings › Team › API keys, in the team the script acts in, and give the
+   key the `write` scope, because starting a run is a write.
+3. **Start a run and wait for it.** The run ends, or stops at a Human task, a step that waits for a person to decide.
 
 ```python
 from ops_ai import OpsAI
 
 ops = OpsAI(api_key="ok_...", base_url="https://ops.example.com", team="team_claims")
-```
 
-| Setting | Argument | Environment |
-|---|---|---|
-| Address of the deployment | `base_url` | `OPS_BASE_URL` |
-| API key | `api_key` | `OPS_API_KEY` |
-| Team the calls act in | `team` | `OPS_TEAM` |
-
-Arguments win over the environment, which wins over the profile `opsai login` saves (`OpsAI(profile="builder")` names
-another). On an install with no proxy in front, pass `services={"agents": "<address>", ...}` with each area's own
-address.
-
-## Run a workflow and decide its task
-
-```python
-started = ops.runs.start("wf_card_dispute", input={"cardholder": "Jordan Example", "amount": "120.00"})
+started = ops.runs.start(
+    "wf_card_dispute",
+    input={"cardholder": "Jordan Example", "amount": "120.00"},
+    runKey="disputes-2026-11-28-4417",  # a second start with this key is the same run
+    mode="test",
+)
 run = ops.runs.wait(started["runId"])  # returns when the run ends or stops at a human task
 if run.get("taskId"):
     ops.tasks.decide(run["taskId"], "approve", reason="Within the lead's limit.")
@@ -46,29 +33,78 @@ if run.get("taskId"):
 print(run["status"], run.get("outcome"))
 ```
 
-`runs.stream(run_id)` gives the run's events as they happen instead of waiting.
+The script above follows the path below. A run that worked prints `succeeded` and the outcome the workflow's End step set.
+
+<!-- site: sequence caption="A nightly dispute job starts a run, decides its Human task as the person on it, and reads how it ended" -->
+1. **Script → Ops AI**: Starts the run with a run key
+   - A second start with the same key is the same run.
+2. **Ops AI → Script**: `wait` returns when the run stops at a Human task, with its `taskId`
+3. **Script → Ops AI**: Decides the task, as the person on it or a script acting as that person
+4. **Ops AI → Script**: The second `wait` returns `succeeded` and the outcome
+
+`runs.stream(run_id)` gives the run's events as they happen instead of polling.
+
+`runs.start` starts a live run unless you pass `mode="test"`, so a script that is still being tried out should say
+`test` as above. `opsai runs start` and `workflows.run` default to a test run instead.
+
+## Make a restarted job safe
+
+Without a run key, a job that is restarted after a crash or run twice starts a second run of the same dispute. Without `check=True` on
+`wait`, a failed run comes back as an ordinary dictionary, and a script that only checks for `taskId` treats it as
+finished. The sections below show how to avoid both.
+
+## Connect to your install
+
+| Setting | Argument | Environment |
+|---|---|---|
+| Address of the deployment | `base_url` | `OPS_BASE_URL` |
+| API key | `api_key` | `OPS_API_KEY` |
+| Team the calls act in | `team` | `OPS_TEAM` |
+
+Arguments win over the environment, which wins over the profile that `opsai login` saves (`OpsAI(profile="builder")`
+names another). The exception is the credential. When a profile holds a saved sign-in, Python sends that token ahead of an
+API key, so a script that must act as its key runs without a saved profile (point `OPS_CONFIG` at a file that holds `{}`).
+The TypeScript SDK sends the key first. On an install with no proxy in front, pass `services={"agents": "<address>", ...}` with each area's own
+address. Calls time out after 30 seconds, and `timeout=` and `max_retries=` change that.
+
+To act as a person instead of a key, `OpsAI.sign_in(email, password, team=...)` returns a client that renews its session
+on its own, and `ops.with_team("team_lending")` returns a client for the same credential in another team.
 
 ## What the client offers
 
 | Attribute | Verbs |
 |---|---|
-| `agents`, `cases`, `connections`, `knowledge` | `list(**filters)`, `get(id)`, `create(body)` |
-| `workflows`, `files` | `list(**filters)`, `get(id)` |
-| `threads` | `list`, `get` (the thread's state), `create` |
+| `agents`, `cases`, `knowledge` | `list(**filters)`, `get(id)`, `create(body)` |
+| `workflows`, `files`, `guardrails`, `widgets`, `case_types`, `task_types` | `list(**filters)`, `get(id)` |
+| `skills` | `list`, `get`, `create`, `save_draft(id, fields, note=, base=)`, `publish(id, note=)`, `references(search, for_skill=)` |
+| `threads` | `list`, `get` (the thread's state), `create`, `inbox(thread_id)` |
 | `teams` | `list` |
-| `runs` | `list`, `get`, `start`, `wait`, `stream`, `cancel` |
+| `runs` | `list`, `get`, `start`, `wait`, `stream`, `cancel`, `retry` (a stuck run, from its last step), `redrive` (a failed or stuck run, from its failed step), `bulk(action, **filter)` (redrive or cancel every run a filter matches) |
 | `tasks` | `list`, `get`, `decide`, `approve(task, decision=, password=)` (a held chat write is the chat's thread id; it asks the approver to confirm first) |
-| `knowledge.search(body)`, `upload(name, content, mime=, purpose=)` | Search knowledge bases; upload a file |
+| `chat` | `agents()`, `start(agent)`, `say(thread, text)` (streams the reply), `get`, `threads`, `remove`: the chat screen's calls |
+| `models` | `aliases()`, `providers()`, `keys()` and the other model-setup calls an account admin uses (the TypeScript SDK has none) |
+| `knowledge.search(body)` | Search knowledge bases |
+| `ops.upload(name, content, mime=, purpose=)` | Upload a file |
 | `raw.<service>.<operation>()` | Every other public operation, by its name in the API reference |
 
-`list` walks every page, 50 rows at a time, so a loop over it sees every row. Each call returns the response's data as a dictionary typed from the API reference.
+`list` walks every page, 50 rows at a time, so a loop over it sees every row. Each call returns the response's data as a
+dictionary typed from the API reference.
 
-## Paging and filters
+### Authoring and running workflows
 
-Every list takes the shared query: `page`, `page_size` (at most 50), `search`, `sort_by`, `sort_order` (`asc` or
-`desc`), `ids` and the list's own filters, which take a list of values. The nouns' `list` passes them on and follows
-every page. A `raw` operation returns one page as a dictionary with `data`, `pagination` and `facets`; read
-`pagination["hasNext"]` to go on. The query and the reply are described on the [HTTP API](../reference/http-api.md#how-it-works) page.
+`ops.workflows` also holds the verbs the `opsai workflows` command is built on: `validate(definition)`, `plan`, `apply`,
+`export`, `save_working_copy`, `diff`, `publish_preview`, `publish`, `pause`, `resume`, `archive`, `run(id, input=,
+mode="test", wait=False)`, `batch`, `start_batch`, `forms` and `test(folder)`. `replay` and `fork` raise
+`NotImplementedError`, because they are planned. `ops.agents` has `apply`, `update`, `publish`, `test`, `chat`, `run`,
+`eval` and the verbs that appear in [Build an agent](../guide/use-cases/build-an-agent.md).
+
+## Listing with filters and pages
+
+Every list takes the shared query: `page`, `page_size` (at most 50), `search`, `sort_by`, `sort_order` (`asc` or `desc`),
+`ids` and the list's own filters, which take a list of values. The nouns' `list` passes them on and follows every page.
+A `raw` operation returns one page as a dictionary with `data`, `pagination` and `facets` (counts per filter value), and you read
+`pagination["hasNext"]` to go on. The [HTTP API](../reference/http-api.md#how-a-call-is-shaped) page describes the query
+and the reply.
 
 ```python
 page = ops.raw.agents.agents_list_agents(page=1, page_size=20, sort_by="name", sort_order="asc", search="claims")
@@ -78,23 +114,25 @@ if page["pagination"]["hasNext"]:
     more = ops.raw.agents.agents_list_agents(page=2, page_size=20, sort_by="name", sort_order="asc", search="claims")
 ```
 
+## Apps, tools and the team's setup
+
 The Apps area uses the words on the Apps page. An app is named by its id there (`plugin:<id>`, `builtin:<name>`, or a
-custom app's connection id); an account is a connection id.
+custom app's connection id), and an account is a connection id.
 
 | Attribute | Verbs |
 |---|---|
-| `apps` | `list(connected=)`, `get(app)`, `turn_on(app, **fields)`, `turn_off(app)`, `users(app)` (who uses its tools), `add_custom(kind, name, base_address=, auth_kind=, secrets=)` |
-| `credentials` | `set(app, client_id=, client_secret=)` (the team's own client), `test(app)` and `finish(app, state=, code=)` (Test with my account) |
-| `accounts` | `connect(account)`, `test(account)`, `make_default(account)`, `mine()`, `set_key(account, key)`, `remove(account)` |
-| `tools` | `list(app)`, `run(app, tool, input, real=)` (Mock reaches nothing; Real is the gateway's call); with no app, `list` and `get` are the tool modules' |
+| `apps` | `list(connected=, search=, ids=)`, `get(app)`, `turn_on(app, **fields)`, `turn_off(app)`, `give_assistant(app)` (the team's assistant gets the app's read tools), `users(app)` (who uses its tools), `people(app=, state=, search=)` (each person's sign-ins), `end_sign_in(app, person, account=)`, `add_custom(kind, name, base_address=, auth_kind=, settings=, secrets=)` |
+| `credentials` | `list()`, `get(credential)`, `create(app, client_id=, client_secret=, name=, scopes=)` (the team's own client for an app), `replace_secret(credential, client_secret)`, `set(app, credential, account=)` (sign an account in with that client, or with `None` for Ops AI's app), `test(app, account=)` and `finish(app, state=, code=, account=)` (Test with my account) |
+| `accounts` | `add(app, name, sandbox=)`, `connect(app, account=, team=)`, `test(app, account=, team=)`, `make_default(app, account)`, `mine()`, `set_key(account, key)`, `remove(account)` |
+| `tools` | `list(app)`, `run(app, tool, input, real=)` (Mock reaches nothing; Real is the gateway's call, as a test run unless you pass `environment=`); with no app, `list` and `get` are the tool modules' |
 | `tools` (modules) | `discover(spec_url)`, `import_openapi(module, spec_url, operations=)`, `request_review(module)`, `review_of(detail)` and `decide_review(review, decision)` (Security's answer; `approved` publishes), `create_module(name, display_name)`, `publish_version(module)`, `run_module(module, tool, input, real=)` |
-| `secrets` | `list()`, `create(name, value)`, `rotate(name, value)`, `rename(name, new_name)`, `delete(name)`; no answer carries a value |
+| `secrets` | `list()`, `create(name, value, teams=)`, `rotate(name, value)`, `rename(name, new_name)`, `delete(name)`; no answer carries a value |
 | `policies` | `get(key)`, `set(key, value)`: the team's policies a Security admin changes, such as `toolWritesNeedApproval` (use `with_team` to act in another team) |
-| `files.watches` | `list()`, `get(id)`, `add(name, plugin=, source=, values=, connection_id=)`, `change(id, name=, values=)`, `delete(id)`, `check(id, wait=seconds)`, `events(id, after=)`: the team's watched folders, which copy an app's folders into Files; adding, changing, checking and deleting need watches.manage (Admin, Builder). `opsai files watch list | show | add | check | events | delete` calls the same methods |
+| `files.watches` | `list()`, `get(id)`, `add(name, plugin=, source=, values=, connection_id=)`, `change(id, name=, values=)`, `delete(id)`, `check(id, wait=seconds)`, `events(id, after=)`: the team's watched folders, which copy an app's folders into Files. Adding, changing, checking and deleting need watches.manage (Admin, Builder). `opsai files watch list \| show \| add \| check \| events \| delete` calls the same methods |
 | `egress` | `list()`, `allow_host(host)`, `allow_range(cidr)`, `remove_host`, `remove_range`; Security admins only |
-| `agents` | `update(id, fields, base=)` (saves fields on the draft, naming the copy last read; refused with `stale_base` when it has been saved since), `tool_options(search)` (what may be granted), `grant_tools(id, tool_ids)` (kept beside the ones it holds), `references(search, for_agent=)` (what a brief can mention with `@`), `add_reference(id, kind, ref_id)` (grants it as a new draft; a skill brings its tools and knowledge bases), `publish_check(id)` (what stops the draft from publishing, each with its field). `apply` carries `brief`, `promptMode` and `patterns`: a file with a `brief` has its role and instructions written from it |
-| `resources` | `list(app)`, `add(resource)` (a copy in the team) |
-| `usage` | `list(**filters)`: this team's tool calls |
+| `agents` | `update(id, fields, base=)` (saves fields on the draft, naming the copy last read; refused with `stale_base` when it has been saved since), `tool_options(search)` (what may be granted), `grant_tools(id, tools)` (kept beside the ones it holds), `references(search, for_agent=)` (what a brief can mention with `@`), `add_reference(id, kind, ref_id)` (grants it as a new draft; a skill brings its tools and knowledge bases), `publish_check(id)` (what stops the draft from publishing, each with its field). `apply` carries `brief`, `promptMode` and `patterns`: a file with a `brief` has its role and instructions written from it |
+| `resources` | `list(app)`, `plan(resources)`, `add(resource)` (a copy in the team), `update(copy)`, `remove(copy)` |
+| `usage` | `list(**filters)`: this team's tool calls, newest first; `every(**filters)` pages through all of them |
 
 ## Knowledge, templates and connectors
 
@@ -115,7 +153,7 @@ start = ops.me.connectors.connect("Person desk")  # open start["authorizeUrl"] i
 ops.me.connectors.finish(state, code)             # the state and code in the address the browser returned to
 ```
 
-## Schedule a workflow
+## Run a workflow on a schedule
 
 ```python
 step = "start"                                           # the Schedule trigger step's id
@@ -126,9 +164,9 @@ ops.workflows.schedules.show("held_wires", step)         # the rule, its words, 
 ops.workflows.schedules.clear("held_wires", step)
 ```
 
-A kind's own fields go in as keywords. A save applies at once to the live version and is refused (422, naming the
+A kind's own fields go in as keywords. A save applies at once to the live version, and it is refused (422, naming the
 field) for a rule under the install's shortest interval or a trigger whose input schema needs more than `dueAt`.
-`ops.workflows.schedule(id, due_at=...)` is separate: it starts one run at one time.
+`ops.workflows.schedule(id, due_at=...)` is separate: it starts one live run at one time, and a repeated `key` is one run.
 
 ## The command line
 
@@ -137,12 +175,13 @@ field) for a rule under the install's shortest interval or a trigger whose input
 
 Moving from 0.1.0: see [Upgrading to 1.0.0](upgrading.md).
 
-## Errors
+## When a call is refused
 
-A refused call raises a subclass of `OpsError` with `status`, `code`, `message`, `request_id` and `details`: `BadRequest` (400,
-422), `Unauthorized` (401), `Forbidden` (403), `NotFound` (404), `Conflict` (409), `RateLimited` (429) and
-`ServerError` (5xx). The fields come from the API's one error body, described on the [HTTP API](../reference/http-api.md#how-it-works) page. Branch on `code`, and quote
-`request_id` when asking for help. Each also has `.kind` (`input`, `refused`, `upstream`, `timeout` or `internal`).
+A refused call raises a subclass of `OpsError` with `status`, `code`, `message`, `request_id`, `details`, `kind` and
+`retryable`: `BadRequest` (400, 422), `Unauthorized` (401), `Forbidden` (403), `NotFound` (404), `Conflict` (409),
+`RateLimited` (429) and `ServerError` (5xx). The fields come from the API's one error body, described on the
+[HTTP API](../reference/http-api.md#how-a-call-is-shaped) page. Branch on `code`, and quote `request_id` when asking for
+help. `kind` is `input`, `refused`, `upstream`, `timeout` or `internal`.
 
 A run that failed raises `RunFailed` from `ops.runs.wait(run_id, check=True)`, with `kind`, `code`, `message` (for the
 builder), `user_message` (safe to show a customer), `retryable`, `retry_after`, `trace_id`, `step`, `attempt` and `of`.
@@ -158,8 +197,9 @@ except NotFound as e:
     print(e.status, e.code, e.request_id)
 ```
 
-Reads are retried twice on 429 and 5xx; a write is retried only when its route takes an idempotency key and the call
-sends one.
+Reads are retried twice, with a growing pause, on 429, 500, 502, 503 and 504. A write is retried only when its route takes
+an idempotency key and the call sends one. Waiting with `runs.wait` stops after 600 seconds with a `TimeoutError`
+unless you pass `timeout=`.
 
 ## Asynchronous use
 
