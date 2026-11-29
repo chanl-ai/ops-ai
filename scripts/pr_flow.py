@@ -26,6 +26,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from urllib.parse import quote
 
 WORKFLOW = "verify-full.yml"
 RED = ("failure", "cancelled", "timed_out")
@@ -344,12 +345,12 @@ def label_add(number: int, name: str) -> None:
 def label_remove(number: int, name: str) -> bool:
     """Remove a label; a 404 means it was not there, which counts as removed."""
     r = subprocess.run(
-        ["gh", "api", "-X", "DELETE", f"repos/{repo()}/issues/{number}/labels/{name}"],
+        ["gh", "api", "-X", "DELETE", f"repos/{repo()}/issues/{number}/labels/{quote(name)}"],
         capture_output=True,
         text=True,
         check=False,
     )
-    return r.returncode == 0 or "404" in r.stderr + r.stdout
+    return r.returncode == 0 or "(HTTP 404)" in r.stderr
 
 
 def drop_review(number: int, dry: bool) -> int:

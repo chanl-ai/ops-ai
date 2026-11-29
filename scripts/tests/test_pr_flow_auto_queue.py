@@ -140,3 +140,18 @@ def test_the_push_time_is_the_activity_entry_for_the_head_and_a_missing_entry_or
     fake.pushes = [{"after": "headsha", "timestamp": "2026-11-28T09:00:00Z"}]
     fake.fail = ("/activity?",)
     assert "fails closed" in pr_flow.queue_review_reasons()[0]
+
+
+def reply(monkeypatch: pytest.MonkeyPatch, code: int, err: str) -> None:
+    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **_: subprocess.CompletedProcess(cmd, code, "", err))
+
+
+def test_removing_a_label_that_is_not_there_counts_as_removed(monkeypatch: pytest.MonkeyPatch) -> None:
+    reply(monkeypatch, 1, "gh: Not Found (HTTP 404)")
+    assert pr_flow.label_remove(7, "reviewed") is True
+
+
+def test_a_server_error_that_mentions_404_elsewhere_is_not_a_removal(monkeypatch: pytest.MonkeyPatch) -> None:
+    reply(monkeypatch, 1, "gh: Server Error (HTTP 502) request 4040-ABCD")
+    assert pr_flow.label_remove(7, "reviewed") is False

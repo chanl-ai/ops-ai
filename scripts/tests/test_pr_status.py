@@ -50,3 +50,20 @@ def test_queue_enqueues_on_the_full_head_then_labels(monkeypatch):
 def test_a_shell_word_is_not_a_pr_number():
     with pytest.raises(SystemExit, match="not a PR number"):
         pr_status.number("5; echo hi")
+
+
+def reply(monkeypatch, code, err):
+    monkeypatch.setattr(
+        pr_status.subprocess, "run", lambda cmd, **_: pr_status.subprocess.CompletedProcess(cmd, code, "", err)
+    )
+
+
+def test_relabel_treats_only_an_http_404_as_already_gone(monkeypatch):
+    reply(monkeypatch, 1, "gh: Not Found (HTTP 404)")
+    assert "already gone" in pr_status.remove_label(5, "reviewed")
+
+
+def test_relabel_fails_on_a_server_error_that_mentions_404_elsewhere(monkeypatch):
+    reply(monkeypatch, 1, "gh: Server Error (HTTP 502) request 4040-ABCD")
+    with pytest.raises(SystemExit, match="could not remove"):
+        pr_status.remove_label(5, "reviewed")
