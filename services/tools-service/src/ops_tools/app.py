@@ -377,6 +377,8 @@ def create_gateway_app(
         # A tool page's Real run is this gateway's call, never a path of the registry's own.
         modules.real_runs = calls.console_run
         modules.approvals = calls.approvals
+        if code is not None:
+            modules.imports_check = code.check_imports
 
     resolved_auth = auth or Auth.from_settings(Settings(), audience="tools")
     mcp = (
