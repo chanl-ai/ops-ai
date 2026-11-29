@@ -147,11 +147,15 @@ _MEMBER: list[Grant] = [
 ]
 # Builders do everything in their team except people and access, the workspace's settings, and the team's webhooks,
 # usage and own settings (`team`), which stay team-admin data (D59): connections, secrets and auth configs included,
-# which builders read (`_READS`) and admins change. What agents remember about a person stays that person's to edit.
+# which builders read (`_READS`) and admins change, except a team's own secrets (`_TEAM_SECRETS`). What agents
+# remember about a person stays that person's to edit.
 _NOT_BUILDERS = (
     "access", "settings", "workspace", "install", "webhooks", "usage", "connections", "secrets_egress", "approvals",
     "team",
 )  # fmt: skip
+# A team's builders add, change and remove that team's own secrets (the Security team keeps the egress list and
+# workspace-wide secrets, `manage`); the `securityTeamAddsSecrets` policy moves the team's writes back to Security.
+_TEAM_SECRETS: list[Grant] = _all("secrets_egress", "create", "edit", "delete")
 _BUILDS: list[Grant] = [
     (area, action, "own" if (area, action) == ("memory", "edit") else "all")
     for area in AREAS
@@ -201,7 +205,7 @@ BUILDER = BuiltinRole(
     "builder",
     "Builder",
     "Everything in the team except people and access and the workspace's settings.",
-    _merge(_READS, _MEMBER, _BUILDS),
+    _merge(_READS, _MEMBER, _BUILDS, _TEAM_SECRETS),
 )
 REVIEWER = BuiltinRole(
     "reviewer",
@@ -262,16 +266,14 @@ FIXED_ROLES = frozenset({ADMIN.id, SECURITY_ADMIN.id, OWNER.id})
 
 # Cells a group's assignment never carries, so editing a group at the identity provider never makes anyone an admin:
 # changing who may do what (every `access` action but reading it, which every member holds), the workspace itself, and
-# what every team may reach (the Security team's actions, and the team's secrets beyond reading the list).
+# what every team may reach (the Security team's actions). A team's own secrets are not here: Builder holds them, and a
+# group is given Builder like any other membership role.
 # `secrets_egress.decide` (a module's security review) counts only where it grants something, in the Security team or
 # every team, so a group may still give Reviewer in an ordinary team.
 PRIVILEGED = frozenset(
     {
         *(("access", action) for action in ACTIONS if action != "view"),
         *OWNER_CELLS,
-        ("secrets_egress", "create"),
-        ("secrets_egress", "edit"),
-        ("secrets_egress", "delete"),
         *SECURITY_TEAM_ACTIONS,
     }
 )
