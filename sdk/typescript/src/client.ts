@@ -48,6 +48,10 @@ export type ArgsOf<O> = ([PathOf<O>] extends [never] ? { path?: undefined } : { 
   query?: QueryOf<O>;
   headers?: Record<string, string>;
   body?: BodyOf<O>;
+  /** Cancels the request; it is not retried after. */
+  signal?: AbortSignal;
+  /** This call's own limit in place of the client's `timeoutMs`. */
+  timeoutMs?: number;
 };
 export type RawService<Ops> = { [K in keyof Ops]: (args?: ArgsOf<Ops[K]>) => Promise<DataOf<Ops[K]>> };
 

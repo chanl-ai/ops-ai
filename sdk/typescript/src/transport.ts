@@ -49,6 +49,10 @@ export interface CallArgs {
   query?: Record<string, unknown>;
   headers?: Record<string, unknown>;
   body?: unknown;
+  /** Cancels the request (a Stop button); it is never retried after. */
+  signal?: AbortSignal;
+  /** This call's own limit in place of the client's `timeoutMs`, for a route that runs a model turn. */
+  timeoutMs?: number;
 }
 
 export interface ServerEvent {
@@ -148,9 +152,10 @@ export class Transport {
     for (let attempt = 0; ; attempt++) {
       let response: Response;
       try {
-        response = await this.fetch(url, { ...init, signal: AbortSignal.timeout(this.config.timeoutMs) });
+        const limit = AbortSignal.timeout(args.timeoutMs ?? this.config.timeoutMs);
+        response = await this.fetch(url, { ...init, signal: args.signal ? AbortSignal.any([args.signal, limit]) : limit });
       } catch (e) {
-        if (attempt + 1 >= attempts) throw e;
+        if (attempt + 1 >= attempts || args.signal?.aborted) throw e;
         await sleep(backoff(attempt));
         continue;
       }

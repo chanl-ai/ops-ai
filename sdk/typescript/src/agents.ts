@@ -21,6 +21,11 @@ function replyText(data: unknown): string {
 }
 
 type Read = { version: number; digest?: string | null };
+/** A call that runs a model turn: Stop's signal, and its own limit. */
+export type Turn = { signal?: AbortSignal; timeoutMs?: number };
+/** A draft on gpt-5-mini takes about 50 s, and one that breaks a spec rule is asked again, so a draft or a try waits
+ * up to three minutes rather than the client's default. */
+export const MODEL_TURN_MS = 180_000;
 
 /** The fields PATCH /agents/{id} still saves; every other one lives in the spec. */
 const PATCH_KEYS = new Set(['name', 'note', 'templateId', 'protection', 'baseVersion', 'baseDigest']);
@@ -185,14 +190,15 @@ export class Agents {
   draft(
     description: string,
     options: { draft?: Record<string, unknown>; accepted?: string[]; skipped?: string[]; message?: string; agentId?: string } = {},
+    call: Turn = {},
   ) {
     const { accepted = [], skipped = [], ...rest } = options;
-    return this.raw.agents.agents_draft_spec({ body: { description, accepted, skipped, ...rest } as never });
+    return this.raw.agents.agents_draft_spec({ body: { description, accepted, skipped, ...rest } as never, timeoutMs: call.timeoutMs ?? MODEL_TURN_MS, signal: call.signal });
   }
 
   /** One test turn of an unsaved spec, no thread kept: a write never runs and a hand-over is reported, not run. */
-  trySpec(spec: Record<string, unknown>, say: string) {
-    return this.raw.agents.agents_try_spec({ body: { spec, say } as never });
+  trySpec(spec: Record<string, unknown>, say: string, call: Turn = {}) {
+    return this.raw.agents.agents_try_spec({ body: { spec, say } as never, timeoutMs: call.timeoutMs ?? MODEL_TURN_MS, signal: call.signal });
   }
 
   /** The loop kinds a spec may name. */

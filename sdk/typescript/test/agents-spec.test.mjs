@@ -52,3 +52,24 @@ test('a publish the eval gate blocks throws EvalGateFailed, and another blocker 
   const other = await blocked('missing_tool').agents.publish('ag1').catch((e) => e);
   assert.ok(other instanceof PublishBlocked && !(other instanceof EvalGateFailed), String(other));
 });
+
+// A draft runs a model turn that takes about a minute: it must outlive the client's 30 s default, and Stop must cancel it.
+test('a draft waits past the client default and Stop cancels it', async () => {
+  let seen;
+  const ops = new OpsAI({
+    apiKey: 'ok', baseUrl: 'https://ops.test', team: 't', timeoutMs: 50,
+    fetch: (url, init = {}) => {
+      seen = init.signal;
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => resolve(ok({ spec, sections: [], reply: 'Drafted.', usage: {} })), 120);
+        init.signal.addEventListener('abort', () => { clearTimeout(timer); reject(init.signal.reason); });
+      });
+    },
+  });
+  assert.equal((await ops.agents.draft('Quote payoffs.')).reply, 'Drafted.');
+  const stop = new AbortController();
+  const stopped = ops.agents.draft('Quote payoffs.', {}, { signal: stop.signal });
+  stop.abort();
+  await assert.rejects(stopped, { name: 'AbortError' });
+  assert.ok(seen.aborted);
+});
