@@ -1,3 +1,4 @@
+// probe
 // `@/lib/api` inside the embed app: the console's hooks and components read `api` from here, so they talk to
 // the widget API (`/v1/widget/{deployment}`) with the session the loader passed in, never to console routes. Only
 // `api.chat` exists; calling any other area rejects, so a console hook that has no place in the embed fails loudly.
