@@ -60,8 +60,10 @@ async def test_only_a_published_version_attaches_and_only_to_an_agent_holding_it
         got = _ok(await c.put(f"/v1/agents/{BRANCH}/skills/{s['id']}", json={"version": 1}))
         assert [(p["skillId"], p["pinnedVersion"]) for p in got["pins"]] == [(s["id"], 1)]
         # The agent cannot then drop a tool the pinned skill names.
+        # A spec save pins its skills again against the tools it keeps, so the dropped tool is named as missing.
         r = await save_agent(c, BRANCH, {"toolIds": ["request_document"]})
-        assert (r.status_code, r.json()["error"]["code"]) == (422, "skill_needs_scope")
+        assert (r.status_code, r.json()["error"]["code"]) == (422, "agent_lacks"), r.text
+        assert r.json()["error"]["details"]["missing"] == ["lookup_customer"], r.text
 
 
 async def test_a_published_version_never_changes_and_a_draft_edits_in_place(tmp_path: Path) -> None:

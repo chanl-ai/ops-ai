@@ -50,7 +50,7 @@ async def client() -> AsyncIterator[AsyncClient]:
 async def _guarded(c: AsyncClient) -> None:
     g = ok(await c.post("/v1/guardrails", json=RULE, headers=ADMIN), 201)
     ok(await c.post(f"/v1/guardrails/{g['id']}/publish-requests", json={"version": 1}, headers=ADMIN), 201)
-    pin = {"guardrailPins": [{"guardrailId": g["id"], "version": 1}]}
+    pin = {"guardrails": [{"id": g["id"], "version": 1}]}
     agent = ok(await save_agent(c, ADVISOR, pin, headers=ADMIN))
     ok(await c.post(f"/v1/agents/{ADVISOR}/publish-requests", json={"version": agent["version"]}, headers=ADMIN), 201)
 

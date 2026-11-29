@@ -71,6 +71,10 @@ AREAS = (
     # What applies to the whole install, which serves one account: `manage` creates and re-points model aliases (every
     # team's agents run on them). Only Owner holds it, the install's first admin; a workspace Admin reads them only.
     "install",
+    # The team's own choices on Settings, General, which apply to everyone in the team: `manage` sets the default
+    # agent every member's new chat starts on. Admin's by default, and tickable on a custom role; builders do not
+    # hold it (D59 keeps the team's settings with its admins). Reading the default needs no cell.
+    "team",
 )
 ACTIONS = ("view", "create", "edit", "publish", "delete", "run", "decide", "manage")
 Scope = Literal["all", "own"]
@@ -118,6 +122,7 @@ _READS: list[Grant] = [
         "workspace",
         "watches",
         "install",
+        "team",
     )
 ]
 _DEFINITIONS = ("agents", "workflows", "skills", "guardrails", "widgets", "tools")
@@ -144,11 +149,12 @@ _MEMBER: list[Grant] = [
     # Anyone in the team opens a case and works it: status, assignee, notes. Closing it is cases.manage.
     *_all("cases", "create", "edit"),
 ]
-# Builders do everything in their team except people and access, the workspace's settings, and the team's webhooks and
-# usage, which stay team-admin data (D59): connections, secrets and auth configs included, which builders read
-# (`_READS`) and admins change. What agents remember about a person stays that person's to edit.
+# Builders do everything in their team except people and access, the workspace's settings, and the team's webhooks,
+# usage and own settings (`team`), which stay team-admin data (D59): connections, secrets and auth configs included,
+# which builders read (`_READS`) and admins change. What agents remember about a person stays that person's to edit.
 _NOT_BUILDERS = (
-    "access", "settings", "workspace", "install", "webhooks", "usage", "connections", "secrets_egress", "approvals"
+    "access", "settings", "workspace", "install", "webhooks", "usage", "connections", "secrets_egress", "approvals",
+    "team",
 )  # fmt: skip
 _BUILDS: list[Grant] = [
     (area, action, "own" if (area, action) == ("memory", "edit") else "all")

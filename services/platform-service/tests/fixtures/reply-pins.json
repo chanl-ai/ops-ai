@@ -2826,6 +2826,110 @@
               ],
               "scope": "all",
               "securityTeamOnly": false
+            },
+            {
+              "action": "view",
+              "area": "team",
+              "roles": [
+                {
+                  "id": "admin",
+                  "name": "Admin",
+                  "via": "person"
+                }
+              ],
+              "scope": "all",
+              "securityTeamOnly": false
+            },
+            {
+              "action": "create",
+              "area": "team",
+              "roles": [
+                {
+                  "id": "admin",
+                  "name": "Admin",
+                  "via": "person"
+                }
+              ],
+              "scope": "all",
+              "securityTeamOnly": false
+            },
+            {
+              "action": "edit",
+              "area": "team",
+              "roles": [
+                {
+                  "id": "admin",
+                  "name": "Admin",
+                  "via": "person"
+                }
+              ],
+              "scope": "all",
+              "securityTeamOnly": false
+            },
+            {
+              "action": "publish",
+              "area": "team",
+              "roles": [
+                {
+                  "id": "admin",
+                  "name": "Admin",
+                  "via": "person"
+                }
+              ],
+              "scope": "all",
+              "securityTeamOnly": false
+            },
+            {
+              "action": "delete",
+              "area": "team",
+              "roles": [
+                {
+                  "id": "admin",
+                  "name": "Admin",
+                  "via": "person"
+                }
+              ],
+              "scope": "all",
+              "securityTeamOnly": false
+            },
+            {
+              "action": "run",
+              "area": "team",
+              "roles": [
+                {
+                  "id": "admin",
+                  "name": "Admin",
+                  "via": "person"
+                }
+              ],
+              "scope": "all",
+              "securityTeamOnly": false
+            },
+            {
+              "action": "decide",
+              "area": "team",
+              "roles": [
+                {
+                  "id": "admin",
+                  "name": "Admin",
+                  "via": "person"
+                }
+              ],
+              "scope": "all",
+              "securityTeamOnly": false
+            },
+            {
+              "action": "manage",
+              "area": "team",
+              "roles": [
+                {
+                  "id": "admin",
+                  "name": "Admin",
+                  "via": "person"
+                }
+              ],
+              "scope": "all",
+              "securityTeamOnly": false
             }
           ],
           "teamId": "<team>",
@@ -5527,6 +5631,110 @@
         {
           "action": "manage",
           "area": "usage",
+          "roles": [
+            {
+              "id": "admin",
+              "name": "Admin",
+              "via": "person"
+            }
+          ],
+          "scope": "all",
+          "securityTeamOnly": false
+        },
+        {
+          "action": "view",
+          "area": "team",
+          "roles": [
+            {
+              "id": "admin",
+              "name": "Admin",
+              "via": "person"
+            }
+          ],
+          "scope": "all",
+          "securityTeamOnly": false
+        },
+        {
+          "action": "create",
+          "area": "team",
+          "roles": [
+            {
+              "id": "admin",
+              "name": "Admin",
+              "via": "person"
+            }
+          ],
+          "scope": "all",
+          "securityTeamOnly": false
+        },
+        {
+          "action": "edit",
+          "area": "team",
+          "roles": [
+            {
+              "id": "admin",
+              "name": "Admin",
+              "via": "person"
+            }
+          ],
+          "scope": "all",
+          "securityTeamOnly": false
+        },
+        {
+          "action": "publish",
+          "area": "team",
+          "roles": [
+            {
+              "id": "admin",
+              "name": "Admin",
+              "via": "person"
+            }
+          ],
+          "scope": "all",
+          "securityTeamOnly": false
+        },
+        {
+          "action": "delete",
+          "area": "team",
+          "roles": [
+            {
+              "id": "admin",
+              "name": "Admin",
+              "via": "person"
+            }
+          ],
+          "scope": "all",
+          "securityTeamOnly": false
+        },
+        {
+          "action": "run",
+          "area": "team",
+          "roles": [
+            {
+              "id": "admin",
+              "name": "Admin",
+              "via": "person"
+            }
+          ],
+          "scope": "all",
+          "securityTeamOnly": false
+        },
+        {
+          "action": "decide",
+          "area": "team",
+          "roles": [
+            {
+              "id": "admin",
+              "name": "Admin",
+              "via": "person"
+            }
+          ],
+          "scope": "all",
+          "securityTeamOnly": false
+        },
+        {
+          "action": "manage",
+          "area": "team",
           "roles": [
             {
               "id": "admin",
@@ -8362,6 +8570,110 @@
             ],
             "scope": "all",
             "securityTeamOnly": false
+          },
+          {
+            "action": "view",
+            "area": "team",
+            "roles": [
+              {
+                "id": "admin",
+                "name": "Admin",
+                "via": "person"
+              }
+            ],
+            "scope": "all",
+            "securityTeamOnly": false
+          },
+          {
+            "action": "create",
+            "area": "team",
+            "roles": [
+              {
+                "id": "admin",
+                "name": "Admin",
+                "via": "person"
+              }
+            ],
+            "scope": "all",
+            "securityTeamOnly": false
+          },
+          {
+            "action": "edit",
+            "area": "team",
+            "roles": [
+              {
+                "id": "admin",
+                "name": "Admin",
+                "via": "person"
+              }
+            ],
+            "scope": "all",
+            "securityTeamOnly": false
+          },
+          {
+            "action": "publish",
+            "area": "team",
+            "roles": [
+              {
+                "id": "admin",
+                "name": "Admin",
+                "via": "person"
+              }
+            ],
+            "scope": "all",
+            "securityTeamOnly": false
+          },
+          {
+            "action": "delete",
+            "area": "team",
+            "roles": [
+              {
+                "id": "admin",
+                "name": "Admin",
+                "via": "person"
+              }
+            ],
+            "scope": "all",
+            "securityTeamOnly": false
+          },
+          {
+            "action": "run",
+            "area": "team",
+            "roles": [
+              {
+                "id": "admin",
+                "name": "Admin",
+                "via": "person"
+              }
+            ],
+            "scope": "all",
+            "securityTeamOnly": false
+          },
+          {
+            "action": "decide",
+            "area": "team",
+            "roles": [
+              {
+                "id": "admin",
+                "name": "Admin",
+                "via": "person"
+              }
+            ],
+            "scope": "all",
+            "securityTeamOnly": false
+          },
+          {
+            "action": "manage",
+            "area": "team",
+            "roles": [
+              {
+                "id": "admin",
+                "name": "Admin",
+                "via": "person"
+              }
+            ],
+            "scope": "all",
+            "securityTeamOnly": false
           }
         ],
         "teamId": "<team>",
@@ -11072,6 +11384,110 @@
         ],
         "scope": "all",
         "securityTeamOnly": false
+      },
+      {
+        "action": "view",
+        "area": "team",
+        "roles": [
+          {
+            "id": "admin",
+            "name": "Admin",
+            "via": "person"
+          }
+        ],
+        "scope": "all",
+        "securityTeamOnly": false
+      },
+      {
+        "action": "create",
+        "area": "team",
+        "roles": [
+          {
+            "id": "admin",
+            "name": "Admin",
+            "via": "person"
+          }
+        ],
+        "scope": "all",
+        "securityTeamOnly": false
+      },
+      {
+        "action": "edit",
+        "area": "team",
+        "roles": [
+          {
+            "id": "admin",
+            "name": "Admin",
+            "via": "person"
+          }
+        ],
+        "scope": "all",
+        "securityTeamOnly": false
+      },
+      {
+        "action": "publish",
+        "area": "team",
+        "roles": [
+          {
+            "id": "admin",
+            "name": "Admin",
+            "via": "person"
+          }
+        ],
+        "scope": "all",
+        "securityTeamOnly": false
+      },
+      {
+        "action": "delete",
+        "area": "team",
+        "roles": [
+          {
+            "id": "admin",
+            "name": "Admin",
+            "via": "person"
+          }
+        ],
+        "scope": "all",
+        "securityTeamOnly": false
+      },
+      {
+        "action": "run",
+        "area": "team",
+        "roles": [
+          {
+            "id": "admin",
+            "name": "Admin",
+            "via": "person"
+          }
+        ],
+        "scope": "all",
+        "securityTeamOnly": false
+      },
+      {
+        "action": "decide",
+        "area": "team",
+        "roles": [
+          {
+            "id": "admin",
+            "name": "Admin",
+            "via": "person"
+          }
+        ],
+        "scope": "all",
+        "securityTeamOnly": false
+      },
+      {
+        "action": "manage",
+        "area": "team",
+        "roles": [
+          {
+            "id": "admin",
+            "name": "Admin",
+            "via": "person"
+          }
+        ],
+        "scope": "all",
+        "securityTeamOnly": false
       }
     ]
   },
@@ -11149,6 +11565,7 @@
             "secrets_egress": "cxdemprv",
             "settings": "cxdemprv",
             "skills": "cxdemprv",
+            "team": "cxdemprv",
             "tools": "cxdemprv",
             "usage": "cxdemprv",
             "watches": "cxdemprv",
@@ -11640,6 +12057,19 @@
           "view": null
         },
         "area": "install"
+      },
+      {
+        "actions": {
+          "create": null,
+          "decide": null,
+          "delete": null,
+          "edit": null,
+          "manage": null,
+          "publish": null,
+          "run": null,
+          "view": null
+        },
+        "area": "team"
       }
     ],
     "id": "builder",
@@ -12799,6 +13229,19 @@
           "view": null
         },
         "area": "install"
+      },
+      {
+        "actions": {
+          "create": null,
+          "decide": null,
+          "delete": null,
+          "edit": null,
+          "manage": null,
+          "publish": null,
+          "run": null,
+          "view": null
+        },
+        "area": "team"
       }
     ],
     "id": "<role>",
@@ -12879,7 +13322,7 @@
         "description": "Everything in the team: every area and action. Actions held in the Security team still need a role there.",
         "id": "admin",
         "name": "Admin",
-        "permissionCount": 208
+        "permissionCount": 216
       },
       {
         "assignmentCount": 0,
@@ -13057,6 +13500,7 @@
             "secrets_egress": "cxdemprv",
             "settings": "cxdemprv",
             "skills": "cxdemprv",
+            "team": "cxdemprv",
             "tools": "cxdemprv",
             "usage": "cxdemprv",
             "watches": "cxdemprv",

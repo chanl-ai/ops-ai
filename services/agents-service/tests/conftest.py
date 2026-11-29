@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import os
 import re
@@ -341,7 +342,9 @@ async def _held(messages: list[Json], tools: list[Json]) -> Answer:
     # Only a call that offers the turn's tools: a guardrail or memory check before the reply starts is not held.
     if tools and (hold := _HOLD.search(last_user_text(messages))) and not trailing_tool_results(messages):
         await asyncio.sleep(int(hold.group(1)))
-    return scripted(messages, tools)
+    answer = scripted(messages, tools)
+    # A test that replaces `scripted` to hold the turn (test_turn_stop.Held) answers with a coroutine.
+    return await answer if inspect.isawaitable(answer) else answer
 
 
 def scripted_model() -> ModelEndpoint:

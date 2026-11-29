@@ -547,7 +547,7 @@ class TeamDefaultAgent(ReplyShape):
     # None until provisioning or a team admin sets one.
     agent_id: str | None
     agent_name: str | None = None
-    # Whether the caller may change it (chat.manage in their team), so the console offers the control only then.
+    # Whether the caller may change it (team.manage in their team), so the console offers the control only then.
     can_change: bool = False
 
 

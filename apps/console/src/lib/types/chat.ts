@@ -493,7 +493,7 @@ export interface TeamDefaultAgent {
   agentId?: string;
   /** Absent when that agent is no longer live. */
   agentName?: string;
-  /** Whether the caller may change it (chat.manage, decided by agents-service). */
+  /** Whether the caller may change it (team.manage, decided by agents-service). */
   canChange?: boolean;
 }
 
