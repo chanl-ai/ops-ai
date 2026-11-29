@@ -24,6 +24,7 @@ same saved version.
 | S9 | A builder adds a helper agent, saved through the spec | ui | 22 | 22 |
 | S10 | A save from a replaced copy shows the newer copy and keeps theirs | ui | 23 | 23 |
 | S11 | A viewer cannot change the loop or the helpers | ui | 24 | 24 |
+| S12 | A builder adds an eval case on the agent page, runs it, and a failing case blocks Publish | ui | 25-27 | 27 |
 
 ## Preconditions
 
@@ -64,6 +65,9 @@ needs making. No model is called.
 | 22 | Open Helpers, then add another agent from Add helper | The empty state first; then one `PUT /spec` whose `agents` holds that agent as a tool, shown as a row |
 | 23 | Someone else saves the spec, then the builder saves the loop from the copy they read | 409 `stale_base`; the newer-copy notice shows and their version stands |
 | 24 | Signed in as a viewer, open Loop and Helpers, then `PUT /spec` as them | Every control is disabled with the read-only notice, no Save or Add helper; the `PUT` answers 403 |
+| 25 | Open Evals, then Add case with a reply-contains check the reply lacks | The empty state first; then one `PUT /spec` from the version read whose `evals.cases` holds the case, shown as a row; no eval-case route is called |
+| 26 | Run evals | `POST /eval-runs` scores that case, which fails; the run's `gate` is blocked and the tab shows the gate blocked with its steps |
+| 27 | Press Publish, then `POST /publish-requests` | The dialog lists the failed eval with Open evals and cannot be sent; the route answers 422 with a problem of kind `eval_failed` |
 
 ## Acceptance layers
 
@@ -72,4 +76,4 @@ needs making. No model is called.
 | api | `agents-service/scripts/test-uc-agents-2-api.py` | Passes locally (steps 1 to 7) |
 | sdk | `agents-service/scripts/test-uc-agents-2-sdk.py` | Passes locally (steps 8 to 11, 18 to 19) |
 | cli | `agents-service/scripts/test-uc-agents-2-cli.py` | Steps 12 to 17 |
-| ui | `agents-service/scripts/test-uc-agents-2-ui.mjs` | Steps 20-24: the Loop and Helpers tabs. View as file is not built yet |
+| ui | `agents-service/scripts/test-uc-agents-2-ui.mjs` | Steps 20-27: the Loop, Helpers and Evals tabs. View as file is not built yet |

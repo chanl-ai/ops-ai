@@ -19,7 +19,7 @@ export type { AgentSpec };
 export type LoopKind = Awaited<ReturnType<Agents['agents_list_loops']>>[number];
 export type HelperView = Awaited<ReturnType<Agents['agents_list_helpers']>>[number];
 /** The spec's keys a tab saves on its own. */
-export type SpecPart = 'loop' | 'agents';
+export type SpecPart = 'loop' | 'agents' | 'evals';
 
 /** The route takes the document as plain JSON; its fields are AgentSpec's, which TypeScript cannot see as JSON values. */
 const asDocument = (spec: AgentSpec) => spec as unknown as Record<string, never>;

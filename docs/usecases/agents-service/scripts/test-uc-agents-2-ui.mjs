@@ -3,7 +3,8 @@
 // where each kind the loops route lists is one card and a kind this release cannot run is disabled with its reason;
 // choosing a kind saves the spec's loop through PUT /spec with the version read, and no PATCH is sent. Helpers adds an
 // agent the same way. A save from a copy someone else replaced shows the newer-copy notice, and a viewer sees the
-// tabs read only and is refused on PUT /spec.
+// tabs read only and is refused on PUT /spec. Steps 25 to 27: Evals adds a case to the spec's `evals.cases` through PUT
+// /spec, Run evals scores it and shows the publish gate blocked, and Publish lists the failed eval and is refused.
 import { approvePublishRequest, asRole, check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -51,7 +52,7 @@ await withUiStack(
       };
       const specPut = () => armed(page.waitForResponse((r) => r.request().method() === 'PUT' && new URL(r.url()).pathname === `/v1/agents/${agent.id}/spec`, { timeout: 60_000 }));
 
-      // 8 Loop shows one card per kind the route lists; a kind this release cannot run is disabled with its reason.
+      // 20 Loop shows one card per kind the route lists; a kind this release cannot run is disabled with its reason.
       await page.goto(`${consoleUrl}/build/agents/${agent.id}/loop`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       const cardsShown = await seen(page.getByTestId(`agent-loop-card-${kinds[0]?.kind}`), 120_000);
       const cards = await page.locator('[data-testid^="agent-loop-card-"]').count();
@@ -59,9 +60,9 @@ await withUiStack(
       const laterOff = !!later && (await laterCard.getAttribute('data-available')) === 'false' && (await laterCard.getByRole('radio').isDisabled());
       const reasonShown = !!later && (await laterCard.innerText()).includes(later.unavailableReason ?? '\u0000');
       await shoot('agent-loop');
-      check('8 the Loop tab shows one card per kind the loops route lists, and a kind not in this release is disabled with its reason', cardsShown && cards === kinds.length && laterOff && reasonShown, { cards, kinds: kinds.length, later: later?.kind, laterOff, reasonShown });
+      check('20 the Loop tab shows one card per kind the loops route lists, and a kind not in this release is disabled with its reason', cardsShown && cards === kinds.length && laterOff && reasonShown, { cards, kinds: kinds.length, later: later?.kind, laterOff, reasonShown });
 
-      // 9 Choosing a kind and saving sends PUT /spec with the version and digest read, changing only the loop; no PATCH.
+      // 21 Choosing a kind and saving sends PUT /spec with the version and digest read, changing only the loop; no PATCH.
       const before = await readSpec();
       await page.getByTestId(`agent-loop-card-${pick?.kind}`).click();
       const put = specPut();
@@ -71,9 +72,9 @@ await withUiStack(
       const after = await readSpec();
       const { loop: _l, ...restBefore } = before.spec;
       const { loop: _m, ...restSent } = body.spec ?? {};
-      check('9 saving the loop is one PUT /spec from the version read, changing only the loop, and no PATCH is sent', res?.status() === 200 && body.baseVersion === before.version && body.baseDigest === before.digest && JSON.stringify(restSent) === JSON.stringify(restBefore) && after.spec.loop?.kind === pick?.kind && !sent.some(([m]) => m === 'PATCH'), { status: res?.status(), base: [body.baseVersion, before.version], loop: after.spec.loop, sent: sent.map(([m, p]) => `${m} ${p}`) });
+      check('21 saving the loop is one PUT /spec from the version read, changing only the loop, and no PATCH is sent', res?.status() === 200 && body.baseVersion === before.version && body.baseDigest === before.digest && JSON.stringify(restSent) === JSON.stringify(restBefore) && after.spec.loop?.kind === pick?.kind && !sent.some(([m]) => m === 'PATCH'), { status: res?.status(), base: [body.baseVersion, before.version], loop: after.spec.loop, sent: sent.map(([m, p]) => `${m} ${p}`) });
 
-      // 10 Under a loop that runs without helpers, Add is off with the reason; under supervisor, Helpers starts empty and
+      // 22 Under a loop that runs without helpers, Add is off with the reason; under supervisor, Helpers starts empty and
       // adding an agent saves the spec's agents the same way, as a tool.
       const putLoop = async (kind) => {
         const cur = await readSpec();
@@ -102,9 +103,9 @@ await withUiStack(
       const removeBox = await page.getByTestId(`agent-helper-remove-${helper.id}`).boundingBox();
       const removeInReach = !!removeBox && removeBox.x >= 0 && removeBox.x + removeBox.width <= 390;
       await page.setViewportSize({ width: 1440, height: 900 });
-      check('10 under a loop with no helpers Add is off with the reason; otherwise Helpers shows its empty state, and adding an agent is one PUT /spec naming it as a tool, shown as a row whose Remove is in reach at 390', noHelpersReason && addOffUnderSingle && empty && hres?.status() === 200 && hbody.baseVersion === base.version && named.length === 1 && named[0].id === helper.id && named[0].use === 'tool' && rowShown && removeInReach && !sent.some(([m]) => m === 'PATCH'), { noHelpersReason, addOffUnderSingle, empty, status: hres?.status(), named, rowShown, removeBox, said: hres && hres.status() !== 200 ? (await hres.text()).slice(0, 400) : undefined });
+      check('22 under a loop with no helpers Add is off with the reason; otherwise Helpers shows its empty state, and adding an agent is one PUT /spec naming it as a tool, shown as a row whose Remove is in reach at 390', noHelpersReason && addOffUnderSingle && empty && hres?.status() === 200 && hbody.baseVersion === base.version && named.length === 1 && named[0].id === helper.id && named[0].use === 'tool' && rowShown && removeInReach && !sent.some(([m]) => m === 'PATCH'), { noHelpersReason, addOffUnderSingle, empty, status: hres?.status(), named, rowShown, removeBox, said: hres && hres.status() !== 200 ? (await hres.text()).slice(0, 400) : undefined });
 
-      // 11 A save made from a copy someone else replaced is refused, and the page says so instead of writing over it.
+      // 23 A save made from a copy someone else replaced is refused, and the page says so instead of writing over it.
       await page.goto(`${consoleUrl}/build/agents/${agent.id}/loop`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await seen(page.getByTestId('agent-loop-card-auto'), 60_000);
       const theirs = await readSpec();
@@ -116,9 +117,52 @@ await withUiStack(
       const notice = await seen(page.getByTestId('agent-loop-newer-copy'));
       const kept = await readSpec();
       await shoot('agent-loop-newer-copy');
-      check('11 saving over a newer copy answers 409 stale_base, the newer-copy notice shows, and their version stands', other.status === 200 && sres?.status() === 409 && notice && kept.digest !== theirs.digest && kept.spec.role === 'Answers claims and policy questions' && kept.spec.loop?.kind === pick?.kind, { other: other.status, status: sres?.status(), notice, kept: [kept.version, kept.spec.role, kept.spec.loop?.kind] });
+      check('23 saving over a newer copy answers 409 stale_base, the newer-copy notice shows, and their version stands', other.status === 200 && sres?.status() === 409 && notice && kept.digest !== theirs.digest && kept.spec.role === 'Answers claims and policy questions' && kept.spec.loop?.kind === pick?.kind, { other: other.status, status: sres?.status(), notice, kept: [kept.version, kept.spec.role, kept.spec.loop?.kind] });
 
-      // 12 A viewer sees each tab read only, and PUT /spec as the viewer is refused.
+      // 25 Evals starts empty; Add case writes the spec's evals.cases through one PUT /spec from the version read, and
+      // the case shows as a row. No eval-case route is called.
+      const caseCalls = [];
+      page.on('request', (r) => r.url().includes('/eval-cases') && caseCalls.push(`${r.method()} ${new URL(r.url()).pathname}`));
+      const CASE = `Payoff quote ${tag()}`;
+      await page.goto(`${consoleUrl}/build/agents/${agent.id}/evals`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const evalsEmpty = await seen(page.getByText('No cases yet'), 60_000);
+      const ebase = await readSpec();
+      await page.getByTestId('add-eval-case-button').click();
+      await page.locator('#ec-name').fill(CASE);
+      await page.locator('#ec-input').fill('What is the payoff on my loan?');
+      await page.getByRole('button', { name: 'Remove check 1' }).click();
+      await page.getByRole('button', { name: 'Add check' }).click();
+      await page.getByLabel('Reply contains').fill('payoff is 1,200');
+      const eput = specPut();
+      await page.getByRole('button', { name: 'Add case', exact: true }).last().click();
+      const eres = await eput;
+      const ebody = eres ? JSON.parse(eres.request().postData() ?? '{}') : {};
+      const held = (await readSpec()).spec.evals?.cases ?? [];
+      const caseRow = await seen(page.locator('[data-testid^="eval-case-payoff-quote"]'), 30_000);
+      await shoot('agent-evals-case');
+      check('25 Evals starts empty; Add case is one PUT /spec from the version read holding the case in evals.cases, shown as a row, with no eval-case route called', evalsEmpty && eres?.status() === 200 && ebody.baseVersion === ebase.version && held.length === 1 && held[0].name === CASE && held[0].expect?.contains?.[0] === 'payoff is 1,200' && caseRow && caseCalls.length === 0, { evalsEmpty, status: eres?.status(), held, caseRow, caseCalls });
+
+      // 26 Run evals scores the spec's case on the newest version; it fails, and the publish gate shows blocked.
+      const ran = armed(page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === `/v1/agents/${agent.id}/eval-runs`, { timeout: 120_000 }));
+      await page.getByTestId('run-evals-button').click();
+      const rres = await ran;
+      const run = rres ? (await rres.json()).data : null;
+      const gateShown = await seen(page.locator('[data-testid="eval-gate"][data-blocked="true"]'), 30_000);
+      await shoot('agent-evals-gate');
+      check('26 Run evals scores the spec case, which fails, and the publish gate shows blocked with its steps', rres?.status() === 200 && run?.results?.length === 1 && run.results[0].caseName === CASE && run.results[0].draft?.status === 'fail' && run.gate?.blocked === true && gateShown, { status: rres?.status(), results: run?.results?.map((r) => [r.caseName, r.draft?.status]), gate: run?.gate?.blocked, gateShown });
+
+      // 27 Publish lists the failed eval with a way back to Evals and cannot be sent; the publish route refuses it too.
+      await page.getByTestId('request-agent-publish').click();
+      const toEvals = await seen(page.getByTestId('publish-problem-evals'), 30_000);
+      const sendOff = await page.getByTestId('confirm-agent-publish').isDisabled().catch(() => false);
+      await shoot('agent-evals-publish-blocked');
+      const now = await readSpec();
+      const pub = await fetch(`${agents}/v1/agents/${agent.id}/publish-requests`, { method: 'POST', headers: J, body: JSON.stringify({ version: now.version, note: 'uc-agents-2' }) });
+      const kinds27 = pub.status === 422 ? ((await pub.json()).error?.details?.problems ?? []).map((p) => p.kind) : [];
+      await page.keyboard.press('Escape');
+      check('27 Publish shows the failed eval with Open evals and cannot be sent, and POST publish-requests answers 422 eval_failed', toEvals && sendOff && pub.status === 422 && kinds27.includes('eval_failed'), { toEvals, sendOff, status: pub.status, kinds: kinds27 });
+
+      // 24 A viewer sees each tab read only, and PUT /spec as the viewer is refused.
       const V = await as(VIEWER);
       const vpage = await consoleSignIn(browser, consoleUrl, VIEWER, PASSWORD, errors);
       await vpage.goto(`${consoleUrl}/build/agents/${agent.id}/loop`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
@@ -134,7 +178,7 @@ await withUiStack(
       const refused = await fetch(`${agents}/v1/agents/${agent.id}/spec`, { method: 'PUT', headers: V, body: JSON.stringify({ spec: vs.spec, baseVersion: vs.version, baseDigest: vs.digest }) });
       await vpage.setViewportSize({ width: 390, height: 844 });
       await vpage.screenshot({ path: join(SHOTS, 'agent-helpers-viewer-390.png'), fullPage: true });
-      check('12 a viewer sees Loop and Helpers read only with the reason, and PUT /spec as them answers 403', vs.canEdit === false && radiosOff && noSave && noAdd && removeOff && reason && refused.status === 403, { canEdit: vs.canEdit, radiosOff, noSave, noAdd, removeOff, reason, status: refused.status });
+      check('24 a viewer sees Loop and Helpers read only with the reason, and PUT /spec as them answers 403', vs.canEdit === false && radiosOff && noSave && noAdd && removeOff && reason && refused.status === 403, { canEdit: vs.canEdit, radiosOff, noSave, noAdd, removeOff, reason, status: refused.status });
 
       check('no page error was thrown', errors.length === 0, errors);
     } finally {
