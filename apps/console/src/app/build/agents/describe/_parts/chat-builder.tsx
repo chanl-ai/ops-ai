@@ -1,7 +1,6 @@
 'use client';
 
 import * as React from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Check, CircleAlert, Clock, FileQuestion, Play, RotateCcw, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
@@ -21,6 +20,7 @@ import { JsonInput } from '@/components/shared/json-input';
 import { LeaveGuard } from '@/components/shared/leave-guard';
 import { Row, Rows, Section } from '@/components/shared/surface';
 import { TemplatesGallery } from '@/components/templates/templates-gallery';
+import { BlankAgentDialog, UploadSpecDialog } from './spec-dialogs';
 import { draftSpec, trySpec, useCreateFromSpec, type DraftSection, type PartName, type Spec, type SpecDraft, type SpecTry } from '@/hooks/agent-draft-queries';
 import { ApiError } from '@/lib/api/contract';
 
@@ -57,6 +57,7 @@ export function ChatBuilder() {
   const [created, setCreated] = React.useState(false);
   const [createProblems, setCreateProblems] = React.useState<string[]>([]);
   const stop = React.useRef<AbortController | null>(null);
+  const [opened, setOpened] = React.useState<'blank' | 'upload' | null>(null);
 
   const drafting = phase.kind === 'drafting';
   React.useEffect(() => {
@@ -139,9 +140,17 @@ export function ChatBuilder() {
     </Button>
   );
 
+  const dialogs = (
+    <>
+      <BlankAgentDialog open={opened === 'blank'} onOpenChange={(o) => setOpened(o ? 'blank' : null)} />
+      <UploadSpecDialog open={opened === 'upload'} onOpenChange={(o) => setOpened(o ? 'upload' : null)} />
+    </>
+  );
+
   if (!description)
     return (
       <PageLayout icon={Sparkles} title="New agent" description="Describe the job and accept each part the chat drafts. Nothing is saved until you press Create agent.">
+        {dialogs}
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 pt-4" data-testid="builder-start">
           <div>
             <h2 className="text-base font-medium">What should this agent do?</h2>
@@ -157,10 +166,12 @@ export function ChatBuilder() {
           </div>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
             <span>Or</span>
-            <Link href="/build/agents?create=1" className="text-primary underline-offset-4 hover:underline" data-testid="builder-blank">
-              start a blank agent
-            </Link>
-            <span>·</span>
+            <Button variant="outline" size="sm" onClick={() => setOpened('blank')} data-testid="builder-blank">
+              Start blank
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => setOpened('upload')} data-testid="builder-upload">
+              Upload spec
+            </Button>
             <TemplatesGallery kind="agent" href="/build/agents" />
           </div>
         </div>
@@ -177,6 +188,7 @@ export function ChatBuilder() {
       actions={createButton}
     >
       <LeaveGuard unsaved={!created} />
+      {dialogs}
       <div className="grid gap-4 pt-4 lg:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-4" data-testid="builder-chat">
           {said.map((m, i) => (
@@ -201,9 +213,9 @@ export function ChatBuilder() {
                 <AlertDescription>Nothing was saved. Start a blank agent and fill in the tabs yourself, or send the description again in a few minutes.</AlertDescription>
               </Alert>
               <div className="flex flex-wrap gap-2">
-                <Link href="/build/agents?create=1" className="text-sm text-primary underline-offset-4 hover:underline">
-                  Start a blank agent
-                </Link>
+                <Button variant="outline" onClick={() => setOpened('blank')} data-testid="builder-unavailable-blank">
+                  Start blank
+                </Button>
                 <Button variant="ghost" onClick={() => send(said[latest]?.text ?? description, !draft, true)}>
                   <RotateCcw /> Send again
                 </Button>

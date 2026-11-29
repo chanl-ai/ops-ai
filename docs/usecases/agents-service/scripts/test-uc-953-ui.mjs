@@ -90,8 +90,9 @@ await withUiStack(
       await page.getByPlaceholder('An agent that…').fill(DESCRIPTION);
       await page.keyboard.press('Enter');
       await page.getByTestId('builder-unavailable').waitFor({ timeout: 30_000 });
-      const blank = await page.getByTestId('builder-unavailable').getByRole('link', { name: 'Start a blank agent' }).getAttribute('href');
-      check('7 when the drafter does not answer, the page says so and links a blank agent', blank === '/build/agents?create=1', { blank });
+      await page.getByTestId('builder-unavailable-blank').click();
+      const blank = await page.getByRole('dialog').getByText('Start a blank agent').count();
+      check('7 when the drafter does not answer, the page says so and opens a blank agent', blank > 0, { blank });
 
       // A viewer may not create agents: the no-permission page, and no draft is asked for.
       const viewer = await consoleSignIn(browser, consoleUrl, VIEWER, PASSWORD, errors);

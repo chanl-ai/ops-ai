@@ -9,7 +9,6 @@ import type { OpsAI } from '@chanl-ai/ops-ai';
 import type { ToolRowFilters } from '@/lib/types/tool-directory';
 import type {
   Agent,
-  AgentInput,
   AgentPatch,
   GatePolicyInput,
   ReviewDecisionInput,
@@ -132,7 +131,6 @@ function useWrite<A, R>(fn: (a: A) => Promise<R>, roots: string[]) {
   });
 }
 
-export const useCreateAgent = () => useWrite((i: AgentInput) => api.agents.create(i), ['agents', 'overview']);
 /** Saves fields on the agent's draft, made on `base`: the agent as the page last read it. */
 export const useUpdateAgent = (id: string) =>
   useWrite(({ base, ...fields }: AgentPatch & { base: Agent }) => api.agents.update(id, { ...fields, ...baseOf(base) }), ['agents', 'agent', 'tools', 'kbs']);

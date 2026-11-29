@@ -1,0 +1,62 @@
+# A builder brings an agent in from a file or a blank start
+
+Status: current. Id: `uc-954`. Service: `agents-service`. Layers: api, ui.
+
+Short title: A builder brings an agent in from a file or a blank start
+
+## Story
+
+As a builder, I want to start an agent from a spec file someone exported, or from a name and a role, so that I can
+bring in an agent built elsewhere or fill in its parts myself, and never save a file that breaks a rule.
+
+## People
+
+| Person | Role | Does what |
+|---|---|---|
+| James | builder of the team | Uploads a spec file, fixes it, creates the agent; starts a blank one |
+
+## In this example
+
+In this example James first picks a file that is not YAML, then one naming a tool his team does not have, then a
+clean file for a clinic rebooking desk, and creates it. He also starts a blank agent with a name and a role. It
+assumes the demo team and the console at `/build/agents/describe`.
+
+## Stories
+
+| # | Story | Layer | Steps | Proved by |
+|---|---|---|---|---|
+| S1 | A spec naming a tool the team lacks is refused with its path, and nothing is saved | api | 1-2 | 2 |
+| S2 | A name and a role are enough to create an agent | api | 3 | 3 |
+| S3 | A builder uploads a file, sees each problem, and creates only once it is clean | ui | 4-6 | 6 |
+| S4 | A builder starts a blank agent and lands on its Instructions | ui | 7 | 7 |
+
+## Preconditions
+
+| Needs | How |
+|---|---|
+| PostgreSQL and OPA | `make db-up` |
+| The demo team (ui layer) | the use-case stack with `demo: true` |
+
+## Steps and expected results
+
+| # | Step | Expected |
+|---|---|---|
+| 1 | `POST /v1/agents/spec/validate` with a spec naming `no_such_tool` | `ok: false`, a problem at `/toolIds/0` |
+| 2 | `POST /v1/agents {spec}` with the same spec | 4xx naming `/toolIds/0`; the agent list is unchanged |
+| 3 | `POST /v1/agents {spec: {apiVersion, name, role}}` | 201; `GET /spec` reads back the name and role |
+| 4 | On New agent, "Upload spec", choose a file that is not YAML | The dialog names the line it breaks on; Create agent is off |
+| 5 | Choose a file naming a tool the team lacks | The problem and its path show; Create agent is off |
+| 6 | Choose a clean file and press Create agent | One POST; the page is the new agent's Instructions |
+| 7 | On New agent, "Start blank", type a name and a role, Create agent | The page is the new agent's Instructions |
+
+## Acceptance layers
+
+| Layer | Script | State |
+|---|---|---|
+| api | `agents-service/scripts/test-uc-954-api.py` | passing, 3 checks |
+| ui | `agents-service/scripts/test-uc-954-ui.mjs` | passing, 4 checks |
+
+## Non-vacuous check
+
+The ui script failed at steps 4 to 7 before the dialogs existed: "upload a spec" was not on the page and "start a blank
+agent" was a link to the old dialog. Step 5 fails if Create agent is turned on before the validate route answers.

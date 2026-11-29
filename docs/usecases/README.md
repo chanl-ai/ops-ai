@@ -418,3 +418,4 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-951 | tools-service | A developer uploads a Python function as a code tool from the SDK | sdk, ui | draft |
 | uc-952 | agents-service | A chat answer from a code tool draws and reloads | api | draft |
 | uc-953 | agents-service | A builder describes an agent and gets a draft | api, sdk, cli | current |
+| uc-954 | agents-service | A builder brings an agent in from a file or a blank start | api | draft |

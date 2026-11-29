@@ -704,3 +704,4 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/agents-service/a-chat-answer-from-a-code.md` | uc-952: A chat answer from a code tool draws and reloads |
 | `usecases/tools-service/a-developer-uploads-a-python-function.md` | uc-951: A developer uploads a Python function as a code tool from the SDK |
 | `usecases/agents-service/a-builder-describes-an-agent-and.md` | uc-953: A builder describes an agent and gets a draft |
+| `usecases/agents-service/a-builder-brings-an-agent-in.md` | uc-954: A builder brings an agent in from a file or a blank start |

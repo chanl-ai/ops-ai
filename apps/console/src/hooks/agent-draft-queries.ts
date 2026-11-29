@@ -45,3 +45,10 @@ export function useCreateFromSpec() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['agents'] }),
   });
 }
+
+export type SpecCheck = Data<'agents_validate_spec'>;
+
+/** Every rule a save checks, with nothing saved: the upload dialog's check before Create agent is on. */
+export function validateSpec(spec: Spec): Promise<SpecCheck> {
+  return sdk((ops) => ops.raw.agents.agents_validate_spec({ body: { spec } as never })) as Promise<SpecCheck>;
+}

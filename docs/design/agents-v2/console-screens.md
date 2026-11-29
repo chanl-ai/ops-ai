@@ -79,7 +79,7 @@ States: loading; a kind that requires helpers when none are set shows a link to 
 
 ### 3. Chat builder (1.4.0)
 
-Route: `apps/console/src/app/build/agents/new/` and "Revise with chat" on an agent.
+Route: `apps/console/src/app/build/agents/describe/` and "Revise with chat" on an agent.
 
 | Region | Component | Data |
 |---|---|---|
@@ -97,6 +97,13 @@ Route: `apps/console/src/app/build/agents/new/` and "Revise with chat" on an age
 | Hooks, hosts and secrets | Their cards are always "empty" with a line saying a builder sets these by hand, and a link to the tab |
 | Draft limit reached | The composer disabled with the time it frees |
 | Leaving with an unsaved draft | `LeaveGuard` |
+
+New agent is the one create that opens a page instead of the one-screen New X dialog the console's create rule asks
+for: it opens this chat at `/build/agents/describe`, because describing the job is the main way in. The rule's dialog
+is still there as the second way: "Start blank" opens a dialog with a name and a role (the two fields a spec
+needs) under the current team, and "Upload spec" opens a dialog that reads a `.yaml` or `.json` spec file, lists
+each problem the validate route returns with its path, and keeps Create agent off until the spec passes. Both are in
+`describe/_parts/spec-dialogs.tsx`; templates are the third link.
 
 ### 4. Chat, with modes, plan, helpers and pauses (1.4.0; files in 1.5.0)
 
