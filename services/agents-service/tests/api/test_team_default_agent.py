@@ -127,10 +127,12 @@ async def say(c: AsyncClient, thread: str, text: str, headers: dict[str, str]) -
 async def test_only_a_team_admin_sets_the_default(stack: Stack) -> None:
     c, _ = stack
     assert "agentId" not in (await c.get(URL, headers=VIEWER)).json()["data"], "no default until one is set"
-    # Builders hold chat.manage since D59; a builder whose role lost it is refused like a reviewer and a viewer.
-    no_manage = person("jo", "team_ops", "builder", unticked=(("chat", "manage"),))
-    refused = [await c.put(URL, json={"agentId": "ag_branch"}, headers=h) for h in (no_manage, REVIEWER, VIEWER)]
+    # The default is team.manage, an admin's: a builder holds chat.manage (D59) yet is refused like a reviewer and a
+    # viewer, and is not offered the control.
+    builder = person("jo", "team_ops", "builder")
+    refused = [await c.put(URL, json={"agentId": "ag_branch"}, headers=h) for h in (builder, REVIEWER, VIEWER)]
     assert [r.status_code for r in refused] == [403, 403, 403], [r.text for r in refused]
+    assert (await c.get(URL, headers=builder)).json()["data"].get("canChange") is False
     saved = await c.put(URL, json={"agentId": "ag_branch"}, headers=ADMIN)
     assert saved.status_code == 200, saved.text
     assert (await c.get(URL, headers=VIEWER)).json()["data"] == {
@@ -308,7 +310,7 @@ async def test_a_guarded_agent_asked_at_the_cap_makes_no_model_call_for_its_guar
     gid = made.json()["data"]["id"]
     live = await c.post(f"/v1/guardrails/{gid}/publish-requests", json={"version": 1}, headers=ADMIN)
     assert live.status_code == 201, live.text
-    pins = {"guardrailPins": [{"guardrailId": gid, "version": 1}]}
+    pins = {"guardrails": [{"id": gid, "version": 1}]}
     saved = await save_agent(c, "ag_dispute", pins, headers=ADMIN)
     assert saved.status_code == 200, saved.text
     body = {"version": saved.json()["data"]["version"], "note": "go"}

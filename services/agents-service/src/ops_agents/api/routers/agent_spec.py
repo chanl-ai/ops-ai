@@ -71,6 +71,7 @@ from ..agent_test import defined_turn
 from ..auth import Principal, caller, caller_in, caller_of, reader_of, require_builder
 from ..budgets import spending_from
 from ..chat_threads import may_open_helper
+from ..child_runs import refusal
 from ..deps import Runtime, runtime
 from ..envelope import ok
 from ..guardrails import guardrails, resolve_pins
@@ -147,6 +148,21 @@ class RouteRecords:
             return set(await chat_aliases(self.rt.model_aliases))
         except ModelsUnavailable as exc:
             raise _unavailable("The models service", exc) from exc
+
+
+async def _explained(rt: Runtime, raw: Json, problems: list[doc.Problem]) -> list[doc.Problem]:
+    """`problems`, with each workflow grant the team is not offered saying why, as the registry does (paused, never
+    published), so the builder knows whether to resume or publish it."""
+    tool_ids = cast(list[object], raw.get("toolIds") or [])
+    out: list[doc.Problem] = []
+    for p in problems:
+        i = p.path.removeprefix("/toolIds/")
+        t = tool_ids[int(i)] if p.code == "unknown_tool" and i.isdigit() and int(i) < len(tool_ids) else None
+        if isinstance(t, str) and t.startswith("workflow:") and (why := await refusal(rt, t.removeprefix("workflow:"))):
+            out.append(doc.Problem(p.path, why.code, f"{why.message} An agent cannot be granted it."))
+        else:
+            out.append(p)
+    return out
 
 
 def _refuse(problems: list[doc.Problem]) -> Unprocessable:
@@ -446,7 +462,7 @@ async def stored_for_new(rt: Runtime, me: Principal, team_id: str, raw: Json) ->
     """A new agent's first version from its document, refused as a save refuses it."""
     found = await checks.check(raw, RouteRecords(rt), team_id=team_id, agent_id=None)
     if found.problems or found.spec is None:
-        raise _refuse(found.problems)
+        raise _refuse(await _explained(rt, raw, found.problems))
     return await _stored_from(rt, me, found.spec, raw, {}, team=team_id)
 
 
@@ -467,7 +483,7 @@ async def save_spec(rt: Rt, me: Cl, agent_id: str, body: SpecSave) -> JSONRespon
     held = dict(newest.spec)
     found = await checks.check(body.spec, RouteRecords(rt, held), team_id=row.team_id, agent_id=agent_id)
     if found.problems or found.spec is None:
-        raise _refuse(found.problems)
+        raise _refuse(await _explained(rt, body.spec, found.problems))
     stored = await _stored_from(rt, me, found.spec, body.spec, held, team=row.team_id)
     # The store compares the base again under its row lock, so a save landing during the lookups is refused too.
     n = await reg.save(agent_id, stored, by=me.email, note=body.note or "", base=base)

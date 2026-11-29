@@ -79,7 +79,7 @@ attached by rule, never picked: Security admin and Owner.
 | Role | Stored membership value | Meaning | Who holds it |
 |---|---|---|---|
 | Admin | `admin` | Every cell in the team. Security-team actions still need a role in the Security team | Team admins; Admin in `*` is a workspace admin (an organisation admin) who acts in any team |
-| Builder | `builder` | Every cell in the team except people and access (members, roles, assignments), the team's approval rules, the workspace's settings, and changes to the team's apps, secrets and auth configs (`connections.manage`, `secrets_egress`), which stay with Admin; builders read the apps (`connections.view`) and a team may tick `connections.manage` on a custom role (`_NOT_BUILDERS` in `catalogue.py`) | Team builders |
+| Builder | `builder` | Every cell in the team except people and access (members, roles, assignments), the team's approval rules, the workspace's settings, the team's own settings (`team`: its default agent), and changes to the team's apps, secrets and auth configs (`connections.manage`, `secrets_egress`), which stay with Admin; builders read the apps (`connections.view`) and a team may tick `connections.manage` on a custom role (`_NOT_BUILDERS` in `catalogue.py`) | Team builders |
 | Reviewer | `approver` (people read Reviewer) | Reads; decides the team's reviews; in the Security team, decides module security reviews | Team reviewers |
 | Viewer | `viewer` | Reads the team's work, chats with its agents | Team viewers; every invite starts here |
 | Chat user | `chat_user` | Chats with the team's published agents and reads only their own threads | A first SSO sign-in; a grant; an invite or a role change (E31) |
@@ -312,12 +312,20 @@ role holds are left out.
 | usage | manage | all | no | no | no | no | no | no |
 | workspace | manage | no | no | no | no | no | no | all |
 | install | manage | no | no | no | no | no | no | all |
+| team | view | all | no | no | no | no | no | no |
+| team | create | all | no | no | no | no | no | no |
+| team | edit | all | no | no | no | no | no | no |
+| team | publish | all | no | no | no | no | no | no |
+| team | delete | all | no | no | no | no | no | no |
+| team | run | all | no | no | no | no | no | no |
+| team | decide | all | no | no | no | no | no | no |
+| team | manage | all | no | no | no | no | no | no |
 
 <!-- roles-matrix:end -->
 
 Some cells are listed so the matrix is complete but no code checks them: `settings` create, edit, publish, delete,
-run and decide; every `activity` action but view; `access` publish, run and decide; every `workspace` and
-`install` action but manage. Ticking or clearing one has no effect. `memory.view` is unserved as well: no route returns another person's
+run and decide; every `activity` action but view; `access` publish, run and decide; every `workspace`,
+`install` and `team` action but manage. Ticking or clearing one has no effect. `memory.view` is unserved as well: no route returns another person's
 memories (`GET /v1/me/memories` returns the caller's own), so the Admin and Builder cell grants nothing today.
 
 Every role's cells, built-in or custom, are the `role_permissions` rows platform-service stores. The grid above is
@@ -462,6 +470,7 @@ answered here. Defaults follow the grid above for that cell.
 | Watched folders (Files › Watched folders, `/v1/watches`) | Add, change, Check now and delete: `watches.manage`; read (the list, a watch, its events and the picker): `files.view`, and `files:view` on a service token | Changed by Admin and Builder; read by every member who reads Files. `files.manage` (legal holds, storage) is not widened for it, since a watch copies a folder into Files for every member while the source's own access list is not applied | `services/files-service/src/ops_files/watch_routes.py`; `packages/ops_access/src/ops_access/catalogue.py` |
 | Evals (`/govern/evals`, `POST /v1/agents/{id}/eval-runs`) | Run: `agents.edit` (E32); the console's menu entry asks `agents.decide` | Run by Admin and Builder; the page is offered to Admin, Builder and Reviewer | `services/agents-service/src/ops_agents/api/routers/agents.py`; `apps/console/src/lib/nav.ts` |
 | Models (`/govern/models`, Settings › Model providers) | Alias list for agents: `agents.view`; providers, provider keys and reading aliases and their versions: `settings.manage` in the Security team; creating an alias, adding a version and choosing the chat model (`PUT /v1/models/chat-model`): `install.manage` as well (403 `install_admin_only`), since one install serves one account and its aliases apply to every team; model keys and the call log: the install's service token only (E24) | Alias list: every role but Security admin and Chat user; providers and alias reads: Security admin and Admin of the Security team; alias writes: Owner (the install admin) | `services/agents-service/src/ops_agents/api/routers/model_alias_catalog.py`; `services/models-service/src/ops_models/app.py` |
+| The team's default agent (Settings › General, Agents › Make default, `GET`/`PUT /v1/chat/default-agent`) | Read: no cell, every member of the team, with `canChange` saying whether they may change it; changed with `team.manage` in the team. `chat.manage` (raising a spent chat's budget, E14) does not change it, so a builder, who holds `chat.manage` under D59, does not | Read by every role of the team; changed by the team's Admin, or a custom role an admin ticks `team.manage` on | `require_default_agent_changer`, `services/agents-service/src/ops_agents/api/routers/chat.py`; the console offers the control only on `canChange` (`useCanSetDefaultAgent`, `apps/console/src/hooks/chat-queries.ts`) |
 | Agent instructions (Settings › Agent instructions, `GET`/`PUT`/`DELETE /v1/agent-instruction-sections`) | Read: `agents.view`; replace and reset: `settings.manage` held in the acting team (`can(in_team=True)`), not the Security team (E58) | Read by every role but Security admin and Chat user; changed by the team's Admin | `services/agents-service/src/ops_agents/api/routers/instruction_sections.py`; the console reads the cell from the acting team's `heldInTeam` in `GET /v1/me` (`permissions_view`, `services/platform-service/src/ops_platform/roles.py`) |
 | Templates (`GET /v1/templates`, install, MCP `list_templates` and `install_template`, CLI `templates`) | List: `agents.view`; install: `<area>.create` for the template's kind | List: every role but Security admin and Chat user; install: Admin and Builder | `services/agents-service/src/ops_agents/api/routers/templates.py` |
 | Task and case types (`GET /v1/task-types`, case types) | Read: `workflows.view` where the request acts, then every type in the workspace, a team's own included; created with `workflows.create`, changed with `workflows.edit` and `workflows.publish` | Read by every role but Security admin and Chat user; changed by Admin and Builder | `services/agents-service/src/ops_agents/api/routers/task_types.py`, `case_types.py`; a team's own types reading tenant-wide is to fix |
@@ -610,7 +619,7 @@ retired id is not reused.
 | D56 | The extraction floor is a quality threshold with the engine's default, outside access |
 | D57 | A password account steps up with password plus TOTP when enrolled; SSO and Google accounts step up at their IdP |
 | D58 | A money approval needs two distinct approvers when the operation says so, each with a step-up under five minutes old |
-| D59 | Builder holds every cell in the team except people and access (members, roles, assignments) and the workspace's settings: connections, secrets, auth configs and testing a connection included. Admin holds every cell |
+| D59 | Builder holds every cell in the team except people and access (members, roles, assignments) and the workspace's settings: connections, secrets, auth configs and testing a connection included; nor the team's own settings (`team.manage`: the default agent new chats start on). Admin holds every cell |
 | D60 | Role permissions live in the database. A workspace admin edits any role's cells on Access › Roles, built-in or custom, each change audited; the code grid is seed data, with Reset to default per built-in role |
 | D61 | An auth config's client secret is changed on its auth config only. The Secrets page lists it read only with a link to the config, and the secrets API refuses a rotate or delete of it (409 `credential_secret`) naming the config |
 | D62 | A change to roles, cells, assignments or policies reaches the services on the person's next request: each service compares the token's `perm_version` with platform-service's current one and refuses an older token (401 `permissions_changed`), so the client renews it. The database is the one source; the token is a copy checked by version |
