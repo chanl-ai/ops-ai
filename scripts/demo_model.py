@@ -114,18 +114,30 @@ def main() -> int:
             # exist, and the turn's model is on the fake; there is nothing to point.
             print(f"alias {alias}: none on this stack, nothing to point at the fake")
             return 0
-        if to_fake and found.status_code == 200:
-            serving = data(m.get("/v1/models/aliases", params={"ids": alias}))["data"][0]
-            if serving.get("shared"):
-                # The install's shared default (default, assistant) is written on the fake by models-service start-up
-                # and the account owns no connection to rebind; it is already what this asks for.
+        # The install's shared aliases (default, assistant) belong to no account: models-service start-up writes them
+        # and an account moves one by making an alias of its own with the same name, which then serves in its place.
+        on_shared = False
+        if found.status_code == 200:
+            on_shared = bool(data(m.get("/v1/models/aliases", params={"ids": alias}))["data"][0].get("shared"))
+        if on_shared:
+            if install_connection(ModelConnectionSettings()) is not None:
+                print(
+                    f"alias {alias}: the install's shared default follows OPENAI_API_TYPE / OPENAI_API_BASE; left as is"
+                )
+                return 0
+            shared = m.get("/v1/models/providers/shared")
+            # Only a holder of install.manage sees where the shared connection calls; for anyone else the dev
+            # start-up's fake is the one thing it can be.
+            where = shared.json()["data"].get("baseUrl") if shared.status_code == 200 else None
+            if to_fake and where in (None, FAKE):
                 print(f"alias {alias}: the install's shared default, served on the fake by models-service start-up")
                 return 0
+            created = True
         # PROVIDER is a connection's id or its name: `ids` finds the one, `search` the other.
         listed = data(m.get("/v1/models/providers", params={"ids": PROVIDER}))["data"]
         listed += data(m.get("/v1/models/providers", params={"search": PROVIDER}))["data"]
         before = next((p for p in listed if PROVIDER in (p["id"], p.get("name"))), None)
-        if before is None and os.environ.get("CREATE") == "1":
+        if before is None and (os.environ.get("CREATE") == "1" or on_shared):
             body = {"name": PROVIDER, "type": "openai-compatible", "baseUrl": FAKE}
             made = data(m.post("/v1/models/providers", json=body))
             print(f"provider {PROVIDER}: created on the fake as {made['id']}")
