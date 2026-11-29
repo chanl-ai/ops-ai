@@ -82,4 +82,4 @@ certificate](sign-in-certificates.md).
 <!-- site: cards -->
 - [Sign in with a key or password](sign-in-keys.md)
 - [Sign in with a certificate](sign-in-certificates.md)
-- [Apps](../apps.md): accounts, sandbox accounts and auth configs in the console.
+- [Apps](../apps.md): Accounts, sandbox accounts and auth configs in the console.

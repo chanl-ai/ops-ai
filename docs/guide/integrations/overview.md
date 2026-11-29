@@ -46,5 +46,5 @@ Each app accepts one or more kinds of sign-in. Choose the page that matches what
 
 <!-- site: cards -->
 - [Connect an app and use it in an agent](../use-cases/connect-an-app.md)
-- [Apps](../apps.md): states, accounts and auth configs in the console.
+- [Apps](../apps.md): States, accounts and auth configs in the console.
 - [Build a plugin](build-a-plugin.md)

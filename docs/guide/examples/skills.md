@@ -208,6 +208,6 @@ If you skip the version pin, the agent keeps whatever version it was last attach
 
 ## What to do next
 
-- [Step-by-step skills](step-by-step-skills.md): numbered steps with checks, exits and sub-skills.
-- [Agent examples](agents.md): the agent these skills attach to.
-- [Workflow examples](workflows.md): fixed steps with a person's approval.
+- [Step-by-step skills](step-by-step-skills.md): Numbered steps with checks, exits and sub-skills.
+- [Agent examples](agents.md): The agent these skills attach to.
+- [Workflow examples](workflows.md): Fixed steps with a person's approval.

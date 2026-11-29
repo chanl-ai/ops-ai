@@ -128,6 +128,6 @@ every system that needs an answer ends up with its own copy of the agent, and ov
 ## Next
 
 <!-- site: cards -->
-- **[Agents](agents.md)**: build the agent people chat with.
-- **[Knowledge](knowledge.md)**: the sources a reply cites.
-- **[Human tasks and approvals](human-tasks.md)**: what happens when a chat asks to change something.
+- **[Agents](agents.md)**: Build the agent people chat with.
+- **[Knowledge](knowledge.md)**: The sources a reply cites.
+- **[Human tasks and approvals](human-tasks.md)**: What happens when a chat asks to change something.

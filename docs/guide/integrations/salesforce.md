@@ -96,8 +96,8 @@ To use your own connected app instead of Ops AI's, see [Bring your own OAuth app
 ## Next
 
 <!-- site: cards -->
-- [Connect an app and use it in an agent](../use-cases/connect-an-app.md): from turning Salesforce on to an agent that
+- [Connect an app and use it in an agent](../use-cases/connect-an-app.md): From turning Salesforce on to an agent that
   works a case in chat.
-- [Answer questions from your documents](../use-cases/answer-from-documents.md): add the articles source to a knowledge
+- [Answer questions from your documents](../use-cases/answer-from-documents.md): Add the articles source to a knowledge
   base.
-- [Apps](../apps.md): accounts, sandbox accounts and turning an app off.
+- [Apps](../apps.md): Accounts, sandbox accounts and turning an app off.

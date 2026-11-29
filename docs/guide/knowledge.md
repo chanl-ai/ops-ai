@@ -110,6 +110,6 @@ came from, so a wrong figure can reach a customer before anyone notices.
 ## Next
 
 <!-- site: cards -->
-- **[Agents](agents.md)**: give an agent a knowledge base and publish it.
-- **[Chat and channels](ops-assistant.md)**: how answers show their sources in a chat.
-- **[Tools and apps](apps.md)**: read live data from your systems instead of a copy.
+- **[Agents](agents.md)**: Give an agent a knowledge base and publish it.
+- **[Chat and channels](ops-assistant.md)**: How answers show their sources in a chat.
+- **[Tools and apps](apps.md)**: Read live data from your systems instead of a copy.

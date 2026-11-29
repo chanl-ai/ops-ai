@@ -123,5 +123,5 @@ always see where an answer came from.
 ## Next
 
 <!-- site: cards -->
-- [Connect an app and use it in an agent](connect-an-app.md): add Salesforce articles as a source.
-- [Start the day from chat](chat-and-human-tasks.md): where staff ask the agent.
+- [Connect an app and use it in an agent](connect-an-app.md): Add Salesforce articles as a source.
+- [Start the day from chat](chat-and-human-tasks.md): Where staff ask the agent.

@@ -179,8 +179,8 @@ person pauses the run at no cost until they decide. A new version changes only t
 ## Next
 
 <!-- site: cards -->
-- **[Build with Ops AI](build-with-ops-ai.md)**: work through nineteen example workflows, from mapping one field to a child workflow per record.
-- **[Workflow examples](examples/workflows.md)**: check, publish, run, decide and fix a workflow in Python, TypeScript and the command line.
-- **[Human tasks and approvals](human-tasks.md)**: pause a run for a person.
-- **[Cases](cases.md)**: open a case from a run.
-- **[Agents](agents.md)**: add an agent step, or give a workflow to an agent as a tool.
+- **[Build with Ops AI](build-with-ops-ai.md)**: Work through nineteen example workflows, from mapping one field to a child workflow per record.
+- **[Workflow examples](examples/workflows.md)**: Check, publish, run, decide and fix a workflow in Python, TypeScript and the command line.
+- **[Human tasks and approvals](human-tasks.md)**: Pause a run for a person.
+- **[Cases](cases.md)**: Open a case from a run.
+- **[Agents](agents.md)**: Add an agent step, or give a workflow to an agent as a tool.

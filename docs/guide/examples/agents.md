@@ -465,7 +465,7 @@ In TypeScript these are `ops.agents.eval(id)`, `evalCases`, `addEvalCases`, `eva
 
 ## What to do next
 
-- [Skill examples](skills.md): give the agent a reusable procedure.
-- [Workflow examples](workflows.md): call this agent from a workflow step.
-- [Agents](../agents.md): the agent lifecycle and the full list of example folders.
+- [Skill examples](skills.md): Give the agent a reusable procedure.
+- [Workflow examples](workflows.md): Call this agent from a workflow step.
+- [Agents](../agents.md): The agent lifecycle and the full list of example folders.
 - [Python SDK](../../sdk/python.md) and [TypeScript SDK](../../sdk/typescript.md): every attribute and verb.

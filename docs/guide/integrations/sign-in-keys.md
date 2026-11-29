@@ -64,6 +64,6 @@ key. A person adds it from the chat card that asks for it, or from **My apps**.
 ## Next
 
 <!-- site: cards -->
-- [Build your first tool](../build-your-first-tool.md): a REST tool on an app with a bearer key.
+- [Build your first tool](../build-your-first-tool.md): A REST tool on an app with a bearer key.
 - [Sign in with OAuth](sign-in-oauth.md)
 - [Sign in with a certificate](sign-in-certificates.md)

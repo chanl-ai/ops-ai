@@ -57,7 +57,7 @@ Each decision is tied to exactly what the reviewer saw, and it counts only once.
 <!-- site: annotated caption="A claims settlement waiting for a person, with each protection numbered where it applies on the task" -->
 - **Human task · Approve a write: pay a claim settlement**: The claims agent wants to pay a repair shop. Nothing is paid until a reviewer decides.
 - **Requested by**: Claims agent, in a chat with a claims handler
-  - Nobody approves their own request, unless the team allows it.
+  - The person who asked may also decide, unless the team turns on the two-person rule.
 - **Tool**: Pay settlement, in the claims system (a write)
 - **Input**:
   ```json
@@ -97,7 +97,7 @@ can take. Ops AI comes with five types. A builder can copy one to make a more sp
 | Per app | Settings › Approvals | A different answer for the apps you pick | The team setting |
 | Per tool | The tool's page, **Access and approval** | A different answer for one tool; the most specific level wins | The app's setting |
 | Who answers | Each level above | Don't ask, ask the person in the chat, or ask a reviewer with a role you choose | Don't ask |
-| People can approve their own requests | Settings › Approvals | The person who asked may also decide | Off |
+| Two-person rule | Settings › Approvals › Advanced | When on, someone other than the person who asked must decide. Team admins can still decide their own requests | Off, so the person who asked may decide |
 | Test runs on live accounts ask first | Settings › Approvals | A test run that has no sandbox account asks before each write | On |
 | Step-up | Govern › Policies, or a tool's approval policy | The approver signs in again (within five minutes) before the decision counts | Off |
 | Two approvers | A tool's approval policy | Two different people must approve; the same person twice is refused. Use it for anything that moves money | Off |
@@ -129,7 +129,7 @@ to rebuild the answer by hand.
 ## Next
 
 <!-- site: cards -->
-- **[Cases](cases.md)**: the record a task belongs to, and what it waits on.
-- **[Workflows](workflows.md)**: add a human review step to a process.
-- **[Teams and access](teams-and-access.md)**: who may decide.
-- **[Tools and apps](apps.md)**: which tools write, and their approval settings.
+- **[Cases](cases.md)**: The record a task belongs to, and what it waits on.
+- **[Workflows](workflows.md)**: Add a human review step to a process.
+- **[Teams and access](teams-and-access.md)**: Who may decide.
+- **[Tools and apps](apps.md)**: Which tools write, and their approval settings.

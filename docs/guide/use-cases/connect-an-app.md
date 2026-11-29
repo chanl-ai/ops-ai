@@ -102,6 +102,6 @@ opsai chat say --agent "Case helper" -m "What is the status of case 00044818?"
 ## Next
 
 <!-- site: cards -->
-- [Hold a write for approval](approve-a-write.md): make the escalation wait for a reviewer.
-- [Integrations](../integrations/overview.md): every app and sign-in kind.
-- [Apps](../apps.md): accounts, auth configs and states.
+- [Hold a write for approval](approve-a-write.md): Make the escalation wait for a reviewer.
+- [Integrations](../integrations/overview.md): Every app and sign-in kind.
+- [Apps](../apps.md): Accounts, auth configs and states.

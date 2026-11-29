@@ -352,7 +352,7 @@ except BadRequest as refused:
 |---|---|---|
 | The file breaks a rule | `validate` lists each problem with a code, a message and a suggestion | Fix the step or connection it names |
 | A required input is missing | The start is refused with `invalid_input` | Send every field the first step requires |
-| You decide your own run's review | The decision is refused with `own_request` | Have another person decide |
+| You decide your own run's review while the two-person rule is on | The decision is refused with `own_request` | Have another person decide, or ask a team admin to turn the rule off |
 | You publish a version that is already live | The request is refused with `not_a_draft` | Nothing to do: that version is the one running |
 | A live run of an unpublished workflow | The start is refused with `not_live` | Publish first, or run in test mode |
 
@@ -363,8 +363,8 @@ The $20 refund ends as `auto_approved`. The $120 refund stops with the status `w
 
 ## What to do next
 
-- [Workflows](../workflows.md): the lifecycle, start surfaces and the full list of example folders.
-- [Workflow example coverage](../workflow-example-coverage.md): every step type and the example that teaches it.
-- [Agent examples](agents.md): build the agent a workflow step asks.
-- [Schedule a workflow or an agent](../schedule-a-workflow.md): set the repeating schedule from the console.
-- [Step-by-step skills](step-by-step-skills.md): numbered steps inside a chat.
+- [Workflows](../workflows.md): The lifecycle, start surfaces and the full list of example folders.
+- [Workflow example coverage](../workflow-example-coverage.md): Every step type and the example that teaches it.
+- [Agent examples](agents.md): Build the agent a workflow step asks.
+- [Schedule a workflow or an agent](../schedule-a-workflow.md): Set the repeating schedule from the console.
+- [Step-by-step skills](step-by-step-skills.md): Numbered steps inside a chat.

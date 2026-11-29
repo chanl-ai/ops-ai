@@ -11,8 +11,8 @@ This page shows you how to connect the one endpoint your bank has approved, and 
 A Security admin connects the endpoint, and the workspace owner decides which model each alias points at.
 
 <!-- site: steps -->
-1. Open **Settings › Models › Connections** and connect a provider. Pick it from the list, then give its endpoint and key. After you save, the key is never shown again and no team can read it.
-2. Open **Settings › Models › Aliases**. As the workspace owner, point an alias such as `default` at one of the provider's models, and record the highest data level that model may receive: public, internal, confidential or restricted.
+1. Open **Settings › Workspace › Models › Connections** and connect a provider. Pick it from the list, then give its endpoint and key. After you save, the key is never shown again and no team can read it.
+2. Open **Settings › Workspace › Models › Aliases**. As the workspace owner, point an alias such as `default` at one of the provider's models, and record the highest data level that model may receive: public, internal, confidential or restricted.
 3. Open an agent and press **Test**. The answer comes from your endpoint.
 4. Open **Settings › Usage and cost** to see the tokens and cost. The models service keeps a call log with one row per call: the key, the model, tokens, cost, time taken and outcome. It holds no prompt or answer text.
 
@@ -48,8 +48,8 @@ If each agent held its own provider key, you could not tell which agent spent th
 
 | Control | What it does | Default | Who changes it |
 |---|---|---|---|
-| Provider connections and keys | Where models are called and the key each signs in with | None until an admin adds one | A Security admin, in Settings › Models › Connections |
-| Alias versions and clearance | The highest data level the model may receive, and whether it may receive images and files | Set on each version | The workspace owner, in Settings › Models › Aliases |
+| Provider connections and keys | Where models are called and the key each signs in with | None until an admin adds one | A Security admin, in Settings › Workspace › Models › Connections |
+| Alias versions and clearance | The highest data level the model may receive, and whether it may receive images and files | Set on each version | The workspace owner, in Settings › Workspace › Models › Aliases |
 | Budget and rate per model key | A spending cap in money, and calls per minute. The call that would pass the cap is refused | Rate: 600 calls a minute. Budget: set when the key is issued | Whoever operates the installation, through the models service |
 | Budget per organisation on a shared key | An organisation's share of a key's budget | Not set | Whoever operates the installation |
 | Budget per conversation | Caps on model calls and cost for each chat. A spent budget pauses the chat until a person continues or ends it | 200 calls and 5.00 in the price table's currency, when the agent sets none. Never unlimited | A builder, on the agent |

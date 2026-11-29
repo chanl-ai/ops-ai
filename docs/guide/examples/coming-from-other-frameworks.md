@@ -381,4 +381,4 @@ program only creates it, publishes it and talks to it.
 ## What to do next
 
 - [Agent examples](agents.md), [Skill examples](skills.md) and [Workflow examples](workflows.md): run the code.
-- [What's built today](../whats-built-today.md): every capability as built, partial or planned.
+- [What's built today](../whats-built-today.md): Every capability as built, partial or planned.

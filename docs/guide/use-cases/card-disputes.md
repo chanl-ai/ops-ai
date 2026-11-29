@@ -136,6 +136,6 @@ no way to show later who approved the credit or what they saw when they did.
 ## Next
 
 <!-- site: cards -->
-- [Hold a write for approval](approve-a-write.md): the approval settings behind the credit step.
-- [Agents and workflows in the console](../../console/agents-and-workflows.md): build your own workflow.
-- [Start the day from chat](chat-and-human-tasks.md): where the approver finds the task.
+- [Hold a write for approval](approve-a-write.md): The approval settings behind the credit step.
+- [Agents and workflows in the console](../../console/agents-and-workflows.md): Build your own workflow.
+- [Start the day from chat](chat-and-human-tasks.md): Where the approver finds the task.

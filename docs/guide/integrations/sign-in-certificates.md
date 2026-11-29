@@ -60,5 +60,5 @@ put the renewal date in the calendar of whoever owns the certificate.
 ## Next
 
 <!-- site: cards -->
-- [Sign in with OAuth](sign-in-oauth.md): team and personal sign-in, and your own OAuth app.
-- [SharePoint and OneDrive](sharepoint.md): an Entra app that can use a certificate.
+- [Sign in with OAuth](sign-in-oauth.md): Team and personal sign-in, and your own OAuth app.
+- [SharePoint and OneDrive](sharepoint.md): An Entra app that can use a certificate.

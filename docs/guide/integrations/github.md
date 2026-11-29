@@ -80,6 +80,6 @@ callback URL is the Callback URL that Ops AI shows on the app's **Auth configs**
 ## Next
 
 <!-- site: cards -->
-- [Connect an app and use it in an agent](../use-cases/connect-an-app.md): give an agent the app's tools and use it in
+- [Connect an app and use it in an agent](../use-cases/connect-an-app.md): Give an agent the app's tools and use it in
   chat.
-- [Sign in with OAuth](sign-in-oauth.md): team and personal sign-in, and your own OAuth app.
+- [Sign in with OAuth](sign-in-oauth.md): Team and personal sign-in, and your own OAuth app.

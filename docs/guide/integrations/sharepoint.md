@@ -89,5 +89,5 @@ certificate](sign-in-certificates.md).
 ## Next
 
 <!-- site: cards -->
-- [Answer questions from your documents](../use-cases/answer-from-documents.md): the knowledge base from start to finish.
-- [Confluence](confluence.md): the same for wiki spaces.
+- [Answer questions from your documents](../use-cases/answer-from-documents.md): The knowledge base from start to finish.
+- [Confluence](confluence.md): The same for wiki spaces.

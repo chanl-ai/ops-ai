@@ -120,7 +120,7 @@ validate it, apply it, and review the change in your repository like any other.
 ## Next
 
 <!-- site: cards -->
-- **[Quickstart](quickstart.md)**: build and run a first workflow with the command line.
-- **[Build an agent](use-cases/build-an-agent.md)**: write, test and publish an agent from a file.
-- **[Agents](agents.md)**: see the agent commands.
-- **[Workflows](workflows.md)**: see the workflow commands.
+- **[Quickstart](quickstart.md)**: Build and run a first workflow with the command line.
+- **[Build an agent](use-cases/build-an-agent.md)**: Write, test and publish an agent from a file.
+- **[Agents](agents.md)**: See the agent commands.
+- **[Workflows](workflows.md)**: See the workflow commands.

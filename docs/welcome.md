@@ -2,8 +2,8 @@
 
 Status: current.
 
-Ops AI lets you put agents and workflows to work on your team's operations, with a person approving every change that
-matters. You build an agent once, and every run keeps the record a risk review will ask for: who approved it, which
+Ops AI lets you put agents and workflows to work on your team's operations, with a person approving the changes your
+team chooses. You build an agent once, and every run keeps the record a risk review will ask for: who approved it, which
 version ran and what it could reach.
 
 ## You have a queue AI could clear
@@ -40,8 +40,10 @@ The [Security](security/README.md) pages give the full answers, including their 
 1. **Install it on one machine.** It takes one command and about ten minutes, and you don't need a model key.
 2. **Build an agent.** Write its instructions, try out the draft, and publish it once a second person has reviewed it.
 3. **Connect your apps and documents.** Give the agent tools for your systems and a knowledge base to answer from.
-4. **Put a person on the steps that matter.** Any change to data waits for someone to approve it, and the workflow
-   keeps the record.
+4. **Put a person on the steps that matter.** A human review step makes a workflow wait for someone to decide, and the
+   case keeps the record. Your team can also make an agent's changes to an app wait for approval. Until it does, those
+   changes run at once, and the person who asked may decide their own request unless the team turns on the two-person
+   rule.
 
 ## Start now
 
@@ -80,5 +82,5 @@ the approval is already on the case.
 
 ## Read next
 
-- [Build an agent](guide/use-cases/build-an-agent.md): take an agent from a first draft to a published version your team can chat with.
-- [How work flows](guide/how-work-flows.md): see how a request becomes a run, a task for a person and a record.
+- [Build an agent](guide/use-cases/build-an-agent.md): Take an agent from a first draft to a published version your team can chat with.
+- [How work flows](guide/how-work-flows.md): See how a request becomes a run, a task for a person and a record.

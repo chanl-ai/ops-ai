@@ -78,7 +78,7 @@ from **All files** if you want it gone.
 
 ## Next
 
-- [Tools and apps](apps.md): what an app is and how its sign-in works
-- [Set up an app](apps-setup.md): turn on and sign in SharePoint
-- [Knowledge](knowledge.md): read the same folders into a knowledge base instead
-- [Teams and access](teams-and-access.md): what each role may do
+- [Tools and apps](apps.md): What an app is and how its sign-in works
+- [Set up an app](apps-setup.md): Turn on and sign in SharePoint
+- [Knowledge](knowledge.md): Read the same folders into a knowledge base instead
+- [Teams and access](teams-and-access.md): What each role may do

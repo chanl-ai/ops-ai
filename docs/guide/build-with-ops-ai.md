@@ -103,8 +103,8 @@ without the other.
 ## Next
 
 <!-- site: cards -->
-- [Examples for builders](examples/README.md): short examples on each surface, in Python, TypeScript and the command line.
-- [Build your first tool](build-your-first-tool.md): a REST tool on your own API.
-- [Card disputes](use-cases/card-disputes.md): a full workflow with an agent and an approval.
-- [Python SDK](../sdk/python.md): every call from this guide in Python.
-- [TypeScript SDK](../sdk/typescript.md): the same calls in TypeScript.
+- [Examples for builders](examples/README.md): Short examples on each surface, in Python, TypeScript and the command line.
+- [Build your first tool](build-your-first-tool.md): A REST tool on your own API.
+- [Card disputes](use-cases/card-disputes.md): A full workflow with an agent and an approval.
+- [Python SDK](../sdk/python.md): Every call from this guide in Python.
+- [TypeScript SDK](../sdk/typescript.md): The same calls in TypeScript.

@@ -105,6 +105,6 @@ opsai tasks approve wfrun_... --reason "Checked against the handbook."
 ## Next
 
 <!-- site: cards -->
-- [Hold a write for approval](approve-a-write.md): what makes a task wait for you.
-- [Answer questions from your documents](answer-from-documents.md): give the agent a handbook to cite.
-- [Chat](../ops-assistant.md): everything the chat can do.
+- [Hold a write for approval](approve-a-write.md): What makes a task wait for you.
+- [Answer questions from your documents](answer-from-documents.md): Give the agent a handbook to cite.
+- [Chat](../ops-assistant.md): Everything the chat can do.

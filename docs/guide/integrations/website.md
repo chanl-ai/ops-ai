@@ -57,5 +57,5 @@ If you skip the preview, a rule that is too wide or too narrow shows up only aft
 ## Next
 
 <!-- site: cards -->
-- [Answer questions from your documents](../use-cases/answer-from-documents.md): the knowledge base from start to finish.
-- [Integrations](overview.md): every app Ops AI ships with.
+- [Answer questions from your documents](../use-cases/answer-from-documents.md): The knowledge base from start to finish.
+- [Integrations](overview.md): Every app Ops AI ships with.

@@ -92,6 +92,6 @@ serves every tool that calls the app, and when it changes you update it in one p
 ## Next
 
 <!-- site: cards -->
-- [Connect an app and use it in an agent](use-cases/connect-an-app.md): give the tool to an agent and use it in chat.
-- [Hold a write for approval](use-cases/approve-a-write.md): make the tool's writes wait for a person.
-- [Sign in with a key or password](integrations/sign-in-keys.md): the kinds of key an app can hold.
+- [Connect an app and use it in an agent](use-cases/connect-an-app.md): Give the tool to an agent and use it in chat.
+- [Hold a write for approval](use-cases/approve-a-write.md): Make the tool's writes wait for a person.
+- [Sign in with a key or password](integrations/sign-in-keys.md): The kinds of key an app can hold.

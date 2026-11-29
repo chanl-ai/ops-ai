@@ -99,6 +99,6 @@ the record: who approved it, which version ran and what it could reach.
 ## Next
 
 <!-- site: cards -->
-- **[Quickstart](quickstart.md)**: run Ops AI on one machine.
-- **[How work flows](how-work-flows.md)**: follow a chat turn, a workflow run and an email that becomes a case, step by step.
+- **[Quickstart](quickstart.md)**: Run Ops AI on one machine.
+- **[How work flows](how-work-flows.md)**: Follow a chat turn, a workflow run and an email that becomes a case, step by step.
 - **[Agents](agents.md)** and **[Workflows](workflows.md)**: learn the two ways to run work.

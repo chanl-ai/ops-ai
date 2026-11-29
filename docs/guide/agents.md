@@ -142,7 +142,7 @@ An agent runs on a schedule through a workflow with the agent as its step: from 
 ## Next
 
 <!-- site: cards -->
-- **[Build with Ops AI](build-with-ops-ai.md)**: work through example agents, from one question to one that starts a workflow.
-- **[Knowledge](knowledge.md)**: give the agent your team's documents.
-- **[Tools and apps](apps.md)**: let the agent read and change your systems.
-- **[Chat and channels](ops-assistant.md)**: see where people talk to it.
+- **[Build with Ops AI](build-with-ops-ai.md)**: Work through example agents, from one question to one that starts a workflow.
+- **[Knowledge](knowledge.md)**: Give the agent your team's documents.
+- **[Tools and apps](apps.md)**: Let the agent read and change your systems.
+- **[Chat and channels](ops-assistant.md)**: See where people talk to it.

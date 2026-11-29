@@ -147,6 +147,6 @@ what they saw when they did. A crash, a retry or a week-long wait changes none o
 ## Next
 
 <!-- site: cards -->
-- **[Human tasks and approvals](human-tasks.md)**: see the settings behind each pause.
-- **[Cases](cases.md)**: see the record each piece of work leaves.
-- **[Tools and apps](apps.md)**: see the data gateway's side of every call.
+- **[Human tasks and approvals](human-tasks.md)**: See the settings behind each pause.
+- **[Cases](cases.md)**: See the record each piece of work leaves.
+- **[Tools and apps](apps.md)**: See the data gateway's side of every call.

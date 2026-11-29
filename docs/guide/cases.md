@@ -90,6 +90,6 @@ reading all of them, and a deadline belongs to whoever happens to remember it.
 ## Next
 
 <!-- site: cards -->
-- **[Human tasks and approvals](human-tasks.md)**: the decisions a case waits on.
-- **[Workflows](workflows.md)**: the steps that open and update a case.
-- **[How work flows](how-work-flows.md)**: an email that becomes cases, end to end.
+- **[Human tasks and approvals](human-tasks.md)**: The decisions a case waits on.
+- **[Workflows](workflows.md)**: The steps that open and update a case.
+- **[How work flows](how-work-flows.md)**: An email that becomes cases, end to end.

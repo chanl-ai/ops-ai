@@ -122,6 +122,6 @@ On the app's **Settings** tab, **Turn off** stops the app's tools for your team.
 ## Next
 
 <!-- site: cards -->
-- **[Tools and apps](apps.md)**: apps, tools, accounts and approvals.
-- **[Install and turn on a plugin](plugins-install.md)**: add an app that the catalog does not have yet.
-- **[Human tasks and approvals](human-tasks.md)**: make an app's writes wait for a person.
+- **[Tools and apps](apps.md)**: Apps, tools, accounts and approvals.
+- **[Install and turn on a plugin](plugins-install.md)**: Add an app that the catalog does not have yet.
+- **[Human tasks and approvals](human-tasks.md)**: Make an app's writes wait for a person.

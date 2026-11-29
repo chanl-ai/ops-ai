@@ -181,7 +181,7 @@ mean searching through each agent's logs one by one.
 ## Next
 
 <!-- site: cards -->
-- **[Set up an app](apps-setup.md)**: turn an app on, sign it in, bring your own OAuth app, turn it off.
-- **[Build your first tool](build-your-first-tool.md)**: write a tool and test it against mock answers.
-- **[Human tasks and approvals](human-tasks.md)**: make writes wait for a person.
-- **[Install and turn on a plugin](plugins-install.md)**: add an app the catalog does not have.
+- **[Set up an app](apps-setup.md)**: Turn an app on, sign it in, bring your own OAuth app, turn it off.
+- **[Build your first tool](build-your-first-tool.md)**: Write a tool and test it against mock answers.
+- **[Human tasks and approvals](human-tasks.md)**: Make writes wait for a person.
+- **[Install and turn on a plugin](plugins-install.md)**: Add an app the catalog does not have.

@@ -16,7 +16,7 @@ The same steps fit any team's agent.
 | A second person with the Reviewer role | They approve the first publish; see step 5 |
 
 The samples use a signed-in profile: `opsai login` once, then the SDKs and the command line read it. Over HTTP, send
-an API key from the console's Settings › API keys in `X-Api-Key` and your team in `X-Team-Id`
+an API key from the console's Settings › Team › API keys in `X-Api-Key` and your team in `X-Team-Id`
 ([HTTP API](../../reference/http-api.md)).
 
 ## Steps

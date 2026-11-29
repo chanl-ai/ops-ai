@@ -113,6 +113,6 @@ Reading data still works.
 ## Next
 
 <!-- site: cards -->
-- [Card disputes](card-disputes.md): a workflow where a credit waits for an approver.
-- [Start the day from chat](chat-and-human-tasks.md): deciding Human Tasks from the chat.
-- [Security and governance](../security-and-governance.md): how approvals work as a control.
+- [Card disputes](card-disputes.md): A workflow where a credit waits for an approver.
+- [Start the day from chat](chat-and-human-tasks.md): Deciding Human Tasks from the chat.
+- [Security and governance](../security-and-governance.md): How approvals work as a control.

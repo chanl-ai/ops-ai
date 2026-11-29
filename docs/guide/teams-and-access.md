@@ -38,8 +38,9 @@ opsai people role builder
 opsai people invite a.osei@example.com --role viewer
 ```
 
-On its own, `invite` prints the invite without sending anything, so you can check it first. Add `--send` when you
-want it delivered. In the console you find the same views under **Govern › Access**, which holds the members, the
+On its own, `invite` prints what it would do and creates nothing, so you can check it first. Add `--send` to create the
+invites. Ops AI sends no email: each invite comes back with a link that you pass on yourself, shown once and valid for
+7 days. In the console you find the same views under **Govern › Access**, which holds the members, the
 teams, the **Roles** grid and **Tool access**.
 
 ## What a team's boundary covers
@@ -115,6 +116,6 @@ forgot to remove.
 ## Next
 
 <!-- site: cards -->
-- **[Human tasks and approvals](human-tasks.md)**: who decides, and when a person must.
-- **[Security](../security/README.md)**: sign-in, isolation and audit for a security review.
-- **[Tools and apps](apps.md)**: whose account a tool uses when it runs.
+- **[Human tasks and approvals](human-tasks.md)**: Who decides, and when a person must.
+- **[Security](../security/README.md)**: Sign-in, isolation and audit for a security review.
+- **[Tools and apps](apps.md)**: Whose account a tool uses when it runs.

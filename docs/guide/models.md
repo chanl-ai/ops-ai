@@ -22,7 +22,7 @@ receive. Each service holds a model key, and no service holds your provider's cr
 <!-- site: steps -->
 1. **Connect your endpoint.** Your operator binds an alias such as `default` to a model on any OpenAI-compatible
    endpoint, and records its price and the highest data level it may receive.
-2. **Save the provider's key once.** Your account admin saves it under **Settings › Model providers**. No team can see
+2. **Save the provider's key once.** Your account admin saves it under **Settings › Workspace › Models › Connections**. No team can see
    it after that.
 3. **Issue a capped key per caller.** Agents, documents and each workflow get their own model key, each with its own
    budget and rate limit.

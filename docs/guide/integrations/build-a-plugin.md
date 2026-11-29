@@ -144,5 +144,5 @@ The [full manifest reference](../plugins.md) lists every field.
 ## Next
 
 <!-- site: cards -->
-- [Plugin manifest reference](../plugins.md): every field, paging, sign-in steps and updates.
-- [Integrations](overview.md): the apps that Ops AI ships with, as worked examples.
+- [Plugin manifest reference](../plugins.md): Every field, paging, sign-in steps and updates.
+- [Integrations](overview.md): The apps that Ops AI ships with, as worked examples.

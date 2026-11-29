@@ -323,9 +323,9 @@ which steps ran and why the skill ended.
 
 ## What to do next
 
-- [Skill examples](skills.md): write, publish and attach a skill that has no steps.
-- [Workflow examples](workflows.md): fixed steps with a person's approval.
-- [Coming from another framework](coming-from-other-frameworks.md): how this compares with procedures in other agent frameworks.
+- [Skill examples](skills.md): Write, publish and attach a skill that has no steps.
+- [Workflow examples](workflows.md): Fixed steps with a person's approval.
+- [Coming from another framework](coming-from-other-frameworks.md): How this compares with procedures in other agent frameworks.
 
 ## Write the skill as text
 

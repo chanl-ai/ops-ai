@@ -140,7 +140,7 @@ A new run is a test run unless you ask for a live one with `--live`. A live run 
 ## Next
 
 <!-- site: cards -->
-- **[Agents](agents.md)**: write an agent, publish it and chat with it.
-- **[Workflows](workflows.md)**: publish a workflow, test it from fixtures and see the step types.
-- **[Build with Ops AI](build-with-ops-ai.md)**: work through the example folders in order, from one message to an agent that starts a workflow.
-- **[How work flows](how-work-flows.md)**: follow a chat turn, a workflow run and an email that becomes a case.
+- **[Agents](agents.md)**: Write an agent, publish it and chat with it.
+- **[Workflows](workflows.md)**: Publish a workflow, test it from fixtures and see the step types.
+- **[Build with Ops AI](build-with-ops-ai.md)**: Work through the example folders in order, from one message to an agent that starts a workflow.
+- **[How work flows](how-work-flows.md)**: Follow a chat turn, a workflow run and an email that becomes a case.

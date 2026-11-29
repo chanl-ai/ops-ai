@@ -67,5 +67,5 @@ password](sign-in-keys.md).
 ## Next
 
 <!-- site: cards -->
-- [Answer questions from your documents](../use-cases/answer-from-documents.md): the knowledge base from start to finish.
-- [SharePoint and OneDrive](sharepoint.md): the same for document libraries.
+- [Answer questions from your documents](../use-cases/answer-from-documents.md): The knowledge base from start to finish.
+- [SharePoint and OneDrive](sharepoint.md): The same for document libraries.
