@@ -359,7 +359,8 @@ function ChangePart({ part, spec, onClose, onSave }: { part: DraftSection; spec:
   const keys = Object.keys(part.patch).length ? Object.keys(part.patch) : [part.name];
   const current = Object.fromEntries(keys.map((k) => [k, spec[k] ?? part.patch[k] ?? null]));
   // Instructions is one text: the brief when the agent works from a brief, else the instructions.
-  const textKey = spec.promptMode === 'brief' && typeof spec.brief === 'string' ? 'brief' : 'instructions';
+  const brief = typeof spec.brief === 'string' && spec.brief.trim() !== '' && (spec.promptMode === 'brief' || typeof spec.instructions !== 'string' || !spec.instructions);
+  const textKey = brief ? 'brief' : 'instructions';
   const asText = TEXT_PARTS.has(part.name) && (spec[textKey] === undefined || typeof spec[textKey] === 'string');
   const [text, setText] = React.useState(asText ? String(spec[textKey] ?? '') : '');
   const [json, setJson] = React.useState<unknown>(current);
@@ -376,6 +377,7 @@ function ChangePart({ part, spec, onClose, onSave }: { part: DraftSection; spec:
             Cancel
           </Button>
           <Button
+            disabled={asText && !text.trim()}
             onClick={() => onSave(asText ? { [textKey]: text } : json && typeof json === 'object' && !Array.isArray(json) ? (json as Spec) : current)}
             data-testid="builder-change-save"
           >
@@ -386,7 +388,7 @@ function ChangePart({ part, spec, onClose, onSave }: { part: DraftSection; spec:
     >
       <div className="flex flex-col gap-4">
         {asText ? (
-          <FormField id="part-text" label={part.title}>
+          <FormField id="part-text" label={brief ? 'Brief' : part.title}>
             <Textarea id="part-text" rows={8} value={text} onChange={(e) => setText(e.target.value)} />
           </FormField>
         ) : (
