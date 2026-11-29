@@ -1,8 +1,9 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- models-service, stamped at 20261122_2017_list_sort_indexes
+-- models-service, stamped at 20261129_0900_models_system
 CREATE TABLE provider_connections (
 	id VARCHAR(64) NOT NULL, 
+	tenant_id VARCHAR(64) NOT NULL, 
 	name VARCHAR(120) NOT NULL, 
 	type VARCHAR(32) NOT NULL, 
 	base_url VARCHAR(400) NULL, 
@@ -11,8 +12,9 @@ CREATE TABLE provider_connections (
 	region VARCHAR(64) NULL, 
 	observed_region VARCHAR(64) NULL, 
 	created_at VARCHAR(32) NOT NULL, 
+	written_from VARCHAR(64) NULL, 
 	CONSTRAINT provider_connections_pkey PRIMARY KEY (id), 
-	CONSTRAINT provider_connections_name_key UNIQUE (name)
+	CONSTRAINT uq_provider_connections_tenant_name UNIQUE (tenant_id, name)
 );
 GO
 CREATE INDEX ix_provider_connections_type ON provider_connections (type);
@@ -81,6 +83,7 @@ CREATE TABLE model_call_log (
 	tenant_id VARCHAR(64) NULL, 
 	created_at DATETIMEOFFSET NOT NULL DEFAULT SYSDATETIMEOFFSET(), 
 	images INTEGER NOT NULL DEFAULT '0', 
+	served_by_shared BIT NOT NULL DEFAULT 0, 
 	CONSTRAINT model_call_log_pkey PRIMARY KEY (id)
 );
 GO
@@ -97,6 +100,24 @@ GO
 CREATE INDEX ix_model_call_log_tenant_created ON model_call_log (tenant_id, created_at);
 GO
 CREATE INDEX ix_model_call_log_thread_id ON model_call_log (thread_id);
+GO
+CREATE TABLE models_outbox (
+	id VARCHAR(64) NOT NULL, 
+	tenant_id VARCHAR(64) NOT NULL, 
+	team_id VARCHAR(64) NOT NULL, 
+	name VARCHAR(120) NOT NULL, 
+	event_key VARCHAR(200) NOT NULL, 
+	actor VARCHAR(320) NULL, 
+	payload NVARCHAR(max) NOT NULL, 
+	created_at FLOAT NOT NULL, 
+	next_at FLOAT NULL, 
+	sent_at FLOAT NULL, 
+	attempts INTEGER NOT NULL, 
+	last_error VARCHAR(max) NULL, 
+	CONSTRAINT models_outbox_pkey PRIMARY KEY (id)
+);
+GO
+CREATE INDEX ix_models_outbox_due ON models_outbox (sent_at, next_at);
 GO
 CREATE TABLE model_calls_untenanted (
 	id VARCHAR(64) NOT NULL, 
@@ -137,6 +158,7 @@ CREATE TABLE model_key_spend (
 );
 GO
 CREATE TABLE model_aliases (
+	tenant_id VARCHAR(64) NOT NULL, 
 	name VARCHAR(120) NOT NULL, 
 	version INTEGER NOT NULL, 
 	kind VARCHAR(16) NOT NULL, 
@@ -149,21 +171,27 @@ CREATE TABLE model_aliases (
 	created_at VARCHAR(32) NOT NULL, 
 	reasoning_effort VARCHAR(16) NULL, 
 	images BIT NOT NULL DEFAULT 0, 
-	CONSTRAINT model_aliases_pkey PRIMARY KEY (name, version), 
+	CONSTRAINT model_aliases_pkey PRIMARY KEY (tenant_id, name, version), 
 	CONSTRAINT model_aliases_provider_id_fkey FOREIGN KEY(provider_id) REFERENCES provider_connections (id)
 );
 GO
-CREATE UNIQUE INDEX ux_model_aliases_current ON model_aliases (name) WHERE status = 'current';
+CREATE UNIQUE INDEX ux_model_aliases_current ON model_aliases (tenant_id, name) WHERE status = 'current';
 GO
 IF SCHEMA_ID(N'ops_security') IS NULL EXEC (N'CREATE SCHEMA ops_security AUTHORIZATION dbo');
 GO
 CREATE FUNCTION ops_security.models_tenant_read (@tenant_id VARCHAR(64))
 RETURNS TABLE WITH SCHEMABINDING AS RETURN
-SELECT 1 AS visible WHERE @tenant_id = CAST(SESSION_CONTEXT(N'tenant_id') AS VARCHAR(64));
+SELECT 1 AS visible WHERE @tenant_id = CAST(SESSION_CONTEXT(N'tenant_id') AS VARCHAR(64)) OR USER_NAME() = N'ops_models_system';
 GO
 CREATE FUNCTION ops_security.models_tenant_write (@tenant_id VARCHAR(64))
 RETURNS TABLE WITH SCHEMABINDING AS RETURN
-SELECT 1 AS allowed WHERE @tenant_id = CAST(SESSION_CONTEXT(N'tenant_id') AS VARCHAR(64));
+SELECT 1 AS allowed WHERE @tenant_id = CAST(SESSION_CONTEXT(N'tenant_id') AS VARCHAR(64)) OR USER_NAME() = N'ops_models_system';
+GO
+CREATE SECURITY POLICY ops_security.provider_connections_tenant
+    ADD FILTER PREDICATE ops_security.models_tenant_read(tenant_id) ON dbo.provider_connections,
+    ADD BLOCK PREDICATE ops_security.models_tenant_write(tenant_id) ON dbo.provider_connections AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.models_tenant_write(tenant_id) ON dbo.provider_connections AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
 GO
 CREATE SECURITY POLICY ops_security.provider_keys_tenant
     ADD FILTER PREDICATE ops_security.models_tenant_read(tenant_id) ON dbo.provider_keys,
@@ -183,10 +211,16 @@ CREATE SECURITY POLICY ops_security.model_call_log_tenant
     ADD BLOCK PREDICATE ops_security.models_tenant_write(tenant_id) ON dbo.model_call_log AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
+CREATE SECURITY POLICY ops_security.model_aliases_tenant
+    ADD FILTER PREDICATE ops_security.models_tenant_read(tenant_id) ON dbo.model_aliases,
+    ADD BLOCK PREDICATE ops_security.models_tenant_write(tenant_id) ON dbo.model_aliases AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.models_tenant_write(tenant_id) ON dbo.model_aliases AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
 CREATE TABLE alembic_version_models (
     version_num VARCHAR(32) NOT NULL, 
     CONSTRAINT alembic_version_models_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_models (version_num) VALUES ('20261122_2017_list_sort_indexes');
+INSERT INTO alembic_version_models (version_num) VALUES ('20261129_0900_models_system');
 GO

@@ -56,6 +56,7 @@ KIND = {
     "access.check": "checked",
     "role.edit": "edited",
     "role.reset": "edited",
+    "role.install_right": "edited",
     "role.create": "created",
     "role.rename": "edited",
     "role.delete": "deleted",

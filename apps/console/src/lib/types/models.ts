@@ -97,6 +97,33 @@ export interface ModelAliasRow {
   images?: boolean;
   reasoningEffort?: string | null;
   status: string;
+  /** The install's shared alias, served because the account has no alias of this name of its own. */
+  shared?: boolean;
+}
+
+/** One alias of the install's shared default model, as this account sees it. */
+export interface SharedAlias {
+  name: string;
+  /** The account has an alias of this name of its own, which its calls use instead. */
+  ownServes: boolean;
+  priced: boolean;
+}
+
+/**
+ * The install's shared default model (`GET /v1/models/providers/shared`). The endpoint, API version, region and key
+ * name come back only for a holder of install.manage in the install's own account; `id` is set for them alone.
+ */
+export interface SharedDefault {
+  type: string;
+  modelId: string;
+  aliases: SharedAlias[];
+  /** replaced: the account's own aliases serve every shared name. */
+  status: 'in_use' | 'replaced';
+  id?: string | null;
+  baseUrl?: string | null;
+  apiVersion?: string | null;
+  region?: string | null;
+  keyRef?: string | null;
 }
 
 /** Making an alias, or saving a new version of one (the name is the path). */
