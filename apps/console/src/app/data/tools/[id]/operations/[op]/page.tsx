@@ -27,17 +27,16 @@ export default function OperationWorkbenchPage() {
   const params = useParams<{ id: string; op: string }>();
   const name = decodeURIComponent(params.op);
   const mod = useToolModule(params.id);
-  const m = mod.data;
-  const op = m?.operations.find((o) => o.name === name);
-  // Who uses this tool, joined by the API: the agents granted it and the workflows that call it. The tools route
-  // reads the grantable tool's id, which a plugin's operation does not share with its name.
-  const usedBy = useToolRow(op?.toolId ?? null);
+  // Who uses this tool, joined by the API: the agents granted it and the workflows that call it.
+  const usedBy = useToolRow(name);
   const test = useTestModule();
   const update = useUpdateOperation();
   const [policyOpen, setPolicyOpen] = React.useState(false);
   const [inputErrors, setInputErrors] = React.useState<Record<string, string>>({});
   const [saveProblems, setSaveProblems] = React.useState<string[]>([]);
   const setConnection = useSetModuleConnection();
+  const m = mod.data;
+  const op = m?.operations.find((o) => o.name === name);
   const [draft, setDraft] = React.useState<WorkbenchDraft | null>(null);
   // A fresh definition after staging (or another tab's edit) replaces the draft; typing in between is kept.
   // The address comes from the app's connection, never the module: its base address per environment.
