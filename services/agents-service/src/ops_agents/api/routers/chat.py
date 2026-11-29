@@ -82,7 +82,7 @@ from ...store.tenancy import current_tenant
 from .. import chat_turns, hitl_facade
 from ..agent_calls import agent_team
 from ..agent_registry import definition_of, live_agent, pinned_definition, refuse_new_turns, registry
-from ..auth import Principal, caller_of, principal, require_chat_use
+from ..auth import Principal, caller_of, principal, require_chat_change, require_chat_use
 from ..chat_attachments import ChatAttachmentReader
 from ..chat_budget import ensure_budget
 from ..chat_history import COMPACT_AFTER, SUMMARY_PROMPT, compacted, history_entry
@@ -136,6 +136,15 @@ async def _thread_row(rt: Runtime, me: Principal | None, thread_id: str) -> Stor
     return row
 
 
+async def changeable_thread(rt: Runtime, me: Principal, thread_id: str, action: str) -> StoredThread:
+    """A conversation read under chat.view (not found otherwise, so the owner-only cap holds), then the change's own
+    cell: chat.edit or chat.delete. Every route that changes a conversation, private or on the thread routes, asks
+    here."""
+    row = await _thread_row(rt, me, thread_id)
+    require_chat_change(me, owner=str(_meta(row).get("ownerEmail") or ""), team_id=row.team_id, action=action)
+    return row
+
+
 def _meta(row: StoredThread) -> Json:
     """A copy of a chat thread's meta. `chat_row` and the list's SQL pass only rows whose meta is an object holding the
     chat flag; any other stored value goes through `dict()` unchanged, so it fails or converts exactly as it did."""
@@ -172,10 +181,10 @@ async def _check_kbs(rt: Runtime, agent: AgentDefinition, kb_ids: list[str]) -> 
 async def agents(rt: Rt, me: Me) -> JSONResponse:
     """The live agents the caller's team may chat with: the catalogue serves every team's, so it is narrowed to the
     agents the team reads, and another team's agent is not offered. A person needs chat.run in the team, never
-    agents.view, so a Chat user still chats; an API key keeps its own path. Off the request transaction: it asks
+    agents.view, so a Chat user still chats; an API key holds no chat cell and is refused (it lists agents with
+    agents_list). Off the request transaction: it asks
     kb-service for the bases' names."""
-    if not me.is_key:
-        require_chat_use(me, team_id=me.team_id or None)
+    require_chat_use(me, team_id=me.team_id or None)
     ours = {r.id for r in await registry(rt).rows()}
     try:
         names = {k.id: k.name for k in await rt.kbs().bases()}
@@ -212,8 +221,7 @@ async def agent_options(  # noqa: PLR0917 - FastAPI reads each query parameter f
     """The composer's `@` list: the team's published agents that are not paused, searched on name and paged in the
     store query as an `/options` source, through the same search the agent pickers use; another team's agent never
     matches, and `ids=` answers only those of them the team sees."""
-    if not me.is_key:
-        require_chat_use(me, team_id=me.team_id or None)
+    require_chat_use(me, team_id=me.team_id or None)
     offset, window = options_window(None if ids else cursor, limit)
     found = await registry(rt).search_published(None, search, offset, window, ids=ids)
     opts: list[Json] = [{"id": i, "label": n, "hint": r or None} for i, n, r in found]
@@ -362,6 +370,7 @@ async def list_threads(
 @router.get("/default-agent", response_model=Envelope[TeamDefaultAgent])
 async def get_default_agent(rt: Rt, me: Me, _: Tx) -> JSONResponse:
     """The agent the caller's team starts chats on; its name is absent when that agent is no longer live."""
+    require_chat_use(me, team_id=me.team_id or None)
     agent_id = await TeamDefaults(rt.db).agent(me.team_id)
     agent = await live_agent(rt, agent_id) if agent_id else None
     try:
@@ -529,7 +538,7 @@ async def get_thread(rt: Rt, me: Me, thread_id: str) -> JSONResponse:
 @router.patch("/threads/{thread_id}")
 async def update_thread(rt: Rt, me: Me, thread_id: str, body: ChatThreadPatch) -> JSONResponse:
     """Off the request transaction: a change of bases or agent asks kb-service, and the reply is the thread read."""
-    row = await _thread_row(rt, me, thread_id)
+    row = await changeable_thread(rt, me, thread_id, "edit")
     meta = _meta(row)
     patch: Json = {}
     if body.title is not None:
@@ -596,9 +605,17 @@ async def _handover(rt: Runtime, me: Principal, meta: Json, agent_id: str) -> Js
 
 @router.delete("/threads/{thread_id}")
 async def delete_thread(rt: Rt, me: Me, thread_id: str, _: Tx) -> Response:
-    await _thread_row(rt, me, thread_id)
+    await changeable_thread(rt, me, thread_id, "delete")
     await update_meta(rt, thread_id, hidden=True)
     return ok(None)
+
+
+def _may_change(me: Principal, row: StoredThread, action: str) -> bool:
+    try:
+        require_chat_change(me, owner=str(_meta(row).get("ownerEmail") or ""), team_id=row.team_id, action=action)
+    except Forbidden:
+        return False
+    return True
 
 
 @router.post("/threads/bulk-update")
@@ -611,6 +628,8 @@ async def bulk_update(rt: Rt, me: Me, body: BulkUpdateInput, _: Tx) -> JSONRespo
         reason: str | None = None
         if row is None:
             reason = "Not found"
+        elif not _may_change(me, row, "edit"):
+            reason = "Not allowed"
         elif patch.pinned is not None and bool(meta.get("pinned")) == patch.pinned and patch.archived is None:
             reason = "Already pinned" if patch.pinned else "Not pinned"
         elif patch.archived is not None and bool(meta.get("archived")) == patch.archived:
@@ -633,6 +652,8 @@ async def bulk_delete(rt: Rt, me: Me, body: BulkDeleteInput, _: Tx) -> JSONRespo
         row = await chat_row(rt, tid, me)
         if row is None:
             result.skipped.append(BulkSkip(id=tid, reason="Not found"))
+        elif not _may_change(me, row, "delete"):
+            result.skipped.append(BulkSkip(id=tid, reason="Not allowed"))
         else:
             await update_meta(rt, tid, hidden=True)
             result.updated.append(tid)
@@ -1005,7 +1026,7 @@ async def _renew(queue: WorkQueue, turn: Work) -> None:
 
 @router.put("/threads/{thread_id}/messages/{message_id}/feedback")
 async def feedback(rt: Rt, me: Me, thread_id: str, message_id: str, body: FeedbackInput, _: Tx) -> JSONResponse:
-    row = await _thread_row(rt, me, thread_id)
+    row = await changeable_thread(rt, me, thread_id, "edit")
     if not any(m.id == message_id for m in (await messages_of(rt, [thread_id], reader=person_of(me)))[thread_id]):
         raise NotFound("Message")
     fb = body.feedback.model_dump(mode="json", exclude_none=True) if body.feedback else None

@@ -208,9 +208,9 @@ role holds are left out.
 | documents | manage | all | all | no | no | no | no | no |
 | chat | view | all | all | own | own | no | own | no |
 | chat | create | all | all | no | no | no | no | no |
-| chat | edit | all | all | no | no | no | no | no |
+| chat | edit | all | all | own | own | no | own | no |
 | chat | publish | all | all | no | no | no | no | no |
-| chat | delete | all | all | no | no | no | no | no |
+| chat | delete | all | all | own | own | no | own | no |
 | chat | run | all | all | all | all | no | all | no |
 | chat | decide | all | all | all | no | no | no | no |
 | chat | manage | all | all | no | no | no | no | no |

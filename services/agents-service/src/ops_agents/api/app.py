@@ -86,6 +86,7 @@ from .routers import (
     cases,
     channel_list,
     chat,
+    conversations,
     events,
     forms,
     graph_list,
@@ -585,6 +586,9 @@ def create_app(
     mount(embed_routes.widget_router, "widget", include_in_schema=False)
     mount(embed_routes.bundle_router, "widget", include_in_schema=False)
     mount(graphs.router, "threads")
+    # A conversation on the thread routes, and the chat's pickers: each calls the chat handler that owns the job.
+    mount(conversations.router, "threads")
+    mount(conversations.targets_router, "agents")
     mount(graph_list.router, "graphs")
     # Before the agents router, so `/v1/agents/spec/validate` is never read as an agent id.
     mount(agent_spec_routes.router, "agents")

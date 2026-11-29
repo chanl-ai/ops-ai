@@ -127,3 +127,15 @@ async def test_allow_for_this_chat_stops_asking_here_only(chat: AsyncClient) -> 
     assert (await _calls(chat, james, thread)).count("success") == 2
     _, other, _ = await _ask(chat, james)
     assert other is not None and other["askFirst"] is True, other
+
+
+async def test_allow_for_this_chat_holds_when_decided_as_a_task(chat: AsyncClient) -> None:
+    """The documented decide route carries forChat to the same decision the card makes."""
+    james = person("usr_james", ["team_ops"], role="approver", policies=LOOSE)
+    thread, card, _ = await _ask(chat, james)
+    assert card is not None
+    body = {"decision": "approved", "forChat": True}
+    decided = await chat.post(f"/reviews/{thread}/decision", json=body, headers=james)
+    assert decided.status_code == 200, decided.text
+    _, again, _ = await _ask(chat, james, thread)
+    assert again is None, again
