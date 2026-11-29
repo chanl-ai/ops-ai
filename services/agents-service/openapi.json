@@ -18384,7 +18384,7 @@
       },
       "ReviewApprovers": {
         "additionalProperties": false,
-        "description": "The people whose recorded approval names this exact input of the call.",
+        "description": "The people whose recorded approval names this exact input of the call, and the person the thread acts for:\nits owner, or the engine run's starter; null when no person started it.",
         "properties": {
           "approvers": {
             "items": {
@@ -18392,10 +18392,22 @@
             },
             "title": "Approvers",
             "type": "array"
+          },
+          "askedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Askedby"
           }
         },
         "required": [
-          "approvers"
+          "approvers",
+          "askedBy"
         ],
         "title": "ReviewApprovers",
         "type": "object"

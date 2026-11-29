@@ -10704,11 +10704,14 @@ export interface components {
         };
         /**
          * ReviewApprovers
-         * @description The people whose recorded approval names this exact input of the call.
+         * @description The people whose recorded approval names this exact input of the call, and the person the thread acts for:
+         *     its owner, or the engine run's starter; null when no person started it.
          */
         ReviewApprovers: {
             /** Approvers */
             approvers: string[];
+            /** Askedby */
+            askedBy: string | null;
         };
         /**
          * ReviewDecisionInput

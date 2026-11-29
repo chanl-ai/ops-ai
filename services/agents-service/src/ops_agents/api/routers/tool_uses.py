@@ -24,9 +24,11 @@ from ops_service_kit.http import Envelope, Json, Out
 from ...store.pin_users import PinUsers
 from ...store.reviews import ReviewStore
 from ..account_names import account_uses_in
+from ..acting_for import thread_person
 from ..child_runs import team_workflows
 from ..deps import Runtime, runtime
 from ..envelope import ok
+from ..runs import graph_store
 from ..workflow_registry import registry as workflow_registry
 from .agents import used_in_all
 
@@ -191,9 +193,11 @@ async def list_model_alias_uses(
 
 
 class ReviewApprovers(Out):
-    """The people whose recorded approval names this exact input of the call."""
+    """The people whose recorded approval names this exact input of the call, and the person the thread acts for:
+    its owner, or the engine run's starter; null when no person started it."""
 
     approvers: list[str]
+    asked_by: str | None
 
 
 @review_approvals_router.get("", response_model=Envelope[ReviewApprovers])
@@ -210,4 +214,5 @@ async def list_review_approvals(
     approvers listed here, so a caller cannot name a reviewer who never decided."""
     can(caller, "agents", "view", what="who approved a call")
     rows = await ReviewStore(rt.db).approvals_of_input(thread, step, input_hash)
-    return ok(ReviewApprovers(approvers=sorted({a for a, _ in rows})).model_dump(by_alias=True))
+    asked_by = await thread_person(graph_store(rt).engine, graph_store(rt), thread)
+    return ok(ReviewApprovers(approvers=sorted({a for a, _ in rows}), asked_by=asked_by).model_dump(by_alias=True))

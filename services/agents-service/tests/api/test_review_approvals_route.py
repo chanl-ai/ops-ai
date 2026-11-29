@@ -59,5 +59,5 @@ async def test_the_route_lists_only_this_inputs_approvers_and_only_to_a_service(
         bare = mint_service_token(dev_service_signer(), service="tools", audience="agents", tenant_id="local")
         unscoped = await c.get("/v1/review-approvals", params=params, headers={"Authorization": f"Bearer {bare}"})
     assert listed.status_code == 200, listed.text
-    assert listed.json()["data"] == {"approvers": ["m.okafor@bank.test"]}, listed.text
+    assert listed.json()["data"] == {"approvers": ["m.okafor@bank.test"], "askedBy": None}, listed.text
     assert unscoped.status_code == 403, unscoped.text

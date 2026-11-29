@@ -16,11 +16,18 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from typing import Literal, Protocol, cast
 
 from pydantic import Field, model_validator
 
-from ops_identity import ActingForPerson, Principal, ServiceCallError, ServiceClient, ServiceUnreachable
+from ops_identity import (
+    ActingForPerson,
+    Principal,
+    ServiceCallError,
+    ServiceClient,
+    ServiceUnreachable,
+)
 from ops_policy import input_hash
 from ops_policy.approval import Binding, mint_approval
 from ops_service_kit.errors import Conflict, Forbidden, ServiceUnavailable, Unprocessable
@@ -43,9 +50,18 @@ def require_approve_scope(caller: Principal) -> None:
         )
 
 
+@dataclass(frozen=True)
+class RecordedReview:
+    """What agents-service records of one call's review: who approved this exact input, and the person the thread
+    acts for (its owner, or the engine run's starter), None when no person started it."""
+
+    approvers: frozenset[str]
+    asked_by: str | None = None
+
+
 class ReviewApprovals(Protocol):
-    async def of_input(self, caller: Principal, thread: str, step: str, digest: str) -> set[str]:
-        """Who approved this exact input of the call `step` on `thread`, as agents-service's review rows record it."""
+    async def of_input(self, caller: Principal, thread: str, step: str, digest: str) -> RecordedReview:
+        """The review agents-service records for this exact input of the call `step` on `thread`."""
         ...
 
 
@@ -56,7 +72,7 @@ class AgentsReviewApprovals:
     def __init__(self, agents: ServiceClient) -> None:
         self.agents = agents
 
-    async def of_input(self, caller: Principal, thread: str, step: str, digest: str) -> set[str]:
+    async def of_input(self, caller: Principal, thread: str, step: str, digest: str) -> RecordedReview:
         params = {"thread": thread, "step": step, "inputHash": digest}
         try:
             found = await self.agents.get(
@@ -67,18 +83,23 @@ class AgentsReviewApprovals:
                 "agents-service did not say who approved this call, so no approval is given; try again shortly.",
                 code="review_approvals_unavailable",
             ) from e
-        return {str(a) for a in cast(list[str], cast(Json, found)["approvers"])}
+        answer = cast(Json, found)
+        asked_by = answer.get("askedBy")
+        return RecordedReview(
+            frozenset(str(a) for a in cast(list[str], answer["approvers"])), str(asked_by) if asked_by else None
+        )
 
 
 class StaticReviewApprovals:
     """The same recorded approvers for every call: for tests, where no agents-service runs."""
 
-    def __init__(self, approvers: Iterable[str]) -> None:
-        self.approvers = set(approvers)
+    def __init__(self, approvers: Iterable[str], asked_by: str | None = None) -> None:
+        self.approvers = frozenset(approvers)
+        self.asked_by = asked_by
 
-    async def of_input(self, caller: Principal, thread: str, step: str, digest: str) -> set[str]:
+    async def of_input(self, caller: Principal, thread: str, step: str, digest: str) -> RecordedReview:
         del caller, thread, step, digest
-        return set(self.approvers)
+        return RecordedReview(self.approvers, self.asked_by)
 
 
 class DecideResult(Out):
@@ -161,14 +182,13 @@ class ApprovalMint:
         self.clock = clock
         self.reviews = reviews
 
-    async def mint(self, caller: Principal, body: ApprovalIn, acting: ActingForPerson | None) -> ApprovalToken:
+    async def mint(
+        self, caller: Principal, body: ApprovalIn, acting: ActingForPerson | None, *, no_person: bool = False
+    ) -> ApprovalToken:
+        """`acting` is the person X-Acting-For names; `no_person` is the header's `no-person` marker, for a thread no
+        person started, accepted only when agents-service's record names no one."""
         b = body.binding
         thread = b.thread_id or b.run_id or ""
-        if acting is None:
-            raise Forbidden(
-                "An approval names the person the call acts for (X-Acting-For), so their own approval can be checked.",
-                code="asker_required",
-            )
         if input_hash(body.input) != b.input_hash:
             raise Unprocessable("The input sent is not the input this approval names.", code="input_hash_mismatch")
         if self.reviews is None:
@@ -176,7 +196,15 @@ class ApprovalMint:
                 "This gateway cannot read who approved a call.", code="review_approvals_unavailable"
             )
         recorded = await self.reviews.of_input(caller, thread, b.step, b.input_hash)
-        if invented := sorted(set(body.approvers) - recorded):
+        if acting is None and (not no_person or recorded.asked_by is not None):
+            # The marker never stands in for a person: a thread a person started names them, so their own approval
+            # is held to the two-person rule.
+            raise Forbidden(
+                "An approval names the person the call acts for (X-Acting-For), so their own approval can be checked; "
+                "no-person is only for a thread no person started.",
+                code="asker_required",
+            )
+        if invented := sorted(set(body.approvers) - recorded.approvers):
             raise Conflict(
                 "An approver named here has no recorded approval of this call.",
                 code="approver_not_recorded",
@@ -206,7 +234,7 @@ class ApprovalMint:
             )
         assert isinstance(decided, Allowed)
         confirms = decided.decided is not None and decided.decided.asker_confirms
-        if not confirms:
+        if acting is not None and not confirms:
             may_decide = await self.calls.asker_may_decide(caller.tenant_id, acting)
             # can()'s own_request refusal, through the team's requesterMayDecide (reviews.decide).
             if (

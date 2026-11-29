@@ -115,7 +115,11 @@ async def record_approval(
     if len(approvers) >= needed and rt.approvals is not None:
         # The gateway holds the only key that signs approvals: it decides the call again and refuses one it would
         # not run (the asker approving their own write, a step that sent another write), with its own status.
-        asker = hitl_facade.requester_of(row, payload)
+        # The person the interrupt names, else the thread's owner: the person the gateway holds the two-person rule
+        # to, and the one its record of the thread names.
+        requested = hitl_facade.requester_of(row, payload)
+        owner = row.get("owner")
+        asker = requested if not requested.startswith("workflow:") else (str(owner) if owner else None)
         ask = ApprovalAsk(
             thread_id,
             step,
@@ -123,7 +127,7 @@ async def record_approval(
             cast(Json, call["input"]),
             digest,
             tuple(approvers),
-            asker=None if asker.startswith("workflow:") else asker,
+            asker=asker,
             team=str(row["team_id"]),
         )
         token = await rt.approvals.approval(ask)

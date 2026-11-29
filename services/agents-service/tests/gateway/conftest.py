@@ -15,7 +15,9 @@ from alembic.config import Config
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from ops_agents.activities.catalog import load_catalog
+from ops_agents.api.acting_for import thread_person
 from ops_agents.api.app import PUBLIC_SCOPES
+from ops_agents.store.graphs import GraphStore
 from ops_agents.store.reviews import ReviewStore
 from ops_agents.store.tenancy import tenant_scope
 from ops_email import MemorySender
@@ -24,6 +26,7 @@ from ops_service_kit import opa_server
 from ops_service_kit.ids import input_hash, new_id
 from ops_service_kit.settings import Settings
 from ops_tools.app import create_gateway_app
+from ops_tools.approvals import RecordedReview
 from ops_tools.modules.policy import WriteApprovals
 from ops_tools.opa import OpaClient
 from ops_tools.registry import ToolRegistry
@@ -63,10 +66,11 @@ class RecordedApprovals:
 
     engine: AsyncEngine
 
-    async def of_input(self, caller: Principal, thread: str, step: str, digest: str) -> set[str]:
+    async def of_input(self, caller: Principal, thread: str, step: str, digest: str) -> RecordedReview:
         with tenant_scope(str(caller.tenant_id)):
             rows = await ReviewStore(self.engine).approvals_of_input(thread, step, digest)
-        return {a for a, _ in rows}
+            asked_by = await thread_person(self.engine, GraphStore(self.engine), thread)
+        return RecordedReview(frozenset(a for a, _ in rows), asked_by)
 
 
 def no_saved_rules(request: httpx.Request) -> httpx.Response:

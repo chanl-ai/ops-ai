@@ -1675,6 +1675,7 @@ class ReturnFieldOut(TypedDict, closed=True):
 
 class ReviewApprovers(TypedDict, closed=True):
     approvers: list[str]
+    askedBy: str | None
 
 
 class ReviewDecisionInput(TypedDict, closed=True):

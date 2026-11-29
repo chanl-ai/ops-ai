@@ -19,9 +19,9 @@ from ops_identity import Principal, ServiceClient, dev_service_signer
 from ops_policy.approval import Binding, mint_approval
 from ops_service_kit.errors import ServiceUnavailable
 from ops_service_kit.ids import input_hash
-from ops_tools.approvals import AgentsReviewApprovals
+from ops_tools.approvals import AgentsReviewApprovals, RecordedReview
 
-from .conftest import REVIEW_KEY, service_headers
+from .conftest import RECORDED_REVIEW, REVIEW_KEY, service_headers
 from .test_asker_token_recheck import ASKER, acting_for_asker
 from .test_calls import Gateway, gateway
 
@@ -129,13 +129,13 @@ async def test_agents_answering_nothing_gives_no_approval() -> None:
     def agents(request: httpx.Request) -> httpx.Response:
         asked.append(request)
         if len(asked) == 1:
-            return httpx.Response(200, json={"success": True, "data": {"approvers": [REVIEWER]}})
+            return httpx.Response(200, json={"success": True, "data": {"approvers": [REVIEWER], "askedBy": ASKER}})
         return httpx.Response(500, json={"success": False, "error": {"code": "internal", "message": "down"}})
 
     http = httpx.AsyncClient(transport=httpx.MockTransport(agents), base_url="http://agents")
     reader = AgentsReviewApprovals(ServiceClient(http, dev_service_signer(), "tools", "agents", ["agents:view"]))
     caller = cast(Principal, SimpleNamespace(tenant_id="local", team_id="team_platform"))
-    assert await reader.of_input(caller, "gth_1", "s1", "h1") == {REVIEWER}
+    assert await reader.of_input(caller, "gth_1", "s1", "h1") == RecordedReview(frozenset({REVIEWER}), ASKER)
     assert dict(asked[0].url.params) == {"thread": "gth_1", "step": "s1", "inputHash": "h1"}
     with pytest.raises(ServiceUnavailable) as down:
         await reader.of_input(caller, "gth_1", "s1", "h1")
@@ -149,6 +149,22 @@ async def test_a_mint_that_names_no_asker_is_refused(gateway: Gateway) -> None:
     refused = await gateway.client.post("/v1/approvals", json=mint_body(gateway, [REVIEWER]), headers=headers)
     assert refused.status_code == 403, refused.text
     assert refused.json()["error"]["code"] == "asker_required", refused.text
+
+
+@pytest.mark.usefixtures("two_person_rule_on")
+async def test_the_no_person_marker_is_refused_for_a_thread_a_person_started(
+    gateway: Gateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The marker would skip the own-request rule, so it is taken only where agents-service records no person.
+    headers = {**service_headers(gateway.tenant, scopes=APPROVE), "X-Acting-For": "no-person"}
+    body = mint_body(gateway, [REVIEWER])
+    monkeypatch.setattr(RECORDED_REVIEW, "asked_by", ASKER)
+    refused = await gateway.client.post("/v1/approvals", json=body, headers=headers)
+    assert refused.status_code == 403, refused.text
+    assert refused.json()["error"]["code"] == "asker_required", refused.text
+    monkeypatch.setattr(RECORDED_REVIEW, "asked_by", None)
+    minted = await gateway.client.post("/v1/approvals", json=body, headers=headers)
+    assert minted.status_code == 200, minted.text
 
 
 @pytest.fixture

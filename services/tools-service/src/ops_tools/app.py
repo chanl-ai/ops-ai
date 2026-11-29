@@ -17,7 +17,7 @@ from pydantic import Field
 from starlette.types import Receive, Scope, Send
 
 from ops_access import Access, can
-from ops_identity import Auth, CurrentService, Principal, install_auth
+from ops_identity import ACTING_FOR_NO_PERSON, Auth, CurrentService, Principal, install_auth
 from ops_identity.fastapi import Tx
 from ops_policy import input_hash
 from ops_service_kit.background import BackgroundHealthOut
@@ -661,12 +661,16 @@ def create_gateway_app(
         """Internal (service token): the approval token for one call its approvers decided. The call is decided again,
         the person it acts for (X-Acting-For) counts as an approver only while the tenant's approval policy lets an
         asker decide (403 own_request), and a step that already sent another write is closed (409
-        interrupt_closed). Only a service holding tools:approve (403 scope_required); X-Acting-For is required (403
-        asker_required), and every approver must have a recorded approval of this input (409 approver_not_recorded).
-        The token is never stored. Off the request transaction, as a call."""
+        interrupt_closed). Only a service holding tools:approve (403 scope_required). X-Acting-For is required (403
+        asker_required): a person's token, or `no-person` for a thread agents-service records no person for. Every
+        approver must have a recorded approval of this input (409 approver_not_recorded). The token is never stored.
+        Off the request transaction, as a call."""
         require_approve_scope(caller)
-        acting = await resolved_auth.identity.acting_for(x_acting_for, caller) if x_acting_for else None
-        minted = await minter.mint(caller, body, acting)
+        # The no-person marker is read here alone: on /v1/calls and /v1/calls/decide it is no token and is refused.
+        no_person = x_acting_for == ACTING_FOR_NO_PERSON
+        named = x_acting_for if x_acting_for and not no_person else None
+        acting = await resolved_auth.identity.acting_for(named, caller) if named else None
+        minted = await minter.mint(caller, body, acting, no_person=no_person)
         return ok(minted.model_dump(by_alias=True))
 
     @app.post("/v1/code-runs/calls", tags=["gateway"], response_model=Envelope[CallResult], responses=error_responses())

@@ -20,7 +20,7 @@ import httpx
 
 from ops_agent_kernel.ports import ToolOutcome
 from ops_contracts.chat import SignedIn
-from ops_identity import ServiceCallError, ServiceClient, segment
+from ops_identity import ACTING_FOR_HEADER, ACTING_FOR_NO_PERSON, ServiceCallError, ServiceClient, segment
 from ops_service_kit.http import Json, JsonValue
 
 from .shaper import shape_part
@@ -286,9 +286,11 @@ class GatewayClient:
         if ask.asker is not None and isinstance(self.people, AskerHeaders):
             headers = await self.people.for_person(ask.asker, tenant_id=tenant_id, team_id=team_id)
         elif ask.asker is None and self.people is not None:
-            # A mint at the call (a renewal, a workflow's approved write) acts for whom the call itself acts for. The
-            # gateway refuses a mint naming no one (asker_required), so a run nobody started gets no token.
+            # A mint at the call (a workflow's approved write) acts for whom the call itself acts for.
             headers = await self.people.headers(current_run_context(), tenant_id=tenant_id, team_id=team_id)
+        if not headers:
+            # No person to name: the gateway takes the marker only when agents' record names no one for the thread.
+            headers = {ACTING_FOR_HEADER: ACTING_FOR_NO_PERSON}
         owner = {"runId": ask.thread} if ask.run else {"threadId": ask.thread}
         body: Json = {
             "binding": {
