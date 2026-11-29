@@ -327,3 +327,54 @@ async def _status(db: AsyncEngine, thread: str) -> str:
         return str(
             (await c.execute(sa.select(engine_work.c.status).where(engine_work.c.run_id == thread))).scalar_one()
         )
+
+
+async def test_a_worker_polling_as_a_reply_is_queued_never_takes_it_from_the_process_that_queued_it(
+    procs: tuple[Proc, Proc], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A worker's claim can land between the route queueing its turn and taking it: the route then found its own row
+    gone and answered 500, so the person saw the question twice and no reply."""
+    a, b = procs
+    tid = (await new_thread(a.client))["id"]
+    rival, queued = worker_on(b.rt), WorkQueue.enqueue
+    taken: list[str] = []
+
+    async def raced(self: WorkQueue, *args: Any, **kwargs: Any) -> tuple[dict[str, Any], bool]:
+        out = await queued(self, *args, **kwargs)
+        while (work := await rival.queue.claim()) is not None:
+            taken.append(work.run_id)
+        return out
+
+    monkeypatch.setattr(WorkQueue, "enqueue", raced)
+    sent = await a.client.post(
+        f"/chat/threads/{tid}/messages",
+        json={"content": "What is the daily wire limit for a personal account?"},
+        headers={"Accept": "text/event-stream"},
+    )
+    assert sent.status_code == 200, sent.text[:300]
+    assert tid not in taken, "a worker took the reply its own process was about to run"
+
+
+async def test_a_reply_that_fails_to_start_lets_its_thread_go_so_the_next_message_runs(
+    procs: tuple[Proc, Proc], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A start that failed after the run was recorded kept the thread's lease and left the run open: every send after
+    it answered `run_active` until the lease lapsed, and the question showed with no reply."""
+    a, _ = procs
+    tid = (await new_thread(a.client))["id"]
+
+    async def broken(*_a: Any, **_k: Any) -> Work:
+        raise RuntimeError("queue down")
+
+    ask = {"content": "What is the daily wire limit for a personal account?"}
+    monkeypatch.setattr(chat_turns, "enqueue", broken)
+    with contextlib.suppress(RuntimeError):
+        await a.client.post(f"/chat/threads/{tid}/messages", json=ask, headers={"Accept": "text/event-stream"})
+    monkeypatch.undo()
+    again = await a.client.post(f"/chat/threads/{tid}/messages", json=ask, headers={"Accept": "text/event-stream"})
+    assert again.status_code == 200, again.text[:300]
+    store = a.rt.graph_store
+    assert store is not None
+    with tenant_scope("local"):
+        statuses = [r.status for r in await store.runs(tid)]
+    assert "running" not in statuses, statuses
