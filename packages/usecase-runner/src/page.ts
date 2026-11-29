@@ -127,6 +127,11 @@ export function findPage(root: string, id: string): string | undefined {
       const path = join('docs/usecases', area, name);
       if (mark.test(readFileSync(join(root, path), 'utf8'))) return path;
     }
+    // A job folder (<area>/<job>/page.md) holds the page beside the job's ui and api scripts.
+    for (const job of readdirSync(join(base, area), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort()) {
+      const path = join('docs/usecases', area, job, 'page.md');
+      if (existsSync(join(root, path)) && mark.test(readFileSync(join(root, path), 'utf8'))) return path;
+    }
   }
   return undefined;
 }

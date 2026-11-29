@@ -355,6 +355,24 @@ def lint(root: Path, ledger: Mapping[str, Mapping[str, object]] | None = None) -
             covered.add(uc)
         if ext == "py" and _layer == "api" and (why := target_findings(text)):
             found.append(Finding("target", rel, "; ".join(why)))
+    # a job folder's own scripts, api.py and ui.mjs, under the same check and target rules as the old layout's
+    for script in sorted((root / USECASES).glob("*/*/api.py")) + sorted((root / USECASES).glob("*/*/ui.mjs")):
+        page = script.parent / "page.md"
+        m = ID_ROW.search(page.read_text()) if page.exists() else None
+        if not m or LEGACY.match(script.relative_to(root / USECASES).parts[0]):
+            continue
+        stats["scripts"] += 1
+        text = script.read_text()
+        res = python_checks(text) if script.suffix == ".py" else js_checks(text)
+        rel = script.relative_to(root).as_posix()
+        if res is None:
+            found.append(Finding("check", rel, "does not parse"))
+        elif not any(res):
+            found.append(Finding("check", rel, "no check that can fail (none, `True`, or only a status 200)"))
+        else:
+            covered.add(m.group(1))
+        if script.suffix == ".py" and (why := target_findings(text)):
+            found.append(Finding("target", rel, "; ".join(why)))
     for uc, row in sorted(registry.items()):
         if uc not in covered and not row.get("status", "").startswith(("retired", "deleted", "superseded")):
             found.append(Finding("check", uc, "no script or page names a check that can fail"))

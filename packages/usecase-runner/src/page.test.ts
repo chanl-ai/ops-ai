@@ -166,3 +166,16 @@ test('a deployed run prefixes the names a page says it makes, whole names only, 
   assert.equal(out.code, 'publish("uc1234ab12_card_form"); publish("card_form_two"); open("uc1234ab12-notice.txt")');
   assert.equal(out.line, 7);
 });
+
+test('a job folder runs its own api.py and ui.mjs beside its page.md', () => {
+  const root = mkdtempSync(join(tmpdir(), 'ucr-'));
+  const job = 'docs/usecases/agents/publish-an-agent';
+  mkdirSync(join(root, job), { recursive: true });
+  mkdirSync(join(root, 'apps/console'), { recursive: true });
+  writeFileSync(join(root, job, 'page.md'), PAGE.replace('uc-900', 'uc-902'));
+  writeFileSync(join(root, job, 'api.py'), '');
+  writeFileSync(join(root, job, 'ui.mjs'), '');
+  const [uc] = parseRegistry(`| Id | Service | Title | Layers | Status |\n|---|---|---|---|---|\n| uc-902 | agents-service | Publish | api, ui | draft |\n`);
+  assert.deepEqual(resolveScript(root, uc!, 'api'), { kind: 'script', path: `${job}/api.py`, runtime: 'python' });
+  assert.deepEqual(resolveScript(root, uc!, 'ui'), { kind: 'script', path: `${job}/ui.mjs`, runtime: 'node' });
+});
