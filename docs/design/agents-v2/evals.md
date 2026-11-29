@@ -82,7 +82,7 @@ Rules:
 |---|---|
 | Case status | `passed`, `failed`, or `error` (the turn could not run). An error counts as a failure in the pass rate |
 | Pass rate | Passed cases over all cases (`domain/evals.py:53`) |
-| Gate | `evals.gate.passRate` in the spec, default 1.0 when the set has under 10 cases and 0.9 otherwise. Publish is refused with `eval_gate` when the latest run of this draft's digest is missing or below the gate |
+| Gate | `evals.gate.passRate` in the spec, default 1.0 when the set has under 10 cases and 0.9 otherwise. Publish is refused with 422 `cannot_publish` and an eval blocker when the latest run of this draft's digest is missing or below the gate |
 | A draft with no cases | Publishable, with a warning in the publish check. A tenant setting can require at least `OPS_AGENTS_EVAL_MIN_CASES` |
 | What a run records | Per case: status, each check's status and reason, the reply, modes, tools called, cost, time, and the trace id |
 | Comparing | A run's view shows each case beside the same case in the published version's last run |
@@ -232,7 +232,7 @@ sequenceDiagram
     participant A as Agents service
     participant M as Model gateway
     B->>A: POST publish (draft changed since its last run)
-    A-->>B: 409 eval_gate {reason: "no run for this draft", cases: 14}
+    A-->>B: 422 cannot_publish {blockers: [{kind: eval_not_run}]}
     B->>A: POST eval-runs
     A->>M: model call
     M-->>A: 429 budget_reached (the eval budget)
@@ -264,7 +264,7 @@ sequenceDiagram
 
 | # | Failure mode | Test proves |
 |---|---|---|
-| 1 | A version below its gate is published | Publish answers 409 `eval_gate` until a run of the same digest meets the pass rate |
+| 1 | A version below its gate is published | Publish answers 422 `cannot_publish` with an eval blocker until a run of the same digest meets the pass rate |
 | 2 | A run of an older draft satisfies the gate | After the draft changes, the old run no longer counts |
 | 3 | An eval sends a write | A case whose turn calls a write tool leaves the scripted system untouched and the case can assert `pausesOn` |
 | 4 | `mode: [direct]` passes when the turn planned | A scripted turn that entered plan mode fails the check |

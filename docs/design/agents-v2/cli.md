@@ -99,7 +99,7 @@ Exit codes. The map from an error's kind to an exit status exists today and is u
 | 0 | Done | |
 | 1 | A check did not pass | `agents diff` found changes; `agents eval` below the pass rate; a failed team test |
 | 2 | The input was refused (`input`) | `spec_invalid`, an unreadable file, `use_spec` |
-| 3 | The server refused the action (`refused`) | `eval_gate` on publish, `stale_base`, `not_assignee`, `task_closed`, a permission |
+| 3 | The server refused the action (`refused`) | `cannot_publish` with an eval blocker on publish, `stale_base`, `not_assignee`, `task_closed`, a permission |
 | 4 | Something the server depends on failed (`upstream`) | `sandbox_unavailable`, a model provider error |
 | 5 | Timed out (`timeout`) | A `--wait` that outlived its limit |
 | 6 | An internal error (`internal`) | |
