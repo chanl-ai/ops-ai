@@ -11,7 +11,8 @@ from typing import Annotated, Literal
 
 from pydantic import Field, JsonValue
 
-from .chat import ModeStep, ServiceShape, WireModel
+from .chat import ModeStep
+from .wire import ServiceShape, WireModel
 
 
 class PlanStepData(WireModel):

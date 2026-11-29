@@ -51,7 +51,7 @@ async def test_a_person_changes_and_hides_their_own_conversation(dev_platform: A
         assert got == {"rename": 200, "pin": 200, "rate": 404, "settings": 200, "connectors": 200, "settings_get": 200}
         listed = await dev_platform.get("/v1/threads", params={"conversation": "true"}, headers=who)
         assert tid in [t["id"] for t in listed.json()["data"]["data"]], listed.text
-        assert (await dev_platform.delete(f"/v1/threads/{tid}", headers=who)).status_code == 200
+        assert (await dev_platform.delete(f"/v1/threads/{tid}", headers=who)).status_code == 204
         assert (await dev_platform.get(f"/v1/threads/{tid}", headers=who)).status_code == 404
         listed = await dev_platform.get("/v1/threads", params={"conversation": "true"}, headers=who)
         assert tid not in [t["id"] for t in listed.json()["data"]["data"]]

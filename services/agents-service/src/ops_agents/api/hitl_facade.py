@@ -238,7 +238,7 @@ def card_as_seen_by(reader: Principal, card: ApprovalWidget, team: str | None) -
     return card.model_copy(update={**shown, "fields": rows})
 
 
-def message_as_seen_by(reader: Principal, message: ChatMessage, team: str | None) -> ChatMessage:
+def message_as_seen_by[M: ChatMessage](reader: Principal, message: M, team: str | None) -> M:
     """`message` with each approval card as `reader` reads it (`card_as_seen_by`); its other cards as they are."""
     if not any(isinstance(w, ApprovalWidget) for w in message.widgets or []):
         return message

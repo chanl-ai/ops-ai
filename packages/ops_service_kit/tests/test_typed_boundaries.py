@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from pydantic import JsonValue as PydanticJsonValue
 
-from ops_contracts.chat import ServiceShape
+from ops_contracts.wire import ServiceShape
 from ops_service_kit import contract, openapi
 from ops_service_kit.contract import boundaries
 from ops_service_kit.http import (

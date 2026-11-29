@@ -24,7 +24,7 @@ import textwrap
 import types
 import uuid
 from collections.abc import Iterator
-from typing import Any, Literal, Union, get_args, get_origin
+from typing import Annotated, Any, Literal, Union, get_args, get_origin
 
 import httpx
 from fastapi import FastAPI, params
@@ -36,7 +36,7 @@ from jsonschema import Draft202012Validator
 from pydantic import BaseModel
 from pydantic import JsonValue as PydanticJsonValue
 
-from ops_contracts.chat import ServiceShape
+from ops_contracts.wire import ServiceShape
 
 from .http import In, JsonValue, Out, Passthrough
 
@@ -155,6 +155,9 @@ def _out(t: Any, seen: frozenset[type] = frozenset()) -> bool:
     the same reason a shared shape names pydantic's JsonValue, the type the kit's `JsonValue` aliases."""
     if t is JsonValue or t is PydanticJsonValue or get_origin(t) is Literal:
         return True
+    if get_origin(t) is Annotated:
+        # A constrained field (`Annotated[str, Field(max_length=...)]`) is the type it constrains.
+        return _out(get_args(t)[0], seen)
     if isinstance(t, type) and issubclass(t, _SCALARS):
         return True
     if isinstance(t, type) and issubclass(t, BaseModel):

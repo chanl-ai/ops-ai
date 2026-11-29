@@ -2562,12 +2562,21 @@
           "app",
           "tool",
           "asOf",
+          "toolLabel",
+          "kind",
           "reviewId",
           "action",
           "summary",
           "fields",
           "risk",
-          "state"
+          "consequence",
+          "stepUp",
+          "state",
+          "decidedBy",
+          "reason",
+          "waitingOn",
+          "canDecide",
+          "askFirst"
         ],
         "title": "ApprovalWidget",
         "type": "object"
@@ -3591,15 +3600,33 @@
         "title": "BoundWorkflow",
         "type": "object"
       },
-      "Branch": {
+      "Branch-Input": {
         "additionalProperties": false,
         "description": "A path, written `if <test>:` in a skill's text. Once the step is done its test decides: when it holds the\nskill goes on (to the step's `next`, or the step after it); when it does not, to `otherwise`. A test that does\nnot hold is a path the author wrote, not a failed check: it counts no attempt and takes no hold, unless\n`otherwise` ends the skill with an exit other than done, which is how a guard is written\n(`if not ...: stop \"...\"`). A stop that a rule test's path reaches takes the hold on either side\n(`if found: stop \"...\"` as much as `else: stop \"...\"`); one a sentence test's path reaches takes none, since the\nmodel decided it. A rule test runs in code on the step's result; a sentence is decided by the model,\nwhich says which way it went (`step_done` with `holds`).",
         "properties": {
           "otherwise": {
-            "$ref": "#/components/schemas/Jump"
+            "$ref": "#/components/schemas/Jump-Input"
           },
           "test": {
-            "$ref": "#/components/schemas/StepCheck"
+            "$ref": "#/components/schemas/StepCheck-Input"
+          }
+        },
+        "required": [
+          "test",
+          "otherwise"
+        ],
+        "title": "Branch",
+        "type": "object"
+      },
+      "Branch-Output": {
+        "additionalProperties": false,
+        "description": "A path, written `if <test>:` in a skill's text. Once the step is done its test decides: when it holds the\nskill goes on (to the step's `next`, or the step after it); when it does not, to `otherwise`. A test that does\nnot hold is a path the author wrote, not a failed check: it counts no attempt and takes no hold, unless\n`otherwise` ends the skill with an exit other than done, which is how a guard is written\n(`if not ...: stop \"...\"`). A stop that a rule test's path reaches takes the hold on either side\n(`if found: stop \"...\"` as much as `else: stop \"...\"`); one a sentence test's path reaches takes none, since the\nmodel decided it. A rule test runs in code on the step's result; a sentence is decided by the model,\nwhich says which way it went (`step_done` with `holds`).",
+        "properties": {
+          "otherwise": {
+            "$ref": "#/components/schemas/Jump-Output"
+          },
+          "test": {
+            "$ref": "#/components/schemas/StepCheck-Output"
           }
         },
         "required": [
@@ -4048,9 +4075,13 @@
           }
         },
         "required": [
+          "id",
           "limit",
           "spent",
-          "cap"
+          "cap",
+          "state",
+          "answeredBy",
+          "newCap"
         ],
         "title": "BudgetPause",
         "type": "object"
@@ -6631,8 +6662,11 @@
           "app",
           "tool",
           "asOf",
+          "toolLabel",
+          "kind",
           "chart",
           "xKey",
+          "yLabel",
           "series",
           "data"
         ],
@@ -6902,7 +6936,7 @@
           "feedback": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/MessageFeedback"
+                "$ref": "#/components/schemas/MessageFeedback-Output"
               },
               {
                 "type": "null"
@@ -7144,7 +7178,30 @@
           "id",
           "role",
           "content",
-          "at"
+          "at",
+          "attachments",
+          "citations",
+          "trace",
+          "toolCalls",
+          "widgets",
+          "parts",
+          "feedback",
+          "noAnswer",
+          "model",
+          "stopped",
+          "error",
+          "errorCode",
+          "guardrail",
+          "guardrailAudit",
+          "skills",
+          "settings",
+          "usage",
+          "budget",
+          "agentId",
+          "agentName",
+          "remembered",
+          "followUps",
+          "skillRun"
         ],
         "title": "ChatMessage",
         "type": "object"
@@ -7304,6 +7361,20 @@
             "title": "Widgetsperturn"
           }
         },
+        "required": [
+          "model",
+          "temperature",
+          "instructions",
+          "toolsOff",
+          "knowledgeBaseIds",
+          "budgetUsd",
+          "outputSchema",
+          "variables",
+          "widgetsOff",
+          "composeOff",
+          "widgetsPerTurn",
+          "accounts"
+        ],
         "title": "ChatOverrides",
         "type": "object"
       },
@@ -7417,6 +7488,9 @@
           "createdAt",
           "lastMessageAt",
           "messageCount",
+          "startAgentId",
+          "startAgentName",
+          "test",
           "messages"
         ],
         "title": "ChatThread",
@@ -7621,6 +7695,9 @@
           "createdAt",
           "lastMessageAt",
           "messageCount",
+          "startAgentId",
+          "startAgentName",
+          "test",
           "preview",
           "widgets",
           "citations"
@@ -7749,8 +7826,16 @@
           "documentId",
           "title",
           "section",
+          "page",
           "version",
-          "snippet"
+          "snippet",
+          "fileId",
+          "url",
+          "precedenceNote",
+          "stale",
+          "connectionRevoked",
+          "inForceOn",
+          "supersededToday"
         ],
         "title": "Citation",
         "type": "object"
@@ -9409,7 +9494,17 @@
         },
         "required": [
           "model",
-          "knowledgeBaseIds"
+          "temperature",
+          "addedInstructions",
+          "toolsOff",
+          "knowledgeBaseIds",
+          "budgetUsd",
+          "outputSchema",
+          "variables",
+          "widgetsOff",
+          "composeOff",
+          "widgetsPerTurn",
+          "sources"
         ],
         "title": "EffectiveSettings",
         "type": "object"
@@ -9649,7 +9744,13 @@
           "version",
           "name",
           "ended",
-          "atStep"
+          "atStep",
+          "tools",
+          "returns",
+          "inReply",
+          "why",
+          "check",
+          "meaning"
         ],
         "title": "EndedSkill",
         "type": "object"
@@ -13641,7 +13742,7 @@
           "feedback": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/MessageFeedback"
+                "$ref": "#/components/schemas/MessageFeedback-Input"
               },
               {
                 "type": "null"
@@ -14124,10 +14225,14 @@
           "app",
           "tool",
           "asOf",
+          "toolLabel",
+          "kind",
           "description",
           "fields",
           "submitLabel",
-          "state"
+          "state",
+          "values",
+          "result"
         ],
         "title": "FormWidget",
         "type": "object"
@@ -14192,7 +14297,10 @@
         "required": [
           "key",
           "label",
-          "type"
+          "type",
+          "options",
+          "value",
+          "required"
         ],
         "title": "FormWidgetField",
         "type": "object"
@@ -14662,7 +14770,10 @@
         },
         "required": [
           "kind",
-          "text"
+          "text",
+          "guardrail",
+          "stopReason",
+          "at"
         ],
         "title": "GuardrailAudit",
         "type": "object"
@@ -15468,12 +15579,14 @@
           "version",
           "slug",
           "name",
-          "step"
+          "step",
+          "denied",
+          "tools"
         ],
         "title": "Hold",
         "type": "object"
       },
-      "IfNot": {
+      "IfNot-Input": {
         "additionalProperties": false,
         "description": "What happens when a step's check fails: ask again, go to another step, or end the skill with an exit.",
         "properties": {
@@ -15523,6 +15636,62 @@
         "title": "IfNot",
         "type": "object"
       },
+      "IfNot-Output": {
+        "additionalProperties": false,
+        "description": "What happens when a step's check fails: ask again, go to another step, or end the skill with an exit.",
+        "properties": {
+          "action": {
+            "default": "retry",
+            "enum": [
+              "retry",
+              "goto",
+              "exit"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "exit": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit"
+          },
+          "retries": {
+            "default": 1,
+            "maximum": 3.0,
+            "minimum": 0.0,
+            "title": "Retries",
+            "type": "integer"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "maximum": 30.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          }
+        },
+        "required": [
+          "action",
+          "step",
+          "exit",
+          "retries"
+        ],
+        "title": "IfNot",
+        "type": "object"
+      },
       "IfNotOut": {
         "additionalProperties": false,
         "properties": {
@@ -15569,6 +15738,12 @@
             "title": "Step"
           }
         },
+        "required": [
+          "action",
+          "step",
+          "exit",
+          "retries"
+        ],
         "title": "IfNotOut",
         "type": "object"
       },
@@ -15914,7 +16089,7 @@
         "type": "object"
       },
       "JsonValue": {},
-      "Jump": {
+      "Jump-Input": {
         "additionalProperties": false,
         "description": "Where a skill goes from a step: a step further on, or an exit that ends it. Exactly one of the two.",
         "properties": {
@@ -15947,6 +16122,43 @@
         "title": "Jump",
         "type": "object"
       },
+      "Jump-Output": {
+        "additionalProperties": false,
+        "description": "Where a skill goes from a step: a step further on, or an exit that ends it. Exactly one of the two.",
+        "properties": {
+          "exit": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "maximum": 30.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          }
+        },
+        "required": [
+          "step",
+          "exit"
+        ],
+        "title": "Jump",
+        "type": "object"
+      },
       "JumpOut": {
         "additionalProperties": false,
         "properties": {
@@ -15976,6 +16188,10 @@
             "title": "Step"
           }
         },
+        "required": [
+          "step",
+          "exit"
+        ],
         "title": "JumpOut",
         "type": "object"
       },
@@ -17682,7 +17898,7 @@
         "title": "MemoryView",
         "type": "object"
       },
-      "MessageFeedback": {
+      "MessageFeedback-Input": {
         "additionalProperties": false,
         "properties": {
           "rating": {
@@ -17707,6 +17923,36 @@
         },
         "required": [
           "rating"
+        ],
+        "title": "MessageFeedback",
+        "type": "object"
+      },
+      "MessageFeedback-Output": {
+        "additionalProperties": false,
+        "properties": {
+          "rating": {
+            "enum": [
+              "up",
+              "down"
+            ],
+            "title": "Rating",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "rating",
+          "reason"
         ],
         "title": "MessageFeedback",
         "type": "object"
@@ -17752,7 +17998,9 @@
         },
         "required": [
           "label",
-          "value"
+          "value",
+          "delta",
+          "tone"
         ],
         "title": "Metric",
         "type": "object"
@@ -17805,6 +18053,8 @@
           "app",
           "tool",
           "asOf",
+          "toolLabel",
+          "kind",
           "metrics"
         ],
         "title": "MetricWidget",
@@ -20785,7 +21035,12 @@
           "app",
           "tool",
           "asOf",
-          "fields"
+          "toolLabel",
+          "kind",
+          "subtitle",
+          "status",
+          "fields",
+          "href"
         ],
         "title": "RecordWidget",
         "type": "object"
@@ -21092,7 +21347,11 @@
         },
         "required": [
           "id",
-          "kind"
+          "kind",
+          "key",
+          "value",
+          "status",
+          "decision"
         ],
         "title": "RememberedItem",
         "type": "object"
@@ -21304,7 +21563,7 @@
         "title": "RetryView",
         "type": "object"
       },
-      "ReturnField": {
+      "ReturnField-Input": {
         "additionalProperties": false,
         "description": "One value a skill hands back when it ends.",
         "properties": {
@@ -21341,6 +21600,45 @@
         "title": "ReturnField",
         "type": "object"
       },
+      "ReturnField-Output": {
+        "additionalProperties": false,
+        "description": "One value a skill hands back when it ends.",
+        "properties": {
+          "description": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "required": {
+            "default": true,
+            "title": "Required",
+            "type": "boolean"
+          },
+          "type": {
+            "enum": [
+              "text",
+              "number",
+              "yes_no"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "description",
+          "required"
+        ],
+        "title": "ReturnField",
+        "type": "object"
+      },
       "ReturnFieldOut": {
         "additionalProperties": false,
         "properties": {
@@ -21372,7 +21670,9 @@
         },
         "required": [
           "name",
-          "type"
+          "type",
+          "description",
+          "required"
         ],
         "title": "ReturnFieldOut",
         "type": "object"
@@ -23313,7 +23613,13 @@
           "stepsTotal",
           "stepText",
           "startedBy",
-          "program"
+          "inputs",
+          "maskedInputs",
+          "results",
+          "attempts",
+          "sub",
+          "program",
+          "rules"
         ],
         "title": "RunningSkill",
         "type": "object"
@@ -24788,7 +25094,7 @@
           },
           "returns": {
             "items": {
-              "$ref": "#/components/schemas/ReturnField"
+              "$ref": "#/components/schemas/ReturnField-Input"
             },
             "maxItems": 12,
             "title": "Returns",
@@ -25284,7 +25590,7 @@
             "anyOf": [
               {
                 "items": {
-                  "$ref": "#/components/schemas/ReturnField"
+                  "$ref": "#/components/schemas/ReturnField-Input"
                 },
                 "maxItems": 12,
                 "type": "array"
@@ -25764,7 +26070,7 @@
           },
           "returns": {
             "items": {
-              "$ref": "#/components/schemas/ReturnField"
+              "$ref": "#/components/schemas/ReturnField-Output"
             },
             "maxItems": 12,
             "title": "Returns",
@@ -25789,6 +26095,13 @@
             "type": "array"
           }
         },
+        "required": [
+          "notWhen",
+          "steps",
+          "exit",
+          "returns",
+          "success"
+        ],
         "title": "SkillProgram",
         "type": "object"
       },
@@ -26257,6 +26570,11 @@
             ]
           }
         },
+        "required": [
+          "running",
+          "history",
+          "holds"
+        ],
         "title": "SkillRunState",
         "type": "object"
       },
@@ -26266,7 +26584,7 @@
           "branch": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Branch"
+                "$ref": "#/components/schemas/Branch-Input"
               },
               {
                 "type": "null"
@@ -26276,7 +26594,7 @@
           "check": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/StepCheck"
+                "$ref": "#/components/schemas/StepCheck-Input"
               },
               {
                 "type": "null"
@@ -26292,7 +26610,7 @@
           "ifNot": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/IfNot"
+                "$ref": "#/components/schemas/IfNot-Input"
               },
               {
                 "type": "null"
@@ -26313,7 +26631,7 @@
           "next": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Jump"
+                "$ref": "#/components/schemas/Jump-Input"
               },
               {
                 "type": "null"
@@ -26343,7 +26661,7 @@
           "branch": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Branch"
+                "$ref": "#/components/schemas/Branch-Output"
               },
               {
                 "type": "null"
@@ -26353,7 +26671,7 @@
           "check": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/StepCheck"
+                "$ref": "#/components/schemas/StepCheck-Output"
               },
               {
                 "type": "null"
@@ -26369,7 +26687,7 @@
           "ifNot": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/IfNot"
+                "$ref": "#/components/schemas/IfNot-Output"
               },
               {
                 "type": "null"
@@ -26390,7 +26708,7 @@
           "next": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Jump"
+                "$ref": "#/components/schemas/Jump-Output"
               },
               {
                 "type": "null"
@@ -26409,7 +26727,13 @@
           }
         },
         "required": [
-          "do"
+          "do",
+          "use",
+          "check",
+          "ifNot",
+          "branch",
+          "next",
+          "locked"
         ],
         "title": "SkillStep",
         "type": "object"
@@ -27737,7 +28061,7 @@
         "title": "StepChangeView",
         "type": "object"
       },
-      "StepCheck": {
+      "StepCheck-Input": {
         "additionalProperties": false,
         "description": "What must hold before a step is done. `by` is set when the skill is saved: a rule is run on the step's result\nin code, a sentence is decided by the judge model (`ops_agent_kernel.judge`).",
         "properties": {
@@ -27769,6 +28093,39 @@
         "title": "StepCheck",
         "type": "object"
       },
+      "StepCheck-Output": {
+        "additionalProperties": false,
+        "description": "What must hold before a step is done. `by` is set when the skill is saved: a rule is run on the step's result\nin code, a sentence is decided by the judge model (`ops_agent_kernel.judge`).",
+        "properties": {
+          "by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "rule",
+                  "model"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By"
+          },
+          "text": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "by"
+        ],
+        "title": "StepCheck",
+        "type": "object"
+      },
       "StepCheckOut": {
         "additionalProperties": false,
         "properties": {
@@ -27795,7 +28152,8 @@
           }
         },
         "required": [
-          "text"
+          "text",
+          "by"
         ],
         "title": "StepCheckOut",
         "type": "object"
@@ -27881,6 +28239,13 @@
             ]
           }
         },
+        "required": [
+          "passed",
+          "value",
+          "truncated",
+          "judgedBy",
+          "reason"
+        ],
         "title": "StepResult",
         "type": "object"
       },
@@ -28520,8 +28885,15 @@
           "slug",
           "name",
           "step",
+          "stepsTotal",
+          "stepText",
+          "inputs",
+          "maskedInputs",
+          "results",
+          "attempts",
           "returnTo",
-          "program"
+          "program",
+          "rules"
         ],
         "title": "SubRun",
         "type": "object"
@@ -28762,7 +29134,9 @@
         },
         "required": [
           "key",
-          "label"
+          "label",
+          "align",
+          "tone"
         ],
         "title": "TableColumn",
         "type": "object"
@@ -28846,8 +29220,11 @@
           "app",
           "tool",
           "asOf",
+          "toolLabel",
+          "kind",
           "columns",
-          "rows"
+          "rows",
+          "href"
         ],
         "title": "TableWidget",
         "type": "object"
@@ -29456,7 +29833,9 @@
           }
         },
         "required": [
-          "agentId"
+          "agentId",
+          "agentName",
+          "canChange"
         ],
         "title": "TeamDefaultAgent",
         "type": "object"
@@ -30139,9 +30518,15 @@
         "required": [
           "allowedModels",
           "defaultModel",
+          "temperatureMin",
+          "temperatureMax",
           "knowledgeBases",
           "switchableTools",
-          "mayAddInstructions"
+          "mayAddInstructions",
+          "budgetCeilingUsd",
+          "switchableWidgets",
+          "mayCompose",
+          "widgetsPerTurn"
         ],
         "title": "ThreadLimits",
         "type": "object"
@@ -30185,7 +30570,8 @@
         "required": [
           "data",
           "pagination",
-          "facets"
+          "facets",
+          "nextCursor"
         ],
         "title": "ThreadList",
         "type": "object"
@@ -30744,6 +31130,7 @@
         },
         "required": [
           "limits",
+          "overrides",
           "effective"
         ],
         "title": "ThreadSettings",
@@ -31002,7 +31389,7 @@
             "type": "string"
           },
           "output": {
-            "title": "Output"
+            "$ref": "#/components/schemas/JsonValue"
           },
           "server": {
             "title": "Server",
@@ -31031,10 +31418,14 @@
         "required": [
           "id",
           "name",
+          "label",
           "server",
           "input",
+          "output",
           "status",
-          "durationMs"
+          "durationMs",
+          "gated",
+          "signedIn"
         ],
         "title": "ToolCall",
         "type": "object"
@@ -32709,6 +33100,13 @@
             "title": "Y"
           }
         },
+        "required": [
+          "prefer",
+          "title",
+          "x",
+          "y",
+          "truncatedFrom"
+        ],
         "title": "WidgetHint",
         "type": "object"
       },
@@ -32762,7 +33160,7 @@
         "description": "A shaped result (\"Widget architecture\"): a shape and its data, never a tool or component name; the\nconsole's widget registry picks how to draw it. Matches apps/console/src/lib/types/widgets.ts.\n\nOr a layout: a tree of catalogue primitives the kernel checked (ops_agent_kernel.layout), filled from an\nagent's widget template (`template` names it) or composed by the model. Exactly one of `shape` and `layout`.",
         "properties": {
           "data": {
-            "title": "Data"
+            "$ref": "#/components/schemas/JsonValue"
           },
           "hint": {
             "anyOf": [
@@ -32804,13 +33202,7 @@
             "title": "Layout"
           },
           "schema": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Schema"
+            "$ref": "#/components/schemas/JsonValue"
           },
           "shape": {
             "anyOf": [
@@ -32850,7 +33242,15 @@
           }
         },
         "required": [
-          "id"
+          "type",
+          "id",
+          "shape",
+          "data",
+          "hint",
+          "schema",
+          "layout",
+          "template",
+          "kind"
         ],
         "title": "WidgetPart",
         "type": "object"
@@ -34740,7 +35140,10 @@
           "skillId",
           "name",
           "version",
-          "matched"
+          "matched",
+          "part",
+          "how",
+          "inputs"
         ],
         "title": "LoadedSkill",
         "type": "object"
@@ -71220,14 +71623,7 @@
           }
         ],
         "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope_NoneType_"
-                }
-              }
-            },
+          "204": {
             "description": "Successful Response"
           },
           "400": {
@@ -72972,14 +73368,7 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope_NoneType_"
-                }
-              }
-            },
+          "204": {
             "description": "Successful Response"
           },
           "400": {

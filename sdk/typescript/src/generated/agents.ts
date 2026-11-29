@@ -5274,13 +5274,13 @@ export interface components {
             /** Asof */
             asOf: string;
             /** Askfirst */
-            askFirst?: boolean | null;
+            askFirst: boolean | null;
             /** Candecide */
-            canDecide?: boolean | null;
+            canDecide: boolean | null;
             /** Consequence */
-            consequence?: string | null;
+            consequence: string | null;
             /** Decidedby */
-            decidedBy?: string | null;
+            decidedBy: string | null;
             /** Fields */
             fields: components["schemas"]["LabelValue"][];
             /** Id */
@@ -5291,7 +5291,7 @@ export interface components {
              */
             kind: "approval";
             /** Reason */
-            reason?: string | null;
+            reason: string | null;
             /** Reviewid */
             reviewId: string;
             /**
@@ -5305,7 +5305,7 @@ export interface components {
              */
             state: "pending" | "awaiting_second" | "approved" | "rejected";
             /** Stepup */
-            stepUp?: boolean | null;
+            stepUp: boolean | null;
             /** Summary */
             summary: string;
             /** Title */
@@ -5318,7 +5318,7 @@ export interface components {
              */
             toolLabel: string;
             /** Waitingon */
-            waitingOn?: string | null;
+            waitingOn: string | null;
         };
         /** AssetRef */
         AssetRef: {
@@ -5665,9 +5665,24 @@ export interface components {
          *     model decided it. A rule test runs in code on the step's result; a sentence is decided by the model,
          *     which says which way it went (`step_done` with `holds`).
          */
-        Branch: {
-            otherwise: components["schemas"]["Jump"];
-            test: components["schemas"]["StepCheck"];
+        "Branch-Input": {
+            otherwise: components["schemas"]["Jump-Input"];
+            test: components["schemas"]["StepCheck-Input"];
+        };
+        /**
+         * Branch
+         * @description A path, written `if <test>:` in a skill's text. Once the step is done its test decides: when it holds the
+         *     skill goes on (to the step's `next`, or the step after it); when it does not, to `otherwise`. A test that does
+         *     not hold is a path the author wrote, not a failed check: it counts no attempt and takes no hold, unless
+         *     `otherwise` ends the skill with an exit other than done, which is how a guard is written
+         *     (`if not ...: stop "..."`). A stop that a rule test's path reaches takes the hold on either side
+         *     (`if found: stop "..."` as much as `else: stop "..."`); one a sentence test's path reaches takes none, since the
+         *     model decided it. A rule test runs in code on the step's result; a sentence is decided by the model,
+         *     which says which way it went (`step_done` with `holds`).
+         */
+        "Branch-Output": {
+            otherwise: components["schemas"]["Jump-Output"];
+            test: components["schemas"]["StepCheck-Output"];
         };
         /**
          * BranchOut
@@ -5842,18 +5857,18 @@ export interface components {
          */
         BudgetPause: {
             /** Answeredby */
-            answeredBy?: string | null;
+            answeredBy: string | null;
             /** Cap */
             cap: string;
             /** Id */
-            id?: string | null;
+            id: string | null;
             /**
              * Limit
              * @enum {string}
              */
             limit: "calls" | "tokens" | "cost";
             /** Newcap */
-            newCap?: string | null;
+            newCap: string | null;
             /** Spent */
             spent: string;
             /**
@@ -6590,7 +6605,7 @@ export interface components {
             /** Xkey */
             xKey: string;
             /** Ylabel */
-            yLabel?: string | null;
+            yLabel: string | null;
         };
         /**
          * ChatAccount
@@ -6661,58 +6676,58 @@ export interface components {
         /** ChatMessage */
         ChatMessage: {
             /** Agentid */
-            agentId?: string | null;
+            agentId: string | null;
             /** Agentname */
-            agentName?: string | null;
+            agentName: string | null;
             /** At */
             at: string;
             /** Attachments */
-            attachments?: components["schemas"]["ChatAttachment"][] | null;
-            budget?: components["schemas"]["BudgetPause"] | null;
+            attachments: components["schemas"]["ChatAttachment"][] | null;
+            budget: components["schemas"]["BudgetPause"] | null;
             /** Citations */
-            citations?: components["schemas"]["Citation"][] | null;
+            citations: components["schemas"]["Citation"][] | null;
             /** Content */
             content: string;
             /** Error */
-            error?: string | null;
+            error: string | null;
             /** Errorcode */
-            errorCode?: string | null;
-            feedback?: components["schemas"]["MessageFeedback"] | null;
+            errorCode: string | null;
+            feedback: components["schemas"]["MessageFeedback-Output"] | null;
             /** Followups */
-            followUps?: string[] | null;
-            guardrail?: components["schemas"]["GuardrailHit"] | null;
+            followUps: string[] | null;
+            guardrail: components["schemas"]["GuardrailHit"] | null;
             /** Guardrailaudit */
-            guardrailAudit?: components["schemas"]["GuardrailAudit"][] | null;
+            guardrailAudit: components["schemas"]["GuardrailAudit"][] | null;
             /** Id */
             id: string;
             /** Model */
-            model?: string | null;
+            model: string | null;
             /** Noanswer */
-            noAnswer?: boolean | null;
+            noAnswer: boolean | null;
             /** Parts */
-            parts?: components["schemas"]["WidgetPart"][] | null;
+            parts: components["schemas"]["WidgetPart"][] | null;
             /** Remembered */
-            remembered?: components["schemas"]["RememberedItem"][] | null;
+            remembered: components["schemas"]["RememberedItem"][] | null;
             /**
              * Role
              * @enum {string}
              */
             role: "user" | "assistant";
-            settings?: components["schemas"]["EffectiveSettings"] | null;
-            skillRun?: components["schemas"]["SkillRunState"] | null;
+            settings: components["schemas"]["EffectiveSettings"] | null;
+            skillRun: components["schemas"]["SkillRunState"] | null;
             /** Skills */
-            skills?: components["schemas"]["ops_contracts__chat__LoadedSkill"][] | null;
+            skills: components["schemas"]["ops_contracts__chat__LoadedSkill"][] | null;
             /** Stopped */
-            stopped?: boolean | null;
+            stopped: boolean | null;
             /** Toolcalls */
-            toolCalls?: components["schemas"]["ToolCall"][] | null;
+            toolCalls: components["schemas"]["ToolCall"][] | null;
             /** Trace */
-            trace?: {
+            trace: {
                 [key: string]: components["schemas"]["JsonValue"];
             } | null;
-            usage?: components["schemas"]["StepUsage"] | null;
+            usage: components["schemas"]["StepUsage"] | null;
             /** Widgets */
-            widgets?: (components["schemas"]["TableWidget"] | components["schemas"]["ChartWidget"] | components["schemas"]["RecordWidget"] | components["schemas"]["ApprovalWidget"] | components["schemas"]["FormWidget"] | components["schemas"]["MetricWidget"])[] | null;
+            widgets: (components["schemas"]["TableWidget"] | components["schemas"]["ChartWidget"] | components["schemas"]["RecordWidget"] | components["schemas"]["ApprovalWidget"] | components["schemas"]["FormWidget"] | components["schemas"]["MetricWidget"])[] | null;
         };
         /**
          * ChatOverrides
@@ -6721,35 +6736,35 @@ export interface components {
          */
         ChatOverrides: {
             /** Accounts */
-            accounts?: {
+            accounts: {
                 [key: string]: string;
             } | null;
             /** Budgetusd */
-            budgetUsd?: number | null;
+            budgetUsd: number | null;
             /** Composeoff */
-            composeOff?: boolean | null;
+            composeOff: boolean | null;
             /** Instructions */
-            instructions?: string | null;
+            instructions: string | null;
             /** Knowledgebaseids */
-            knowledgeBaseIds?: string[] | null;
+            knowledgeBaseIds: string[] | null;
             /** Model */
-            model?: string | null;
+            model: string | null;
             /** Outputschema */
-            outputSchema?: {
+            outputSchema: {
                 [key: string]: components["schemas"]["JsonValue"];
             } | null;
             /** Temperature */
-            temperature?: number | null;
+            temperature: number | null;
             /** Toolsoff */
-            toolsOff?: string[] | null;
+            toolsOff: string[] | null;
             /** Variables */
-            variables?: {
+            variables: {
                 [key: string]: components["schemas"]["JsonValue"];
             } | null;
             /** Widgetsoff */
-            widgetsOff?: string[] | null;
+            widgetsOff: string[] | null;
             /** Widgetsperturn */
-            widgetsPerTurn?: number | null;
+            widgetsPerTurn: number | null;
         };
         /** ChatThread */
         ChatThread: {
@@ -6780,9 +6795,9 @@ export interface components {
             /** Pinned */
             pinned: boolean;
             /** Startagentid */
-            startAgentId?: string | null;
+            startAgentId: string | null;
             /** Startagentname */
-            startAgentName?: string | null;
+            startAgentName: string | null;
             /**
              * Test
              * @default false
@@ -6844,9 +6859,9 @@ export interface components {
             /** Preview */
             preview: string;
             /** Startagentid */
-            startAgentId?: string | null;
+            startAgentId: string | null;
             /** Startagentname */
-            startAgentName?: string | null;
+            startAgentName: string | null;
             /**
              * Test
              * @default false
@@ -6860,31 +6875,31 @@ export interface components {
         /** Citation */
         Citation: {
             /** Connectionrevoked */
-            connectionRevoked?: boolean | null;
+            connectionRevoked: boolean | null;
             /** Documentid */
             documentId: string;
             /** Fileid */
-            fileId?: string | null;
+            fileId: string | null;
             /** Inforceon */
-            inForceOn?: string | null;
+            inForceOn: string | null;
             /** N */
             n: number;
             /** Page */
-            page?: number | null;
+            page: number | null;
             /** Precedencenote */
-            precedenceNote?: string | null;
+            precedenceNote: string | null;
             /** Section */
             section: string;
             /** Snippet */
             snippet: string;
             /** Stale */
-            stale?: boolean | null;
+            stale: boolean | null;
             /** Supersededtoday */
-            supersededToday?: boolean | null;
+            supersededToday: boolean | null;
             /** Title */
             title: string;
             /** Url */
-            url?: string | null;
+            url: string | null;
             /** Version */
             version: string;
         };
@@ -7376,9 +7391,9 @@ export interface components {
          */
         EffectiveSettings: {
             /** Addedinstructions */
-            addedInstructions?: string[];
+            addedInstructions: string[];
             /** Budgetusd */
-            budgetUsd?: number | null;
+            budgetUsd: number | null;
             /**
              * Composeoff
              * @default false
@@ -7389,25 +7404,25 @@ export interface components {
             /** Model */
             model: string;
             /** Outputschema */
-            outputSchema?: {
+            outputSchema: {
                 [key: string]: components["schemas"]["JsonValue"];
             } | null;
             /** Sources */
-            sources?: {
+            sources: {
                 [key: string]: string;
             };
             /** Temperature */
-            temperature?: number | null;
+            temperature: number | null;
             /** Toolsoff */
-            toolsOff?: string[];
+            toolsOff: string[];
             /** Variables */
-            variables?: {
+            variables: {
                 [key: string]: components["schemas"]["JsonValue"];
             } | null;
             /** Widgetsoff */
-            widgetsOff?: string[];
+            widgetsOff: string[];
             /** Widgetsperturn */
-            widgetsPerTurn?: number | null;
+            widgetsPerTurn: number | null;
         };
         /**
          * EgressHostRef
@@ -7473,7 +7488,7 @@ export interface components {
             /** Atstep */
             atStep: number;
             /** Check */
-            check?: string | null;
+            check: string | null;
             /** Ended */
             ended: string;
             /**
@@ -7482,21 +7497,21 @@ export interface components {
              */
             inReply: boolean;
             /** Meaning */
-            meaning?: string | null;
+            meaning: string | null;
             /** Name */
             name: string;
             /** Returns */
-            returns?: {
+            returns: {
                 [key: string]: components["schemas"]["JsonValue"];
             };
             /** Skillid */
             skillId: string;
             /** Tools */
-            tools?: string[];
+            tools: string[];
             /** Version */
             version: number;
             /** Why */
-            why?: ("check" | "denied" | "error" | "held" | "exit" | "stop") | null;
+            why: ("check" | "denied" | "error" | "held" | "exit" | "stop") | null;
         };
         /** EngineRunInput */
         EngineRunInput: {
@@ -9242,7 +9257,7 @@ export interface components {
         };
         /** FeedbackIn */
         FeedbackIn: {
-            feedback: components["schemas"]["MessageFeedback"] | null;
+            feedback: components["schemas"]["MessageFeedback-Input"] | null;
         };
         /** FieldChangeView */
         FieldChangeView: {
@@ -9403,7 +9418,7 @@ export interface components {
              */
             kind: "form";
             /** Result */
-            result?: string | null;
+            result: string | null;
             /**
              * State
              * @enum {string}
@@ -9421,7 +9436,7 @@ export interface components {
              */
             toolLabel: string;
             /** Values */
-            values?: {
+            values: {
                 [key: string]: string;
             } | null;
         };
@@ -9432,16 +9447,16 @@ export interface components {
             /** Label */
             label: string;
             /** Options */
-            options?: string[] | null;
+            options: string[] | null;
             /** Required */
-            required?: boolean | null;
+            required: boolean | null;
             /**
              * Type
              * @enum {string}
              */
             type: "text" | "select" | "textarea";
             /** Value */
-            value?: string | null;
+            value: string | null;
         };
         /** GateList */
         GateList: {
@@ -9609,15 +9624,15 @@ export interface components {
          */
         GuardrailAudit: {
             /** At */
-            at?: string | null;
-            guardrail?: components["schemas"]["GuardrailHit"] | null;
+            at: string | null;
+            guardrail: components["schemas"]["GuardrailHit"] | null;
             /**
              * Kind
              * @enum {string}
              */
             kind: "withheld" | "retracted";
             /** Stopreason */
-            stopReason?: string | null;
+            stopReason: string | null;
             /** Text */
             text: string;
         };
@@ -9924,7 +9939,7 @@ export interface components {
             /** Step */
             step: string;
             /** Tools */
-            tools?: string[];
+            tools: string[];
             /** Version */
             version: number;
         };
@@ -9932,7 +9947,7 @@ export interface components {
          * IfNot
          * @description What happens when a step's check fails: ask again, go to another step, or end the skill with an exit.
          */
-        IfNot: {
+        "IfNot-Input": {
             /**
              * Action
              * @default retry
@@ -9948,6 +9963,27 @@ export interface components {
             retries: number;
             /** Step */
             step?: number | null;
+        };
+        /**
+         * IfNot
+         * @description What happens when a step's check fails: ask again, go to another step, or end the skill with an exit.
+         */
+        "IfNot-Output": {
+            /**
+             * Action
+             * @default retry
+             * @enum {string}
+             */
+            action: "retry" | "goto" | "exit";
+            /** Exit */
+            exit: string | null;
+            /**
+             * Retries
+             * @default 1
+             */
+            retries: number;
+            /** Step */
+            step: number | null;
         };
         /** IfNotOut */
         IfNotOut: {
@@ -9958,14 +9994,14 @@ export interface components {
              */
             action: "retry" | "goto" | "exit";
             /** Exit */
-            exit?: string | null;
+            exit: string | null;
             /**
              * Retries
              * @default 1
              */
             retries: number;
             /** Step */
-            step?: number | null;
+            step: number | null;
         };
         /** InboxInput */
         InboxInput: {
@@ -10092,18 +10128,28 @@ export interface components {
          * Jump
          * @description Where a skill goes from a step: a step further on, or an exit that ends it. Exactly one of the two.
          */
-        Jump: {
+        "Jump-Input": {
             /** Exit */
             exit?: string | null;
             /** Step */
             step?: number | null;
         };
+        /**
+         * Jump
+         * @description Where a skill goes from a step: a step further on, or an exit that ends it. Exactly one of the two.
+         */
+        "Jump-Output": {
+            /** Exit */
+            exit: string | null;
+            /** Step */
+            step: number | null;
+        };
         /** JumpOut */
         JumpOut: {
             /** Exit */
-            exit?: string | null;
+            exit: string | null;
             /** Step */
-            step?: number | null;
+            step: number | null;
         };
         /** KindRow */
         KindRow: {
@@ -10627,7 +10673,7 @@ export interface components {
             value: string;
         };
         /** MessageFeedback */
-        MessageFeedback: {
+        "MessageFeedback-Input": {
             /**
              * Rating
              * @enum {string}
@@ -10636,14 +10682,24 @@ export interface components {
             /** Reason */
             reason?: string | null;
         };
+        /** MessageFeedback */
+        "MessageFeedback-Output": {
+            /**
+             * Rating
+             * @enum {string}
+             */
+            rating: "up" | "down";
+            /** Reason */
+            reason: string | null;
+        };
         /** Metric */
         Metric: {
             /** Delta */
-            delta?: string | null;
+            delta: string | null;
             /** Label */
             label: string;
             /** Tone */
-            tone?: ("good" | "bad" | "neutral") | null;
+            tone: ("good" | "bad" | "neutral") | null;
             /** Value */
             value: string;
         };
@@ -11641,7 +11697,7 @@ export interface components {
             /** Fields */
             fields: components["schemas"]["LabelValue"][];
             /** Href */
-            href?: string | null;
+            href: string | null;
             /** Id */
             id: string;
             /**
@@ -11650,9 +11706,9 @@ export interface components {
              */
             kind: "record";
             /** Status */
-            status?: string | null;
+            status: string | null;
             /** Subtitle */
-            subtitle?: string | null;
+            subtitle: string | null;
             /** Title */
             title: string;
             /** Tool */
@@ -11756,20 +11812,20 @@ export interface components {
          */
         RememberedItem: {
             /** Decision */
-            decision?: ("new" | "same" | "replaces" | "conflicts") | null;
+            decision: ("new" | "same" | "replaces" | "conflicts") | null;
             /** Id */
             id: string;
             /** Key */
-            key?: string | null;
+            key: string | null;
             /**
              * Kind
              * @enum {string}
              */
             kind: "preference" | "procedure" | "fact" | "person" | "case" | "episode";
             /** Status */
-            status?: ("active" | "suggested" | "conflict" | "superseded" | "forgotten") | null;
+            status: ("active" | "suggested" | "conflict" | "superseded" | "forgotten") | null;
             /** Value */
-            value?: string | null;
+            value: string | null;
         };
         /** RemoveCell */
         RemoveCell: {
@@ -11849,7 +11905,30 @@ export interface components {
          * ReturnField
          * @description One value a skill hands back when it ends.
          */
-        ReturnField: {
+        "ReturnField-Input": {
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Name */
+            name: string;
+            /**
+             * Required
+             * @default true
+             */
+            required: boolean;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "text" | "number" | "yes_no";
+        };
+        /**
+         * ReturnField
+         * @description One value a skill hands back when it ends.
+         */
+        "ReturnField-Output": {
             /**
              * Description
              * @default
@@ -12451,22 +12530,22 @@ export interface components {
         /** RunningSkill */
         RunningSkill: {
             /** Attempts */
-            attempts?: {
+            attempts: {
                 [key: string]: number;
             };
             /** Inputs */
-            inputs?: {
+            inputs: {
                 [key: string]: string;
             };
             /** Maskedinputs */
-            maskedInputs?: string[];
+            maskedInputs: string[];
             /** Name */
             name: string;
             /** Owing */
             owing?: boolean | null;
             program: components["schemas"]["SkillProgram"];
             /** Results */
-            results?: {
+            results: {
                 [key: string]: components["schemas"]["StepResult"];
             };
             /**
@@ -12489,7 +12568,7 @@ export interface components {
             stepText: string;
             /** Stepstotal */
             stepsTotal: number;
-            sub?: components["schemas"]["SubRun"] | null;
+            sub: components["schemas"]["SubRun"] | null;
             /** Version */
             version: number;
         };
@@ -13021,7 +13100,7 @@ export interface components {
              */
             requestReview: boolean;
             /** Returns */
-            returns?: components["schemas"]["ReturnField"][];
+            returns?: components["schemas"]["ReturnField-Input"][];
             /**
              * Reviewnote
              * @default
@@ -13156,7 +13235,7 @@ export interface components {
             /** Refusal */
             refusal?: string | null;
             /** Returns */
-            returns?: components["schemas"]["ReturnField"][] | null;
+            returns?: components["schemas"]["ReturnField-Input"][] | null;
             /** Source */
             source?: string | null;
             /** Steps */
@@ -13338,7 +13417,7 @@ export interface components {
          */
         SkillProgram: {
             /** Exit */
-            exit?: {
+            exit: {
                 [key: string]: string;
             };
             /**
@@ -13347,11 +13426,11 @@ export interface components {
              */
             notWhen: string;
             /** Returns */
-            returns?: components["schemas"]["ReturnField"][];
+            returns: components["schemas"]["ReturnField-Output"][];
             /** Steps */
-            steps?: components["schemas"]["SkillStep-Output"][];
+            steps: components["schemas"]["SkillStep-Output"][];
             /** Success */
-            success?: string[];
+            success: string[];
         };
         /** SkillProvenance */
         SkillProvenance: {
@@ -13498,34 +13577,34 @@ export interface components {
          */
         SkillRunState: {
             /** History */
-            history?: components["schemas"]["EndedSkill"][];
+            history: components["schemas"]["EndedSkill"][];
             /** Holds */
-            holds?: components["schemas"]["Hold"][];
-            running?: components["schemas"]["RunningSkill"] | null;
+            holds: components["schemas"]["Hold"][];
+            running: components["schemas"]["RunningSkill"] | null;
         };
         /** SkillStep */
         "SkillStep-Input": {
-            branch?: components["schemas"]["Branch"] | null;
-            check?: components["schemas"]["StepCheck"] | null;
+            branch?: components["schemas"]["Branch-Input"] | null;
+            check?: components["schemas"]["StepCheck-Input"] | null;
             /** Do */
             do: string;
-            ifNot?: components["schemas"]["IfNot"] | null;
+            ifNot?: components["schemas"]["IfNot-Input"] | null;
             /** Locked */
             locked?: boolean | null;
-            next?: components["schemas"]["Jump"] | null;
+            next?: components["schemas"]["Jump-Input"] | null;
             use?: components["schemas"]["Ref-Input"] | null;
         };
         /** SkillStep */
         "SkillStep-Output": {
-            branch?: components["schemas"]["Branch"] | null;
-            check?: components["schemas"]["StepCheck"] | null;
+            branch: components["schemas"]["Branch-Output"] | null;
+            check: components["schemas"]["StepCheck-Output"] | null;
             /** Do */
             do: string;
-            ifNot?: components["schemas"]["IfNot"] | null;
+            ifNot: components["schemas"]["IfNot-Output"] | null;
             /** Locked */
-            locked?: boolean | null;
-            next?: components["schemas"]["Jump"] | null;
-            use?: components["schemas"]["ops_contracts__skill_run__Ref"] | null;
+            locked: boolean | null;
+            next: components["schemas"]["Jump-Output"] | null;
+            use: components["schemas"]["ops_contracts__skill_run__Ref"] | null;
         };
         /**
          * SkillStepOut
@@ -13993,16 +14072,27 @@ export interface components {
          * @description What must hold before a step is done. `by` is set when the skill is saved: a rule is run on the step's result
          *     in code, a sentence is decided by the judge model (`ops_agent_kernel.judge`).
          */
-        StepCheck: {
+        "StepCheck-Input": {
             /** By */
             by?: ("rule" | "model") | null;
+            /** Text */
+            text: string;
+        };
+        /**
+         * StepCheck
+         * @description What must hold before a step is done. `by` is set when the skill is saved: a rule is run on the step's result
+         *     in code, a sentence is decided by the judge model (`ops_agent_kernel.judge`).
+         */
+        "StepCheck-Output": {
+            /** By */
+            by: ("rule" | "model") | null;
             /** Text */
             text: string;
         };
         /** StepCheckOut */
         StepCheckOut: {
             /** By */
-            by?: ("rule" | "model") | null;
+            by: ("rule" | "model") | null;
             /** Text */
             text: string;
         };
@@ -14023,17 +14113,17 @@ export interface components {
          */
         StepResult: {
             /** Judgedby */
-            judgedBy?: ("rule" | "judge") | null;
+            judgedBy: ("rule" | "judge") | null;
             /** Passed */
-            passed?: boolean | null;
+            passed: boolean | null;
             /** Reason */
-            reason?: string | null;
+            reason: string | null;
             /**
              * Truncated
              * @default false
              */
             truncated: boolean;
-            value?: components["schemas"]["JsonValue"] | null;
+            value: components["schemas"]["JsonValue"] | null;
         };
         /** StepUpInput */
         StepUpInput: {
@@ -14217,22 +14307,22 @@ export interface components {
          */
         SubRun: {
             /** Attempts */
-            attempts?: {
+            attempts: {
                 [key: string]: number;
             };
             /** Inputs */
-            inputs?: {
+            inputs: {
                 [key: string]: string;
             };
             /** Maskedinputs */
-            maskedInputs?: string[];
+            maskedInputs: string[];
             /** Name */
             name: string;
             /** Owing */
             owing?: boolean | null;
             program: components["schemas"]["SkillProgram"];
             /** Results */
-            results?: {
+            results: {
                 [key: string]: components["schemas"]["StepResult"];
             };
             /** Returnto */
@@ -14339,13 +14429,13 @@ export interface components {
         /** TableColumn */
         TableColumn: {
             /** Align */
-            align?: ("left" | "right") | null;
+            align: ("left" | "right") | null;
             /** Key */
             key: string;
             /** Label */
             label: string;
             /** Tone */
-            tone?: boolean | null;
+            tone: boolean | null;
         };
         /** TableWidget */
         TableWidget: {
@@ -14356,7 +14446,7 @@ export interface components {
             /** Columns */
             columns: components["schemas"]["TableColumn"][];
             /** Href */
-            href?: string | null;
+            href: string | null;
             /** Id */
             id: string;
             /**
@@ -14561,7 +14651,7 @@ export interface components {
             /** Agentid */
             agentId: string | null;
             /** Agentname */
-            agentName?: string | null;
+            agentName: string | null;
             /**
              * Canchange
              * @default false
@@ -14768,7 +14858,7 @@ export interface components {
             /** Allowedmodels */
             allowedModels: string[];
             /** Budgetceilingusd */
-            budgetCeilingUsd?: number | null;
+            budgetCeilingUsd: number | null;
             /** Defaultmodel */
             defaultModel: string;
             /** Knowledgebases */
@@ -14783,13 +14873,13 @@ export interface components {
             /** Switchabletools */
             switchableTools: components["schemas"]["ops_contracts__chat__NamedRef"][];
             /** Switchablewidgets */
-            switchableWidgets?: components["schemas"]["ops_contracts__chat__NamedRef"][];
+            switchableWidgets: components["schemas"]["ops_contracts__chat__NamedRef"][];
             /** Temperaturemax */
-            temperatureMax?: number | null;
+            temperatureMax: number | null;
             /** Temperaturemin */
-            temperatureMin?: number | null;
+            temperatureMin: number | null;
             /** Widgetsperturn */
-            widgetsPerTurn?: number | null;
+            widgetsPerTurn: number | null;
         };
         /**
          * ThreadList
@@ -14805,7 +14895,7 @@ export interface components {
                 };
             };
             /** Nextcursor */
-            nextCursor?: string | null;
+            nextCursor: string | null;
             pagination: components["schemas"]["PaginationMeta"];
         };
         /**
@@ -14939,7 +15029,7 @@ export interface components {
         ThreadSettings: {
             effective: components["schemas"]["EffectiveSettings"];
             limits: components["schemas"]["ThreadLimits"];
-            overrides?: components["schemas"]["ChatOverrides"] | null;
+            overrides: components["schemas"]["ChatOverrides"] | null;
         };
         /** ThreadState */
         ThreadState: {
@@ -15006,7 +15096,7 @@ export interface components {
         ToolCall: {
             /** Durationms */
             durationMs: number;
-            gated?: components["schemas"]["ToolGate"] | null;
+            gated: components["schemas"]["ToolGate"] | null;
             /** Id */
             id: string;
             /** Input */
@@ -15014,14 +15104,13 @@ export interface components {
                 [key: string]: components["schemas"]["JsonValue"];
             };
             /** Label */
-            label?: string | null;
+            label: string | null;
             /** Name */
             name: string;
-            /** Output */
-            output?: unknown;
+            output: components["schemas"]["JsonValue"];
             /** Server */
             server: string;
-            signedIn?: components["schemas"]["SignedIn"] | null;
+            signedIn: components["schemas"]["SignedIn"] | null;
             /**
              * Status
              * @enum {string}
@@ -15582,15 +15671,15 @@ export interface components {
         /** WidgetHint */
         WidgetHint: {
             /** Prefer */
-            prefer?: string | null;
+            prefer: string | null;
             /** Title */
-            title?: string | null;
+            title: string | null;
             /** Truncatedfrom */
-            truncatedFrom?: number | null;
+            truncatedFrom: number | null;
             /** X */
-            x?: string | null;
+            x: string | null;
             /** Y */
-            y?: string[] | null;
+            y: string[] | null;
         };
         /** WidgetInput */
         WidgetInput: {
@@ -15620,22 +15709,20 @@ export interface components {
          *     agent's widget template (`template` names it) or composed by the model. Exactly one of `shape` and `layout`.
          */
         WidgetPart: {
-            /** Data */
-            data?: unknown;
-            hint?: components["schemas"]["WidgetHint"] | null;
+            data: components["schemas"]["JsonValue"];
+            hint: components["schemas"]["WidgetHint"] | null;
             /** Id */
             id: string;
             /** Kind */
-            kind?: string | null;
+            kind: string | null;
             /** Layout */
-            layout?: {
+            layout: {
                 [key: string]: components["schemas"]["JsonValue"];
             } | null;
-            /** Schema */
-            schema?: unknown | null;
+            schema: components["schemas"]["JsonValue"];
             /** Shape */
-            shape?: ("rows" | "series" | "record" | "metric" | "form" | "decision" | "steps") | null;
-            template?: components["schemas"]["WidgetTemplateRef"] | null;
+            shape: ("rows" | "series" | "record" | "metric" | "form" | "decision" | "steps") | null;
+            template: components["schemas"]["WidgetTemplateRef"] | null;
             /**
              * Type
              * @default widget
@@ -16259,9 +16346,9 @@ export interface components {
         /** LoadedSkill */
         ops_contracts__chat__LoadedSkill: {
             /** How */
-            how?: ("picked" | "carried" | "loaded" | "always" | "started") | null;
+            how: ("picked" | "carried" | "loaded" | "always" | "started") | null;
             /** Inputs */
-            inputs?: {
+            inputs: {
                 [key: string]: string;
             } | null;
             /** Matched */
@@ -16269,7 +16356,7 @@ export interface components {
             /** Name */
             name: string;
             /** Part */
-            part?: string | null;
+            part: string | null;
             /** Skillid */
             skillId: string;
             /** Version */
@@ -35102,13 +35189,11 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            200: {
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["Envelope_NoneType_"];
-                };
+                content?: never;
             };
             /** @description Invalid request */
             400: {
@@ -35951,13 +36036,11 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
-            200: {
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["Envelope_NoneType_"];
-                };
+                content?: never;
             };
             /** @description Invalid request */
             400: {

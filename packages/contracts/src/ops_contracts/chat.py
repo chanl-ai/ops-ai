@@ -7,33 +7,15 @@ Python and camelCase on the wire; every model dumps with `wire()` so the console
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
-from pydantic.alias_generators import to_camel
+from pydantic import Field, JsonValue, model_validator
 
 from .skill_run import SkillRunState
+from .wire import ReplyShape, ServiceShape, WireModel
 
 
-class WireModel(BaseModel):
-    """camelCase on the wire, snake_case in Python, unknown fields refused so a renamed console field fails loudly."""
-
-    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
-
-    def wire(self) -> dict[str, Any]:
-        """The JSON the console reads: aliases, and optional fields left out rather than sent as null."""
-        return self.model_dump(mode="json", by_alias=True, exclude_none=True)
-
-
-class ServiceShape(WireModel):
-    """A shape one service sends and another reads. Every field is sent, defaulted ones too: dump it with
-    `model_dump(by_alias=True)`, never `wire()`, which drops a None. Its schema therefore lists each field as required
-    and a reader finds it present."""
-
-    model_config = ConfigDict(json_schema_serialization_defaults_required=True)
-
-
-class Citation(WireModel):
+class Citation(ReplyShape):
     n: int
     document_id: str
     title: str
@@ -71,7 +53,7 @@ class ChatAgent(WireModel):
 # ── Widgets ──
 
 
-class WidgetBase(WireModel):
+class WidgetBase(ReplyShape):
     id: str
     title: str
     app: str
@@ -81,7 +63,7 @@ class WidgetBase(WireModel):
     tool_label: str = ""
 
 
-class TableColumn(WireModel):
+class TableColumn(ReplyShape):
     key: str
     label: str
     align: Literal["left", "right"] | None = None
@@ -95,7 +77,7 @@ class TableWidget(WidgetBase):
     href: str | None = None
 
 
-class ChartSeries(WireModel):
+class ChartSeries(ReplyShape):
     key: str
     label: str
 
@@ -109,7 +91,7 @@ class ChartWidget(WidgetBase):
     data: list[dict[str, str | int | float]]
 
 
-class LabelValue(WireModel):
+class LabelValue(ReplyShape):
     label: str
     value: str
 
@@ -148,7 +130,7 @@ class ApprovalWidget(WidgetBase):
     ask_first: bool | None = None
 
 
-class FormWidgetField(WireModel):
+class FormWidgetField(ReplyShape):
     key: str
     label: str
     type: Literal["text", "select", "textarea"]
@@ -167,7 +149,7 @@ class FormWidget(WidgetBase):
     result: str | None = None
 
 
-class Metric(WireModel):
+class Metric(ReplyShape):
     label: str
     value: str
     delta: str | None = None
@@ -207,7 +189,7 @@ WidgetAction = Annotated[ApproveAction | RejectAction | SubmitAction, Field(disc
 # ── Messages ──
 
 
-class WidgetHint(WireModel):
+class WidgetHint(ReplyShape):
     # A renderer id the console uses when it can draw the shape (table, line, bar, area, fields, stat, ...).
     prefer: str | None = None
     title: str | None = None
@@ -217,7 +199,7 @@ class WidgetHint(WireModel):
     truncated_from: int | None = None
 
 
-class WidgetTemplateRef(WireModel):
+class WidgetTemplateRef(ReplyShape):
     """The published widget template a layout part was filled from."""
 
     id: str
@@ -225,7 +207,7 @@ class WidgetTemplateRef(WireModel):
     name: str
 
 
-class WidgetPart(WireModel):
+class WidgetPart(ReplyShape):
     """A shaped result ("Widget architecture"): a shape and its data, never a tool or component name; the
     console's widget registry picks how to draw it. Matches apps/console/src/lib/types/widgets.ts.
 
@@ -235,10 +217,10 @@ class WidgetPart(WireModel):
     type: Literal["widget"] = "widget"
     id: str
     shape: Literal["rows", "series", "record", "metric", "form", "decision", "steps"] | None = None
-    data: Any = None
+    data: JsonValue = None
     hint: WidgetHint | None = None
     # JSON Schema for a `form` part's fields (lib/types/widgets.ts).
-    schema_: Any | None = Field(default=None, alias="schema")
+    schema_: JsonValue = Field(default=None, alias="schema")
     layout: dict[str, JsonValue] | None = None
     template: WidgetTemplateRef | None = None
     # The generic kind the layout is (ops_agent_kernel.kinds) when the agent showed one with `present {kind}`.
@@ -251,12 +233,12 @@ class WidgetPart(WireModel):
         return self
 
 
-class ToolGate(WireModel):
+class ToolGate(ReplyShape):
     gate: str
     reviewers: str
 
 
-class SignedIn(WireModel):
+class SignedIn(ReplyShape):
     """Whose login of an app a call ran as: the team's or the person's own, the login's name and the app's account."""
 
     whose: Literal["team", "person"]
@@ -264,14 +246,14 @@ class SignedIn(WireModel):
     app: str
 
 
-class ToolCall(WireModel):
+class ToolCall(ReplyShape):
     id: str
     name: str
     # The call's action in words ("Look up accounts"), as review_text.call_label words it; people read this, not `name`.
     label: str | None = None
     server: str
     input: dict[str, JsonValue]
-    output: Any = None
+    output: JsonValue = None
     status: Literal["running", "success", "failed"]
     duration_ms: int
     gated: ToolGate | None = None
@@ -279,18 +261,18 @@ class ToolCall(WireModel):
     signed_in: SignedIn | None = None
 
 
-class MessageFeedback(WireModel):
+class MessageFeedback(ReplyShape):
     rating: Literal["up", "down"]
     reason: str | None = None
 
 
-class ChatAttachment(WireModel):
+class ChatAttachment(ReplyShape):
     file_id: str
     name: str
     size: int
 
 
-class LoadedSkill(WireModel):
+class LoadedSkill(ReplyShape):
     skill_id: str
     name: str
     version: int
@@ -306,7 +288,7 @@ class LoadedSkill(WireModel):
     inputs: dict[str, str] | None = None
 
 
-class BudgetPause(WireModel):
+class BudgetPause(ReplyShape):
     """A turn paused on the conversation's budget. The numbers are the thread's ledger at the pause, from
     agents-service's meter, never a sum the client made."""
 
@@ -333,7 +315,7 @@ class BudgetAnswer(WireModel):
     max_cost: Decimal | None = Field(default=None, gt=0)
 
 
-class GuardrailHit(WireModel):
+class GuardrailHit(ReplyShape):
     guardrail_id: str
     version: int
     name: str
@@ -342,7 +324,7 @@ class GuardrailHit(WireModel):
     when: Literal["before", "after", "corrected"]
 
 
-class GuardrailAudit(WireModel):
+class GuardrailAudit(ReplyShape):
     """Text a guardrail kept from the person (withheld: never shown) or took back after it was shown (retracted),
     with the rule and when. Only a reader allowed to view the audit gets it; the stream never carries it."""
 
@@ -353,7 +335,7 @@ class GuardrailAudit(WireModel):
     at: str | None = None
 
 
-class ChatOverrides(WireModel):
+class ChatOverrides(ReplyShape):
     """What a caller asks for on a thread or one message, checked against the agent's limits by the resolver
     (agents-service activities/overrides.py); unknown fields are refused."""
 
@@ -390,7 +372,7 @@ class StepUsage(ServiceShape):
     model: str | None = None
 
 
-class EffectiveSettings(WireModel):
+class EffectiveSettings(ReplyShape):
     """The settings a turn ran on and where each came from ("agent", "thread" or "turn"); recorded on every turn as
     `run.settings` and kept with the assistant message."""
 
@@ -408,12 +390,12 @@ class EffectiveSettings(WireModel):
     sources: dict[str, str] = Field(default_factory=dict[str, str])
 
 
-class NamedRef(WireModel):
+class NamedRef(ReplyShape):
     id: str
     name: str
 
 
-class ThreadLimits(WireModel):
+class ThreadLimits(ReplyShape):
     """What the agent lets a banker change on this thread, joined with names, so the settings panel offers only what
     the server would accept."""
 
@@ -430,13 +412,13 @@ class ThreadLimits(WireModel):
     widgets_per_turn: int | None = None
 
 
-class ThreadSettings(WireModel):
+class ThreadSettings(ReplyShape):
     limits: ThreadLimits
     overrides: ChatOverrides | None = None
     effective: EffectiveSettings
 
 
-class RememberedItem(WireModel):
+class RememberedItem(ReplyShape):
     """One memory a reply saved, confirmed or asked about; an episode has no key. The thread keeps only
     the id, kind, status and decision, so a reload reads key and value from the memory, and a forgotten one has
     neither."""
@@ -452,7 +434,7 @@ class RememberedItem(WireModel):
     decision: Literal["new", "same", "replaces", "conflicts"] | None = None
 
 
-class ChatMessage(WireModel):
+class ChatMessage(ReplyShape):
     id: str
     role: Literal["user", "assistant"]
     content: str
@@ -499,7 +481,7 @@ class ChatMessage(WireModel):
     skill_run: SkillRunState | None = None
 
 
-class ChatThreadBase(WireModel):
+class ChatThreadBase(ReplyShape):
     id: str
     title: str
     agent_id: str
@@ -556,7 +538,7 @@ class ChatThreadPatch(WireModel):
     agent_id: str | None = None
 
 
-class TeamDefaultAgent(WireModel):
+class TeamDefaultAgent(ReplyShape):
     # None until provisioning or a team admin sets one.
     agent_id: str | None
     agent_name: str | None = None
@@ -582,12 +564,12 @@ class BulkDeleteInput(WireModel):
     ids: list[str]
 
 
-class BulkSkip(WireModel):
+class BulkSkip(ReplyShape):
     id: str
     reason: str
 
 
-class BulkResult(WireModel):
+class BulkResult(ReplyShape):
     updated: list[str]
     skipped: list[BulkSkip]
 
@@ -616,7 +598,7 @@ class FeedbackInput(WireModel):
     feedback: MessageFeedback | None
 
 
-class PaginationMeta(WireModel):
+class PaginationMeta(ReplyShape):
     page: int
     page_size: int
     total: int
@@ -625,7 +607,7 @@ class PaginationMeta(WireModel):
     has_prev: bool
 
 
-class ThreadList(WireModel):
+class ThreadList(ReplyShape):
     """`ListResult<ChatThreadRow>`: rows, pagination and per-key facet counts."""
 
     data: list[ChatThreadRow]

@@ -161,20 +161,26 @@ async def update_thread(rt: Rt, me: Me, thread_id: str, body: ConversationPatchI
     return await chat.update_thread(rt, me, thread_id, body)
 
 
-@router.delete("/{thread_id}", name="delete", tags=["threads"], response_model=Envelope[None])
+@router.delete("/{thread_id}", name="delete", tags=["threads"], status_code=204, response_class=Response)
 async def delete_thread(rt: Rt, me: Me, thread_id: str, tx: Tx) -> Response:
     """Hide a conversation (chat.delete); the thread and its audit stay. A thread that is not one is not found."""
-    return await chat.delete_thread(rt, me, thread_id, tx)
+    await chat.delete_thread(rt, me, thread_id, tx)
+    return Response(status_code=204)
 
 
 @router.patch(
-    "/{thread_id}/messages/{message_id}", name="messages_update", tags=["threads"], response_model=Envelope[None]
+    "/{thread_id}/messages/{message_id}",
+    name="messages_update",
+    tags=["threads"],
+    status_code=204,
+    response_class=Response,
 )
 async def update_message(  # noqa: PLR0917 - FastAPI reads each parameter from the signature
     rt: Rt, me: Me, thread_id: str, message_id: str, body: FeedbackIn, tx: Tx
-) -> JSONResponse:
+) -> Response:
     """Rate a reply in one's conversation (chat.edit)."""
-    return await chat.feedback(rt, me, thread_id, message_id, body, tx)
+    await chat.feedback(rt, me, thread_id, message_id, body, tx)
+    return Response(status_code=204)
 
 
 @router.get("/{thread_id}/settings", name="settings_get", tags=["threads"], response_model=Envelope[ThreadSettings])

@@ -91,6 +91,7 @@ from ..chat_threads import (
     NEW_TITLE,
     THINK_HARDER,
     AssistantBuilder,
+    MessageDraft,
     assistant_id,
     chat_row,
     may_read,
@@ -501,7 +502,7 @@ async def get_thread(rt: Rt, me: Me, thread_id: str) -> JSONResponse:
     conversation that does not exist, or is another team's, is not found. One transaction reads the conversation and
     its messages; the cards it fills then read their own records, each in its own (case pages ask other services for
     their files' names, so none is held while they answer)."""
-    messages: list[ChatMessage] = []
+    messages: list[MessageDraft] = []
     async with isolation.request_transaction():
         row = await chat_row(rt, thread_id, None)
         readable = row is not None and may_read(_meta(row), me)
@@ -525,9 +526,15 @@ async def get_thread(rt: Rt, me: Me, thread_id: str) -> JSONResponse:
     if not readable:
         return ok({"id": thread_id, "readable": False})
     # An open approval says whether the reader may decide it, so the card offers Approve and Reject only then.
-    for w in (w for m in messages for w in m.widgets or [] if isinstance(w, ApprovalWidget)):
-        if w.state in ("pending", "awaiting_second"):
-            w.can_decide = await hitl_facade.can_decide(rt, me, thread_id)
+    for m in messages:
+        if any(isinstance(w, ApprovalWidget) and w.state in ("pending", "awaiting_second") for w in m.widgets or []):
+            may = await hitl_facade.can_decide(rt, me, thread_id)
+            m.widgets = [
+                w.model_copy(update={"can_decide": may})
+                if isinstance(w, ApprovalWidget) and w.state in ("pending", "awaiting_second")
+                else w
+                for w in m.widgets or []
+            ]
     # An approval card's values as its task shows them to this reader: real only to whoever may decide it.
     messages = [hitl_facade.message_as_seen_by(me, m, row.team_id) for m in messages]
     # Ops cards are drawn from their records as this reader sees them now.
@@ -825,11 +832,14 @@ async def send(rt: Rt, me: Me, thread_id: str, body: SendInput) -> EventSourceRe
         # answered as withdrawn (agent_wrapper._granted), not refused on every message.
         started = [str(k) for k in cast(list[Any], meta["kbIds"])]
         graph_input["kb_ids"] = [*started]
-        effective.knowledge_base_ids = started
-        effective.sources["knowledgeBaseIds"] = "started"
+        effective = effective.model_copy(
+            update={"knowledge_base_ids": started, "sources": {**effective.sources, "knowledgeBaseIds": "started"}}
+        )
     if think:
         # The person chose the deeper model for this one reply; the agent's own allowed models are its builder's.
-        effective.model, effective.sources["model"] = rt.settings.think_harder_alias, "think_harder"
+        effective = effective.model_copy(
+            update={"model": rt.settings.think_harder_alias, "sources": {**effective.sources, "model": "think_harder"}}
+        )
     graph_input["settings"] = effective.model_dump(mode="json", by_alias=True)
     if user_message is not None:
         graph_input["user_message_id"] = user_message.id
@@ -877,7 +887,7 @@ async def send(rt: Rt, me: Me, thread_id: str, body: SendInput) -> EventSourceRe
     await EventLog(graph_store(rt).engine).append(
         thread_id=thread_id, team_id=row.team_id, run_id=run_id, type_="run.settings", data=effective.wire()
     )
-    assistant = ChatMessage(
+    assistant = MessageDraft(
         id=assistant_id(run_id),
         role="assistant",
         content="",
@@ -972,8 +982,8 @@ async def send(rt: Rt, me: Me, thread_id: str, body: SendInput) -> EventSourceRe
         # A waiting card is sent once the run has ended and its interrupt is checkpointed, so whether this reader may
         # decide it reads the wait itself, as the thread read does. A person who may decide their own write gets
         # Approve on it and the write waits for that click: an approval is always a decision someone made.
-        for out, card in cards:
-            card.can_decide = await hitl_facade.can_decide(rt, me, thread_id)
+        for out, waiting in cards:
+            card = waiting.model_copy(update={"can_decide": await hitl_facade.can_decide(rt, me, thread_id)})
             yield _frame(out.model_copy(update={"widget": hitl_facade.card_as_seen_by(me, card, row.team_id)}))
         if notes:
             # What could not be read, told in the reply, and kept in the log so a reload says the same.
