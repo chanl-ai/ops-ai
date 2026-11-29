@@ -16787,7 +16787,7 @@
     },
     "/v1/approvals": {
       "post": {
-        "description": "Internal (service token): the approval token for one call its approvers decided. The call is decided again,\nthe person it acts for (X-Acting-For) counts as an approver only while the tenant's approval policy lets an\nasker decide (403 own_request), and a step that already sent another write is closed (409\ninterrupt_closed). The token is never stored. Off the request transaction, as a call.",
+        "description": "Internal (service token): the approval token for one call its approvers decided. The call is decided again,\nthe person it acts for (X-Acting-For) counts as an approver only while the tenant's approval policy lets an\nasker decide (403 own_request), and a step that already sent another write is closed (409\ninterrupt_closed). Only a service holding tools:approve (403 scope_required), and every approver must have a\nrecorded approval of this input (409 approver_not_recorded). The token is never stored. Off the request\ntransaction, as a call.",
         "operationId": "gateway_approvals",
         "parameters": [
           {
@@ -22852,7 +22852,7 @@
     },
     "/v1/calls/decide": {
       "post": {
-        "description": "Internal (service token): what POST /v1/calls would do with this call, from the same checks, with nothing\nsent, claimed or logged. The kernel asks it before a tool runs, so a write that waits for a person pauses\nthere. Off the request transaction, as a call.",
+        "description": "Internal (service token): what POST /v1/calls would do with this call, from the same checks, with nothing\nsent, claimed or logged. The kernel asks it before a tool runs, so a write that waits for a person pauses\nthere. Only a service holding tools:approve (403 scope_required). Off the request transaction, as a call.",
         "operationId": "gateway_decide",
         "parameters": [
           {

@@ -44,7 +44,15 @@ from ops_store.background import report as background_report
 from ops_store.background import supervisor as background_supervisor
 from ops_store.database import reachable
 
-from .approvals import ApprovalIn, ApprovalMint, ApprovalToken, DecideResult, decide_result
+from .approvals import (
+    ApprovalIn,
+    ApprovalMint,
+    ApprovalToken,
+    DecideResult,
+    ReviewApprovals,
+    decide_result,
+    require_approve_scope,
+)
 from .auth import Authenticator
 from .code_runs import CodeExecutor, resolve_handles, run_acting_for, run_caller, run_claims
 from .egress import EgressPolicy, egress_client
@@ -283,6 +291,7 @@ def create_gateway_app(
     links: McpLinks | None = None,
     agents_url: str | None = None,
     approval_ttl_s: int | None = None,
+    review_approvals: ReviewApprovals | None = None,  # who approved a call; without it no token is minted
 ) -> FastAPI:
     """`clock` is the time a token's expiry is judged by, sent to OPA with each call; tests pass a fixed one.
     `policy` is the Rego the gateway decides by, `policy/gateway.rego` unless given; it is written into OPA at start
@@ -362,6 +371,7 @@ def create_gateway_app(
         review_key,
         approval_ttl_s if approval_ttl_s is not None else Settings().review_token_ttl_seconds,
         clock=clock,
+        reviews=review_approvals,
     )
     if modules is not None:
         # A tool page's Real run is this gateway's call, never a path of the registry's own.
@@ -628,7 +638,8 @@ def create_gateway_app(
     ) -> JSONResponse:
         """Internal (service token): what POST /v1/calls would do with this call, from the same checks, with nothing
         sent, claimed or logged. The kernel asks it before a tool runs, so a write that waits for a person pauses
-        there. Off the request transaction, as a call."""
+        there. Only a service holding tools:approve (403 scope_required). Off the request transaction, as a call."""
+        require_approve_scope(caller)
         acting = await resolved_auth.identity.acting_for(x_acting_for, caller) if x_acting_for else None
         request = CallRequest(
             tool=body.tool,
@@ -650,7 +661,10 @@ def create_gateway_app(
         """Internal (service token): the approval token for one call its approvers decided. The call is decided again,
         the person it acts for (X-Acting-For) counts as an approver only while the tenant's approval policy lets an
         asker decide (403 own_request), and a step that already sent another write is closed (409
-        interrupt_closed). The token is never stored. Off the request transaction, as a call."""
+        interrupt_closed). Only a service holding tools:approve (403 scope_required), and every approver must have a
+        recorded approval of this input (409 approver_not_recorded). The token is never stored. Off the request
+        transaction, as a call."""
+        require_approve_scope(caller)
         acting = await resolved_auth.identity.acting_for(x_acting_for, caller) if x_acting_for else None
         minted = await minter.mint(caller, body, acting)
         return ok(minted.model_dump(by_alias=True))

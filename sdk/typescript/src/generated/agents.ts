@@ -2326,6 +2326,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/review-approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Review Approvals
+         * @description The approvers recorded for input `inputHash` of the call `step` on thread or run `thread`, in the caller's
+         *     team, for tools-service (a service token holding `agents:view`). tools-service mints an approval only for the
+         *     approvers listed here, so a caller cannot name a reviewer who never decided.
+         */
+        get: operations["agents_list_review_approvals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/runs": {
         parameters: {
             query?: never;
@@ -7496,6 +7518,15 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[ReviewApprovers] */
+        Envelope_ReviewApprovers_: {
+            data: components["schemas"]["ReviewApprovers"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[ReviewList] */
         Envelope_ReviewList_: {
             data: components["schemas"]["ReviewList"];
@@ -10670,6 +10701,14 @@ export interface components {
              * @enum {string}
              */
             type: "text" | "number" | "yes_no";
+        };
+        /**
+         * ReviewApprovers
+         * @description The people whose recorded approval names this exact input of the call.
+         */
+        ReviewApprovers: {
+            /** Approvers */
+            approvers: string[];
         };
         /**
          * ReviewDecisionInput
@@ -28397,6 +28436,111 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_UpdateReview_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    agents_list_review_approvals: {
+        parameters: {
+            query: {
+                thread: string;
+                step: string;
+                inputHash: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ReviewApprovers_"];
                 };
             };
             /** @description Invalid request */

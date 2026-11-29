@@ -124,6 +124,7 @@ async def record_approval(
             digest,
             tuple(approvers),
             asker=None if asker.startswith("workflow:") else asker,
+            team=str(row["team_id"]),
         )
         token = await rt.approvals.approval(ask)
     return {"approvers": approvers, "needed": needed, "inputHash": digest, "approvalToken": token}

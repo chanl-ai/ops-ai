@@ -5,25 +5,80 @@ with `decide_only`), and sends nothing. `POST /v1/approvals` mints the token for
 recorded: the call is decided again, the person it acts for may approve it only as the tenant's approval policy lets
 an asker decide, and a step whose write already ran under another input is closed. The signing key is the gateway's
 alone; OPA verifies with the same key at the call.
+
+Only a service token holding `tools:approve` (agents-service alone) reaches either route. A mint names the person the
+call acts for (X-Acting-For), so the own-request rule always has an asker to hold, and every approver it names must be
+one agents-service recorded a review for, on this thread, step and input: agents-service owns the review rows, so the
+gateway asks it (`ReviewApprovals`) and mints nothing when it cannot.
 """
 
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
-from typing import Literal
+from collections.abc import Callable, Iterable
+from typing import Literal, Protocol, cast
 
 from pydantic import Field, model_validator
 
-from ops_identity import ActingForPerson, Principal
+from ops_identity import ActingForPerson, Principal, ServiceCallError, ServiceClient, ServiceUnreachable
 from ops_policy import input_hash
 from ops_policy.approval import Binding, mint_approval
-from ops_service_kit.errors import Conflict, Forbidden, Unprocessable
+from ops_service_kit.errors import Conflict, Forbidden, ServiceUnavailable, Unprocessable
 from ops_service_kit.http import In, Json, Out
 
 from .gateway_calls import ACCESS, Allowed, CallRequest, Decided, GatewayCalls, Outcome, Refused
 from .modules.policy import asker_refusal
 from .store import CallLog
+
+APPROVE_SCOPE = "tools:approve"
+
+
+def require_approve_scope(caller: Principal) -> None:
+    """Deciding a call for a review and minting its approval are agents-service's, through the scope only it holds."""
+    if APPROVE_SCOPE not in caller.scopes:
+        raise Forbidden(
+            f"Deciding and approving calls take a service token with the {APPROVE_SCOPE} scope.",
+            code="scope_required",
+            details={"scope": APPROVE_SCOPE},
+        )
+
+
+class ReviewApprovals(Protocol):
+    async def of_input(self, caller: Principal, thread: str, step: str, digest: str) -> set[str]:
+        """Who approved this exact input of the call `step` on `thread`, as agents-service's review rows record it."""
+        ...
+
+
+class AgentsReviewApprovals:
+    """agents-service's `GET /v1/review-approvals`, asked as this service holding `agents:view` for the caller's
+    tenant and team. No answer is no approval."""
+
+    def __init__(self, agents: ServiceClient) -> None:
+        self.agents = agents
+
+    async def of_input(self, caller: Principal, thread: str, step: str, digest: str) -> set[str]:
+        params = {"thread": thread, "step": step, "inputHash": digest}
+        try:
+            found = await self.agents.get(
+                "/v1/review-approvals", tenant=caller.tenant_id, team=caller.team_id, params=params
+            )
+        except (ServiceCallError, ServiceUnreachable) as e:
+            raise ServiceUnavailable(
+                "agents-service did not say who approved this call, so no approval is given; try again shortly.",
+                code="review_approvals_unavailable",
+            ) from e
+        return {str(a) for a in cast(list[str], cast(Json, found)["approvers"])}
+
+
+class StaticReviewApprovals:
+    """The same recorded approvers for every call: for tests, where no agents-service runs."""
+
+    def __init__(self, approvers: Iterable[str]) -> None:
+        self.approvers = set(approvers)
+
+    async def of_input(self, caller: Principal, thread: str, step: str, digest: str) -> set[str]:
+        del caller, thread, step, digest
+        return set(self.approvers)
 
 
 class DecideResult(Out):
@@ -95,18 +150,33 @@ class ApprovalMint:
         key: str,
         ttl_s: int,
         clock: Callable[[], float] = time.time,
+        *,
+        reviews: ReviewApprovals | None = None,
     ) -> None:
+        """`reviews` answers who approved a call; without it no approval is minted."""
         self.calls = calls
         self.log = log
         self.key = key
         self.ttl_s = ttl_s
         self.clock = clock
+        self.reviews = reviews
 
     async def mint(self, caller: Principal, body: ApprovalIn, acting: ActingForPerson | None) -> ApprovalToken:
         b = body.binding
         thread = b.thread_id or b.run_id or ""
         if input_hash(body.input) != b.input_hash:
             raise Unprocessable("The input sent is not the input this approval names.", code="input_hash_mismatch")
+        if self.reviews is None:
+            raise ServiceUnavailable(
+                "This gateway cannot read who approved a call.", code="review_approvals_unavailable"
+            )
+        recorded = await self.reviews.of_input(caller, thread, b.step, b.input_hash)
+        if invented := sorted(set(body.approvers) - recorded):
+            raise Conflict(
+                "An approver named here has no recorded approval of this call.",
+                code="approver_not_recorded",
+                details={"approvers": invented},
+            )
         ran = [
             c
             for c in await self.log.for_thread(thread, tenant_id=caller.tenant_id)

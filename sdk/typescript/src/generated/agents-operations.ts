@@ -420,6 +420,19 @@ export const agentsOperations = {
     "query": [],
     "stream": false
   },
+  "agents_list_review_approvals": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/review-approvals",
+    "pathParams": [],
+    "query": [
+      "thread",
+      "step",
+      "inputHash"
+    ],
+    "stream": false
+  },
   "agents_list_skills": {
     "body": null,
     "headers": [],

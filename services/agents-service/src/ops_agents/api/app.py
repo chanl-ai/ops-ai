@@ -593,6 +593,7 @@ def create_app(
     mount(tool_uses_routes.document_type_router, "Workflows")
     mount(tool_uses_routes.account_router, "Workflows")
     mount(tool_uses_routes.model_alias_router, "Agents")
+    mount(tool_uses_routes.review_approvals_router, "Agents")
     mount(team_usage_routes.router, "Workflows")
     mount(tool_catalog.router, "Agents")
     mount(tool_apps.router, "Agents")

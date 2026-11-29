@@ -142,6 +142,7 @@ class ApprovalAsk:
     workflow: str = ""
     system: bool = False
     environment: str | None = None
+    team: str | None = None
 
 
 class TokenMinter(Protocol):
@@ -271,16 +272,19 @@ class GatewayClient:
         """What the gateway would do with this call, sent nowhere (POST /v1/calls/decide): `verdict` allow,
         needs_review or refuse, with the input hash an approval binds."""
         headers, body = await self._request(tool, arguments, key=key, approval_token=None)
-        return cast(Json, await self.tools.post("/v1/calls/decide", body, headers=headers))
+        return cast(Json, await self._approving().post("/v1/calls/decide", body, headers=headers))
 
     async def approval(self, ask: ApprovalAsk) -> str:
         """The approval token for one call its approvers decided, minted by the gateway (POST /v1/approvals), which
         holds the only signing key. `ask.asker` is the person the call acts for, sent as the acting-for token the
         gateway verifies, so it can hold the two-person rule; a refusal raises ServiceCallError with its code
-        (own_request, interrupt_closed)."""
+        (own_request, interrupt_closed, approver_not_recorded)."""
         headers: dict[str, str] = {}
+        # The thread's team when the mint is asked outside its run (a review decision): the acting-for token and the
+        # service token both name it, as the gateway requires of a person in a team.
+        tenant_id, team_id = self.tools.tenant(), ask.team or self.tools.team()
         if ask.asker is not None and isinstance(self.people, AskerHeaders):
-            headers = await self.people.for_person(ask.asker, tenant_id=self.tools.tenant(), team_id=self.tools.team())
+            headers = await self.people.for_person(ask.asker, tenant_id=tenant_id, team_id=team_id)
         owner = {"runId": ask.thread} if ask.run else {"threadId": ask.thread}
         body: Json = {
             "binding": {
@@ -295,8 +299,13 @@ class GatewayClient:
             "approvers": list(ask.approvers),
             **({"environment": ask.environment} if ask.environment else {}),
         }
-        data = cast(Json, await self.tools.post("/v1/approvals", body, headers=headers))
+        minting = replace(self._approving(), team=lambda: team_id)
+        data = cast(Json, await minting.post("/v1/approvals", body, headers=headers))
         return str(data["token"])
+
+    def _approving(self) -> ServiceClient:
+        """The client for the two calls that claim tools:approve, so no other call of this client carries it."""
+        return replace(self.tools, scopes=[*self.tools.scopes, "tools:approve"])
 
     async def call(self, tool: str, arguments: Json, *, key: str, approval_token: str | None) -> GatewayAnswer:
         try:

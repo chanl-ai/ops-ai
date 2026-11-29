@@ -22,6 +22,7 @@ from ops_service_kit import narrow
 from ops_service_kit.http import Envelope, Json, Out
 
 from ...store.pin_users import PinUsers
+from ...store.reviews import ReviewStore
 from ..account_names import account_uses_in
 from ..child_runs import team_workflows
 from ..deps import Runtime, runtime
@@ -35,6 +36,8 @@ document_type_router = APIRouter(prefix="/v1/document-type-uses")
 account_router = APIRouter(prefix="/v1/account-uses")
 # How many agents name each model alias, for models-service's alias list.
 model_alias_router = APIRouter(prefix="/v1/model-alias-uses")
+# Who approved one input of a held call, for tools-service before it mints the call's approval token.
+review_approvals_router = APIRouter(prefix="/v1/review-approvals")
 Rt: TypeAlias = Annotated[Runtime, Depends(runtime)]  # noqa: UP040 - FastAPI reads Annotated aliases
 MAX_TOOLS = 200
 
@@ -185,3 +188,26 @@ async def list_model_alias_uses(
     can(caller, "agents", "view", team=team, what="how many agents name a model alias")
     names = [n for n in dict.fromkeys(a.strip() for a in aliases.split(",")) if n][:MAX_TOOLS]
     return ok(await model_alias_uses(rt, team, names))
+
+
+class ReviewApprovers(Out):
+    """The people whose recorded approval names this exact input of the call."""
+
+    approvers: list[str]
+
+
+@review_approvals_router.get("", response_model=Envelope[ReviewApprovers])
+async def list_review_approvals(
+    rt: Rt,
+    caller: CurrentTenantCaller,
+    _: Tx,
+    thread: Annotated[str, Query(min_length=1, max_length=80)],
+    step: Annotated[str, Query(min_length=1, max_length=200)],
+    input_hash: Annotated[str, Query(alias="inputHash", min_length=1, max_length=128)],
+) -> JSONResponse:
+    """The approvers recorded for input `inputHash` of the call `step` on thread or run `thread`, in the caller's
+    team, for tools-service (a service token holding `agents:view`). tools-service mints an approval only for the
+    approvers listed here, so a caller cannot name a reviewer who never decided."""
+    can(caller, "agents", "view", what="who approved a call")
+    rows = await ReviewStore(rt.db).approvals_of_input(thread, step, input_hash)
+    return ok(ReviewApprovers(approvers=sorted({a for a, _ in rows})).model_dump(by_alias=True))
