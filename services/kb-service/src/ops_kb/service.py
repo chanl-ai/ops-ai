@@ -112,6 +112,7 @@ from .store.knowledge import (
     ItemChanges,
     ItemFetched,
     ItemRow,
+    ItemSettled,
     ItemWrite,
     NewBase,
     NewSource,
@@ -349,6 +350,26 @@ NO_READER = ("parse", "Files are read by documents-service, which this installat
 
 def _no_text(error: str) -> tuple[str, str]:
     return "parse", f"no_text_layer: {error}"
+
+
+# What the item shows for each reason documents-service gives. The reader's own message can name the file or a path
+# on its disk, so it is never shown.
+READING_FAILED = {
+    "unreadable_file": "The file is damaged or is not the kind of file it says it is, so it could not be read.",
+    "too_large": "The file is larger than the reader takes. Split it or send a smaller copy.",
+    "too_many_pages": "The file has more pages than the reader takes. Split it into smaller files.",
+    "file_unavailable": "The file could not be fetched from storage to read it. Sync the source again.",
+    "too_many_tries": "Reading the file stopped after several tries. Sync the source again.",
+}
+READING_FAILED_OTHERWISE = "The file could not be read."
+
+
+def _reading_failed(answer: ReadingAnswer) -> tuple[str, str]:
+    """Why documents-service could not read the file, as the item shows it: fixed words per reason."""
+    code = answer.error.code if answer.error is not None else None
+    if code == "ocr_unavailable":
+        return _no_text("Pages with no text layer need OCR, and OCR is not installed on this server.")
+    return "parse", READING_FAILED.get(code or "", READING_FAILED_OTHERWISE)
 
 
 def _used_by(using: dict[str, Usage] | None, kb_id: str) -> UsedBy:
@@ -1965,18 +1986,23 @@ class KnowledgeService:
         found: Stored,
         rebuild: bool,
         origin: Origin | None = None,
+        settle: bool = False,
     ) -> Settled:
         """One file of a source from its reading: indexed when the reading is ready, marked reading while
         documents-service reads it in the background (or is out of reach), failed with the reader's reason. A file
-        source's item is keyed by its name; a fetched item gives its `origin` (the system's id, title and marker)."""
+        source's item is keyed by its name; a fetched item gives its `origin` (the system's id, title and marker).
+        `settle` reads the reading as it is and asks for it only when nobody has, since asking for a failed reading
+        reads the file again."""
         origin = origin or Origin(name)
         if self.readings is None:
             return await self._failed(who, s, existing, name=name, found=found, error=NO_READER, origin=origin)
         try:
             ocr = self.settings_of(s).parsing.ocr
-            answer = ReadingAnswer.model_validate(
-                await self.readings.reading(who.tenant_id, source_team(s), found.file_id, ocr=ocr)
-            )
+            team = source_team(s)
+            raw = await self.readings.reading_now(who.tenant_id, team, found.file_id, ocr=ocr) if settle else None
+            if raw is None or raw.get("status") == "none":
+                raw = await self.readings.reading(who.tenant_id, team, found.file_id, ocr=ocr)
+            answer = ReadingAnswer.model_validate(raw)
         except DocumentsRefused as e:
             failed = ("parse", e.message)
             return await self._failed(who, s, existing, name=name, found=found, error=failed, origin=origin)
@@ -1987,8 +2013,8 @@ class KnowledgeService:
         if status in READING_PENDING:
             return await self._mark_reading(who, s, existing, name=name, found=found, origin=origin)
         if status != "done":
-            reason = (answer.error.message if answer.error else None) or "the file could not be read"
-            return await self._failed(who, s, existing, name=name, found=found, error=("parse", reason), origin=origin)
+            failed = _reading_failed(answer)
+            return await self._failed(who, s, existing, name=name, found=found, error=failed, origin=origin)
         cleaning = self.settings_of(s).cleaning
         # A fetched item's fields (from its fetch, or kept on it for a rebuild) feed the metadata mapping.
         kept_fields = {k: str(v) for k, v in existing.fields.items()} if existing and existing.fields else None
@@ -2044,7 +2070,9 @@ class KnowledgeService:
             values: ItemChanges = {"status": "failed", "error_class": error[0], "error": error[1],
                                    "digest": found.digest, "file_id": found.file_id,
                                    "processed_at": datetime.now(UTC)}  # fmt: skip
-            await self.store.update_item(who.tenant_id, existing.id, values)
+            waiting = "reading" if existing.status == "reading" else None
+            if not await self.store.update_item(who.tenant_id, existing.id, values, only_if=waiting):
+                return settled_row(existing, {}, unchanged=True)
             return settled_row(existing, values)
         item = self._placeholder(who, s, name, found, origin or Origin(name))
         item["status"] = "failed"
@@ -2062,8 +2090,9 @@ class KnowledgeService:
         }  # fmt: skip
 
     async def finish_reading(self, who: Who, file_id: str) -> int:
-        """Indexes the source items waiting on this file's reading, once documents-service has it (its
-        reading.finished event, or the knowledge schedule asking again); the number of items it settled."""
+        """Indexes, or fails with the reader's reason, the source items waiting on this file's reading, once
+        documents-service has finished it (its reading.finished or reading.failed event, or the knowledge schedule
+        looking again); the number of items it settled. The reading is read as it is, never asked for again."""
         settled = 0
         for item in await self.store.reading_items(who.tenant_id, file_id=file_id):
             found_sources = await self.store.sources(who.tenant_id, [item.source_id])
@@ -2073,7 +2102,9 @@ class KnowledgeService:
             found = Stored(item.file_id, item.path, item.mime, item.size, item.digest, False)
             # A fetched item keeps the system's id as its key and its own title; a file's title comes from its reading.
             origin = Origin(item.path, item.title) if source.type == "tool" else None
-            done = await self._read_file(who, source, item, name=item.path, found=found, rebuild=False, origin=origin)
+            done = await self._read_file(
+                who, source, item, name=item.path, found=found, rebuild=False, origin=origin, settle=True
+            )
             if done.status != "reading":
                 settled += 1
                 if done.status == "indexed":
@@ -2186,7 +2217,16 @@ class KnowledgeService:
             and (await self.sync_rules(who.tenant_id, str(s.id)))["changes"] == "review"
         ):
             return await self._hold(who, existing, item, version_row, chunks, change)
-        await self.store.index_version(who.tenant_id, item, version_row, chunks, new=existing is None, change=change)
+        # An item waiting on its reading is written only while it still waits: of two workers settling one reading,
+        # the second writes nothing.
+        waiting = "reading" if existing is not None and existing.status == "reading" else None
+        try:
+            await self.store.index_version(
+                who.tenant_id, item, version_row, chunks, new=existing is None, change=change, only_if=waiting
+            )
+        except ItemSettled:
+            assert existing is not None
+            return settled_row(existing, {}, unchanged=True)
         await self._settle_drafts(who, s, item_id, chunks, result)
         return await self._duplicates(who, s, settled_new(item))
 
@@ -3007,13 +3047,14 @@ class KnowledgeService:
 
     async def _reading_summary(self, who: Who, s: SourceRow, i: ItemRow) -> ItemReading | None:
         """How the item's file was read and what cleaning removed, page by page, from its stored reading; None for an
-        item with no file or while documents-service has no finished reading for it."""
+        item with no file or while documents-service has no finished reading for it. Viewing an item asks for no
+        reading: asking for a failed one reads the file again."""
         if self.readings is None or not i.file_id:
             return None
         settings = self.settings_of(s)
         ocr = settings.parsing.ocr
         try:
-            answer = await self.readings.reading(who.tenant_id, source_team(s), i.file_id, ocr=ocr)
+            answer = await self.readings.reading_now(who.tenant_id, source_team(s), i.file_id, ocr=ocr)
         except (DocumentsRefused, ServiceUnreachable):
             return None
         if answer.get("status") != "done":
