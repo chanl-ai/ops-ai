@@ -5516,6 +5516,25 @@
         "title": "Envelope[SignInStart]",
         "type": "object"
       },
+      "Envelope_SignedInResult_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SignedInResult"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[SignedInResult]",
+        "type": "object"
+      },
       "Envelope_SystemCardList_": {
         "additionalProperties": false,
         "properties": {
@@ -11963,6 +11982,42 @@
           "shown"
         ],
         "title": "SignInValue",
+        "type": "object"
+      },
+      "SignedInIn": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "format": "date-time",
+            "title": "After",
+            "type": "string"
+          },
+          "key": {
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "after"
+        ],
+        "title": "SignedInIn",
+        "type": "object"
+      },
+      "SignedInResult": {
+        "additionalProperties": false,
+        "properties": {
+          "signedIn": {
+            "title": "Signedin",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "signedIn"
+        ],
+        "title": "SignedInResult",
         "type": "object"
       },
       "SigningCertificate": {
@@ -30135,6 +30190,147 @@
           "send-policy"
         ],
         "x-ops-public": "sdk"
+      }
+    },
+    "/v1/sign-ins/check": {
+      "post": {
+        "description": "Internal (service token), for a workflow step that parked on a sign-in: whether the account its refusal\nnamed holds a working sign-in made at or after that refusal. The connected event of a sign-in made between the\nrefusal and the park finds no wait, so the worker asks once the wait is written (worker._signed_in_since).",
+        "operationId": "gateway_signed_in",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignedInIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_SignedInResult_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Signed In",
+        "tags": [
+          "gateway"
+        ],
+        "x-ops-public": "internal"
       }
     },
     "/v1/sign-ins/complete": {
