@@ -28,6 +28,18 @@ RED = ("failure", "timed_out", "cancelled", "action_required")
 ERROR_LINE = re.compile(r"sqlalchemy\.exc\.|Error: |AssertionError|error TS| FAILED |FAIL|Traceback|##\[error\]")
 
 
+def number(text: str) -> int:
+    if not re.fullmatch(r"#?\d+", text):
+        sys.exit(f"pr_status: {text!r} is not a PR number")
+    return int(text.lstrip("#"))
+
+
+def hexsha(text: str) -> str:
+    if not re.fullmatch(r"[0-9a-fA-F]{7,40}", text):
+        sys.exit(f"pr_status: {text!r} is not a commit sha (7 to 40 hex digits)")
+    return text.lower()
+
+
 def run(*cmd: str, check: bool = True) -> str:
     p = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, check=False)
     if check and p.returncode:
@@ -58,7 +70,8 @@ def check_runs(sha: str) -> list[dict]:
 
 
 def ci_ok(sha: str) -> str:
-    runs = sorted((c for c in check_runs(sha) if c["name"] == "ci-ok"), key=lambda c: c["started_at"] or "")
+    runs = api(f"repos/{REPO}/commits/{sha}/check-runs?check_name=ci-ok&filter=all")["check_runs"]
+    runs = sorted(runs, key=lambda c: c["started_at"] or "")
     return (runs[-1]["conclusion"] or runs[-1]["status"]) if runs else "none"
 
 
@@ -96,7 +109,7 @@ def first_error(job_url: str) -> str:
 
 
 def cmd_state(args: list[str]) -> None:
-    nums = [int(x.lstrip("#")) for x in args]
+    nums = [number(x) for a in args for x in a.split()]
     if not nums:
         sys.exit('pr-state: set N to one or more PR numbers, e.g. N="324 325"')
     for n, pr in prs(nums).items():
@@ -125,7 +138,7 @@ def usecase_failures(run_id: str) -> None:
 def cmd_gate(args: list[str]) -> None:
     if len(args) != 1:
         sys.exit("pr-gate: set PR=<number>")
-    n = int(args[0])
+    n = number(args[0])
     pr = prs([n])[n]
     print(state_line(n, pr))
     commits = api(f"repos/{REPO}/pulls/{n}/commits?per_page=100")
@@ -145,7 +158,7 @@ def cmd_gate(args: list[str]) -> None:
 def cmd_queue_why(args: list[str]) -> None:
     if len(args) != 1:
         sys.exit("queue-why: set PR=<number>")
-    n = int(args[0])
+    n = number(args[0])
     nodes = graphql(
         f"pullRequest(number:{n}){{mergeQueueEntry{{position state}} "
         "timelineItems(last:5,itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT])"
@@ -173,7 +186,7 @@ def cmd_queue_why(args: list[str]) -> None:
 def cmd_queue(args: list[str]) -> None:
     if len(args) != 2 or not args[1]:
         sys.exit("queue: set PR=<number> SHA=<head sha you reviewed>")
-    n, sha = int(args[0]), args[1]
+    n, sha = number(args[0]), hexsha(args[1])
     pr = prs([n])[n]
     why = None
     if pr["state"] != "OPEN":
@@ -188,19 +201,23 @@ def cmd_queue(args: list[str]) -> None:
         why = f"ci-ok on {sha[:9]} is {ok}"
     if why:
         sys.exit(f"queue: refused #{n}: {why}")
-    run("gh", "pr", "edit", str(n), "-R", REPO, "--add-label", "reviewed")
+    full = pr["headRefOid"]
+    # expectedHeadOid makes GitHub refuse the enqueue if the head moved after the guards; the label comes after, because
+    # auto-queue.yml also enqueues on `reviewed`.
     mutation = (
-        f'mutation{{enqueuePullRequest(input:{{pullRequestId:"{pr["id"]}"}}){{mergeQueueEntry{{position state}}}}}}'
+        f'mutation{{enqueuePullRequest(input:{{pullRequestId:"{pr["id"]}",expectedHeadOid:"{full}"}})'
+        "{mergeQueueEntry{position state}}}"
     )
     out = json.loads(run("gh", "api", "graphql", "-f", f"query={mutation}"))
+    run("gh", "pr", "edit", str(n), "-R", REPO, "--add-label", "reviewed")
     entry = out["data"]["enqueuePullRequest"]["mergeQueueEntry"]
-    print(f"queue: #{n} labelled reviewed and enqueued at {sha[:9]}: pos {entry['position']} {entry['state']}")
+    print(f"queue: #{n} enqueued at {full[:9]} and labelled reviewed: pos {entry['position']} {entry['state']}")
 
 
 def cmd_relabel(args: list[str]) -> None:
     if len(args) != 1:
         sys.exit("relabel: set PR=<number>")
-    n = int(args[0])
+    n = number(args[0])
     d = graphql(
         f"pullRequest(number:{n}){{{PR_FIELDS} commits(last:1){{nodes{{commit{{committedDate}}}}}} "
         "timelineItems(last:50,itemTypes:[LABELED_EVENT]){nodes{... on LabeledEvent{createdAt label{name}}}}}"
@@ -226,6 +243,8 @@ def cmd_same_patch(args: list[str]) -> None:
         sys.exit("same-patch: set A=<commit> B=<commit>")
     ids = []
     for ref in args:
+        if ref.startswith("-"):
+            sys.exit(f"same-patch: {ref!r} is not a commit")
         show = subprocess.run(["git", "show", ref], capture_output=True, text=True, cwd=ROOT, check=False)
         pid = subprocess.run(
             ["git", "patch-id", "--stable"], input=show.stdout, capture_output=True, text=True, cwd=ROOT, check=False
@@ -239,6 +258,8 @@ def cmd_same_patch(args: list[str]) -> None:
 def cmd_prs_since(args: list[str]) -> None:
     if len(args) != 1 or not args[0]:
         sys.exit("prs-since: set TIME=2026-11-28T12:00 (UTC)")
+    if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?Z?", args[0]):
+        sys.exit("prs-since: TIME must look like 2026-11-28T12:00")
     t = args[0] if args[0].endswith("Z") else (args[0] + ":00Z" if len(args[0]) == 16 else args[0] + "Z")
     rows = json.loads(
         run(
@@ -268,7 +289,7 @@ def cmd_prs_since(args: list[str]) -> None:
 def cmd_stg_has(args: list[str]) -> None:
     if len(args) != 1:
         sys.exit("stg-has: set PR=<number>")
-    n = int(args[0])
+    n = number(args[0])
     pr = prs([n])[n]
     merge = (pr["mergeCommit"] or {}).get("oid")
     if not merge:
