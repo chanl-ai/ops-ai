@@ -1,1 +1,0 @@
-{"date": "2026-11-29", "title": "A scan that cannot be read says why", "description": "When text recognition is missing from the server, reading a scanned file now fails with a clear reason instead of a server error.", "tag": "fix"}

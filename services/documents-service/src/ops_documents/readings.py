@@ -21,6 +21,7 @@ from datetime import UTC, datetime
 
 from ops_documents.errors import FileMissingError, FileNotReadyError
 from ops_documents.files import Files, Who
+from ops_documents.models import reading_words
 from ops_documents.pending import Pending
 from ops_documents.store.readings import PENDING, ReadingRow, ReadingsStore
 from ops_files_client import FileInfo
@@ -53,14 +54,6 @@ PAGE_TIMEOUT_S = 60.0
 # A reading that failed for an unexpected reason this many times is given up, with the reason.
 MAX_TRIES = 3
 TOO_MANY_TRIES = f"stopped after {MAX_TRIES} tries"
-# What a scan that cannot be read for want of OCR says, in place of the engine's own message, which names the
-# machine's binary and path.
-OCR_UNAVAILABLE = "Scanned pages need text recognition (OCR), which is not installed on this server."
-
-
-def reason_of(e: ReadingError) -> str:
-    """The reason a file could not be read, as stored on its reading and told to the caller."""
-    return OCR_UNAVAILABLE if e.code == "ocr_unavailable" else str(e)
 
 
 def settings_of(ocr: str | bool | None, language: str | None = None) -> ReadingSettings:
@@ -196,13 +189,7 @@ class Readings:
         if stored is not None:
             return stored
         data = await self.files.read(who, file)
-        try:
-            made = await asyncio.to_thread(read, data, filename=file.name, mime_type=file.mime, settings=settings)
-        except ReadingError as e:
-            # The same failed reading a request for the file would leave, so the next ask finds why.
-            async with isolation.request_transaction():
-                await self._failed_now(who, file, settings, e)
-            raise ReadingError(e.code, reason_of(e)) from e
+        made = await asyncio.to_thread(read, data, filename=file.name, mime_type=file.mime, settings=settings)
         async with isolation.request_transaction():
             await self._keep(who, file, made)
         return made
@@ -253,7 +240,8 @@ class Readings:
             digest, READER_VERSION, settings.key, file_id=file.id, team=who.team, actor=who.actor, at=self.clock()
         )
         await self.store.start(row, at=self.clock())
-        await self.store.finish(row, status="failed", at=self.clock(), error_code=e.code, error=reason_of(e))
+        log.info("reading failed", extra={"digest": digest, "code": e.code, "detail": str(e)})
+        await self.store.finish(row, status="failed", at=self.clock(), error_code=e.code, error=reading_words(e.code))
         found = await self.store.get(who.team, digest, READER_VERSION, settings.key)
         assert found is not None
         return found
@@ -349,11 +337,15 @@ class Readings:
             done = await self.store.get(row.team, row.digest, row.version, row.key)
             await self.store.finish(done or row, status="done", at=self.clock(), duration_ms=took)
         except ReadingError as e:
-            await self.store.finish(row, status="failed", at=self.clock(), error_code=e.code, error=reason_of(e))
+            log.info("reading failed", extra={"digest": row.digest, "code": e.code, "detail": str(e)})
+            await self.store.finish(
+                row, status="failed", at=self.clock(), error_code=e.code, error=reading_words(e.code)
+            )
         except Exception as e:
             if tries >= MAX_TRIES:
+                log.warning("reading stopped", extra={"digest": row.digest, "error": str(e)})
                 await self.store.finish(
-                    row, status="failed", at=self.clock(), error_code="too_many_tries", error=f"{TOO_MANY_TRIES}: {e}"
+                    row, status="failed", at=self.clock(), error_code="too_many_tries", error=TOO_MANY_TRIES
                 )
             else:
                 again = await self.store.get(row.team, row.digest, row.version, row.key)

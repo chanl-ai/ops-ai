@@ -49,10 +49,12 @@ export interface EvalCheckResult {
 }
 
 export interface EvalCaseOutcome {
-  status: 'pass' | 'fail';
+  /** no_reply: the turn ended with an error and no reply (`error` says why); its checks were not scored. */
+  status: 'pass' | 'fail' | 'no_reply';
   checks: EvalCheckResult[];
   reply: string;
   latencyMs: number;
+  error?: string | null;
 }
 
 export interface EvalCaseResult {

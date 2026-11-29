@@ -11,6 +11,7 @@ from ops_agent_kernel.judge import Verdict
 from ops_agents.domain.evals import (
     CASES_EMPTY_CODE,
     CHECK_JUDGE,
+    CHECK_STATUS_FAIL,
     CHECK_STATUS_PASS,
     CHECK_TYPES,
     CHECK_UNKNOWN_CODE,
@@ -66,12 +67,15 @@ def _check_result(item: CheckResult) -> Json:
 
 
 def _outcome(outcome: CaseOutcome) -> Json:
-    return {
+    out: Json = {
         "status": outcome.status,
         "reply": outcome.reply,
         "checks": [_check_result(item) for item in outcome.checks],
         "latencyMs": outcome.latency_ms,
     }
+    if outcome.error:
+        out["error"] = outcome.error
+    return out
 
 
 class _Spend:
@@ -143,7 +147,8 @@ async def run_eval(
         if live_turn is not None:
             live = await _scored(case, await live_turn(case.input, case.collections), judge, mine, judging)
         spend.merge(mine)
-        regression = live is not None and live.status == CHECK_STATUS_PASS and outcome.status != CHECK_STATUS_PASS
+        # A case with no reply on the newest version is not a regression: nothing was scored to compare.
+        regression = live is not None and live.status == CHECK_STATUS_PASS and outcome.status == CHECK_STATUS_FAIL
         passed += outcome.status == CHECK_STATUS_PASS
         regressions += regression
         results.append(

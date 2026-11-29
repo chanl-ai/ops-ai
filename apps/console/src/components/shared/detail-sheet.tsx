@@ -67,6 +67,8 @@ export interface DetailSheetProps {
    * person can pick the next record on the page while it is open (the workflow canvas). Escape and Close still close it.
    */
   modal?: boolean;
+  /** Where focus goes once the sheet has closed; by default Radix returns it to what held it when the sheet opened. */
+  onClosedFocus?: () => void;
 }
 
 // ── Component ────────────────────────────────────────────────────────────────
@@ -85,6 +87,7 @@ export function DetailSheet({
   testId,
   scrollKey,
   modal = true,
+  onClosedFocus,
 }: DetailSheetProps) {
   const bodyRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -124,6 +127,14 @@ export function DetailSheet({
         // The close button's top matches the title line (header py-4, 24px title).
         className={`w-full ${widthClass} p-0 flex flex-col h-full bg-background [&>button]:top-5`}
         onOpenAutoFocus={(e) => e.preventDefault()}
+        onCloseAutoFocus={
+          onClosedFocus
+            ? (e) => {
+                e.preventDefault();
+                onClosedFocus();
+              }
+            : undefined
+        }
         onInteractOutside={modal ? undefined : (e) => e.preventDefault()}
         data-testid={testId}
       >

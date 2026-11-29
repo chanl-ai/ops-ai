@@ -10,7 +10,6 @@ from __future__ import annotations
 import asyncio
 import io
 import json
-from pathlib import Path
 from typing import Any
 
 import httpx
@@ -30,9 +29,6 @@ from ops_store import background
 
 from .conftest import OPS, Make, tenant_outbox
 
-SCANNED = Path(__file__).resolve().parents[3] / "packages" / "ops_ingest" / "tests" / "fixtures" / "scanned.pdf"
-# Said for a scan that cannot be read because OCR is not installed: fixed words, never the system's own message.
-OCR_WORDS = "Scanned pages need text recognition (OCR), which is not installed on this server."
 NOTICE = b"Invoice INV-2207\nAmount due: 1,250.00 CAD\nCustomer: Marcus Bell\n"
 FIELDS = [
     {"key": "invoice", "label": "Invoice number", "type": "text", "required": True},
@@ -375,19 +371,16 @@ async def test_a_queued_read_whose_task_cannot_start_is_settled_and_drain_return
     assert again["status"] == "queued" and body["status"] == "done", (again, body)
 
 
-async def test_a_scan_with_no_ocr_installed_fails_the_extraction_with_its_reason(
-    make: Make, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Tesseract missing from the machine: the read of a scanned page is a failed extraction that says why, as for any
-    file the reader cannot read, not a 500 that tells the caller nothing."""
-    s = make(Models(), Floor())
-    async with s.client as c:
-        fid = await s.stored(SCANNED.read_bytes(), name="scanned.pdf", mime="application/pdf")
-        monkeypatch.setenv("PATH", "")
-        r = await extract(c, fid, ocr=True)
-        layout = await c.post("/v1/documents/layout", json={"fileId": fid, "ocr": True}, headers=OPS)
+async def test_a_broken_pdf_is_unreadable_with_fixed_words_for_its_code(make: Make) -> None:
+    """Failure mode: a PDF no reader opens raised out of the read, answered 500 and failed the workflow step, when the
+    step has an Unreadable path for it; the reason was kept only in the server's log."""
+    s = make(Models(GOOD), Floor())
+    async with s.client as cl:
+        fid = await s.stored(b"%PDF-1.7\n1 0 obj <<", name="cut-off.pdf", mime="application/pdf")
+        r = await extract(cl, fid)
+    assert r.status_code == 200, r.text
     body = r.json()["data"]
-    assert r.status_code == 200 and body["status"] == "failed", r.text
-    assert body["error"] == {"code": "ocr_unavailable", "message": OCR_WORDS}, body
-    assert layout.status_code == 422 and layout.json()["error"]["code"] == "ocr_unavailable", layout.text
-    assert layout.json()["error"]["message"] == OCR_WORDS, layout.text
+    assert (body["status"], body["outcome"], body["reason"]["code"]) == ("unreadable", "unreadable", "unreadable_file")
+    # The reason is fixed words per code: the file's name and the library's text never reach the run page.
+    assert body["reason"]["message"] == "The file could not be opened as a PDF or image.", body
+    assert "cut-off" not in str(body), body

@@ -108,9 +108,16 @@ await withUiStack(
       await page.screenshot({ path: join(shots, 'assigned-to-me-400.png') });
       await page.setViewportSize({ width: 1440, height: 1000 });
 
-      // Step 4: James started the run, so he may not decide it, and may not take it either.
-      const his = await json(await fetch(`${agents}/reviews/assign`, { method: 'POST', headers: james, body: JSON.stringify({ ids: [review.id] }) }));
-      check('4 the person who started the run cannot take its review', his?.updated?.length === 0 && /may decide/.test(his?.skipped?.[0]?.reason ?? ''), his);
+      // Step 4: with the two-person rule on (it is off by default), James started the run, so he may not decide it,
+      // and may not take it either.
+      const priya = as(await tokenFor('p.shah@harborpine.example'));
+      const rule = await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/policies/requesterMayDecide`, { method: 'PUT', headers: priya, body: JSON.stringify({ value: false }) });
+      if (rule.status !== 200) throw new Error(`turning the two-person rule on answered ${rule.status}`);
+      // A policy change ends earlier tokens, so James signs in again.
+      const taking = await fetch(`${agents}/reviews/assign`, { method: 'POST', headers: as(await tokenFor(JAMES)), body: JSON.stringify({ ids: [review.id] }) });
+      const raw = await taking.text();
+      const his = JSON.parse(raw).data ?? { status: taking.status, raw: raw.slice(0, 400) };
+      check('4 with the two-person rule on, the person who started the run cannot take its review', his?.updated?.length === 0 && /may decide/.test(his?.skipped?.[0]?.reason ?? ''), his);
 
       check('5 no page errors', errors.length === 0, errors);
     } finally {

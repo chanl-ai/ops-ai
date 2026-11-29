@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertTriangle, CheckCircle2, CircleDashed, Info, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, CircleDashed, CircleSlash, Info, XCircle } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -55,8 +55,15 @@ export function CheckChips({ checks, max = 3 }: { checks: (EvalCheck | SkillChec
   );
 }
 
-export function OutcomeText({ status, detail }: { status: 'pass' | 'fail' | 'advisory' | null; detail?: string }) {
+export function OutcomeText({ status, detail }: { status: 'pass' | 'fail' | 'no_reply' | 'advisory' | null; detail?: string }) {
   if (status === null) return <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><CircleDashed className="size-3.5" /> Not run</span>;
+  if (status === 'no_reply')
+    return (
+      <span className="inline-flex items-start gap-1.5 text-xs text-warning-text" data-testid="eval-no-reply">
+        <CircleSlash className="mt-px size-3.5 shrink-0" />
+        <span>No reply{detail ? `: ${detail}` : ''}</span>
+      </span>
+    );
   if (status === 'advisory')
     return (
       <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">

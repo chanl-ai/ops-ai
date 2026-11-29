@@ -162,3 +162,26 @@ export function uniqueNodeId(typeId: string, nodes: EngineNode[]): string {
   while (taken.has(`${base}_${i}`)) i++;
   return `${base}_${i}`;
 }
+
+/**
+ * A new step joined after the selected one: placed to its right and wired from its first out port that leads nowhere
+ * yet (an If's true, a review's approve), into the new step's first in port. Without a selected step, or when every
+ * port of it already leads on or the new step takes no input, the step is added on its own at `fallback`.
+ */
+export function attachAfter(
+  def: EngineDefinition,
+  node: EngineNode,
+  type: EngineNodeType,
+  after: { node: EngineNode; type: EngineNodeType } | null,
+  fallback: { x: number; y: number },
+): EngineDefinition {
+  const into = inPorts(type)[0];
+  const used = new Set(def.connections.filter((c) => c.from.node === after?.node.id).map((c) => c.from.port));
+  const free = after ? outPorts(after.type, after.node.parameters).find((p) => !used.has(p.name)) : undefined;
+  if (!after || !into || !free) return { ...def, nodes: [...def.nodes, { ...node, position: fallback }] };
+  const at = after.node.position ?? { x: 0, y: 0 };
+  // Stacked under any step already wired from the same step, so a second branch does not land on the first.
+  const position = { x: Math.round(at.x + 320), y: Math.round(at.y + used.size * 140) };
+  const wire: EngineConnection = { from: { node: after.node.id, port: free.name }, to: { node: node.id, port: into.name } };
+  return { ...def, nodes: [...def.nodes, { ...node, position }], connections: [...def.connections, wire] };
+}

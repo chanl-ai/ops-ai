@@ -60,7 +60,7 @@ from ops_documents.models import (
     TestEstimate,
     TestRun,
 )
-from ops_documents.readings import Readings, reason_of, settings_of
+from ops_documents.readings import Readings, settings_of
 from ops_documents.store import DocumentTypesStore, ExtractionsStore, NameTakenError, ReadingsStore, TemplateCopies
 from ops_documents.store.metadata import reachable
 from ops_documents.templates import templates_router
@@ -69,7 +69,7 @@ from ops_extract import page_images, shapes
 from ops_extract.layout import layout_of
 from ops_identity import Auth, CurrentCaller, Principal, install_auth
 from ops_identity.fastapi import Tx
-from ops_ingest.reading import OcrMode, ReadingError, ocr_installed
+from ops_ingest.reading import OcrMode, ocr_installed
 from ops_service_kit.background import BackgroundHealthOut
 from ops_service_kit.errors import ApiError, Conflict, Forbidden, NotFound, ValidationFailed
 from ops_service_kit.http import (
@@ -240,12 +240,6 @@ def create_documents_app(
     async def documents_error(request: Request, e: DocumentsError) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         api = _status(e)
         return JSONResponse(error_body(api.status, api.code, api.message, row=api.row), status_code=api.status)
-
-    @app.exception_handler(ReadingError)
-    async def reading_error(request: Request, e: ReadingError) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        # A file the reader cannot read, asked for where a reading is the answer (the layout, a classification): 422
-        # with the reader's code and its reason, the same words the stored failed reading carries.
-        return JSONResponse(error_body(422, e.code, reason_of(e)), status_code=422)
 
     errors = error_responses({409: "Not ready or already in another state"})
 
