@@ -197,6 +197,22 @@ async def test_a_draft_that_breaks_a_rule_goes_back_to_the_drafter_once(api: Asy
     assert checked.json()["data"]["ok"] is True, checked.text
 
 
+def rule_breaking_then_down(messages: list[Json], tools: list[Json]) -> Answer:
+    """The same first answer, and a provider that fails when the problems are sent back."""
+    body = _drafted(messages)
+    if body is not None and str(body.get("message") or "").startswith("Fix these problems"):
+        raise RuntimeError("provider down")
+    return rule_breaking(messages, tools)
+
+
+@pytest.mark.parametrize("script", [rule_breaking_then_down])
+async def test_a_re_ask_that_fails_keeps_the_first_draft(api: AsyncClient) -> None:
+    r = await api.post(DRAFT, json={"description": ASK}, headers=BUILDER)
+    assert r.status_code == 200, r.text
+    got = r.json()["data"]
+    assert _section(got, "helpers")["status"] == "needs_change", _section(got, "helpers")
+
+
 async def test_a_draft_writes_nothing_and_needs_the_cell(api: AsyncClient) -> None:
     before = await _rows(api)
     assert (await api.post(DRAFT, json={"description": ASK}, headers=BUILDER)).status_code == 200

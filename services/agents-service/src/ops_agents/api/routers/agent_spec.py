@@ -535,12 +535,16 @@ async def draft_spec(rt: Rt, me: Cl, body: SpecDraftIn) -> JSONResponse:
     fixable = [p for p in found.problems if drafts.problem_part(p.path) not in body.accepted]
     if fixable and result.stop_reason not in PARTIAL_STOPS and answer:
         # A draft that breaks a spec rule goes back to the drafter once, on the same budget, so the person gets a
-        # draft the try and the save accept; whatever the second answer holds is what the person sees.
+        # draft the try and the save accept. A second answer that fails or stops short is dropped: the first draft,
+        # with its problems marked, is more use to the person than a 503 or a half draft.
         fix = "Fix these problems and keep the rest: " + "; ".join(f"{p.path}: {p.message}" for p in fixable)
         again = drafts.drafter_message(body.description, fix, spec, list(body.accepted), list(body.skipped))
-        result, answer, spec, parts, found = await _draft_round(
-            rt, body, again, team=team, offers=offers, base=base, budget_id=budget_id
-        )
+        try:
+            second = await _draft_round(rt, body, again, team=team, offers=offers, base=base, budget_id=budget_id)
+        except ServiceUnavailable:
+            second = None
+        if second is not None and second[0].stop_reason not in PARTIAL_STOPS and second[1]:
+            result, answer, spec, parts, found = second
     partial = result.stop_reason in PARTIAL_STOPS or not answer
     sections: list[Json] = []
     for part in parts:

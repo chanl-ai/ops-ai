@@ -199,6 +199,8 @@ sequenceDiagram
 
 The builder alias needs gpt-5-mini or stronger: gpt-5-nano answers a partial draft (Basics only) that stops on `schema_error`. The seeded `builder` alias names model `builder`, which a real provider refuses, so point it at a real model before drafting on a live stack: `ALIAS=builder MODEL=gpt-5-mini make demo-model`. A draft on gpt-5-mini takes about 50 s, 6 to 7 model calls and about $0.02.
 
+When a draft breaks a spec rule in a part the person has not accepted, the route asks the drafter once to fix the listed problems and keep the rest. If that second answer fails or stops short, the first draft is returned with its problems marked. The console waits up to three minutes for a draft (`MODEL_TURN_MS` in the TypeScript SDK) and its Stop cancels the request; the server still counts a stopped draft toward the hour.
+
 ## Security, cost and limits
 
 | Concern | Rule |
