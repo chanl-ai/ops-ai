@@ -31,6 +31,7 @@ from ops_contracts import readings as readings_contract
 from ops_contracts.field_values import FIELD_TYPES
 from ops_documents.errors import IdempotencyConflictError, InvalidRequestError, StateError
 from ops_documents.files import Files, Who
+from ops_documents.models import reading_words
 from ops_documents.pending import Pending
 from ops_documents.readings import READING_PROCESS, SYNC_BYTES, SYNC_PAGES, Readings, settings_of
 from ops_documents.store import ExtractionRow, ExtractionsStore
@@ -878,11 +879,11 @@ class Extractor:
     async def _unreadable(self, row: ExtractionRow, e: ReadingError) -> ExtractionRow:
         """A file no reader can open (a broken PDF) settled as unreadable with the reader's reason, so the step takes
         its Unreadable path and the run page says why; any other error is a failed read a retry may get past."""
-        log.info("extraction unreadable", extra={"extraction": row.id, "code": e.code})
+        log.info("extraction unreadable", extra={"extraction": row.id, "code": e.code, "detail": str(e)})
         async with isolation.request_transaction():
             await self.store.finish(
                 row.id, status="unreadable", outcome="unreadable", at=self.clock(),
-                result={"fileId": row.file_id, "reason": {"code": e.code, "message": str(e)}},
+                result={"fileId": row.file_id, "reason": {"code": e.code, "message": reading_words(e.code)}},
             )  # fmt: skip
             return await self._row(row.tenant_id, row.id)
 
