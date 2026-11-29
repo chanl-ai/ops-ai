@@ -58,6 +58,22 @@ def based(fields: dict[str, Any], read: dict[str, Any]) -> dict[str, Any]:
     return {**fields, "baseVersion": read["version"], "baseDigest": read["digest"]}
 
 
+# What PATCH /v1/agents/{id} still saves. Every other field is part of the agent's spec, saved with PUT /spec; PATCH
+# refuses one with 422 `use_spec`.
+PATCH_KEYS = frozenset({"name", "note", "templateId", "protection"})
+
+
+def _spec_change(fields: dict[str, Any]) -> dict[str, Any] | None:
+    """The spec keys `fields` sets, or None when PATCH can save them all. The old agent fields keep their names in the
+    spec (role, instructions, model, collections...), so they are written over the spec as read."""
+    moved = {k: v for k, v in fields.items() if k not in PATCH_KEYS}
+    if not moved:
+        return None
+    if mixed := sorted(k for k in ("templateId", "protection") if k in fields):
+        raise ValueError(f"Save {', '.join(mixed)} on their own: they are not part of the spec.")
+    return {**moved, **({"name": fields["name"]} if "name" in fields else {})}
+
+
 def _read(base: dict[str, Any] | None) -> bool:
     # A list row carries no digest, so it cannot name a copy.
     return bool(base and base.get("digest"))
@@ -120,9 +136,16 @@ class Agents:
         return None
 
     def update(self, id: str, fields: dict[str, Any], *, base: dict[str, Any] | None = None) -> Any:
-        """Saves `fields` on the agent's draft. `base` is the agent as last read, naming the copy the change was made
-        on; left out, the agent is read first. A save from an older copy is refused with `stale_base`."""
-        return self._raw.agents.agents_update(id, based(fields, base if _read(base) else self.get(id)))
+        """Saves `fields` on the agent's draft. A rename alone is a PATCH; any field of what the agent does (role,
+        instructions, model, collections...) is written over its spec and saved with PUT /spec, answering the spec
+        view. `base` is the agent as last read, naming the copy the change was made on; left out, the agent is read
+        first. A save from an older copy is refused with `stale_base`."""
+        read = base if _read(base) else self.get(id)
+        change = _spec_change(fields)
+        if change is None:
+            return self._raw.agents.agents_update(id, based(fields, read))
+        spec = {**self.spec(id)["spec"], **change}
+        return self.save_spec(id, spec, base=read, note=str(fields.get("note") or ""))
 
     def spec(self, id: str, *, version: int | None = None) -> dict[str, Any]:
         """The agent as a spec document, with the `version` and `digest` a save names as its base."""
@@ -375,7 +398,11 @@ class AsyncAgents:
 
     async def update(self, id: str, fields: dict[str, Any], *, base: dict[str, Any] | None = None) -> Any:
         read = base if _read(base) else await self.get(id)
-        return await self._raw.agents.agents_update(id, based(fields, read))
+        change = _spec_change(fields)
+        if change is None:
+            return await self._raw.agents.agents_update(id, based(fields, read))
+        spec = {**(await self.spec(id))["spec"], **change}
+        return await self.save_spec(id, spec, base=read, note=str(fields.get("note") or ""))
 
     async def spec(self, id: str, *, version: int | None = None) -> dict[str, Any]:
         return await self._raw.agents.agents_read_spec(id, version=version)  # type: ignore[no-any-return]

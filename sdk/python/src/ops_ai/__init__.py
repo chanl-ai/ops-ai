@@ -18,6 +18,7 @@ from .errors import (
     ServerError,
     StaleBase,
     Unauthorized,
+    UseSpec,
 )
 from .frames import UnknownFrame, read_frame, read_frames
 
@@ -39,6 +40,7 @@ __all__ = [
     "ToolRefused",
     "Unauthorized",
     "UnknownFrame",
+    "UseSpec",
     "WorkflowCheck",
     "read_frame",
     "read_frames",

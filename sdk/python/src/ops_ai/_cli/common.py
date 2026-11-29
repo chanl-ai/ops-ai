@@ -250,6 +250,11 @@ def refuse(exc: BaseException, *, refused: int | None = None) -> int:
         path = exc.details.get("path") if isinstance(exc.details, dict) else None
         where = path[0] if isinstance(path, list) and path else path
         sys.stderr.write(f"{exc.code}: {where}: {exc.message}\n" if where else f"{exc.code}: {exc.message}\n")
+        # A refused spec (`spec_invalid`) names each broken rule at its JSON pointer.
+        problems = exc.details.get("problems") if isinstance(exc.details, dict) else None
+        for p in problems if isinstance(problems, list) else []:
+            if isinstance(p, dict):
+                sys.stderr.write(f"  {p.get('path', '')}: {p.get('message', '')}\n")
         return EXIT_CODES[exc.kind] if refused is None else refused
     if isinstance(exc, (NotImplementedError, ToolRefused)):
         # A function the sandbox could not run is refused input, as a bad spec file is.
