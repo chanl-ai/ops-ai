@@ -5,7 +5,7 @@ Status: current.
 Your public help pages, rate sheets and product terms change on your website first. An agent that answers from a copy
 pasted months ago quotes the old rate. A website source keeps a knowledge base current with the pages you pick, so agents
 quote today's page and cite it. The source follows the site's sitemaps, and its links if you ask it to, within the rules
-you set. It never requests a page that the site's robots.txt refuses. You don't need to sign in to anything.
+you set. It never requests a page that the site's robots.txt refuses. You do not need to sign in to anything.
 
 ## Add a website source
 
@@ -22,7 +22,7 @@ you set. It never requests a page that the site's robots.txt refuses. You don't 
 
 ## Check what the source took in
 
-Pages that match your rules are indexed. Pages you excluded, and pages that robots.txt refuses, are never requested. Ask
+Pages that match your rules are indexed. Ops AI never requests the pages you excluded or the pages that robots.txt refuses. Ask
 the knowledge base's **Test** panel about a page and the answer cites it. Each later sync reads only what changed, so a
 rate change on your site reaches the agent at the next sync.
 
@@ -50,7 +50,7 @@ If you skip the preview, a rule that is too wide or too narrow shows up only aft
 
 ## Pages the source cannot read
 
-- Each source covers one site. Add a source for each site.
+- Each source covers one site, so add a source for each site.
 - Pages behind a sign-in cannot be read.
 - A page that shows its text only through JavaScript is flagged in the preview, and the source does not run JavaScript.
 
