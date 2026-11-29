@@ -1,5 +1,5 @@
 import type { AgentSpec } from '@chanl-ai/ops-ai';
-import { specWithFields } from '@/lib/agent-spec-fields';
+import { DRAFT_PARTS_BUT_PROMPT, briefDraftOf, specWithFields } from '@/lib/agent-spec-fields';
 import type { GrantableTool, Tool } from '@/lib/types/domain';
 import type { ListParams } from '@/lib/types/query';
 
@@ -274,7 +274,13 @@ export function createHttpApi(baseUrl: string): OpsApi {
       publishPreview: (id, version) => get(`/agents/${id}/publish-preview?version=${version}`),
       publishCheck: (id, version) => get(`/agents/${id}/publish-check?version=${version}`),
       promptView: (id, version) => get(`/agents/${id}/prompt${version === undefined ? '' : `?version=${version}`}`),
-      draftBrief: (id, description) => send('POST', `/agents/${id}/brief-draft`, { description }),
+      draftBrief: async (id, description) => {
+        // The chat builder drafts the whole spec; every part but the prompt is accepted, so only the brief changes.
+        const view: { spec: AgentSpec } = await get(`/agents/${id}/spec`);
+        const body = { description, agentId: id, draft: view.spec, accepted: [...DRAFT_PARTS_BUT_PROMPT] };
+        const drafted: { spec: Record<string, unknown> } = await send('POST', '/agents/spec/draft', body);
+        return briefDraftOf(drafted.spec);
+      },
       instructionSections: () => get('/agent-instruction-sections'),
       saveInstructionSections: (list) => send('PUT', '/agent-instruction-sections', list),
       resetInstructionSections: () => send('DELETE', '/agent-instruction-sections'),

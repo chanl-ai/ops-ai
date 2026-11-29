@@ -48,6 +48,17 @@ await withUiStack(async (consoleUrl) => {
     // A builder's agent page shows its name as an editable title.
     const title = await page.getByTestId('page-title-input').first().inputValue({ timeout: 30_000 }).catch(() => '');
     check('the agent page opens on the new record', opened && title === NAME, { opened, title });
+    // This stack has no model gateway, so the brief's Draft reaches spec/draft and is told no model answers for it.
+    await page.getByTestId('agent-brief-draft').click({ timeout: 30_000 });
+    await page.getByTestId('draft-brief-description').fill('Checks new payees before a first payment.');
+    const drafted = armed(page.waitForResponse((r) => r.request().method() === 'POST' && r.url() === `${agents}/v1/agents/spec/draft`, { timeout: 60_000 }));
+    await page.getByTestId('draft-brief-submit').click();
+    const draftRes = await drafted;
+    const unavailable = await page.getByTestId('draft-brief-unavailable').waitFor({ timeout: 30_000 }).then(() => true, () => false);
+    check('Draft on the brief asks spec/draft and says plainly when no model answers', draftRes?.status() === 503 && unavailable, { status: draftRes?.status() });
+    await page.keyboard.press('Escape');
+    const draftClosed = await page.getByTestId('draft-brief-description').waitFor({ state: 'hidden', timeout: 10_000 }).then(() => true, () => false);
+    check('Escape closes the Draft dialog and leaves the page as it was', draftClosed);
 
     // Non-vacuous pair with the run below: before the publish the agent has no graph, so a thread on it is refused.
     const early = await fetch(`${agents}/v1/threads`, { method: 'POST', headers: { ...TEAM, 'Content-Type': 'application/json' }, body: JSON.stringify({ graph: `agent:${agent?.id}` }) });

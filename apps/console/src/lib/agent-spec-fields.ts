@@ -40,6 +40,23 @@ export function briefSections(brief: AgentPatchBrief): { sections: { kind: strin
   return { sections };
 }
 
+// Every part of a spec draft but the prompt (POST /v1/agents/spec/draft), so drafting the brief keeps the rest as is.
+export const DRAFT_PARTS_BUT_PROMPT = ['basics', 'tools', 'knowledge', 'skills', 'helpers', 'guardrails', 'output', 'limits', 'tests', 'loop', 'sandbox', 'hooks'] as const;
+
+/** A drafted spec's prompt as the brief card's headings: its brief sections by kind, else its plain instructions. */
+export function briefDraftOf(spec: Spec): { job: string; howToAnswer: string; handOff: string[]; examples: string; never: string[] } {
+  const sections = (obj(spec.brief).sections as { kind?: string; text?: string }[] | undefined) ?? [];
+  const text = (kind: string) => sections.filter((s) => s.kind === kind).map((s) => s.text ?? '').join('\n');
+  const lines = (kind: string) => text(kind).split('\n').map((l) => l.trim()).filter(Boolean);
+  return {
+    job: text('purpose') || String(spec.role ?? ''),
+    howToAnswer: text('how_to_answer') || (sections.length ? '' : String(spec.instructions ?? '')),
+    handOff: lines('hand_off'),
+    examples: text('examples'),
+    never: lines('never'),
+  };
+}
+
 /** The guardrail switches the spec keeps as a list of rules, beside the topics the agent refuses. */
 function guardrailSet(spec: Spec): { rules: unknown[]; blockedTopics: string[] } {
   const g = spec.guardrails;
