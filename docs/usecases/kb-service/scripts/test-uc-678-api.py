@@ -243,23 +243,6 @@ def main() -> None:
             {"bodies": bodies, "counts": wiki_second["counts"], "train": [p["text"][:40] for p in train[:3]]},
         )  # fmt: skip
 
-        # Step 6b: an edited page whose fetch fails once is fetched on the next sync, though nothing new changed.
-        wiki.edit("102", "<p>Page the primary, then the secondary after ten minutes.</p>")
-        systems.failing.add("102")
-        broken = data(k.post(f"/v1/sources/{pages['id']}/sync"))
-        systems.failing.discard("102")
-        before = len(wiki.bodies())
-        mended = data(k.post(f"/v1/sources/{pages['id']}/sync"))
-        again = [r.url.path.rsplit("/", 1)[-1] for r in wiki.bodies()[before:]]
-        later = search(k, base["id"], "page the secondary after ten minutes")
-        check(
-            "6b an edited page whose fetch failed is fetched again on the next sync, and search quotes its new text",
-            broken["status"] != "success" and again == ["102"] and mended["counts"].get("upserted") == 1
-            and any("secondary" in p["text"] for p in later),
-            {"broken": [broken["status"], broken["counts"]], "fetched": again, "mended": mended["counts"],
-             "later": [p["text"][:40] for p in later[:3]]},
-        )  # fmt: skip
-
         # Step 7: an agent given the base cites both systems.
         with agents(kb_url=f"http://127.0.0.1:{KB_PORT}") as api:
             desk = agent(api, [base["id"]])

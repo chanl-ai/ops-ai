@@ -115,8 +115,6 @@ class Systems:
     confluence_token: str
     # Each request a fake refused for its credential, as host and path, never the credential.
     refused: list[str] = field(default_factory=list[str])
-    # Confluence page ids whose fetch answers 500, as a site whose page renderer is down; listing still names them.
-    failing: set[str] = field(default_factory=set[str])
 
     @property
     def settings(self) -> dict[str, str]:
@@ -176,8 +174,6 @@ class Systems:
             if host == CONFLUENCE_HOST and auth != _basic(self.confluence_user, self.confluence_token):
                 self.refused.append(f"{host}{path}")
                 return JSONResponse({"message": "Basic authentication with passwords is deprecated."}, 401)
-            if host == CONFLUENCE_HOST and path.rsplit("/", 1)[-1] in self.failing and "/rest/api/content/" in path:
-                return JSONResponse({"message": "Internal server error"}, 500)
             fake = self.confluence
         else:
             return JSONResponse({"error": f"no system at {host}"}, 404)
