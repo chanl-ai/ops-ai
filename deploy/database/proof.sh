@@ -136,10 +136,21 @@ check "4c drift is green again once the index is dropped" $?
 # The agents chain's revision files at a ref ("." is this folder): a service refuses only a database behind its chain, so
 # with no revision after FROM there is nothing to refuse and the step is skipped, not failed.
 agents_revisions() {
-  if [ "$1" = . ]; then ls "$ROOT/services/agents-service/migrations/versions"
-  else git -C "$ROOT" ls-tree --name-only "$1" services/agents-service/migrations/versions/ | sed 's|.*/||'; fi | sort
+  if [ "$1" = . ]; then ls "$ROOT/services/agents-service/migrations/versions" || return 1
+  else
+    git -C "$ROOT" ls-tree --name-only "$1" services/agents-service/migrations/versions/ >"$OUT/revisions.txt" || return 1
+    sed 's|.*/||' "$OUT/revisions.txt"
+  fi
 }
-if [ "$(agents_revisions "$FROM")" = "$(agents_revisions "$TO")" ]; then
+# A listing that fails or comes back empty (a ref that does not exist) fails the step; it never counts as "no difference".
+if from_revs=$(agents_revisions "$FROM") && to_revs=$(agents_revisions "$TO") && [ -n "$from_revs" ] && [ -n "$to_revs" ]; then
+  listed=0
+else
+  listed=1
+fi
+if [ "$listed" = 1 ]; then
+  check "5 agents-service revisions could be listed at $FROM and $TO" 1
+elif [ "$(printf '%s\n' "$from_revs" | sort)" = "$(printf '%s\n' "$to_revs" | sort)" ]; then
   echo "SKIP 5 agents-service has no revision after $FROM, so its schema is not behind at $TO"
 else
   install "$OUT/from" behind
