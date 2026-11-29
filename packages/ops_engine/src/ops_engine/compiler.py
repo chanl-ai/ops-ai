@@ -335,19 +335,21 @@ def _holds(condition: Mapping[str, JsonValue]) -> bool:
         return False  # a comparison across types (None > 100) is false, not a failed run
 
 
-def _absent(path: str, scope: Mapping[str, Any]) -> bool:
+def _absent(path: str, scope: Mapping[str, JsonValue]) -> bool:
     """Whether `path` names a key its parent lacks: a field the run's input or a step that ran never had. A value
     present as null is not absent, and neither is anything under a step that did not run (a branch not taken), which
     a rule after a merge may read."""
     parts = path[len(MAPPING_PREFIX) :].split(".")
-    if parts[0] == "nodes" and (len(parts) < 2 or parts[1] not in cast(Mapping[str, Any], scope.get("nodes") or {})):
+    if parts[0] == "nodes" and (
+        len(parts) < 2 or parts[1] not in cast(Mapping[str, JsonValue], scope.get("nodes") or {})
+    ):
         return False
     here: Any = scope
     for part in parts:
         if isinstance(here, Mapping):
             if part not in here:
                 return True
-            here = cast(Mapping[str, Any], here)[part]
+            here = cast(Mapping[str, JsonValue], here)[part]
         elif isinstance(here, list) and part.isdigit():
             if int(part) >= len(cast(list[Any], here)):
                 return True

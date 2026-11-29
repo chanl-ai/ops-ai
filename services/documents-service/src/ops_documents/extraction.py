@@ -1206,7 +1206,9 @@ class Extractor:
         return {"name": str(raw.get("name") or ""), "fields": [*kept]}
 
     async def _refused(self, row: ExtractionRow, e: ModelCallError, usage: Usage | None = None) -> ExtractionRow:
-        code, message = REFUSALS.get(e.code or "", ("model_unavailable", str(e)))
+        # An answer the table has no words for says only that the model failed; its own text names the upstream.
+        code, message = REFUSALS.get(e.code or "", ("model_unavailable", "The model could not answer. Try again."))
+        log.info("extraction refused", extra={"extraction": row.id, "code": e.code, "detail": str(e)})
         if e.refusal:
             message = f"{message} It said: {e.refusal}"
         return await self._fail(row, code, message, usage=usage)
