@@ -550,6 +550,9 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
         readOnly={readOnly}
         savedDigest={savedDigest}
         onClose={() => setSheetId(null)}
+        // The step that opened the sheet may have re-rendered away, so the canvas takes focus and its keys (N, S, Enter)
+        // keep working after Esc.
+        onClosedFocus={() => canvasRef.current?.focus({ preventScroll: true })}
         onMove={selectNode}
         onChange={(patch) => opened && change((d) => patchNode(d, opened.id, patch, typeOf(opened)))}
         onDelete={() => opened && removeNodes(new Set([opened.id]))}

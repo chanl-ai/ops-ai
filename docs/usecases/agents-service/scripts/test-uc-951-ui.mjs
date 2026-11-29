@@ -35,8 +35,13 @@ async function step(name, body) {
 await withUiStack(
   async (consoleUrl) => {
     const J = as(await tokenFor(JAMES));
-    const saved = await (await fetch(`${agents}/v1/workflows/definitions`, { method: 'POST', headers: J, body: JSON.stringify({ definition: WORKFLOW }) })).json();
-    check('0 the invoice check saves as a draft', !!saved.data?.version, saved);
+    // A version is saved only whole, so the If's free false way lives in the editor's working copy on top of it.
+    const whole = { ...WORKFLOW, nodes: [...WORKFLOW.nodes, node('held', 'ops.flow.end', 'Held', 2, 1.6, { outcome: 'held' })], connections: [...WORKFLOW.connections, link('check', 'false', 'held')] };
+    const made = await (await fetch(`${agents}/v1/workflows/definitions`, { method: 'POST', headers: J, body: JSON.stringify({ definition: whole }) })).json();
+    const base = (await (await fetch(`${agents}/v1/workflows/definitions/${WORKFLOW.id}`, { headers: J })).json()).data?.saveBase ?? {};
+    const copy = { definition: WORKFLOW, baseVersion: base.version, baseDigest: base.digest };
+    const saved = await fetch(`${agents}/v1/workflows/definitions/${WORKFLOW.id}/working-copy`, { method: 'PUT', headers: J, body: JSON.stringify(copy) });
+    check('0 the invoice check saves as a draft with its false way free', !!made.data?.version && saved.status === 200, { made, copy: saved.status });
 
     const browser = await chromium.launch();
     try {
@@ -54,7 +59,7 @@ await withUiStack(
       await page.waitForTimeout(500);
 
       await step('1 a step added with the If selected arrives wired from its free false way', async () => {
-        await page.locator('.react-flow__node[data-id="check"]').click();
+        await page.locator('[data-testid="definition-node"][data-node-id="check"]').dblclick();
         await page.getByTestId('step-sheet').waitFor({ timeout: 10_000 });
         await page.keyboard.press('Escape');
         await page.getByTestId('step-sheet').waitFor({ state: 'hidden', timeout: 10_000 });
@@ -63,10 +68,11 @@ await withUiStack(
         await panel.waitFor({ timeout: 10_000 });
         await panel.getByPlaceholder('Search every step').fill('review');
         await panel.locator('[data-type="ops.flow.humanReview"]').click();
-        const wired = page.getByTestId('rf__edge-check:false->humanReview:in');
-        await wired.waitFor({ state: 'attached', timeout: 10_000 });
-        const edges = await page.locator('.react-flow__edge').count();
-        check('1 a step added with the If selected arrives wired from its free false way', edges === 3, { edges });
+        await page.locator('.react-flow__node').nth(3).waitFor({ timeout: 10_000 });
+        await page.waitForTimeout(500);
+        const ids = await page.locator('.react-flow__edge').evaluateAll((es) => es.map((e) => e.getAttribute('data-testid')));
+        const wired = ids.some((id) => /^rf__edge-check:false->[^:]+:in$/.test(id ?? ''));
+        check('1 a step added with the If selected arrives wired from its free false way', wired && ids.length === 3, { ids });
       });
 
       await step('2 with focus on a button outside the canvas, N opens nothing', async () => {
