@@ -4,11 +4,13 @@ a second classification (F3)."""
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
 
+from ops_documents.models import reading_words
 from ops_service_kit.model_calls import ModelCallError
 
 from .conftest import OPS, Make
@@ -103,3 +105,27 @@ async def test_a_retried_detect_reads_the_first_answer(make: Make) -> None:
         first = await detect(c, fid, key="run_1:read:0")
         again = await detect(c, fid, key="run_1:read:0")
     assert again["id"] == first["id"] and models.steps == ["classify", "extract"], models.steps
+
+
+SCANNED = Path(__file__).resolve().parents[3] / "packages" / "ops_ingest" / "tests" / "fixtures" / "scanned.pdf"
+
+
+async def test_a_scan_to_detect_with_no_ocr_installed_ends_unreadable_with_its_reason(
+    make: Make, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Tesseract missing: a detect read of a scan classifies it first, which reads it. That is the same Unreadable end
+    a broken file takes, with the reader's words, not a 500 the run page can only call a server error; the layout and
+    classification routes answer 422 with the code."""
+    s = make(Models("invoice_notice", 0.95), Floor(0.8), Prices())
+    async with s.client as c:
+        fid = await s.stored(SCANNED.read_bytes(), name="scanned.pdf", mime="application/pdf")
+        data(await c.post("/v1/document-types", json=TYPE, headers=OPS), 201)
+        monkeypatch.setenv("PATH", "")
+        read = await c.post("/v1/documents/extractions", json={"fileId": fid, "detect": True, "ocr": True}, headers=OPS)
+        layout = await c.post("/v1/documents/layout", json={"fileId": fid, "ocr": True}, headers=OPS)
+        classified = await c.post("/v1/documents/classifications", json={"fileId": fid, "ocr": True}, headers=OPS)
+    body = read.json()["data"]
+    assert read.status_code == 200 and body["outcome"] == "unreadable", read.text
+    assert body["reason"] == {"code": "ocr_unavailable", "message": reading_words("ocr_unavailable")}, body
+    for route in (layout, classified):
+        assert route.status_code == 422 and route.json()["error"]["code"] == "ocr_unavailable", route.text

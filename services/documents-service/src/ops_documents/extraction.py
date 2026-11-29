@@ -514,7 +514,13 @@ class Extractor:
                     # A retried step reads the first answer; it never pays for a second classification.
                     return (200 if held.status not in ("queued", "running") else 202), answer_of(held)
             file = await self.files.readable(who, file_id)
-            found = await self.classify(who, file, ocr=bool(body.get("ocr")))
+            try:
+                found = await self.classify(who, file, ocr=bool(body.get("ocr")))
+            except ReadingError as e:
+                # The classification reads the file first: one no reader can open ends Unreadable with its reason, as
+                # the read of a typed request does, so the step takes its Unreadable path.
+                none = classify.classification({"reason": reading_words(e.code)}, [], DEFAULT_FLOOR)
+                return 200, await self._unknown(who, file, none, body, idempotency_key, unreadable=e)
             if found["typeId"] is None or found["needsReview"]:
                 return 200, await self._unknown(who, file, found, body, idempotency_key)
             kept = {k: v for k, v in body.items() if k not in ("detect", "version")}
@@ -651,7 +657,16 @@ class Extractor:
         # The schema check above proves an object.
         return classify.classification(an_object(answer, "the model's answer"), types, floor)
 
-    async def _unknown(self, who: Who, file: FileInfo, found: Json, body: Json, idempotency_key: str | None) -> Json:
+    async def _unknown(
+        self,
+        who: Who,
+        file: FileInfo,
+        found: Json,
+        body: Json,
+        idempotency_key: str | None,
+        *,
+        unreadable: ReadingError | None = None,
+    ) -> Json:
         """A detect read whose kind is unknown or doubtful: recorded done with outcome unknown and no fields, so the
         workflow sends it to a person instead of reading it with the wrong type's fields."""
         request: Json = {
@@ -687,6 +702,14 @@ class Extractor:
             )
             if held.id != extraction_id:
                 return answer_of(held)
+            if unreadable is not None:
+                log.info("extraction unreadable", extra={"extraction": extraction_id, "code": unreadable.code})
+                reason: Json = {"code": unreadable.code, "message": reading_words(unreadable.code)}
+                await self.store.finish(
+                    extraction_id, status="unreadable", outcome="unreadable", at=self.clock(),
+                    result={"fileId": file.id, "reason": reason},
+                )  # fmt: skip
+                return answer_of(await self._row(who.tenant_id, extraction_id))
             result: Json = {"fileId": file.id, "fields": {}, "needsReview": ["documentType"], "classification": found}
             await self.store.finish(extraction_id, status="done", outcome="unknown", result=result, at=self.clock())
             return answer_of(await self._row(who.tenant_id, extraction_id))

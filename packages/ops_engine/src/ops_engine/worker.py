@@ -18,7 +18,7 @@ from __future__ import annotations
 import asyncio
 import re
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractContextManager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -204,6 +204,18 @@ def plain_error(text: str) -> str:
     if _ERROR_CODE.match(said):
         return _PLAIN_CODES.get(said, said.replace("_", " "))
     return said
+
+
+def step_failure_words(out: Mapping[str, object], step_error: str | None, port: str | None) -> str:
+    """The reason a failed step gives, said plainly: a reason object (a file no reader can open carries its code and
+    fixed words) says its message, any other reason or error its text."""
+    reason = out.get("reason")
+    if isinstance(reason, Mapping):
+        fields = cast(Mapping[str, object], reason)
+        said = str(fields.get("message") or fields)
+    else:
+        said = str(reason or out.get("error") or step_error or port or "")
+    return plain_error(said)
 
 
 class Worker:
@@ -712,7 +724,7 @@ class Worker:
         named = (str(n.get("name")) for n in nodes if n.get("id") == step.node_id and n.get("name"))
         name = next(named, step.node_id)
         out = step.output if isinstance(step.output, dict) else {}
-        said = plain_error(str(out.get("reason") or out.get("error") or step.error or step.port))
+        said = step_failure_words(out, step.error, step.port)
         tries = sum(1 for s in failing if s.node_id == step.node_id and s.iteration == step.iteration)
         attempts = f" after {tries} attempts" if tries > 1 else ""
         text = f"{name} failed{attempts}: {said}. The run ended at {end}."

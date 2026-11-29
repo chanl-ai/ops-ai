@@ -1,0 +1,1 @@
+{"date": "2026-11-29", "title": "A scan with no OCR installed says why", "description": "When text recognition is missing, a workflow's Extract from file step now ends Unreadable and says why, not a server error.", "tag": "fix"}
