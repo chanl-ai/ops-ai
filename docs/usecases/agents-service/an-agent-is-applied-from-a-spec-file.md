@@ -18,7 +18,7 @@ same saved version.
 | S3 | A changed copy shows what applying it would change | api | 6 | 6 |
 | S4 | A copy made from an older version is refused | api | 7 | 7 |
 | S5 | The SDK makes the agent from a new file in one call, saves a changed one, and raises StaleBase on an older copy | sdk | 8-11 | 11 |
-| S6 | `opsai agents` applies, exports and validates a file, with an exit code per outcome | cli | 12-15 | 15 |
+| S6 | `opsai agents` applies, exports and validates a file, with an exit code per outcome, and update changes one field on the spec | cli | 12-15, 28 | 28 |
 | S7 | The SDK's publish raises EvalGateFailed while the file's eval case fails, and goes through once it passes | sdk | 18-19 | 19 |
 | S8 | A builder picks the loop on the agent page, saved through the spec | ui | 20-21 | 21 |
 | S9 | A builder adds a helper agent, saved through the spec | ui | 22 | 22 |
@@ -68,6 +68,7 @@ needs making. No model is called.
 | 25 | Open Evals, then Add case with a reply-contains check the reply lacks | The empty state first; then one `PUT /spec` from the version read whose `evals.cases` holds the case, shown as a row; no eval-case route is called |
 | 26 | Run evals | `POST /eval-runs` scores that case, which fails; the run's `gate` is blocked and the tab shows the gate blocked with its steps |
 | 27 | Press Publish, then `POST /publish-requests` | The dialog lists the failed eval with Open evals and cannot be sent; the route answers 422 with a problem of kind `eval_failed` |
+| 28 | `opsai agents update ID --instructions TEXT`, then `--name NAME`, then `opsai agents export ID` | Both exit 0; the instructions were saved with `PUT /spec` (a PATCH carrying them answers 422 `use_spec`), the rename by itself, and the role and `whenUnsure` stand |
 
 ## Acceptance layers
 
@@ -75,5 +76,5 @@ needs making. No model is called.
 |---|---|---|
 | api | `agents-service/scripts/test-uc-agents-2-api.py` | Passes locally (steps 1 to 7) |
 | sdk | `agents-service/scripts/test-uc-agents-2-sdk.py` | Passes locally (steps 8 to 11, 18 to 19) |
-| cli | `agents-service/scripts/test-uc-agents-2-cli.py` | Steps 12 to 17 |
+| cli | `agents-service/scripts/test-uc-agents-2-cli.py` | Steps 12 to 17 and 28 |
 | ui | `agents-service/scripts/test-uc-agents-2-ui.mjs` | Steps 20-27: the Loop, Helpers and Evals tabs. View as file is not built yet |

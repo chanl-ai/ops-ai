@@ -22,6 +22,11 @@ function replyText(data: unknown): string {
 
 type Read = { version: number; digest?: string | null };
 
+/** The fields PATCH /agents/{id} still saves; every other one lives in the spec. */
+const PATCH_KEYS = new Set(['name', 'note', 'templateId', 'protection', 'baseVersion', 'baseDigest']);
+/** Old agent fields the spec holds in another shape, so they cannot be written over it as given. */
+const RESHAPED_KEYS = new Set(['patterns', 'guardrails', 'limits', 'brief']);
+
 /** `fields` naming the copy they were made on: the `version` and `digest` of the agent or skill as `read`. The service refuses a save made from an older copy (`stale_base`), so it never writes over a change saved since. */
 export const based = (fields: Record<string, unknown>, read: Read) => ({ ...fields, baseVersion: read.version, baseDigest: read.digest });
 
@@ -48,11 +53,21 @@ export class Agents {
     return this.raw.agents.agents_create({ body: body as never });
   }
 
-  /** Saves `fields` on the agent's draft. `base` is the agent as last read, naming the copy the change was made on; left out, the agent is read first. A save from an older copy is refused with `stale_base`. */
+  /** Saves `fields` on the agent's draft. A rename, note, template or protection alone is a PATCH; any other field (role,
+   * instructions, toolIds, collections, model...) is written over the agent's spec and saved as `saveSpec` saves it, since
+   * the PATCH route refuses those with `use_spec`. `base` is the agent as last read; left out, the agent is read first. A
+   * save from an older copy is refused with `stale_base`. */
   async update(id: string, fields: Record<string, unknown>, base?: Read) {
     // A list row carries no digest, so it cannot name a copy.
     const read = base?.digest ? base : await this.get(id);
-    return this.raw.agents.agents_update({ path: { agent_id: id }, body: based(fields, read) as never });
+    const moved = Object.keys(fields).filter((k) => !PATCH_KEYS.has(k));
+    if (!moved.length) return this.raw.agents.agents_update({ path: { agent_id: id }, body: based(fields, read) as never });
+    const reshaped = moved.filter((k) => RESHAPED_KEYS.has(k));
+    if (reshaped.length) throw new Error(`${reshaped.join(', ')} take a different shape in the spec: export the agent, edit the file and apply it.`);
+    if ('templateId' in fields || 'protection' in fields) throw new Error('templateId and protection are saved by themselves, not with spec fields.');
+    const { note, templateId: _t, protection: _p, baseVersion: _v, baseDigest: _d, ...change } = fields;
+    const view = await this.spec(id);
+    return this.saveSpec(id, { ...view.spec, ...change }, view, typeof note === 'string' ? note : '');
   }
 
   /** The operations an agent may be granted: published ones, as the agent page's picker lists them. */

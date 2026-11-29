@@ -43,6 +43,7 @@ answering tasks. Every command is a thin layer over the Python SDK and prints ei
 | `opsai agents draft "DESCRIPTION" [-o FILE] [--revise FILE --message TEXT]` | Drafts a spec and prints each section with its reason; writes the spec when `-o` is given | `agents.draft` |
 | `opsai agents try -f FILE "MESSAGE"` | One test turn of an unsaved spec; prints the reply and the modes | `agents.try_spec` |
 | `opsai agents loops` | Lists the loop kinds | `agents.loops` |
+| `opsai agents update ID [--name N] [--role R] [--instructions T] [--set KEY=JSON]... [--note TEXT]` | A rename alone is a PATCH; any other field is written over the spec read and saved with PUT /spec; exit 3 on `stale_base`, 2 with each problem on `spec_invalid` | `agents.update` |
 | `opsai agents eval ID_OR_NAME [--case NAME]... [--repeat N] [--wait/--no-wait]` | Runs evals and prints one line per case as it finishes; exit 0 at or above the gate, 1 below | `agents.eval` |
 | `opsai agents publish ID [--note TEXT] [--no-eval]` | Runs the spec's eval cases, then requests publish; prints published or waiting for review with the request id; exit 3 on `cannot_publish`, one line per problem (`eval_failed`, `eval_not_run`, `eval_no_cases`) | `agents.eval`, `agents.publish` |
 | `opsai agents trace THREAD RUN` | Prints the turn's steps: model calls with tokens and cost, tools, modes, pauses, and from 1.5.0 commands and network requests | `chat.trace` |

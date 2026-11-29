@@ -61,6 +61,8 @@ def based(fields: dict[str, Any], read: dict[str, Any]) -> dict[str, Any]:
 # What PATCH /v1/agents/{id} still saves. Every other field is part of the agent's spec, saved with PUT /spec; PATCH
 # refuses one with 422 `use_spec`.
 PATCH_KEYS = frozenset({"name", "note", "templateId", "protection"})
+# Old agent fields the spec holds in another shape (patterns became `loop`), so they cannot be written over it as given.
+RESHAPED_KEYS = frozenset({"patterns", "guardrails", "limits", "brief"})
 
 
 def _spec_change(fields: dict[str, Any]) -> dict[str, Any] | None:
@@ -69,6 +71,10 @@ def _spec_change(fields: dict[str, Any]) -> dict[str, Any] | None:
     moved = {k: v for k, v in fields.items() if k not in PATCH_KEYS}
     if not moved:
         return None
+    if reshaped := sorted(k for k in RESHAPED_KEYS if k in moved):
+        raise ValueError(
+            f"{', '.join(reshaped)} take a different shape in the spec: export the agent, edit the file and apply it."
+        )
     if mixed := sorted(k for k in ("templateId", "protection") if k in fields):
         raise ValueError(f"Save {', '.join(mixed)} on their own: they are not part of the spec.")
     return {**moved, **({"name": fields["name"]} if "name" in fields else {})}
