@@ -11586,7 +11586,7 @@
             "mcp": "cxdemprv",
             "memory": "cxdEmprv",
             "reviews": "cxdemprv",
-            "secrets_egress": "v",
+            "secrets_egress": "cdev",
             "skills": "cxdemprv",
             "tools": "cxdemprv",
             "watches": "cxdemprv",
@@ -11794,10 +11794,10 @@
       },
       {
         "actions": {
-          "create": null,
+          "create": "all",
           "decide": null,
-          "delete": null,
-          "edit": null,
+          "delete": "all",
+          "edit": "all",
           "manage": null,
           "publish": null,
           "run": null,
@@ -12070,7 +12070,7 @@
     "lockedReason": null,
     "name": "Builder",
     "notHeld": [],
-    "permissionCount": 156,
+    "permissionCount": 159,
     "permissions": [
       {
         "action": "view",
@@ -12645,6 +12645,21 @@
       {
         "action": "view",
         "area": "reviews",
+        "scope": "all"
+      },
+      {
+        "action": "create",
+        "area": "secrets_egress",
+        "scope": "all"
+      },
+      {
+        "action": "delete",
+        "area": "secrets_egress",
+        "scope": "all"
+      },
+      {
+        "action": "edit",
+        "area": "secrets_egress",
         "scope": "all"
       },
       {
@@ -13324,7 +13339,7 @@
         "description": "Everything in the team except people and access and the workspace's settings.",
         "id": "builder",
         "name": "Builder",
-        "permissionCount": 156
+        "permissionCount": 159
       },
       {
         "assignmentCount": 0,
@@ -13520,7 +13535,7 @@
             "mcp": "cxdemprv",
             "memory": "cxdEmprv",
             "reviews": "cxdemprv",
-            "secrets_egress": "v",
+            "secrets_egress": "cdev",
             "skills": "cxdemprv",
             "tools": "cxdemprv",
             "watches": "cxdemprv",
