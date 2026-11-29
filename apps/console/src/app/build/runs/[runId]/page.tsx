@@ -208,7 +208,18 @@ export default function EngineRunPage() {
               </Section>
             )}
             {run.waiting && connectTaskId(run) && <RunConnectTask taskId={connectTaskId(run)!} />}
-            {run.waiting && !connectTaskId(run) && (
+            {/* Only a review waits on a person; a system's answer or a timer goes on by itself. */}
+            {run.waiting && !connectTaskId(run) && run.waiting.payload?.kind !== 'review' && (
+              <Alert data-testid="run-waiting">
+                <AlertTitle>Waiting for: {nodeName(run.waiting.node)}</AlertTitle>
+                <AlertDescription>
+                  {run.waiting.payload?.kind === 'external'
+                    ? 'The run continues when the system answers, or takes the Timeout way if it never does.'
+                    : 'The run continues by itself when the wait ends.'}
+                </AlertDescription>
+              </Alert>
+            )}
+            {run.waiting && !connectTaskId(run) && run.waiting.payload?.kind === 'review' && (
               <Alert data-testid="run-waiting">
                 <AlertTitle>Waiting at {nodeName(run.waiting.node)}</AlertTitle>
                 <AlertDescription className="flex flex-wrap items-center gap-2">
