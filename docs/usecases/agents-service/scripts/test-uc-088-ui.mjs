@@ -57,7 +57,8 @@ await withUiStack(async (consoleUrl) => {
     // Edits save themselves into the one draft a second after the last change; each wait is armed first.
     const nextPatch = () => armed(page.waitForResponse((r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/agents/${created.id}/spec`, { timeout: 60_000 }));
     const before = (await api(`/v1/agents/${created.id}`)).data.version;
-    const refusedP = nextPatch();
+    // The switch saves its starting range on its own; the refusal is the save that carries the 0.9 default.
+    const refusedP = armed(page.waitForResponse((r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/agents/${created.id}/spec` && /"temperature":0\.9\b/.test(r.request().postData() ?? ''), { timeout: 60_000 }));
     await limits.locator('#lim-temp').click();
     await limits.locator('#lim-temp-max').fill('0.7');
     await limits.locator('#lim-temp-default').fill('0.9');
@@ -90,9 +91,11 @@ await withUiStack(async (consoleUrl) => {
     await limits.locator('#lim-temp-default').fill('0.4');
     const savedRes = await savedP;
     const saved = savedRes ? (await savedRes.json()).data : undefined;
+    // The spec keeps the callers' range in its limits and the default as the agent's own model setting.
+    const doc = saved?.spec ?? {};
     const want = { min: 0, max: 0.7, default: 0.4 };
     // Over a published version, the first save opens the one draft: the next version number.
-    check('the save opens the draft over the published version, with the limits as set', savedRes?.status() === 200 && saved?.version === before + 1 && JSON.stringify(saved?.limits?.temperature) === JSON.stringify(want) && JSON.stringify(saved?.limits?.switchableToolIds) === '["lookup_account"]' && saved?.limits?.callersMayAddInstructions === true, { before, version: saved?.version, status: savedRes?.status(), limits: saved?.limits });
+    check('the save opens the draft over the published version, with the limits as set', savedRes?.status() === 200 && saved?.version === before + 1 && JSON.stringify(doc.limits?.temperature) === JSON.stringify({ min: 0, max: 0.7 }) && doc.modelSettings?.temperature === 0.4 && JSON.stringify(doc.limits?.switchableToolIds) === '["lookup_account"]' && doc.limits?.callersMayAddInstructions === true, { before, version: saved?.version, status: savedRes?.status(), limits: doc.limits, modelSettings: doc.modelSettings });
     const versions = (await api(`/v1/agents/${created.id}/versions`)).data;
     check('the version history names the change', versions[0]?.changes?.includes('Changed caller limits'), versions[0]?.changes);
 
@@ -103,10 +106,11 @@ await withUiStack(async (consoleUrl) => {
     const requested = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/v1/agents/${created.id}/publish-requests`), { timeout: 60_000 });
     await publish.getByRole('button', { name: /^(Request publish|Publish)$/ }).click();
     const review = (await (await requested).json()).data;
-    check('the publish review carries the limits', JSON.stringify(review?.agentPublish?.limits) === JSON.stringify(saved?.limits), review?.agentPublish?.limits);
+    const reviewed = review?.agentPublish?.limits;
+    check('the publish review carries the limits', JSON.stringify(reviewed?.temperature) === JSON.stringify(want) && JSON.stringify(reviewed?.switchableToolIds) === '["lookup_account"]' && reviewed?.callersMayAddInstructions === true, reviewed);
     await approvePublishRequest(review, maya);
     const live = (await api(`/v1/agents/${created.id}`)).data;
-    check('the draft that was saved is the published version', live.publishedVersion === saved?.version && JSON.stringify(live.limits) === JSON.stringify(saved?.limits), { publishedVersion: live.publishedVersion, saved: saved?.version });
+    check('the draft that was saved is the published version', live.publishedVersion === saved?.version && JSON.stringify(live.limits) === JSON.stringify(reviewed), { publishedVersion: live.publishedVersion, saved: saved?.version, live: live.limits });
 
     // Show steps under the test reply names the review the write paused on: a test is a real chat, so it opens the
     // review a run would. The API's single-turn harness names the same approval, and whether deciding it needs a step-up.
