@@ -18,8 +18,6 @@ const kb = `http://127.0.0.1:${KB_PORT}`;
 const BUILDER = 'j.richardson@harborpine.example';
 const PEOPLE = { admin: 'p.shah@harborpine.example', viewer: 'r.menon@harborpine.example' };
 const signedIn = async (email) => (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'northfield-demo' }) })).json()).data;
-const serviceToken = (tenant) =>
-  execFileSync('uv', ['run', 'python', '-c', `from ops_identity import dev_service_signer, mint_service_token; print(mint_service_token(dev_service_signer(), service="agents", audience="models", tenant_id="${tenant}", ttl_s=600))`], { cwd: join(ROOT, 'services/models-service'), encoding: 'utf8' }).trim();
 const TAG = Math.random().toString(36).slice(2, 6);
 const tokenFor = async (email) => (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'northfield-demo' }) })).json()).data.token;
 
@@ -44,8 +42,13 @@ await withUiStack(
     try {
       // The extract alias may see pictures, and the team sends page pictures to a model (a platform admin's switch).
       const platformAdmin = await signedIn('w.kamau@harborpine.example');
-      const S = { Authorization: `Bearer ${serviceToken(platformAdmin.principal.tenantId)}`, 'Content-Type': 'application/json' };
-      await fetch(`http://127.0.0.1:${MODELS_PORT}/v1/models/aliases`, { method: 'POST', headers: S, body: JSON.stringify({ name: 'extract', providerId: 'openai-local', modelId: 'default', images: true, clearedSensitivity: 'confidential' }) });
+      // An alias names the account's own connection (never the install's shared one); both are an account admin's.
+      const A = { Authorization: `Bearer ${platformAdmin.token}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' };
+      const fake = `http://127.0.0.1:${process.env.OPS_USECASE_FAKE_OPENAI_PORT ?? 8795}/v1`;
+      const connection = await fetch(`http://127.0.0.1:${MODELS_PORT}/v1/models/providers`, { method: 'POST', headers: A, body: JSON.stringify({ name: 'uc957-fake', type: 'openai-compatible', baseUrl: fake }) });
+      const connectionId = (await connection.json()).data?.id;
+      const alias = await fetch(`http://127.0.0.1:${MODELS_PORT}/v1/models/aliases`, { method: 'POST', headers: A, body: JSON.stringify({ name: 'extract', providerId: connectionId, modelId: 'default', images: true, clearedSensitivity: 'confidential', inputPerMillion: '1.25', outputPerMillion: '10' }) });
+      check('the extract alias reaches the fake model', alias.status === 201, await alias.text());
       const policy = await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/policies/pageImages`, { method: 'PUT', headers: { Authorization: `Bearer ${platformAdmin.token}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' }, body: JSON.stringify({ value: true }) });
       check('the team sends page pictures to a model', policy.status === 200, await policy.text());
       const H = { Authorization: `Bearer ${await tokenFor(BUILDER)}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' };
