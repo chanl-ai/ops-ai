@@ -339,12 +339,20 @@ export function ChatBuilder() {
   );
 }
 
-/** What a part holds, in a line: the text of a text part, else the names of what it lists. */
+/**
+ * What a part holds, in a line a person can read: its text, the names of what it lists, or a count. Field names
+ * (callersMayAddInstructions) are never shown; "4 cases" is, since a plain list name reads as words.
+ */
 function summary(p: DraftSection, spec: Spec): string {
   if (p.items.length) return p.items.map((i) => i.name).join(', ');
-  const values = Object.keys(p.patch).map((k) => spec[k] ?? p.patch[k]);
-  const text = values.map((v) => (typeof v === 'string' ? v : Array.isArray(v) ? `${v.length} ${v.length === 1 ? 'entry' : 'entries'}` : v && typeof v === 'object' ? Object.entries(v).map(([k, x]) => (Array.isArray(x) ? `${x.length} ${k}` : k)).join(', ') : '')).filter(Boolean).join(' · ');
-  return text || NOTHING;
+  const values = Object.keys(p.patch).map((k) => [k, spec[k] ?? p.patch[k]] as const);
+  const text = values.filter(([, v]) => typeof v === 'string' && v).map(([, v]) => v as string);
+  if (text.length) return text.join(' · ');
+  const lists: [string, unknown][] = values.flatMap(([k, v]): [string, unknown][] => (Array.isArray(v) ? [[k, v]] : v && typeof v === 'object' ? Object.entries(v) : []));
+  const named = lists.find(([k, v]) => /^[a-z]+$/.test(k) && Array.isArray(v) && v.length > 0);
+  if (named) return `${(named[1] as unknown[]).length} ${named[0]}`;
+  const set = values.filter(([, v]) => v !== null && v !== undefined && !(Array.isArray(v) && !v.length)).length;
+  return set ? `${set} ${set === 1 ? 'setting' : 'settings'} drafted` : NOTHING;
 }
 
 function ChangePart({ part, spec, onClose, onSave }: { part: DraftSection; spec: Spec; onClose: () => void; onSave: (patch: Spec) => void }) {
