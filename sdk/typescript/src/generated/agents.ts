@@ -1451,6 +1451,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/chat-targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Chat Targets
+         * @description The live agents the caller's team may chat with (chat.run in the team). A key is refused; it lists agents with
+         *     agents_list.
+         */
+        get: operations["agents_chat_targets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/chat-targets/connectors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Chat Connectors
+         * @description A new chat's connectors before it exists: the agent's (the team's default when none is named), every one on.
+         */
+        get: operations["agents_chat_connectors"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/chat-targets/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Chat Options
+         * @description The composer's `@` list: the team's published agents that are not paused, searched on name.
+         */
+        get: operations["agents_chat_options"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/default-agent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Default
+         * @description The agent the caller's team starts chats on (chat.run in the team); `canChange` is chat.manage.
+         */
+        get: operations["agents_get_default"];
+        /**
+         * Update Default
+         * @description chat.manage in the team: where every member's new chat starts.
+         */
+        put: operations["agents_update_default"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/deployments": {
         parameters: {
             query?: never;
@@ -3066,19 +3151,96 @@ export interface paths {
          * @description The threads the caller may read on the shared list contract, of one graph when `graph` is given: newest update
          *     first (`sortBy` updatedAt), then by id. Who reads which thread (`may_read_thread`) is decided in the
          *     list's SQL (`store.thread_list`), so the page and its total count only readable threads.
+         *     `conversation=true` lists the caller's own conversations instead, hidden ones left out, as the chat list does:
+         *     search over titles and questions; filters `state`, `agentId`, `kbIds`, `test`; `sortBy` title, createdAt,
+         *     messageCount or lastMessageAt, pinned first by default; facets; and `recent` for the sidebar's one read (the pinned,
+         *     then that many of the newest).
          */
         get: operations["threads_list"];
         put?: never;
         /**
          * Create
-         * @description A thread and its budget, written in the request transaction, so a failure between the two leaves no thread
-         *     without its budget. Nothing here calls another service: the key admission port answers in this process.
+         * @description A conversation (`chat`) is started by the chat's own start, off the request transaction since it asks
+         *     kb-service for the bases; it answers the conversation. Any other thread and its budget are written in one request
+         *     transaction, so a failure between the two leaves no thread without its budget; nothing there calls another
+         *     service, the key admission port answers in this process.
          */
         post: operations["threads_create"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/v1/threads/bulk-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bulk Delete
+         * @description Hide conversations: chat.delete on each, which is skipped with its reason otherwise.
+         */
+        post: operations["threads_bulk_delete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/threads/bulk-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bulk Update
+         * @description Pin, unpin, archive or restore conversations: chat.edit on each, which is skipped with its reason otherwise.
+         */
+        post: operations["threads_bulk_update"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/threads/{thread_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get
+         * @description A conversation with its messages, for its reader (chat.view); another person's in a team the reader is in
+         *     answers `readable: false`; a hidden one is not found. Any other thread answers its ThreadView, read as the thread
+         *     list reads it.
+         */
+        get: operations["threads_get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete
+         * @description Hide a conversation (chat.delete); the thread and its audit stay. A thread that is not one is not found.
+         */
+        delete: operations["threads_delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update
+         * @description Rename, pin, archive, change bases or hand over a conversation: chat.edit; a hand-over also needs chat.run in
+         *     the new agent's team. A thread that is not a conversation is not found.
+         */
+        patch: operations["threads_update"];
         trace?: never;
     };
     "/v1/threads/{thread_id}/approvals": {
@@ -3092,6 +3254,30 @@ export interface paths {
         put?: never;
         /** Approve */
         post: operations["threads_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/threads/{thread_id}/connectors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Connectors List
+         * @description The conversation's connectors and whether it uses each (chat.view).
+         */
+        get: operations["threads_connectors_list"];
+        /**
+         * Connectors Update
+         * @description Which connectors the conversation leaves out, as the whole set (chat.edit).
+         */
+        put: operations["threads_connectors_update"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3145,6 +3331,26 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/v1/threads/{thread_id}/messages/{message_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Messages Update
+         * @description Rate a reply in one's conversation (chat.edit).
+         */
+        patch: operations["threads_messages_update"];
         trace?: never;
     };
     "/v1/threads/{thread_id}/migrate": {
@@ -3299,6 +3505,31 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/v1/threads/{thread_id}/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Settings Get
+         * @description The conversation's limits, overrides and effective settings (chat.view).
+         */
+        get: operations["threads_settings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Settings Update
+         * @description Change the conversation's overrides (chat.edit): a field sent as null clears it and one left out is kept, so
+         *     only the fields the caller set are passed on.
+         */
+        patch: operations["threads_settings_update"];
         trace?: never;
     };
     "/v1/threads/{thread_id}/state": {
@@ -4385,7 +4616,7 @@ export interface components {
             outcome: string | null;
             /** Outcometext */
             outcomeText?: string | null;
-            ref: components["schemas"]["Ref-Output"];
+            ref: components["schemas"]["ops_agents__api__routers__activity__Ref"];
             source: components["schemas"]["Source"];
             /**
              * Status
@@ -4832,7 +5063,7 @@ export interface components {
              */
             searched: boolean;
             /** Skills */
-            skills?: components["schemas"]["LoadedSkill"][];
+            skills?: components["schemas"]["ops_agents__api__schemas__LoadedSkill"][];
             /** Tookms */
             tookMs: number;
             /** Toolcalls */
@@ -5054,6 +5285,61 @@ export interface components {
         ApprovalInput: {
             /** Stepuptoken */
             stepUpToken?: string | null;
+        };
+        /** ApprovalWidget */
+        ApprovalWidget: {
+            /** Action */
+            action: string;
+            /** App */
+            app: string;
+            /** Asof */
+            asOf: string;
+            /** Askfirst */
+            askFirst?: boolean | null;
+            /** Candecide */
+            canDecide?: boolean | null;
+            /** Consequence */
+            consequence?: string | null;
+            /** Decidedby */
+            decidedBy?: string | null;
+            /** Fields */
+            fields: components["schemas"]["LabelValue"][];
+            /** Id */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "approval";
+            /** Reason */
+            reason?: string | null;
+            /** Reviewid */
+            reviewId: string;
+            /**
+             * Risk
+             * @enum {string}
+             */
+            risk: "critical" | "high" | "medium" | "low";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "pending" | "awaiting_second" | "approved" | "rejected";
+            /** Stepup */
+            stepUp?: boolean | null;
+            /** Summary */
+            summary: string;
+            /** Title */
+            title: string;
+            /** Tool */
+            tool: string;
+            /**
+             * Toollabel
+             * @default
+             */
+            toolLabel: string;
+            /** Waitingon */
+            waitingOn?: string | null;
         };
         /** AssetRef */
         AssetRef: {
@@ -5570,6 +5856,34 @@ export interface components {
             /** Defaultusd */
             defaultUsd: number;
         };
+        /**
+         * BudgetPause
+         * @description A turn paused on the conversation's budget. The numbers are the thread's ledger at the pause, from
+         *     agents-service's meter, never a sum the client made.
+         */
+        BudgetPause: {
+            /** Answeredby */
+            answeredBy?: string | null;
+            /** Cap */
+            cap: string;
+            /** Id */
+            id?: string | null;
+            /**
+             * Limit
+             * @enum {string}
+             */
+            limit: "calls" | "tokens" | "cost";
+            /** Newcap */
+            newCap?: string | null;
+            /** Spent */
+            spent: string;
+            /**
+             * State
+             * @default waiting
+             * @enum {string}
+             */
+            state: "waiting" | "continued" | "raised";
+        };
         /** BulkDecisionInput */
         BulkDecisionInput: {
             /** Decision */
@@ -5580,6 +5894,11 @@ export interface components {
             reason?: string | null;
             /** Stepuptoken */
             stepUpToken?: string | null;
+        };
+        /** BulkDeleteInput */
+        BulkDeleteInput: {
+            /** Ids */
+            ids: string[];
         };
         /** BulkResult */
         BulkResult: {
@@ -5612,6 +5931,19 @@ export interface components {
             id: string;
             /** Reason */
             reason: string;
+        };
+        /** BulkThreadPatch */
+        BulkThreadPatch: {
+            /** Archived */
+            archived?: boolean | null;
+            /** Pinned */
+            pinned?: boolean | null;
+        };
+        /** BulkUpdateInput */
+        BulkUpdateInput: {
+            /** Ids */
+            ids: string[];
+            patch: components["schemas"]["BulkThreadPatch"];
         };
         /** CaseCounts */
         CaseCounts: {
@@ -6236,6 +6568,379 @@ export interface components {
              */
             type: "email" | "chat" | "api";
         };
+        /** ChartSeries */
+        ChartSeries: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+        };
+        /** ChartWidget */
+        ChartWidget: {
+            /** App */
+            app: string;
+            /** Asof */
+            asOf: string;
+            /**
+             * Chart
+             * @enum {string}
+             */
+            chart: "bar" | "line";
+            /** Data */
+            data: {
+                [key: string]: string | number;
+            }[];
+            /** Id */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "chart";
+            /** Series */
+            series: components["schemas"]["ChartSeries"][];
+            /** Title */
+            title: string;
+            /** Tool */
+            tool: string;
+            /**
+             * Toollabel
+             * @default
+             */
+            toolLabel: string;
+            /** Xkey */
+            xKey: string;
+            /** Ylabel */
+            yLabel?: string | null;
+        };
+        /**
+         * ChatAccount
+         * @description One account the chat may use for an app: the team's, or the person's own (`own`), with what tells it apart.
+         */
+        ChatAccount: {
+            /**
+             * Default
+             * @default false
+             */
+            default: boolean;
+            /** Identity */
+            identity?: {
+                [key: string]: string;
+            }[];
+            /** Name */
+            name: string;
+            /**
+             * Own
+             * @default false
+             */
+            own: boolean;
+        };
+        /** ChatAgent */
+        ChatAgent: {
+            /** Defaultkbids */
+            defaultKbIds: string[];
+            /** Id */
+            id: string;
+            /** Kbs */
+            kbs?: components["schemas"]["KbRef"][] | null;
+            /** Model */
+            model: string;
+            /** Name */
+            name: string;
+            /** Role */
+            role: string;
+            /** Suggestions */
+            suggestions: string[];
+            /** Version */
+            version: number;
+        };
+        /** ChatAttachment */
+        ChatAttachment: {
+            /** Fileid */
+            fileId: string;
+            /** Name */
+            name: string;
+            /** Size */
+            size: number;
+        };
+        /** ChatConnector */
+        ChatConnector: {
+            /** Account */
+            account?: string | null;
+            /** Accounts */
+            accounts?: components["schemas"]["ChatAccount"][];
+            /** Appgroup */
+            appGroup: string;
+            /** Appid */
+            appId: string;
+            /** Appstate */
+            appState: string;
+            /** Appstatereason */
+            appStateReason?: string | null;
+            /** Logo */
+            logo?: string | null;
+            /** Name */
+            name: string;
+            /** On */
+            on: boolean;
+            /**
+             * Personal
+             * @default false
+             */
+            personal: boolean;
+            /** Tools */
+            tools?: string[];
+        };
+        /** ChatConnectors */
+        ChatConnectors: {
+            /** Connectors */
+            connectors: components["schemas"]["ChatConnector"][];
+            /** Threadid */
+            threadId: string;
+        };
+        /** ChatMessage */
+        ChatMessage: {
+            /** Agentid */
+            agentId?: string | null;
+            /** Agentname */
+            agentName?: string | null;
+            /** At */
+            at: string;
+            /** Attachments */
+            attachments?: components["schemas"]["ChatAttachment"][] | null;
+            budget?: components["schemas"]["BudgetPause"] | null;
+            /** Citations */
+            citations?: components["schemas"]["Citation"][] | null;
+            /** Content */
+            content: string;
+            /** Error */
+            error?: string | null;
+            /** Errorcode */
+            errorCode?: string | null;
+            feedback?: components["schemas"]["MessageFeedback"] | null;
+            /** Followups */
+            followUps?: string[] | null;
+            guardrail?: components["schemas"]["GuardrailHit"] | null;
+            /** Guardrailaudit */
+            guardrailAudit?: components["schemas"]["GuardrailAudit"][] | null;
+            /** Id */
+            id: string;
+            /** Model */
+            model?: string | null;
+            /** Noanswer */
+            noAnswer?: boolean | null;
+            /** Parts */
+            parts?: components["schemas"]["WidgetPart"][] | null;
+            /** Remembered */
+            remembered?: components["schemas"]["RememberedItem"][] | null;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "user" | "assistant";
+            settings?: components["schemas"]["EffectiveSettings"] | null;
+            skillRun?: components["schemas"]["SkillRunState"] | null;
+            /** Skills */
+            skills?: components["schemas"]["ops_contracts__chat__LoadedSkill"][] | null;
+            /** Stopped */
+            stopped?: boolean | null;
+            /** Toolcalls */
+            toolCalls?: components["schemas"]["ToolCall"][] | null;
+            /** Trace */
+            trace?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            usage?: components["schemas"]["StepUsage"] | null;
+            /** Widgets */
+            widgets?: (components["schemas"]["TableWidget"] | components["schemas"]["ChartWidget"] | components["schemas"]["RecordWidget"] | components["schemas"]["ApprovalWidget"] | components["schemas"]["FormWidget"] | components["schemas"]["MetricWidget"])[] | null;
+        };
+        /**
+         * ChatOverrides
+         * @description What a caller asks for on a thread or one message, checked against the agent's limits by the resolver
+         *     (agents-service activities/overrides.py); unknown fields are refused.
+         */
+        ChatOverrides: {
+            /** Accounts */
+            accounts?: {
+                [key: string]: string;
+            } | null;
+            /** Budgetusd */
+            budgetUsd?: number | null;
+            /** Composeoff */
+            composeOff?: boolean | null;
+            /** Instructions */
+            instructions?: string | null;
+            /** Knowledgebaseids */
+            knowledgeBaseIds?: string[] | null;
+            /** Model */
+            model?: string | null;
+            /** Outputschema */
+            outputSchema?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /** Temperature */
+            temperature?: number | null;
+            /** Toolsoff */
+            toolsOff?: string[] | null;
+            /** Variables */
+            variables?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /** Widgetsoff */
+            widgetsOff?: string[] | null;
+            /** Widgetsperturn */
+            widgetsPerTurn?: number | null;
+        };
+        /** ChatThread */
+        ChatThread: {
+            /** Agentid */
+            agentId: string;
+            /** Agentname */
+            agentName: string;
+            /** Agentversion */
+            agentVersion: number;
+            /** Archived */
+            archived: boolean;
+            /** Createdat */
+            createdAt: string;
+            /** Id */
+            id: string;
+            /** Kbids */
+            kbIds: string[];
+            /** Kbnames */
+            kbNames: string[];
+            /** Lastmessageat */
+            lastMessageAt: string;
+            /** Messagecount */
+            messageCount: number;
+            /** Messages */
+            messages: components["schemas"]["ChatMessage"][];
+            /** Owner */
+            owner: string;
+            /** Pinned */
+            pinned: boolean;
+            /** Startagentid */
+            startAgentId?: string | null;
+            /** Startagentname */
+            startAgentName?: string | null;
+            /**
+             * Test
+             * @default false
+             */
+            test: boolean;
+            /** Title */
+            title: string;
+        };
+        /** ChatThreadInput */
+        ChatThreadInput: {
+            /** Agentid */
+            agentId?: string | null;
+            /** Attachments */
+            attachments?: components["schemas"]["ChatAttachment"][] | null;
+            /** Kbids */
+            kbIds: string[];
+            /** Overrides */
+            overrides?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /**
+             * Test
+             * @default false
+             */
+            test: boolean;
+            /** Testversion */
+            testVersion?: number | null;
+            /** Title */
+            title?: string | null;
+        };
+        /** ChatThreadPatch */
+        ChatThreadPatch: {
+            /** Agentid */
+            agentId?: string | null;
+            /** Archived */
+            archived?: boolean | null;
+            /** Kbids */
+            kbIds?: string[] | null;
+            /** Pinned */
+            pinned?: boolean | null;
+            /** Title */
+            title?: string | null;
+        };
+        /** ChatThreadRow */
+        ChatThreadRow: {
+            /** Agentid */
+            agentId: string;
+            /** Agentname */
+            agentName: string;
+            /** Agentversion */
+            agentVersion: number;
+            /** Archived */
+            archived: boolean;
+            /** Citations */
+            citations: number;
+            /** Createdat */
+            createdAt: string;
+            /** Id */
+            id: string;
+            /** Kbids */
+            kbIds: string[];
+            /** Kbnames */
+            kbNames: string[];
+            /** Lastmessageat */
+            lastMessageAt: string;
+            /** Messagecount */
+            messageCount: number;
+            /** Owner */
+            owner: string;
+            /** Pinned */
+            pinned: boolean;
+            /** Preview */
+            preview: string;
+            /** Startagentid */
+            startAgentId?: string | null;
+            /** Startagentname */
+            startAgentName?: string | null;
+            /**
+             * Test
+             * @default false
+             */
+            test: boolean;
+            /** Title */
+            title: string;
+            /** Widgets */
+            widgets: number;
+        };
+        /** Citation */
+        Citation: {
+            /** Connectionrevoked */
+            connectionRevoked?: boolean | null;
+            /** Documentid */
+            documentId: string;
+            /** Fileid */
+            fileId?: string | null;
+            /** Inforceon */
+            inForceOn?: string | null;
+            /** N */
+            n: number;
+            /** Page */
+            page?: number | null;
+            /** Precedencenote */
+            precedenceNote?: string | null;
+            /** Section */
+            section: string;
+            /** Snippet */
+            snippet: string;
+            /** Stale */
+            stale?: boolean | null;
+            /** Supersededtoday */
+            supersededToday?: boolean | null;
+            /** Title */
+            title: string;
+            /** Url */
+            url?: string | null;
+            /** Version */
+            version: string;
+        };
         /** CitationView */
         CitationView: {
             /** Kbid */
@@ -6284,6 +6989,15 @@ export interface components {
              * @default false
              */
             teamAccount: boolean;
+        };
+        /** ConnectorsIn */
+        ConnectorsIn: {
+            /** Accounts */
+            accounts?: {
+                [key: string]: string;
+            } | null;
+            /** Off */
+            off: string[];
         };
         /** CopiedFrom */
         CopiedFrom: {
@@ -6691,6 +7405,46 @@ export interface components {
             }[];
         };
         /**
+         * EffectiveSettings
+         * @description The settings a turn ran on and where each came from ("agent", "thread" or "turn"); recorded on every turn as
+         *     `run.settings` and kept with the assistant message.
+         */
+        EffectiveSettings: {
+            /** Addedinstructions */
+            addedInstructions?: string[];
+            /** Budgetusd */
+            budgetUsd?: number | null;
+            /**
+             * Composeoff
+             * @default false
+             */
+            composeOff: boolean;
+            /** Knowledgebaseids */
+            knowledgeBaseIds: string[];
+            /** Model */
+            model: string;
+            /** Outputschema */
+            outputSchema?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /** Sources */
+            sources?: {
+                [key: string]: string;
+            };
+            /** Temperature */
+            temperature?: number | null;
+            /** Toolsoff */
+            toolsOff?: string[];
+            /** Variables */
+            variables?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /** Widgetsoff */
+            widgetsOff?: string[];
+            /** Widgetsperturn */
+            widgetsPerTurn?: number | null;
+        };
+        /**
          * EgressHostRef
          * @description An app's address on a host nobody listed: the host, the app, who set it and their team.
          */
@@ -6744,6 +7498,40 @@ export interface components {
             origins: string[];
             /** Retiredat */
             retiredAt: string | null;
+        };
+        /**
+         * EndedSkill
+         * @description How a skill ended, and why: the one record of it. The kernel writes it; the chat draws the ending from it and
+         *     the kernel reads it to keep a skill it ended from starting again in the same reply.
+         */
+        EndedSkill: {
+            /** Atstep */
+            atStep: number;
+            /** Check */
+            check?: string | null;
+            /** Ended */
+            ended: string;
+            /**
+             * Inreply
+             * @default false
+             */
+            inReply: boolean;
+            /** Meaning */
+            meaning?: string | null;
+            /** Name */
+            name: string;
+            /** Returns */
+            returns?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /** Skillid */
+            skillId: string;
+            /** Tools */
+            tools?: string[];
+            /** Version */
+            version: number;
+            /** Why */
+            why?: ("check" | "denied" | "error" | "held" | "exit" | "stop") | null;
         };
         /** EngineRunInput */
         EngineRunInput: {
@@ -7014,6 +7802,24 @@ export interface components {
         /** Envelope[ChannelRow] */
         Envelope_ChannelRow_: {
             data: components["schemas"]["ChannelRow"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[ChatConnectors] */
+        Envelope_ChatConnectors_: {
+            data: components["schemas"]["ChatConnectors"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[ChatThread] */
+        Envelope_ChatThread_: {
+            data: components["schemas"]["ChatThread"];
             /**
              * Success
              * @constant
@@ -7302,15 +8108,6 @@ export interface components {
         /** Envelope[ListResult[TemplateView]] */
         Envelope_ListResult_TemplateView__: {
             data: components["schemas"]["ListResult_TemplateView_"];
-            /**
-             * Success
-             * @constant
-             */
-            success: true;
-        };
-        /** Envelope[ListResult[ThreadView]] */
-        Envelope_ListResult_ThreadView__: {
-            data: components["schemas"]["ListResult_ThreadView_"];
             /**
              * Success
              * @constant
@@ -7786,6 +8583,15 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[TeamDefaultAgent] */
+        Envelope_TeamDefaultAgent_: {
+            data: components["schemas"]["TeamDefaultAgent"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[TeamUsage] */
         Envelope_TeamUsage_: {
             data: components["schemas"]["TeamUsage"];
@@ -7816,6 +8622,15 @@ export interface components {
         /** Envelope[ThreadEventResult] */
         Envelope_ThreadEventResult_: {
             data: components["schemas"]["ThreadEventResult"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[ThreadSettings] */
+        Envelope_ThreadSettings_: {
+            data: components["schemas"]["ThreadSettings"];
             /**
              * Success
              * @constant
@@ -7867,6 +8682,16 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[Union[ChatThread, UnreadableConversation, ThreadView]] */
+        Envelope_Union_ChatThread__UnreadableConversation__ThreadView__: {
+            /** Data */
+            data: components["schemas"]["ChatThread"] | components["schemas"]["UnreadableConversation"] | components["schemas"]["ThreadView"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[Union[DryRun, BatchStarted]] */
         Envelope_Union_DryRun__BatchStarted__: {
             /** Data */
@@ -7881,6 +8706,26 @@ export interface components {
         Envelope_Union_EvalRunRecord__AgentEvalRun__: {
             /** Data */
             data: components["schemas"]["EvalRunRecord"] | components["schemas"]["AgentEvalRun"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[Union[ListResult[ThreadView], ThreadList]] */
+        Envelope_Union_ListResult_ThreadView___ThreadList__: {
+            /** Data */
+            data: components["schemas"]["ListResult_ThreadView_"] | components["schemas"]["ThreadList"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[Union[ThreadCreated, ChatThread]] */
+        Envelope_Union_ThreadCreated__ChatThread__: {
+            /** Data */
+            data: components["schemas"]["ThreadCreated"] | components["schemas"]["ChatThread"];
             /**
              * Success
              * @constant
@@ -8034,6 +8879,16 @@ export interface components {
         Envelope_list_AgentVersion__: {
             /** Data */
             data: components["schemas"]["AgentVersion"][];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[list[ChatAgent]] */
+        Envelope_list_ChatAgent__: {
+            /** Data */
+            data: components["schemas"]["ChatAgent"][];
             /**
              * Success
              * @constant
@@ -8430,6 +9285,10 @@ export interface components {
             /** Label */
             label: string;
         };
+        /** FeedbackInput */
+        FeedbackInput: {
+            feedback: components["schemas"]["MessageFeedback"] | null;
+        };
         /** FieldChangeView */
         FieldChangeView: {
             after?: components["schemas"]["JsonValue"];
@@ -8570,6 +9429,64 @@ export interface components {
             url: string;
             /** Workflowid */
             workflowId: string;
+        };
+        /** FormWidget */
+        FormWidget: {
+            /** App */
+            app: string;
+            /** Asof */
+            asOf: string;
+            /** Description */
+            description: string;
+            /** Fields */
+            fields: components["schemas"]["FormWidgetField"][];
+            /** Id */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "form";
+            /** Result */
+            result?: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "open" | "submitted";
+            /** Submitlabel */
+            submitLabel: string;
+            /** Title */
+            title: string;
+            /** Tool */
+            tool: string;
+            /**
+             * Toollabel
+             * @default
+             */
+            toolLabel: string;
+            /** Values */
+            values?: {
+                [key: string]: string;
+            } | null;
+        };
+        /** FormWidgetField */
+        FormWidgetField: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Options */
+            options?: string[] | null;
+            /** Required */
+            required?: boolean | null;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "text" | "select" | "textarea";
+            /** Value */
+            value?: string | null;
         };
         /** GateList */
         GateList: {
@@ -8730,6 +9647,25 @@ export interface components {
             /** Versions */
             versions: components["schemas"]["GuardrailVersion"][];
         };
+        /**
+         * GuardrailAudit
+         * @description Text a guardrail kept from the person (withheld: never shown) or took back after it was shown (retracted),
+         *     with the rule and when. Only a reader allowed to view the audit gets it; the stream never carries it.
+         */
+        GuardrailAudit: {
+            /** At */
+            at?: string | null;
+            guardrail?: components["schemas"]["GuardrailHit"] | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "withheld" | "retracted";
+            /** Stopreason */
+            stopReason?: string | null;
+            /** Text */
+            text: string;
+        };
         /** GuardrailConfig */
         GuardrailConfig: {
             /** Holduntilchecked */
@@ -8752,6 +9688,22 @@ export interface components {
             decision: "approved" | "rejected";
             /** Reason */
             reason?: string | null;
+        };
+        /** GuardrailHit */
+        GuardrailHit: {
+            /** Guardrailid */
+            guardrailId: string;
+            /** Name */
+            name: string;
+            /** Topic */
+            topic: string;
+            /** Version */
+            version: number;
+            /**
+             * When
+             * @enum {string}
+             */
+            when: "before" | "after" | "corrected";
         };
         /** GuardrailInput */
         GuardrailInput: {
@@ -8997,6 +9949,31 @@ export interface components {
             reviewers?: string | null;
         };
         /**
+         * Hold
+         * @description Tools kept from every other skill, and from a call with no skill running, because a step's check did not
+         *     pass or a person denied its call. The skill that holds them is never kept from them itself. The hold ends when
+         *     that skill passes the same step, or when the agent no longer has this version of it.
+         */
+        Hold: {
+            /**
+             * Denied
+             * @default false
+             */
+            denied: boolean;
+            /** Name */
+            name: string;
+            /** Skillid */
+            skillId: string;
+            /** Slug */
+            slug: string;
+            /** Step */
+            step: string;
+            /** Tools */
+            tools?: string[];
+            /** Version */
+            version: number;
+        };
+        /**
          * IfNot
          * @description What happens when a step's check fails: ask again, go to another step, or end the skill with an exit.
          */
@@ -9173,6 +10150,13 @@ export interface components {
             /** Step */
             step?: number | null;
         };
+        /** KbRef */
+        KbRef: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
         /** KindRow */
         KindRow: {
             /** Active */
@@ -9214,6 +10198,13 @@ export interface components {
             elsewhere: number;
             /** Kbid */
             kbId: string;
+        };
+        /** LabelValue */
+        LabelValue: {
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
         };
         /** LabelledListResult[RunRow] */
         LabelledListResult_RunRow_: {
@@ -9454,27 +10445,6 @@ export interface components {
             version: number;
         };
         /**
-         * LoadedSkill
-         * @description A skill a turn loaded, as the kernel journals it (`skills.loaded_entry`); part and inputs are left out when
-         *     there are none.
-         */
-        LoadedSkill: {
-            /** Inputs */
-            inputs?: {
-                [key: string]: string;
-            } | null;
-            /** Matched */
-            matched: string;
-            /** Name */
-            name: string;
-            /** Part */
-            part?: string | null;
-            /** Skillid */
-            skillId: string;
-            /** Version */
-            version: number;
-        };
-        /**
          * LoopKindOut
          * @description One loop kind an agent can run, with its own settings as JSON Schema; the console draws the form from it.
          */
@@ -9707,6 +10677,52 @@ export interface components {
             sourceThreadId?: string | null;
             /** Value */
             value: string;
+        };
+        /** MessageFeedback */
+        MessageFeedback: {
+            /**
+             * Rating
+             * @enum {string}
+             */
+            rating: "up" | "down";
+            /** Reason */
+            reason?: string | null;
+        };
+        /** Metric */
+        Metric: {
+            /** Delta */
+            delta?: string | null;
+            /** Label */
+            label: string;
+            /** Tone */
+            tone?: ("good" | "bad" | "neutral") | null;
+            /** Value */
+            value: string;
+        };
+        /** MetricWidget */
+        MetricWidget: {
+            /** App */
+            app: string;
+            /** Asof */
+            asOf: string;
+            /** Id */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "metric";
+            /** Metrics */
+            metrics: components["schemas"]["Metric"][];
+            /** Title */
+            title: string;
+            /** Tool */
+            tool: string;
+            /**
+             * Toollabel
+             * @default
+             */
+            toolLabel: string;
         };
         /** MigrateInput */
         MigrateInput: {
@@ -10060,6 +11076,21 @@ export interface components {
         };
         /** Pagination */
         Pagination: {
+            /** Hasnext */
+            hasNext: boolean;
+            /** Hasprev */
+            hasPrev: boolean;
+            /** Page */
+            page: number;
+            /** Pagesize */
+            pageSize: number;
+            /** Total */
+            total: number;
+            /** Totalpages */
+            totalPages: number;
+        };
+        /** PaginationMeta */
+        PaginationMeta: {
             /** Hasnext */
             hasNext: boolean;
             /** Hasprev */
@@ -10620,6 +11651,37 @@ export interface components {
             /** Runid */
             runId?: string | null;
         };
+        /** RecordWidget */
+        RecordWidget: {
+            /** App */
+            app: string;
+            /** Asof */
+            asOf: string;
+            /** Fields */
+            fields: components["schemas"]["LabelValue"][];
+            /** Href */
+            href?: string | null;
+            /** Id */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "record";
+            /** Status */
+            status?: string | null;
+            /** Subtitle */
+            subtitle?: string | null;
+            /** Title */
+            title: string;
+            /** Tool */
+            tool: string;
+            /**
+             * Toollabel
+             * @default
+             */
+            toolLabel: string;
+        };
         /**
          * Ref
          * @description Something a text or a step names: a tool, a knowledge base, a skill, an agent or a workflow, by its id. An
@@ -10633,16 +11695,6 @@ export interface components {
              * @enum {string}
              */
             kind: "tool" | "knowledge" | "skill" | "agent" | "workflow";
-        };
-        /** Ref */
-        "Ref-Output": {
-            /** Id */
-            id: string;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "run" | "thread" | "chat" | "review" | "email" | "case" | "workflow" | "process";
         };
         /** RefOut */
         RefOut: {
@@ -10714,6 +11766,29 @@ export interface components {
         ReferenceSearch: {
             /** Groups */
             groups: components["schemas"]["ReferenceGroup"][];
+        };
+        /**
+         * RememberedItem
+         * @description One memory a reply saved, confirmed or asked about; an episode has no key. The thread keeps only
+         *     the id, kind, status and decision, so a reload reads key and value from the memory, and a forgotten one has
+         *     neither.
+         */
+        RememberedItem: {
+            /** Decision */
+            decision?: ("new" | "same" | "replaces" | "conflicts") | null;
+            /** Id */
+            id: string;
+            /** Key */
+            key?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "preference" | "procedure" | "fact" | "person" | "case" | "episode";
+            /** Status */
+            status?: ("active" | "suggested" | "conflict" | "superseded" | "forgotten") | null;
+            /** Value */
+            value?: string | null;
         };
         /** RemoveCell */
         RemoveCell: {
@@ -10861,6 +11936,11 @@ export interface components {
             }[] | null;
             /** Decision */
             decision: string;
+            /**
+             * Forchat
+             * @default false
+             */
+            forChat: boolean;
             /** Inputs */
             inputs?: {
                 [key: string]: unknown;
@@ -11387,6 +12467,51 @@ export interface components {
                 [key: string]: components["schemas"]["JsonValue"];
             };
         };
+        /** RunningSkill */
+        RunningSkill: {
+            /** Attempts */
+            attempts?: {
+                [key: string]: number;
+            };
+            /** Inputs */
+            inputs?: {
+                [key: string]: string;
+            };
+            /** Maskedinputs */
+            maskedInputs?: string[];
+            /** Name */
+            name: string;
+            /** Owing */
+            owing?: boolean | null;
+            program: components["schemas"]["SkillProgram"];
+            /** Results */
+            results?: {
+                [key: string]: components["schemas"]["StepResult"];
+            };
+            /**
+             * Rules
+             * @default
+             */
+            rules: string;
+            /** Skillid */
+            skillId: string;
+            /** Slug */
+            slug: string;
+            /**
+             * Startedby
+             * @enum {string}
+             */
+            startedBy: "menu" | "model";
+            /** Step */
+            step: number;
+            /** Steptext */
+            stepText: string;
+            /** Stepstotal */
+            stepsTotal: number;
+            sub?: components["schemas"]["SubRun"] | null;
+            /** Version */
+            version: number;
+        };
         /**
          * RunsFilter
          * @description Which runs a bulk action takes: each given field narrows it. `kind` and `code` are the run's recorded error
@@ -11712,6 +12837,21 @@ export interface components {
             /** Trigger */
             trigger?: string | null;
         };
+        /**
+         * SignedIn
+         * @description Whose login of an app a call ran as: the team's or the person's own, the login's name and the app's account.
+         */
+        SignedIn: {
+            /** App */
+            app: string;
+            /** Login */
+            login: string;
+            /**
+             * Whose
+             * @enum {string}
+             */
+            whose: "team" | "person";
+        };
         /** Skill */
         Skill: {
             /** Draftversion */
@@ -11911,7 +13051,7 @@ export interface components {
             /** Source */
             source?: string | null;
             /** Steps */
-            steps?: components["schemas"]["SkillStep"][];
+            steps?: components["schemas"]["SkillStep-Input"][];
             /** Success */
             success?: string[];
             /** Toolids */
@@ -12039,7 +13179,7 @@ export interface components {
             /** Source */
             source?: string | null;
             /** Steps */
-            steps?: components["schemas"]["SkillStep"][] | null;
+            steps?: components["schemas"]["SkillStep-Input"][] | null;
             /** Success */
             success?: string[] | null;
             /** Toolids */
@@ -12211,6 +13351,27 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * SkillProgram
+         * @description A skill's steps and what it ends with. A skill with no steps has no program and is loaded as text.
+         */
+        SkillProgram: {
+            /** Exit */
+            exit?: {
+                [key: string]: string;
+            };
+            /**
+             * Notwhen
+             * @default
+             */
+            notWhen: string;
+            /** Returns */
+            returns?: components["schemas"]["ReturnField"][];
+            /** Steps */
+            steps?: components["schemas"]["SkillStep-Output"][];
+            /** Success */
+            success?: string[];
+        };
         /** SkillProvenance */
         SkillProvenance: {
             /** Citations */
@@ -12350,8 +13511,19 @@ export interface components {
             /** Size */
             size?: number | null;
         };
+        /**
+         * SkillRunState
+         * @description The skill running in a conversation, if any, and the newest few that ended, oldest first.
+         */
+        SkillRunState: {
+            /** History */
+            history?: components["schemas"]["EndedSkill"][];
+            /** Holds */
+            holds?: components["schemas"]["Hold"][];
+            running?: components["schemas"]["RunningSkill"] | null;
+        };
         /** SkillStep */
-        SkillStep: {
+        "SkillStep-Input": {
             branch?: components["schemas"]["Branch"] | null;
             check?: components["schemas"]["StepCheck"] | null;
             /** Do */
@@ -12361,6 +13533,18 @@ export interface components {
             locked?: boolean | null;
             next?: components["schemas"]["Jump"] | null;
             use?: components["schemas"]["Ref-Input"] | null;
+        };
+        /** SkillStep */
+        "SkillStep-Output": {
+            branch?: components["schemas"]["Branch"] | null;
+            check?: components["schemas"]["StepCheck"] | null;
+            /** Do */
+            do: string;
+            ifNot?: components["schemas"]["IfNot"] | null;
+            /** Locked */
+            locked?: boolean | null;
+            next?: components["schemas"]["Jump"] | null;
+            use?: components["schemas"]["ops_contracts__skill_run__Ref"] | null;
         };
         /**
          * SkillStepOut
@@ -12850,6 +14034,26 @@ export interface components {
             /** Type */
             type: string;
         };
+        /**
+         * StepResult
+         * @description How a step came out. `passed` is None while a step's check written as a sentence waits for the judge.
+         *     `judged_by` says what decided the check (a rule in code, or the judge model) and `reason` is the judge's one
+         *     line; both are None on a step with no check, and on records written before the judge.
+         */
+        StepResult: {
+            /** Judgedby */
+            judgedBy?: ("rule" | "judge") | null;
+            /** Passed */
+            passed?: boolean | null;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
+            value?: components["schemas"]["JsonValue"] | null;
+        };
         /** StepUpInput */
         StepUpInput: {
             /** Code */
@@ -13025,6 +14229,57 @@ export interface components {
             /** Title */
             title: string;
         };
+        /**
+         * SubRun
+         * @description A skill a step started, one level deep; when it ends, the step that started it (`return_to`) gets its exit
+         *     and results.
+         */
+        SubRun: {
+            /** Attempts */
+            attempts?: {
+                [key: string]: number;
+            };
+            /** Inputs */
+            inputs?: {
+                [key: string]: string;
+            };
+            /** Maskedinputs */
+            maskedInputs?: string[];
+            /** Name */
+            name: string;
+            /** Owing */
+            owing?: boolean | null;
+            program: components["schemas"]["SkillProgram"];
+            /** Results */
+            results?: {
+                [key: string]: components["schemas"]["StepResult"];
+            };
+            /** Returnto */
+            returnTo: number;
+            /**
+             * Rules
+             * @default
+             */
+            rules: string;
+            /** Skillid */
+            skillId: string;
+            /** Slug */
+            slug: string;
+            /** Step */
+            step: number;
+            /**
+             * Steptext
+             * @default
+             */
+            stepText: string;
+            /**
+             * Stepstotal
+             * @default 0
+             */
+            stepsTotal: number;
+            /** Version */
+            version: number;
+        };
         /** SubmitIn */
         SubmitIn: {
             /** Values */
@@ -13099,6 +14354,48 @@ export interface components {
             runs: number;
             /** Suites */
             suites: number;
+        };
+        /** TableColumn */
+        TableColumn: {
+            /** Align */
+            align?: ("left" | "right") | null;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Tone */
+            tone?: boolean | null;
+        };
+        /** TableWidget */
+        TableWidget: {
+            /** App */
+            app: string;
+            /** Asof */
+            asOf: string;
+            /** Columns */
+            columns: components["schemas"]["TableColumn"][];
+            /** Href */
+            href?: string | null;
+            /** Id */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "table";
+            /** Rows */
+            rows: {
+                [key: string]: string | number;
+            }[];
+            /** Title */
+            title: string;
+            /** Tool */
+            tool: string;
+            /**
+             * Toollabel
+             * @default
+             */
+            toolLabel: string;
         };
         /** TaskAction */
         TaskAction: {
@@ -13278,6 +14575,23 @@ export interface components {
             /** Name */
             name: string | null;
         };
+        /** TeamDefaultAgent */
+        TeamDefaultAgent: {
+            /** Agentid */
+            agentId: string | null;
+            /** Agentname */
+            agentName?: string | null;
+            /**
+             * Canchange
+             * @default false
+             */
+            canChange: boolean;
+        };
+        /** TeamDefaultAgentInput */
+        TeamDefaultAgentInput: {
+            /** Agentid */
+            agentId: string;
+        };
         /** TeamUsage */
         TeamUsage: {
             /** Liveworkflows */
@@ -13455,18 +14769,68 @@ export interface components {
         /** ThreadInput */
         ThreadInput: {
             budget?: components["schemas"]["BudgetInput"] | null;
+            chat?: components["schemas"]["ChatThreadInput"] | null;
             /** Deploymentid */
             deploymentId?: string | null;
             /** Externalkey */
             externalKey?: string | null;
             /** Graph */
-            graph: string;
+            graph?: string | null;
             /** Metadata */
             metadata?: {
                 [key: string]: unknown;
             };
             /** Version */
             version?: number | null;
+        };
+        /**
+         * ThreadLimits
+         * @description What the agent lets a banker change on this thread, joined with names, so the settings panel offers only what
+         *     the server would accept.
+         */
+        ThreadLimits: {
+            /** Allowedmodels */
+            allowedModels: string[];
+            /** Budgetceilingusd */
+            budgetCeilingUsd?: number | null;
+            /** Defaultmodel */
+            defaultModel: string;
+            /** Knowledgebases */
+            knowledgeBases: components["schemas"]["ops_contracts__chat__NamedRef"][];
+            /** Mayaddinstructions */
+            mayAddInstructions: boolean;
+            /**
+             * Maycompose
+             * @default false
+             */
+            mayCompose: boolean;
+            /** Switchabletools */
+            switchableTools: components["schemas"]["ops_contracts__chat__NamedRef"][];
+            /** Switchablewidgets */
+            switchableWidgets?: components["schemas"]["ops_contracts__chat__NamedRef"][];
+            /** Temperaturemax */
+            temperatureMax?: number | null;
+            /** Temperaturemin */
+            temperatureMin?: number | null;
+            /** Widgetsperturn */
+            widgetsPerTurn?: number | null;
+        };
+        /**
+         * ThreadList
+         * @description `ListResult<ChatThreadRow>`: rows, pagination and per-key facet counts.
+         */
+        ThreadList: {
+            /** Data */
+            data: components["schemas"]["ChatThreadRow"][];
+            /** Facets */
+            facets: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            /** Nextcursor */
+            nextCursor?: string | null;
+            pagination: components["schemas"]["PaginationMeta"];
         };
         /**
          * ThreadReview
@@ -13595,6 +14959,12 @@ export interface components {
             /** Workflowversion */
             workflowVersion?: number | null;
         };
+        /** ThreadSettings */
+        ThreadSettings: {
+            effective: components["schemas"]["EffectiveSettings"];
+            limits: components["schemas"]["ThreadLimits"];
+            overrides?: components["schemas"]["ChatOverrides"] | null;
+        };
         /** ThreadState */
         ThreadState: {
             budget: components["schemas"]["BudgetCaps"] | null;
@@ -13656,6 +15026,32 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** ToolCall */
+        ToolCall: {
+            /** Durationms */
+            durationMs: number;
+            gated?: components["schemas"]["ToolGate"] | null;
+            /** Id */
+            id: string;
+            /** Input */
+            input: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /** Label */
+            label?: string | null;
+            /** Name */
+            name: string;
+            /** Output */
+            output?: unknown;
+            /** Server */
+            server: string;
+            signedIn?: components["schemas"]["SignedIn"] | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "success" | "failed";
+        };
         /** ToolCallView */
         ToolCallView: {
             /**
@@ -13675,6 +15071,13 @@ export interface components {
              * @enum {string}
              */
             status: "ok" | "error" | "gated" | "running";
+        };
+        /** ToolGate */
+        ToolGate: {
+            /** Gate */
+            gate: string;
+            /** Reviewers */
+            reviewers: string;
         };
         /** ToolList */
         ToolList: {
@@ -14009,6 +15412,21 @@ export interface components {
             /** Warnings */
             warnings: components["schemas"]["TaskWarning"][];
         };
+        /**
+         * UnreadableConversation
+         * @description Another person's conversation in a team the reader is in: whose it is stays unsaid, and `teamId` names the team
+         *     to switch to when the reader's own conversation is in another of their teams.
+         */
+        UnreadableConversation: {
+            /** Id */
+            id: string;
+            /** Readable */
+            readable: boolean;
+            /** Teamid */
+            teamId?: string | null;
+            /** Teamname */
+            teamName?: string | null;
+        };
         /** UpdateExpect */
         UpdateExpect: {
             /** Digest */
@@ -14185,6 +15603,19 @@ export interface components {
             /** Workflowid */
             workflowId?: string | null;
         };
+        /** WidgetHint */
+        WidgetHint: {
+            /** Prefer */
+            prefer?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Truncatedfrom */
+            truncatedFrom?: number | null;
+            /** X */
+            x?: string | null;
+            /** Y */
+            y?: string[] | null;
+        };
         /** WidgetInput */
         WidgetInput: {
             /** Dataschema */
@@ -14203,6 +15634,38 @@ export interface components {
             };
             /** Usewhen */
             useWhen: string;
+        };
+        /**
+         * WidgetPart
+         * @description A shaped result ("Widget architecture"): a shape and its data, never a tool or component name; the
+         *     console's widget registry picks how to draw it. Matches apps/console/src/lib/types/widgets.ts.
+         *
+         *     Or a layout: a tree of catalogue primitives the kernel checked (ops_agent_kernel.layout), filled from an
+         *     agent's widget template (`template` names it) or composed by the model. Exactly one of `shape` and `layout`.
+         */
+        WidgetPart: {
+            /** Data */
+            data?: unknown;
+            hint?: components["schemas"]["WidgetHint"] | null;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind?: string | null;
+            /** Layout */
+            layout?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /** Schema */
+            schema?: unknown | null;
+            /** Shape */
+            shape?: ("rows" | "series" | "record" | "metric" | "form" | "decision" | "steps") | null;
+            template?: components["schemas"]["WidgetTemplateRef"] | null;
+            /**
+             * Type
+             * @default widget
+             * @constant
+             */
+            type: "widget";
         };
         /** WidgetPin */
         WidgetPin: {
@@ -14298,6 +15761,18 @@ export interface components {
             version: number;
             /** Widgetid */
             widgetId: string;
+        };
+        /**
+         * WidgetTemplateRef
+         * @description The published widget template a layout part was filled from.
+         */
+        WidgetTemplateRef: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Version */
+            version: number;
         };
         /** Workflow */
         Workflow: {
@@ -14570,6 +16045,16 @@ export interface components {
             /** Path */
             path?: string | null;
         };
+        /** Ref */
+        ops_agents__api__routers__activity__Ref: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "run" | "thread" | "chat" | "review" | "email" | "case" | "workflow" | "process";
+        };
         /** TestInput */
         ops_agents__api__routers__agents__TestInput: {
             /** Message */
@@ -14746,6 +16231,27 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /**
+         * LoadedSkill
+         * @description A skill a turn loaded, as the kernel journals it (`skills.loaded_entry`); part and inputs are left out when
+         *     there are none.
+         */
+        ops_agents__api__schemas__LoadedSkill: {
+            /** Inputs */
+            inputs?: {
+                [key: string]: string;
+            } | null;
+            /** Matched */
+            matched: string;
+            /** Name */
+            name: string;
+            /** Part */
+            part?: string | null;
+            /** Skillid */
+            skillId: string;
+            /** Version */
+            version: number;
+        };
         /** NamedRef */
         ops_agents__api__schemas__NamedRef: {
             /** Name */
@@ -14773,6 +16279,46 @@ export interface components {
             status: string;
             /** Teamid */
             teamId: string;
+        };
+        /** LoadedSkill */
+        ops_contracts__chat__LoadedSkill: {
+            /** How */
+            how?: ("picked" | "carried" | "loaded" | "always" | "started") | null;
+            /** Inputs */
+            inputs?: {
+                [key: string]: string;
+            } | null;
+            /** Matched */
+            matched: string;
+            /** Name */
+            name: string;
+            /** Part */
+            part?: string | null;
+            /** Skillid */
+            skillId: string;
+            /** Version */
+            version: number;
+        };
+        /** NamedRef */
+        ops_contracts__chat__NamedRef: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * Ref
+         * @description Something a text or a step names: a tool, a knowledge base, a skill, an agent or a workflow, by its id. An
+         *     agent or a workflow is named by its bare id; `grant` and `tool_name` are its two other spellings.
+         */
+        ops_contracts__skill_run__Ref: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "tool" | "knowledge" | "skill" | "agent" | "workflow";
         };
     };
     responses: never;
@@ -23361,6 +24907,522 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_Retired_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    agents_chat_targets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_list_ChatAgent__"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    agents_chat_connectors: {
+        parameters: {
+            query?: {
+                agentId?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ChatConnectors_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    agents_chat_options: {
+        parameters: {
+            query?: {
+                search?: string;
+                cursor?: string | null;
+                limit?: number;
+                ids?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_OptionsPage_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    agents_get_default: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_TeamDefaultAgent_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    agents_update_default: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamDefaultAgentInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_TeamDefaultAgent_"];
                 };
             };
             /** @description Invalid request */
@@ -32618,6 +34680,9 @@ export interface operations {
         parameters: {
             query?: {
                 graph?: string | null;
+                conversation?: boolean;
+                recent?: number | null;
+                test?: boolean;
                 page?: number;
                 pageSize?: number | null;
                 search?: string | null;
@@ -32637,7 +34702,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_ListResult_ThreadView__"];
+                    "application/json": components["schemas"]["Envelope_Union_ListResult_ThreadView___ThreadList__"];
                 };
             };
             /** @description Invalid request */
@@ -32751,7 +34816,530 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_ThreadCreated_"];
+                    "application/json": components["schemas"]["Envelope_Union_ThreadCreated__ChatThread__"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    threads_bulk_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkDeleteInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_BulkResult_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    threads_bulk_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkUpdateInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_BulkResult_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    threads_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thread_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Union_ChatThread__UnreadableConversation__ThreadView__"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    threads_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thread_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_NoneType_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    threads_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thread_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatThreadPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ChatThread_"];
                 };
             };
             /** @description Invalid request */
@@ -32859,6 +35447,216 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_Approval_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    threads_connectors_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thread_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ChatConnectors_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    threads_connectors_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thread_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectorsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ChatConnectors_"];
                 };
             };
             /** @description Invalid request */
@@ -33176,6 +35974,114 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_InboxPosted_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    threads_messages_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thread_id: string;
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_NoneType_"];
                 };
             };
             /** @description Invalid request */
@@ -33916,6 +36822,216 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_RunTrace_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    threads_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thread_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ThreadSettings_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    threads_settings_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thread_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatOverrides"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ThreadSettings_"];
                 };
             };
             /** @description Invalid request */

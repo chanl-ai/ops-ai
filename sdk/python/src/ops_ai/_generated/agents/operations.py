@@ -37,6 +37,33 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["search", "cursor", "limit", "granted"],
         "stream": False,
     },
+    "agents_chat_connectors": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/chat-targets/connectors",
+        "pathParams": [],
+        "query": ["agentId"],
+        "stream": False,
+    },
+    "agents_chat_options": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/chat-targets/options",
+        "pathParams": [],
+        "query": ["search", "cursor", "limit", "ids"],
+        "stream": False,
+    },
+    "agents_chat_targets": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/chat-targets",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
     "agents_create": {
         "body": "json",
         "headers": ["x-acting-for"],
@@ -196,6 +223,15 @@ OPERATIONS: dict[str, Operation] = {
         "method": "GET",
         "path": "/v1/agents/{agent_id}",
         "pathParams": ["agent_id"],
+        "query": [],
+        "stream": False,
+    },
+    "agents_get_default": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/default-agent",
+        "pathParams": [],
         "query": [],
         "stream": False,
     },
@@ -511,6 +547,15 @@ OPERATIONS: dict[str, Operation] = {
         "method": "PATCH",
         "path": "/v1/agents/{agent_id}",
         "pathParams": ["agent_id"],
+        "query": [],
+        "stream": False,
+    },
+    "agents_update_default": {
+        "body": "json",
+        "headers": [],
+        "method": "PUT",
+        "path": "/v1/default-agent",
+        "pathParams": [],
         "query": [],
         "stream": False,
     },
@@ -1495,12 +1540,48 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "threads_bulk_delete": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/threads/bulk-delete",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "threads_bulk_update": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/threads/bulk-update",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
     "threads_cancel_run": {
         "body": None,
         "headers": [],
         "method": "POST",
         "path": "/v1/threads/{thread_id}/runs/{run_id}/cancel",
         "pathParams": ["thread_id", "run_id"],
+        "query": [],
+        "stream": False,
+    },
+    "threads_connectors_list": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/threads/{thread_id}/connectors",
+        "pathParams": ["thread_id"],
+        "query": [],
+        "stream": False,
+    },
+    "threads_connectors_update": {
+        "body": "json",
+        "headers": [],
+        "method": "PUT",
+        "path": "/v1/threads/{thread_id}/connectors",
+        "pathParams": ["thread_id"],
         "query": [],
         "stream": False,
     },
@@ -1513,11 +1594,29 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "threads_delete": {
+        "body": None,
+        "headers": [],
+        "method": "DELETE",
+        "path": "/v1/threads/{thread_id}",
+        "pathParams": ["thread_id"],
+        "query": [],
+        "stream": False,
+    },
     "threads_event": {
         "body": "json",
         "headers": [],
         "method": "POST",
         "path": "/v1/threads/{thread_id}/events",
+        "pathParams": ["thread_id"],
+        "query": [],
+        "stream": False,
+    },
+    "threads_get": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/threads/{thread_id}",
         "pathParams": ["thread_id"],
         "query": [],
         "stream": False,
@@ -1537,7 +1636,27 @@ OPERATIONS: dict[str, Operation] = {
         "method": "GET",
         "path": "/v1/threads",
         "pathParams": [],
-        "query": ["graph", "page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
+        "query": [
+            "graph",
+            "conversation",
+            "recent",
+            "test",
+            "page",
+            "pageSize",
+            "search",
+            "sortBy",
+            "sortOrder",
+            "ids",
+        ],
+        "stream": False,
+    },
+    "threads_messages_update": {
+        "body": "json",
+        "headers": [],
+        "method": "PATCH",
+        "path": "/v1/threads/{thread_id}/messages/{message_id}",
+        "pathParams": ["thread_id", "message_id"],
+        "query": [],
         "stream": False,
     },
     "threads_migrate": {
@@ -1603,6 +1722,24 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "threads_settings_get": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/threads/{thread_id}/settings",
+        "pathParams": ["thread_id"],
+        "query": [],
+        "stream": False,
+    },
+    "threads_settings_update": {
+        "body": "json",
+        "headers": [],
+        "method": "PATCH",
+        "path": "/v1/threads/{thread_id}/settings",
+        "pathParams": ["thread_id"],
+        "query": [],
+        "stream": False,
+    },
     "threads_state": {
         "body": None,
         "headers": [],
@@ -1629,6 +1766,15 @@ OPERATIONS: dict[str, Operation] = {
         "pathParams": [],
         "query": ["after", "follow"],
         "stream": True,
+    },
+    "threads_update": {
+        "body": "json",
+        "headers": [],
+        "method": "PATCH",
+        "path": "/v1/threads/{thread_id}",
+        "pathParams": ["thread_id"],
+        "query": [],
+        "stream": False,
     },
     "widgets_create": {
         "body": "json",
@@ -2877,6 +3023,40 @@ class Operations:
         "Retire"
         return self._t.call(SERVICE, OPERATIONS["channels_retire"], {"channel_id": channel_id}, {}, {}, None)  # type: ignore[no-any-return]
 
+    def agents_chat_targets(self) -> list[ChatAgent]:
+        "Chat Targets"
+        return self._t.call(SERVICE, OPERATIONS["agents_chat_targets"], {}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def agents_chat_connectors(self, *, agent_id: str | None = None) -> ChatConnectors:
+        "Chat Connectors"
+        return self._t.call(SERVICE, OPERATIONS["agents_chat_connectors"], {}, {"agentId": agent_id}, {}, None)  # type: ignore[no-any-return]
+
+    def agents_chat_options(
+        self,
+        *,
+        search: str | None = None,
+        cursor: str | None = None,
+        limit: int | None = None,
+        ids: list[str] | None = None,
+    ) -> OptionsPage:
+        "Chat Options"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["agents_chat_options"],
+            {},
+            {"search": search, "cursor": cursor, "limit": limit, "ids": ids},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
+    def agents_get_default(self) -> TeamDefaultAgent:
+        "Get Default"
+        return self._t.call(SERVICE, OPERATIONS["agents_get_default"], {}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def agents_update_default(self, body: TeamDefaultAgentInput) -> TeamDefaultAgent:
+        "Update Default"
+        return self._t.call(SERVICE, OPERATIONS["agents_update_default"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
     def deployments_put(self, body: DeploymentInput) -> DeploymentView:
         "Put"
         return self._t.call(SERVICE, OPERATIONS["deployments_put"], {}, {}, {}, body)  # type: ignore[no-any-return]
@@ -3495,13 +3675,16 @@ class Operations:
         self,
         *,
         graph: str | None = None,
+        conversation: bool | None = None,
+        recent: int | None = None,
+        test: bool | None = None,
         page: int | None = None,
         page_size: int | None = None,
         search: str | None = None,
         sort_by: str | None = None,
         sort_order: str | None = None,
         ids: list[str] | None = None,
-    ) -> ListResultThreadView:
+    ) -> Any:
         "List"
         return self._t.call(
             SERVICE,
@@ -3509,6 +3692,9 @@ class Operations:
             {},
             {
                 "graph": graph,
+                "conversation": conversation,
+                "recent": recent,
+                "test": test,
                 "page": page,
                 "pageSize": page_size,
                 "search": search,
@@ -3524,9 +3710,37 @@ class Operations:
         "Create"
         return self._t.call(SERVICE, OPERATIONS["threads_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
+    def threads_bulk_delete(self, body: BulkDeleteInput) -> BulkResult:
+        "Bulk Delete"
+        return self._t.call(SERVICE, OPERATIONS["threads_bulk_delete"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def threads_bulk_update(self, body: BulkUpdateInput) -> BulkResult:
+        "Bulk Update"
+        return self._t.call(SERVICE, OPERATIONS["threads_bulk_update"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def threads_get(self, thread_id: str) -> Any:
+        "Get"
+        return self._t.call(SERVICE, OPERATIONS["threads_get"], {"thread_id": thread_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def threads_update(self, thread_id: str, body: ChatThreadPatch) -> ChatThread:
+        "Update"
+        return self._t.call(SERVICE, OPERATIONS["threads_update"], {"thread_id": thread_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def threads_delete(self, thread_id: str) -> Any:
+        "Delete"
+        return self._t.call(SERVICE, OPERATIONS["threads_delete"], {"thread_id": thread_id}, {}, {}, None)  # type: ignore[no-any-return]
+
     def threads_approve(self, thread_id: str, body: ApprovalInput) -> Approval:
         "Approve"
         return self._t.call(SERVICE, OPERATIONS["threads_approve"], {"thread_id": thread_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def threads_connectors_list(self, thread_id: str) -> ChatConnectors:
+        "Connectors List"
+        return self._t.call(SERVICE, OPERATIONS["threads_connectors_list"], {"thread_id": thread_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def threads_connectors_update(self, thread_id: str, body: ConnectorsIn) -> ChatConnectors:
+        "Connectors Update"
+        return self._t.call(SERVICE, OPERATIONS["threads_connectors_update"], {"thread_id": thread_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     def threads_event(self, thread_id: str, body: ThreadEvent) -> ThreadEventResult:
         "Event"
@@ -3539,6 +3753,17 @@ class Operations:
     def threads_post_inbox(self, thread_id: str, body: InboxInput) -> InboxPosted:
         "Post Inbox"
         return self._t.call(SERVICE, OPERATIONS["threads_post_inbox"], {"thread_id": thread_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def threads_messages_update(self, thread_id: str, message_id: str, body: FeedbackInput) -> Any:
+        "Messages Update"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["threads_messages_update"],
+            {"thread_id": thread_id, "message_id": message_id},
+            {},
+            {},
+            body,
+        )  # type: ignore[no-any-return]
 
     def threads_migrate(self, thread_id: str, body: MigrateInput) -> Migrated:
         "Migrate"
@@ -3580,6 +3805,14 @@ class Operations:
         return self._t.call(
             SERVICE, OPERATIONS["threads_run_trace"], {"thread_id": thread_id, "run_id": run_id}, {}, {}, None
         )  # type: ignore[no-any-return]
+
+    def threads_settings_get(self, thread_id: str) -> ThreadSettings:
+        "Settings Get"
+        return self._t.call(SERVICE, OPERATIONS["threads_settings_get"], {"thread_id": thread_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def threads_settings_update(self, thread_id: str, body: ChatOverrides) -> ThreadSettings:
+        "Settings Update"
+        return self._t.call(SERVICE, OPERATIONS["threads_settings_update"], {"thread_id": thread_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     def threads_state(self, thread_id: str) -> ThreadState:
         "State"
@@ -4720,6 +4953,40 @@ class AsyncOperations:
         "Retire"
         return await self._t.call(SERVICE, OPERATIONS["channels_retire"], {"channel_id": channel_id}, {}, {}, None)  # type: ignore[no-any-return]
 
+    async def agents_chat_targets(self) -> list[ChatAgent]:
+        "Chat Targets"
+        return await self._t.call(SERVICE, OPERATIONS["agents_chat_targets"], {}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def agents_chat_connectors(self, *, agent_id: str | None = None) -> ChatConnectors:
+        "Chat Connectors"
+        return await self._t.call(SERVICE, OPERATIONS["agents_chat_connectors"], {}, {"agentId": agent_id}, {}, None)  # type: ignore[no-any-return]
+
+    async def agents_chat_options(
+        self,
+        *,
+        search: str | None = None,
+        cursor: str | None = None,
+        limit: int | None = None,
+        ids: list[str] | None = None,
+    ) -> OptionsPage:
+        "Chat Options"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["agents_chat_options"],
+            {},
+            {"search": search, "cursor": cursor, "limit": limit, "ids": ids},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
+    async def agents_get_default(self) -> TeamDefaultAgent:
+        "Get Default"
+        return await self._t.call(SERVICE, OPERATIONS["agents_get_default"], {}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def agents_update_default(self, body: TeamDefaultAgentInput) -> TeamDefaultAgent:
+        "Update Default"
+        return await self._t.call(SERVICE, OPERATIONS["agents_update_default"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
     async def deployments_put(self, body: DeploymentInput) -> DeploymentView:
         "Put"
         return await self._t.call(SERVICE, OPERATIONS["deployments_put"], {}, {}, {}, body)  # type: ignore[no-any-return]
@@ -5366,13 +5633,16 @@ class AsyncOperations:
         self,
         *,
         graph: str | None = None,
+        conversation: bool | None = None,
+        recent: int | None = None,
+        test: bool | None = None,
         page: int | None = None,
         page_size: int | None = None,
         search: str | None = None,
         sort_by: str | None = None,
         sort_order: str | None = None,
         ids: list[str] | None = None,
-    ) -> ListResultThreadView:
+    ) -> Any:
         "List"
         return await self._t.call(
             SERVICE,
@@ -5380,6 +5650,9 @@ class AsyncOperations:
             {},
             {
                 "graph": graph,
+                "conversation": conversation,
+                "recent": recent,
+                "test": test,
                 "page": page,
                 "pageSize": page_size,
                 "search": search,
@@ -5395,9 +5668,41 @@ class AsyncOperations:
         "Create"
         return await self._t.call(SERVICE, OPERATIONS["threads_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
+    async def threads_bulk_delete(self, body: BulkDeleteInput) -> BulkResult:
+        "Bulk Delete"
+        return await self._t.call(SERVICE, OPERATIONS["threads_bulk_delete"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def threads_bulk_update(self, body: BulkUpdateInput) -> BulkResult:
+        "Bulk Update"
+        return await self._t.call(SERVICE, OPERATIONS["threads_bulk_update"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def threads_get(self, thread_id: str) -> Any:
+        "Get"
+        return await self._t.call(SERVICE, OPERATIONS["threads_get"], {"thread_id": thread_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def threads_update(self, thread_id: str, body: ChatThreadPatch) -> ChatThread:
+        "Update"
+        return await self._t.call(SERVICE, OPERATIONS["threads_update"], {"thread_id": thread_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def threads_delete(self, thread_id: str) -> Any:
+        "Delete"
+        return await self._t.call(SERVICE, OPERATIONS["threads_delete"], {"thread_id": thread_id}, {}, {}, None)  # type: ignore[no-any-return]
+
     async def threads_approve(self, thread_id: str, body: ApprovalInput) -> Approval:
         "Approve"
         return await self._t.call(SERVICE, OPERATIONS["threads_approve"], {"thread_id": thread_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def threads_connectors_list(self, thread_id: str) -> ChatConnectors:
+        "Connectors List"
+        return await self._t.call(
+            SERVICE, OPERATIONS["threads_connectors_list"], {"thread_id": thread_id}, {}, {}, None
+        )  # type: ignore[no-any-return]
+
+    async def threads_connectors_update(self, thread_id: str, body: ConnectorsIn) -> ChatConnectors:
+        "Connectors Update"
+        return await self._t.call(
+            SERVICE, OPERATIONS["threads_connectors_update"], {"thread_id": thread_id}, {}, {}, body
+        )  # type: ignore[no-any-return]
 
     async def threads_event(self, thread_id: str, body: ThreadEvent) -> ThreadEventResult:
         "Event"
@@ -5410,6 +5715,17 @@ class AsyncOperations:
     async def threads_post_inbox(self, thread_id: str, body: InboxInput) -> InboxPosted:
         "Post Inbox"
         return await self._t.call(SERVICE, OPERATIONS["threads_post_inbox"], {"thread_id": thread_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def threads_messages_update(self, thread_id: str, message_id: str, body: FeedbackInput) -> Any:
+        "Messages Update"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["threads_messages_update"],
+            {"thread_id": thread_id, "message_id": message_id},
+            {},
+            {},
+            body,
+        )  # type: ignore[no-any-return]
 
     async def threads_migrate(self, thread_id: str, body: MigrateInput) -> Migrated:
         "Migrate"
@@ -5450,6 +5766,16 @@ class AsyncOperations:
         "Run Trace"
         return await self._t.call(
             SERVICE, OPERATIONS["threads_run_trace"], {"thread_id": thread_id, "run_id": run_id}, {}, {}, None
+        )  # type: ignore[no-any-return]
+
+    async def threads_settings_get(self, thread_id: str) -> ThreadSettings:
+        "Settings Get"
+        return await self._t.call(SERVICE, OPERATIONS["threads_settings_get"], {"thread_id": thread_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def threads_settings_update(self, thread_id: str, body: ChatOverrides) -> ThreadSettings:
+        "Settings Update"
+        return await self._t.call(
+            SERVICE, OPERATIONS["threads_settings_update"], {"thread_id": thread_id}, {}, {}, body
         )  # type: ignore[no-any-return]
 
     async def threads_state(self, thread_id: str) -> ThreadState:

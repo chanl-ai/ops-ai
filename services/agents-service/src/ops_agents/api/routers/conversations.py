@@ -4,9 +4,9 @@ chat.edit or chat.delete; chat.run for the pickers) and the answers are the priv
 
 from __future__ import annotations
 
-from typing import Annotated, Any, TypeAlias
+from typing import Annotated, TypeAlias
 
-from fastapi import APIRouter, Body, Depends, Query
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse, Response
 
 from ops_contracts.chat import (
@@ -14,6 +14,7 @@ from ops_contracts.chat import (
     BulkResult,
     BulkUpdateInput,
     ChatAgent,
+    ChatOverrides,
     ChatThread,
     ChatThreadPatch,
     FeedbackInput,
@@ -165,9 +166,11 @@ async def get_settings(rt: Rt, me: Me, thread_id: str) -> JSONResponse:
 @router.patch(
     "/{thread_id}/settings", name="settings_update", tags=["threads"], response_model=Envelope[ThreadSettings]
 )
-async def update_settings(rt: Rt, me: Me, thread_id: str, body: Annotated[dict[str, Any], Body()]) -> JSONResponse:
-    """Change the conversation's overrides (chat.edit): a field sent as null clears it and one left out is kept."""
-    return await chat_settings.patch_settings(rt, me, thread_id, body)
+async def update_settings(rt: Rt, me: Me, thread_id: str, body: ChatOverrides) -> JSONResponse:
+    """Change the conversation's overrides (chat.edit): a field sent as null clears it and one left out is kept, so
+    only the fields the caller set are passed on."""
+    sent = body.model_dump(mode="json", by_alias=True, exclude_unset=True)
+    return await chat_settings.patch_settings(rt, me, thread_id, sent)
 
 
 @router.get(
