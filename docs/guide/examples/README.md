@@ -2,15 +2,12 @@
 
 Status: current.
 
-You have decided to build on Ops AI from code, and you want to see a working example before you read a reference.
-Each page here takes one task, such as publishing an agent or running a workflow, and shows it in Python, in
-TypeScript and on the command line, so you can copy the one that matches your stack and change the names.
+If you build on Ops AI from code, these pages show a working example of each task before you read a reference. Each
+page takes one task, such as publishing an agent or running a workflow, and shows it in Python, in TypeScript and on the
+command line, so you can copy the one that matches your stack and change the names. Each page walks through the whole
+path once, in the order you will meet it, including the publish request and the approval step.
 
-Without an example, you would piece the first call together from the API reference, and you would likely learn about
-the publish request and the approval step only when your first run is refused. Each page walks through the whole path
-once, in the order you will meet it.
-
-## Choose the task you want to code
+## Pick a task
 
 <!-- site: cards -->
 - **[Agent examples](agents.md)**: Create an agent, publish it, chat with it, and give it knowledge and tools.
@@ -19,7 +16,7 @@ once, in the order you will meet it.
 - **[Step-by-step skills](step-by-step-skills.md)**: Skills that run as numbered steps with checks and exits.
 - **[Coming from another framework](coming-from-other-frameworks.md)**: What you did in LangGraph, the OpenAI Agents SDK or Strands, and the Ops AI way to do it.
 
-## Connect once, then copy any example
+## Connect once
 
 <!-- site: steps -->
 1. **Install an SDK.** Pick the Python or the TypeScript SDK. The command line tool `opsai` comes with the Python
@@ -30,7 +27,7 @@ once, in the order you will meet it.
    base in the team you are connected to, so use a test team and not your live one.
 4. **Add a second sign-in for approvals.** Where an example approves a publish or decides a task as a second person, it
    uses a saved profile named `reviewer`: another person in the same team with the Reviewer role. Your team admin gives
-   a person that role (see [Teams and access](../teams-and-access.md#the-roles-every-team-starts-with)), and that person
+   a person that role (see [Teams and access](../teams-and-access.md#default-roles)), and that person
    signs in once with `opsai login --profile reviewer --email <their email>`. The code then uses
    `OpsAI(profile="reviewer")` or `new OpsAI({ profile: 'reviewer' })`, and the command line uses `--profile reviewer`.
    If your team has not turned on the two-person rule, the person who asked may also decide, and the examples still run
@@ -57,7 +54,7 @@ opsai agents list
 When the first example runs and prints an agent id, you are set up. If it is refused, the usual cause is the sign-in
 or the team, and the SDK page explains how to fix both.
 
-## What the labels on the examples mean
+## Labels
 
 | You see | It means |
 |---|---|

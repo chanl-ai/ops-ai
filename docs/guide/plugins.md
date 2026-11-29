@@ -3,6 +3,8 @@
 Status: current. Plugins load from the install's plugins folder, with no switch. What is not built yet is listed at
 the end. Installing a plugin and turning it on for a team are in [Install and turn on a plugin](plugins-install.md).
 
+If your team needs a system that Ops AI does not ship with, this page shows how to write a plugin for it.
+
 A plugin brings one outside system to Ops AI as a single installable package: how a team signs in to it, the tools
 agents may call on it, the knowledge it can feed into a knowledge base, and agent templates that use those tools. It is
 a Python package holding a manifest file. Most plugins are only that file: the tools service runs each tool from
@@ -132,7 +134,7 @@ uv run opsai plugin test ../ticketdesk
 
 `validate` prints `OK acme.ticketdesk 0.1.0: 1 tools, 0 knowledge sources, 0 templates` and `test` prints `1 passed`.
 The test runner sends the key as a bearer token whatever `connection.api_key` names, so assert the key's header on a
-local stack ([Try a plugin on a local stack](#try-a-plugin-on-a-local-stack)), not in the test. To see it in the console, install it ([Install a plugin](plugins-install.md#install-a-plugin))
+local stack ([Try a plugin on a local stack](#try-a-plugin-locally)), not in the test. To see it in the console, install it ([Install a plugin](plugins-install.md#install-a-plugin))
 and connect it from Apps. Salesforce and GitHub in the plugins repository are the fuller examples: OAuth sign-in,
 paging, knowledge sources and templates.
 
@@ -271,7 +273,7 @@ and `:`. The team admin's own sign-in sets or replaces the value; a person's own
 and one that reaches a different site is refused as "signed in to another site", so one person cannot point the team's
 calls at another tenant. That rule is `settle_at_sign_in` in tools-service's `plugins/host.py`, the one place it lives.
 
-## Where a team signs in, and what a refused sign-in says
+## Team sign-in and refusals
 
 A setting with `choices` takes only one of them, or, with `other`, a host the person types: `other.value` is the
 setting's value with `{host}` where the host goes, and the host must end in one of `other.hosts`. tools-service refuses
@@ -371,7 +373,7 @@ settings:
 
 `opsai plugin validate` refuses `asked` on a setting the sign-in fills (`from_token` or `after_sign_in`).
 
-## Writing a Python tool
+## Write a Python tool
 
 A function receives a `Context` and its inputs as keyword arguments, and returns what the tool answers. Every
 parameter after `ctx` is declared under the tool's `input`, since tools-service checks each call against the declared
@@ -524,7 +526,7 @@ Fake(client, token))`, where `client` is an `httpx.Client` bound to a fake of th
 which wins a name they share. A paged tool answers one page and a `next_cursor` that is the page state as plain JSON,
 which a test passes back as `{"cursor": ...}`.
 
-## Try a plugin on a local stack
+## Try a plugin locally
 
 A local stack calls a plugin's system the way it calls any outside system: over https on port 443, to a host on the
 workspace's egress list. To point it at a fake of the system instead, serve the fake over https on this machine's
@@ -570,7 +572,7 @@ limit to Stripe in test mode.
 | Gap | Today |
 |---|---|
 | A console page for the install's plugins and locked settings | Install config only (`OPS_PLUGINS_DIR`, `OPS_PLUGIN_LOCKED`); the team's switch and sign-in are the App's Connect window |
-| An end-to-end use case in a plugin's own repository | A plugin repository has `opsai plugin test`; end-to-end proof is ops-ai's use cases above, or a walk through [Try a plugin on a local stack](#try-a-plugin-on-a-local-stack) |
+| An end-to-end use case in a plugin's own repository | A plugin repository has `opsai plugin test`; end-to-end proof is ops-ai's use cases above, or a walk through [Try a plugin on a local stack](#try-a-plugin-locally) |
 | Per-person access lists | Stored on the binding, not enforced |
 | Adding a plugin knowledge source from the console | kb-service API only; the source page syncs and shows it |
 | Plugins running out of process | Python tools run inside tools-service |

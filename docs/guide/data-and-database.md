@@ -1,4 +1,4 @@
-# Where Ops AI keeps your data
+# Where your data lives
 
 Status: current.
 
@@ -7,7 +7,7 @@ stays. This page answers those questions for an install. It covers what each ser
 apart from another's, where files and knowledge go, what is deleted and when, and what the audit trail records. Each
 answer says whether the control is built, partly built or planned.
 
-## Everything is in one PostgreSQL database
+## One PostgreSQL database
 
 Ops AI keeps all of its records in one PostgreSQL database that you run, and keeps file bytes outside it. The schema
 scripts in each release list every table.
@@ -76,7 +76,7 @@ erDiagram
 *What a run calls: operations on your systems, with the connections and credentials they use, and model aliases, with
 the keys that pay for each call.*
 
-## What each service keeps
+## Data kept by each service
 
 | Service | What it keeps |
 |---|---|
@@ -91,7 +91,7 @@ the keys that pay for each call.*
 Every table that holds customer data carries a `tenant_id`, and the tables a team owns also carry a `team_id`. Each
 service keeps one version table that records which of its migrations the database holds.
 
-## Keeping tenants and teams apart
+## Tenant and team separation
 
 A tenant is your installation's organisation, and a team is the data boundary inside it. Roles decide what a person may
 do inside a team. A role never opens another team's data.
@@ -100,13 +100,13 @@ do inside a team. A role never opens another team's data.
 |---|---|---|
 | Tenant, from the sign-in token | The tenant always comes from the verified token or API key. It never comes from a request body, header or parameter, and a record of another tenant answers 404 | Built |
 | Tenant, in the database, for agents and platform | Forced row-level security on the tenant-owned tables of both services, including saved run state. A row is visible only when its `tenant_id` equals the tenant the transaction set, and a transaction that set none sees nothing. The policies apply to the tables' owner too | Built |
-| Tenant, in the database, for tools, models, kb, files and documents | Database policies hold the tenant-owned tables of these services to their tenant, and every store query also filters by tenant in the service's code. Installation-wide tables, such as model aliases and provider connections, have no tenant policy | Partial |
+| Tenant, in the database, for tools, models, kb, files and documents | Database policies hold the tenant-owned tables of these services to their tenant, and every store query also filters by tenant in the service's code. Installation-wide tables, such as model aliases and provider connections, have no tenant policy. In the tools service every table carries the tenant policy except `service_outbox`, the queue of events waiting to be sent, which the relay reads under a system role | Partial |
 | Background loops | The agents service's lease sweeper, timer poller and thread inbox loops claim work before they know its tenant, using one system role that may read across tenants. Each loop then does the work under the row's own tenant, and no request ever runs as that role | Built |
 | Team, in the services | Every read of a team-owned table goes through one team filter in the store layer, so a person sees only the teams they belong to. Another team's record answers 404 | Built |
 | Team, in the database | A database-level team policy beneath the store filter. It is built for files and documents, including each file's reading, so two teams holding the same bytes each read them once and never see the other's reading. The kb and tools services also have team policies on their team-owned tables. The agents service filters by team in its code | Partial |
 | Installation-wide records | Model aliases, provider connections and model keys belong to the installation, so every tenant in one installation shares them ([Deployment options](deployment-options.md#single-tenant-and-multi-tenant)) | Built |
 
-## Where files and knowledge go
+## File and knowledge storage
 
 | Store | Where the bytes go | What protects them | Status |
 |---|---|---|---|
@@ -116,7 +116,7 @@ do inside a team. A role never opens another team's data.
 | Vector search | Each piece of knowledge is embedded through the environment's embedding alias on the AI gateway and stored in PostgreSQL with pgvector | Results combine meaning and keywords, and each result says which one found it | Built on PostgreSQL, not built on SQL Server |
 | Documents | Page layouts, extracted fields with the place each came from, and corrections. The documents service never holds the bytes and reads them from the files service | A model sees page images only where the document type, the team's policy and the alias all allow it | Built |
 
-## What is deleted, and when
+## Deletion and retention
 
 | Data | What happens | Status |
 |---|---|---|
@@ -129,7 +129,7 @@ do inside a team. A role never opens another team's data.
 | Model call log | Metadata only: key, alias, model, tokens, cost, latency and outcome. No prompt or answer text is stored | Built |
 | Sign-ins in progress | Expire after ten minutes | Built |
 
-## What the audit trail records
+## Audit trail
 
 | Record | What it holds | Where |
 |---|---|---|

@@ -4,7 +4,7 @@ description: Review a docs page as its five readers; changes nothing.
 agent: agent
 ---
 
-# ops-docs-review: review a docs page as its readers would
+# ops-docs-review
 
 <!-- Generated from `docs/guide/skills/ops-docs-review.md` by `scripts/agent_skills.py`; change the page, not this file. -->
 

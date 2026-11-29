@@ -2,20 +2,13 @@
 
 Status: current. Rows marked planned are designed and not built.
 
-This page shows how your staff can ask for work in plain words in a chat, and how other systems can reach the same
-agents without a person passing the request along.
+If your staff ask the same questions all day, such as which customers have a dispute open, what the branch cash limit is or who owns a case, this page shows how they can ask in plain words in a chat instead of opening three systems and copying the result across. It also shows how other systems can reach the same agents without a person passing the request along.
 
-## Why teams ask in chat, and why systems need a way in too
-
-An operations team fields the same questions all day: which customers have a dispute open, what the branch cash limit
-is, who owns a case. A claims handler asks which policy applies, and a lender's analyst asks where a loan stands.
-Answering each one by hand means opening three systems and copying the result across. Another system that needs the
-same answer has no way in unless a person relays it.
+## Chats and channels
 
 A chat is a conversation with one of your team's agents or with the team's Ops Assistant. The assistant looks things up
 in your team's apps and replies with what it read. A channel is the route by which that conversation, or a workflow
-run, arrives. Without channels, each new way of asking, from a mailbox to an API call, would need its own copy of the
-agent and its own set of rules.
+run, arrives.
 
 ## From question to action
 
@@ -40,7 +33,7 @@ opsai chat say --thread <thread-id> -m "And who owns the first one?"
 The reply streams in with its sources, and the command prints a link to the same conversation in the console. Because
 the assistant acts as you, it can reach only what your own sign-in allows.
 
-## Where requests can come from
+## Request sources
 
 | Channel | What comes in | Status |
 |---|---|---|
@@ -52,14 +45,14 @@ the assistant acts as you, it can reach only what your own sign-in allows.
 | A due time | A run that starts when a date passes | built. A recurring schedule is planned |
 | A webhook from another system | A signed incoming request that starts a run | planned |
 
-## What you can do in a chat
+## In a chat
 
-### A checklist for longer requests
+### Checklists for longer requests
 
 When a request needs several lookups, more than one app, or a change, the assistant shows a short checklist above the
 answer. It ticks off each step as it finishes it.
 
-### When you need to sign in to an app
+### Sign in to an app
 
 If a step needs an app you have not connected yet, the assistant pauses at that step and shows a **Connect** card. Press
 it and sign in, and the chat picks up again at the same step, so you do not need to retype anything.
@@ -70,7 +63,7 @@ When a reply needed a plan or several lookups, it offers **Think harder**. Press
 using the deeper model. You get the same result by writing "think harder" in a message, either on its own or alongside
 your question.
 
-### Approving a change to an app
+### Approve a change to an app
 
 Before the assistant changes anything in an app, it reads the change back to you, and it makes the change only after you
 choose **Save**. Until you do, nothing in the app has changed.
@@ -91,7 +84,7 @@ characters for that turn. This works for scanned pages, partly scanned pages, im
 including the typed values in a form's fields. Scans are read by OCR, so a long scan can take a moment before the
 assistant answers. If a file is longer than the limit, or could not be read, the reply tells you so in plain words.
 
-### When no source matches your question
+### No matching source
 
 If no knowledge passage matched your question, the reply still keeps its lists and paragraphs, and a note appears under
 it: "No knowledge passage matched this question." The reply is often a complete answer anyway, such as a question back
@@ -102,7 +95,7 @@ only when your knowledge or a tool result in the chat supports them. When neithe
 that information and suggests what it can do instead. If a reply that draws on knowledge is missing its source numbers,
 a check adds them. That check does not replace a correct answer with "nothing found".
 
-### Choosing apps and accounts
+### Choose apps and accounts
 
 - A chat uses the apps your team has turned on. You can use the **Connectors** button in the chat box to leave an app
   out of a chat, either before you start or partway through.
@@ -114,7 +107,7 @@ a check adds them. That check does not replace a correct answer with "nothing fo
 
 You manage your sign-ins on **Apps › Mine** ([Apps](apps.md#your-own-sign-ins)).
 
-## When this is working
+## Expected result
 
 A member of staff asks a question in the console, and the reply streams in with its sources, drawing only on what that
 person's own sign-in allows. Any change to an app waits until they choose **Save**. Meanwhile a mailbox, the HTTP API or
@@ -128,6 +121,6 @@ every system that needs an answer ends up with its own copy of the agent, and ov
 ## Next
 
 <!-- site: cards -->
-- **[Agents](agents.md)**: build the agent people chat with.
-- **[Knowledge](knowledge.md)**: the sources a reply cites.
-- **[Human tasks and approvals](human-tasks.md)**: what happens when a chat asks to change something.
+- **[Agents](agents.md)**: Build the agent people chat with.
+- **[Knowledge](knowledge.md)**: The sources a reply cites.
+- **[Human tasks and approvals](human-tasks.md)**: What happens when a chat asks to change something.

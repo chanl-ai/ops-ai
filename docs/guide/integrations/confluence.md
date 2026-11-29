@@ -2,11 +2,11 @@
 
 Status: current.
 
-Your runbooks and procedures live in Confluence, and people edit them every week. If an agent answers from an export
-made last quarter, it quotes a procedure that no longer exists. The Confluence app keeps a knowledge base current with the
-spaces you pick, on Confluence Cloud or Data Center, so an agent answers from the page as it reads today and cites it.
+If your runbooks and procedures live in Confluence, this page shows how to keep a knowledge base current with the
+spaces you pick, on Confluence Cloud or Data Center, so an agent answers from the page as it reads today and cites it,
+instead of quoting an old export.
 
-## Turn it on and add a source
+## Connect Confluence
 
 <!-- site: steps -->
 1. **Turn on the app.** A team admin opens **Data Gateway › Apps**, finds Confluence and presses **Turn on**. Enter the
@@ -25,7 +25,7 @@ opsai kb add-source "Runbooks" --kb kb_... --plugin opsai.confluence --source sp
 opsai kb sync kb_...
 ```
 
-## Check that the pages are indexed
+## Check indexing
 
 The **Documents** tab lists the space's pages as indexed, and the knowledge base's **Test** panel answers a question from
 them with the page cited. A later sync fetches only the pages edited since the last one, so the base follows the space
@@ -59,7 +59,7 @@ Without the app, an agent sees an edit to a runbook only after someone exports a
 Ops AI keeps both sealed, never shows them again, and uses them only for your team. See [Sign in with a key or
 password](sign-in-keys.md).
 
-## What the app does not cover
+## Not covered
 
 - The app is read-only. Ops AI never edits a page.
 - The app has one team login, and Ops AI reads pages with that login's access. Pick only spaces that the whole team may read.
@@ -67,5 +67,5 @@ password](sign-in-keys.md).
 ## Next
 
 <!-- site: cards -->
-- [Answer questions from your documents](../use-cases/answer-from-documents.md): the knowledge base from start to finish.
-- [SharePoint and OneDrive](sharepoint.md): the same for document libraries.
+- [Answer questions from your documents](../use-cases/answer-from-documents.md): The knowledge base from start to finish.
+- [SharePoint and OneDrive](sharepoint.md): The same for document libraries.

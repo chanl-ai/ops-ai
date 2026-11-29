@@ -82,7 +82,7 @@ Exit 1 means the command rejected a value before calling the API. Exit 2 means t
 | `kb` | `bases`, `show`, `documents`, `sources`, `source`, `items`, `create`, `add-source`, `scopes`, `delete`, `set`, `push`, `add-file`, `add-text`, `sync`, `search`, `changes`, `change` | Knowledge bases and what is in them |
 | `files`, `documents` | `list`, `show`, `upload`, `limits`, `watch`; `types`, `type`, `extractions`, `extraction` | Files, watched folders and what is read from files |
 | `resources`, `templates` | `list`, `plan`, `add`, `update`, `remove`; `list`, `install` | Copy an app's agents, skills and workflows, or a template, into the team |
-| `skills` | `list`, `show`, `versions`, `apply`, `export`, `publish`, `references` | Keep a skill as a file, publish it and read its versions; see [Skill examples](../guide/examples/skills.md#manage-skills-with-their-own-verbs) |
+| `skills` | `list`, `show`, `versions`, `apply`, `export`, `publish`, `references` | Keep a skill as a file, publish it and read its versions; see [Skill examples](../guide/examples/skills.md#manage-skills) |
 | `guardrails`, `widgets` | `list`, `show` | Read the team's guardrails and widget templates |
 | `people` | `list`, `invite`, `roles`, `role`, `me` | Members, invites and roles; an invite is printed unless `--send` |
 | `models` | `aliases`, `providers`, `provider-types`, `catalog`, `knobs`, `keys`, `test` | Model aliases and their prices; providers and keys for account admins (no key value is shown) |

@@ -2,11 +2,9 @@
 
 Status: current.
 
-## Check what runs before you plan around it
-
-You are deciding whether Ops AI covers your use case, and a feature list that mixes working and hoped-for items does not
-help you. If you plan around a capability that is only designed, you can lose months. Every row below says which kind it is,
-and each row is read from the code of this release. Built means the feature runs and an automated use case or test
+If you are deciding whether Ops AI covers your use case, this page lists what runs in this release and what does not.
+Every row says which kind it is, and each row is read from the code of this release, so you do not plan around a
+capability that is only designed. Built means the feature runs and an automated use case or test
 covers it. Partial means part of it runs, and the row says which part. Planned means it is designed and not yet in the
 code. Read the area your use case touches, then start with the [Quickstart](quickstart.md) to try what is built.
 

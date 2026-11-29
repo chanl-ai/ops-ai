@@ -4,7 +4,7 @@ description: A builder's last step. Stop your own preview, push the branch, conf
 agent: agent
 ---
 
-# ops-handback: push, stop your stack and remove your worktree before handing back
+# ops-handback
 
 <!-- Generated from `docs/guide/skills/ops-handback.md` by `scripts/agent_skills.py`; change the page, not this file. -->
 
