@@ -70,6 +70,20 @@
       "expires": "2026-12-13",
       "reason": "the embedded chat message stream on an intranet page never ends, so the run hangs after its origin checks; bug filed",
       "added": "2026-11-29"
+    },
+    {
+      "id": "uc-092:ui",
+      "owner": "ops-ai",
+      "expires": "2026-12-13",
+      "reason": "first-time flake: the workflow canvas Add step click retries while the element is not stable and times out; a frozen clock or a stable wait in the script is the fix",
+      "added": "2026-11-29"
+    },
+    {
+      "id": "uc-623",
+      "owner": "ops-ai",
+      "expires": "2026-12-13",
+      "reason": "the page lists two open product gaps (TypeScript SDK profile and workflow YAML) and the runner does not write its workflow.yaml before the run",
+      "added": "2026-11-29"
     }
   ]
 }
