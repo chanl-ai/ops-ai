@@ -74,6 +74,9 @@ gateway_calls = sa.Table(
     # The login the call ran as when it ran (who signed it in, else the account's name), so an audit says who acted
     # in the app beside who asked (`acting_for`).
     sa.Column("signed_in_as", sa.String(320)),
+    # When a write still `running` reads as lost: its start plus the operation's run limit (RUNNING_EXPIRY at least).
+    # Null on rows from before the column and on rows that are not claimed writes; those use RUNNING_EXPIRY alone.
+    sa.Column("running_until", sa.String(32)),
     # The route that took the call, api (POST /v1/calls) or mcp, and the client's own name for itself over MCP, a claim
     # shown as one; null on rows older than the columns.
     sa.Column("channel", sa.String(16)),
@@ -144,6 +147,7 @@ class GatewayCall(Out):
     acting_for: str | None
     credential: str | None
     signed_in_as: str | None = None
+    running_until: str | None = None
     channel: str | None
     client_name: str | None
     client_id: str | None
@@ -168,8 +172,11 @@ class DayStats(Out):
 
 
 # A write still `running` after this long belongs to a gateway that stopped mid-execute: whether the system acted is
-# not known, so it reads as `lost`, never as still running (a workflow then takes its error port, never re-sends).
+# not known, so it reads as `lost`, never as still running (a workflow then takes its error port, never re-sends). An
+# operation whose run limit is longer keeps its claim for that limit and a minute more (`claim`'s `run_limit_s`), so a
+# long write that is still working is not read as a dead gateway.
 RUNNING_EXPIRY = timedelta(minutes=5)
+RUNNING_GRACE = timedelta(minutes=1)
 
 
 class CallAbandonedError(RuntimeError):
@@ -249,7 +256,9 @@ class CallLog(Store):
         async with self.tx() as c:
             await c.execute(gateway_calls.insert().values(effect=False, effect_scope=_own(row["id"]), **row))
 
-    async def claim(self, *, generation: int | None, **row: Any) -> GatewayCall | None:
+    async def claim(
+        self, *, generation: int | None, run_limit_s: float | None = None, **row: Any
+    ) -> GatewayCall | None:
         """Checks the thread's fence and inserts the row that will carry this write's side effect, in one transaction
         (ADR-0016): a superseded caller raises LeaseSupersededError before the dedup lookup, so it is refused, never
         answered with the new owner's result. Returns None when this call won the claim, or the first call's row when
@@ -268,8 +277,16 @@ class CallLog(Store):
             try:
                 async with self.attempt(c):
                     scope = _effect_scope(row["thread_id"])
+                    started = datetime.fromisoformat(row["created_at"].replace("Z", "+00:00"))
+                    held = max(RUNNING_EXPIRY, timedelta(seconds=run_limit_s or 0) + RUNNING_GRACE)
                     await c.execute(
-                        gateway_calls.insert().values(effect=True, effect_scope=scope, outcome="running", **row)
+                        gateway_calls.insert().values(
+                            effect=True,
+                            effect_scope=scope,
+                            outcome="running",
+                            running_until=_iso(started + held),
+                            **row,
+                        )
                     )
                 return None
             except IntegrityError:
@@ -360,11 +377,16 @@ class CallLog(Store):
 
     async def expire_running(self, *, tenant_id: str, key: str | None = None) -> None:
         """Marks writes still running past RUNNING_EXPIRY as lost (see RUNNING_EXPIRY)."""
-        cutoff = _iso(datetime.now(UTC) - RUNNING_EXPIRY)
+        now = datetime.now(UTC)
         where = [
             gateway_calls.c.tenant_id == tenant_id,
             gateway_calls.c.outcome == "running",
-            gateway_calls.c.created_at < cutoff,
+            sa.or_(
+                gateway_calls.c.running_until < _iso(now),
+                sa.and_(
+                    gateway_calls.c.running_until.is_(None), gateway_calls.c.created_at < _iso(now - RUNNING_EXPIRY)
+                ),
+            ),
         ]
         if key is not None:
             where.append(gateway_calls.c.idempotency_key == key)
