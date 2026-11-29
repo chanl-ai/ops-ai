@@ -137,7 +137,7 @@ export function ChatBuilder() {
 
   if (!description)
     return (
-      <PageLayout icon={Sparkles} title="Draft agent" description="Describe the job and accept each part the chat drafts. Nothing is saved until you press Create agent.">
+      <PageLayout icon={Sparkles} title="New agent" description="Describe the job and accept each part the chat drafts. Nothing is saved until you press Create agent.">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 pt-4" data-testid="builder-start">
           <div>
             <h2 className="text-base font-medium">What should this agent do?</h2>
@@ -167,7 +167,7 @@ export function ChatBuilder() {
   return (
     <PageLayout
       icon={Sparkles}
-      title="Draft agent"
+      title="New agent"
       description={draft ? name : 'Nothing is saved until you press Create agent.'}
       badge={<Badge variant="outline">Not saved</Badge>}
       actions={createButton}

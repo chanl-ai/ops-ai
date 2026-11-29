@@ -1,5 +1,5 @@
 // uc-953 a builder describes an agent and gets a draft, ui layer: docs/usecases/agents-service/a-builder-describes-an-agent-and.md.
-// James presses Draft agent, describes a meter-read dispute desk and gets a draft back part by part from the chat builder
+// James presses New agent, describes a meter-read dispute desk and gets a draft back part by part from the chat builder
 // at /build/agents/describe; he stops one draft, asks for a change with the parts he accepted, and creates the agent. A
 // viewer gets the no-permission page, and a drafter that does not answer leaves a way to start a blank agent. Platform
 // sign-in, fake model (the fixture answers the description's UC953-DESK marker).
@@ -33,9 +33,9 @@ await withUiStack(
       page.on('request', (r) => r.url().endsWith('/v1/agents/spec/draft') && r.method() === 'POST' && drafts.push(r.postDataJSON()));
 
       await page.goto(`${consoleUrl}/build/agents`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      await page.getByTestId('draft-agent-button').click({ timeout: 120_000 });
+      await page.getByTestId('create-agent-button').click({ timeout: 120_000 });
       await page.getByTestId('builder-start').waitFor({ timeout: 60_000 });
-      check('1 Draft agent opens the chat builder at /build/agents/describe', new URL(page.url()).pathname === '/build/agents/describe', { url: page.url() });
+      check('1 New agent opens the chat builder at /build/agents/describe', new URL(page.url()).pathname === '/build/agents/describe', { url: page.url() });
 
       // Stop: the request is held, Stop cancels it, and the description stays on screen.
       await hold(page, 15_000);

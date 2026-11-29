@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Bot, ExternalLink, Pause, Play, Plus, Sparkles, Star, Trash2 } from 'lucide-react';
+import { Bot, ExternalLink, Pause, Play, Plus, Star, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
@@ -142,11 +142,7 @@ export default function AgentsPage() {
   const aliases = useModelAliases(blankOpen);
   const models = aliases.data ?? [];
   const createBlank = useCreateAgent();
-  const newAgent = () => {
-    const next = new URLSearchParams(window.location.search);
-    next.set('create', '1');
-    router.replace(`/build/agents?${next.toString()}`, { scroll: false });
-  };
+  const newAgent = () => router.push('/build/agents/describe');
   const [deleting, setDeleting] = React.useState<AgentRow | null>(null);
   const bulkUpdate = useBulkUpdateAgents();
   const bulkDelete = useBulkDeleteAgents();
@@ -178,13 +174,10 @@ export default function AgentsPage() {
         canBuild && (
           <>
             <TemplatesGallery kind="agent" href="/build/agents" />
-            <Button variant="outline" onClick={newAgent} data-testid="create-agent-button">
-              <Plus className="size-4" /> New agent
-            </Button>
-            {/* The guided way in: a chat drafts the whole agent for review (the chat builder). */}
-            <Button asChild data-testid="draft-agent-button">
+            {/* New agent starts with the chat builder (owner, 2026-11-28); its start screen links the blank form. */}
+            <Button asChild data-testid="create-agent-button">
               <Link href="/build/agents/describe">
-                <Sparkles className="size-4" /> Draft agent
+                <Plus className="size-4" /> New agent
               </Link>
             </Button>
           </>

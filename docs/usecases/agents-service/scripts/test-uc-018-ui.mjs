@@ -19,8 +19,8 @@ await withUiStack(async (consoleUrl) => {
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
 
-    await page.goto(`${consoleUrl}/agents`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-    await page.getByRole('button', { name: 'New agent' }).first().click({ timeout: 120_000 });
+    // New agent opens the chat builder; the blank one-screen create it links is `?create=1`.
+    await page.goto(`${consoleUrl}/agents?create=1`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
     const dialog = page.getByRole('dialog', { name: 'New agent' });
     await dialog.getByLabel('Name').fill(NAME);
     await dialog.getByLabel('Role').fill('Checks new payees');
