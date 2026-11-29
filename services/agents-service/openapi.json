@@ -1715,6 +1715,17 @@
             "title": "Citations",
             "type": "array"
           },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
           "guardrails": {
             "items": {
               "$ref": "#/components/schemas/ops_agents__api__schemas__NamedRef"
@@ -10880,6 +10891,17 @@
             "title": "Checks",
             "type": "array"
           },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
           "latencyMs": {
             "title": "Latencyms",
             "type": "integer"
@@ -10891,7 +10913,8 @@
           "status": {
             "enum": [
               "pass",
-              "fail"
+              "fail",
+              "no_reply"
             ],
             "title": "Status",
             "type": "string"

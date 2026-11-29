@@ -6,7 +6,8 @@ const OUTCOME: Record<NonNullable<ScheduleView['lastOutcome']>, string> = { ran:
 
 /** "Last scheduled run": the slot's time in the schedule's zone, the outcome and its reason, and the run to open. */
 export function lastRunWords(s: Pick<ScheduleView, 'lastOutcome' | 'lastSlotAt' | 'lastOutcomeReason' | 'lastRunId'>, tz?: string): { text: string; runHref: string | null } {
-  if (!s.lastOutcome || !s.lastSlotAt) return { text: 'Not run yet.', runHref: null };
+  // `seen` is the clock's first look at a rule (its slot is counted so it does not run at once): nothing ran then.
+  if (!s.lastOutcome || !s.lastSlotAt || (s.lastOutcome === 'seen' && !s.lastRunId)) return { text: 'Not run yet.', runHref: null };
   const reason = s.lastOutcomeReason ? `: ${s.lastOutcomeReason}` : '';
   return { text: `${dateTimeIn(s.lastSlotAt, tz)} · ${OUTCOME[s.lastOutcome]}${reason}`, runHref: s.lastRunId ? `/build/runs/${encodeURIComponent(s.lastRunId)}` : null };
 }

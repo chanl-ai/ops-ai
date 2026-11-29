@@ -154,6 +154,7 @@ async def test_a_failed_extraction_leaves_the_row_it_left_before(
         (True, "files_unreachable"): (202, "failed", "failed"),
     }[(queued, fail)]
     assert left == expected, (left, r.text, row)
+    assert "out of reach" not in str(row), f"the stored error carries the exception's text: {row}"
 
 
 async def test_a_caller_who_leaves_while_the_model_reads_settles_the_row_failed(make: Make) -> None:

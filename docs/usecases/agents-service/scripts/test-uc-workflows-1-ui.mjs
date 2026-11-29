@@ -78,8 +78,8 @@ await withUiStack(
       await openPanel(james, consoleUrl, A);
       const opened = await panelText(james);
       check(
-        '20 a schedule saved through the API opens on the trigger with its form, hints and time zone',
-        opened.includes('Every hour unless you change it.') && opened.includes('Every day, day and night.') && opened.includes('Time zone') && opened.includes('Europe/London') && opened.includes('Applies at once to the live version when you save.') && opened.includes('Changed by Priya Shah'),
+        '20 a schedule saved through the API opens on the trigger with its form, time zone and no run yet, and no every-hour hint on a 15 minute rule',
+        !opened.includes('Every hour unless you change it.') && opened.includes('Not run yet.') && opened.includes('Every day, day and night.') && opened.includes('Time zone') && opened.includes('Europe/London') && opened.includes('Applies at once to the live version when you save.') && opened.includes('Changed by Priya Shah'),
         opened.slice(0, 400),
       );
       await shot(james, 'builder-1440.png');
@@ -139,7 +139,7 @@ await withUiStack(
       await james.getByTestId('schedule-refusal').waitFor({ timeout: 30_000 });
       const refusal = await james.getByTestId('schedule-refusal').innerText();
       const hint = await james.getByTestId('step-sheet').innerText();
-      check('24d an input schema that requires more than the due time is refused naming the field, with the hint', refusal.includes('day') && hint.includes('A scheduled run\'s input is the time it was due (dueAt). The schema may not require anything else.'), { refusal, hint: hint.slice(-300) });
+      check('24d an input schema that requires more than the due time is refused naming the field, with the hint', refusal.includes('day') && hint.includes('A scheduled run\'s input is the time it was due. The form may not require anything else.'), { refusal, hint: hint.slice(-300) });
 
       // 25. A schedule on a workflow never published: saved, not running yet, and why.
       const B = `ucwf1_ui_draft_${TAG}`;

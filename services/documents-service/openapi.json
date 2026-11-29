@@ -1627,6 +1627,16 @@
             ],
             "title": "Readpages"
           },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExtractionError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "records": {
             "anyOf": [
               {

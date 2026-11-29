@@ -1198,6 +1198,7 @@ export interface components {
             } | null;
             /** Readpages */
             readPages?: number | null;
+            reason?: components["schemas"]["ExtractionError"] | null;
             /** Records */
             records?: {
                 [key: string]: components["schemas"]["JsonValue"];

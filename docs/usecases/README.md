@@ -413,6 +413,8 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-791 | models-service | A provider type added as a file shows in the add list | api, ui | current |
 | uc-792 | models-service | An admin connects Anthropic and an agent's model settings reach its chat | api, ui | current |
 | uc-agents-1 | agents-service | An agent's tools are chosen by app: searched, opened, all of an app's tools added in one save, and listed by app with counts | api, ui | draft |
+| uc-950 | agents-service | A workflow stops on a value that never arrives and a review names its deciding role | api | current |
+| uc-951 | agents-service | A builder adds steps that join the selected one and keys act only on the canvas | ui | current |
 | uc-952 | models-service | Every account chats on the install's shared default model | api, ui, sdk | draft |
 | uc-953 | models-service | Only the install's holder changes the shared default model | api | draft |
 | uc-954 | tools-service | Turning an app on again with each person signing in applies it | api | draft |

@@ -7,6 +7,7 @@ import re
 import time
 from collections.abc import AsyncGenerator, Callable, Coroutine
 from contextlib import asynccontextmanager, nullcontext
+from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
 import httpx
@@ -46,6 +47,7 @@ from ops_store.database import reachable
 
 from .auth import Authenticator
 from .code_runs import CodeExecutor, resolve_handles, run_acting_for, run_caller, run_claims
+from .connections.account_events import connected_key_parts
 from .egress import EgressPolicy, egress_client
 from .environments import RunKind
 from .executor import Executor, HttpExecutor
@@ -103,6 +105,22 @@ class AbandonIn(In):
     key: str = Field(min_length=1, max_length=200)
     tool: str = Field(min_length=1, max_length=64)
     thread: str | None = None
+
+
+class SignedInIn(In):
+    # The key a refusal's connectedEvent named: `<connection id>:<person>`, or `<connection id>:team`.
+    key: str = Field(min_length=3, max_length=300)
+    # The refusal's `after`: only a sign-in at or after it counts.
+    after: datetime
+
+
+class SignedInResult(Out):
+    signed_in: bool
+
+
+def _utc(t: datetime) -> datetime:
+    """SQLite reads a zoned column back without its zone; every time stored here is UTC."""
+    return t if t.tzinfo else t.replace(tzinfo=UTC)
 
 
 class AbandonedCall(Out):
@@ -558,6 +576,7 @@ def create_gateway_app(
         the fence before any write of the new owner, and a stalled old owner cannot write in between. Idempotent;
         a lower generation than the fence is refused with 409 `lease_superseded`, the fence's generation in the
         message."""
+        can(caller, "tools", "view", what="a thread's write fence")
         current = await log.raise_fence(caller.tenant_id, body.thread, body.generation)
         if current > body.generation:
             return as_response(Refused("", 409, "lease_superseded", [f"fence is at generation {current}"]))
@@ -571,6 +590,7 @@ def create_gateway_app(
         `key` (a claim still running past its expiry reads as lost), or, when it has none, the key abandoned so the
         call is refused if it arrives later (it was still in flight). One transaction under the key's lock, so a call
         and its abandon never both win. Idempotent."""
+        can(caller, "tools", "view", what="a call's abandon")
         tenant = caller.tenant_id
         await log.expire_running(tenant_id=tenant, key=body.key)
         found = await log.abandon(tenant_id=tenant, key=body.key, tool=body.tool, thread_id=body.thread, sub=caller.sub)
@@ -587,6 +607,19 @@ def create_gateway_app(
             else None
         )
         return ok(AbandonResult(abandoned=found is None, call=call).model_dump(by_alias=True))
+
+    @app.post(
+        "/v1/sign-ins/check", tags=["gateway"], response_model=Envelope[SignedInResult], responses=error_responses()
+    )
+    async def signed_in(body: SignedInIn, caller: CurrentService, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """Internal (service token), for a workflow step that parked on a sign-in: whether the account its refusal
+        named holds a working sign-in made at or after that refusal. The connected event of a sign-in made between the
+        refusal and the park finds no wait, so the worker asks once the wait is written (worker._signed_in_since)."""
+        can(caller, "tools", "view", what="a sign-in's state")
+        connection_id, person = connected_key_parts(body.key)
+        token = await ConnectionStore(log.engine).token(caller.tenant_id, connection_id, person)
+        fresh = token is not None and token.refused_at is None and _utc(token.refreshed_at) >= _utc(body.after)
+        return ok(SignedInResult(signed_in=fresh).model_dump(by_alias=True))
 
     @app.post("/v1/calls", tags=["gateway"], response_model=Envelope[CallResult], responses=error_responses())
     async def call(  # pyright: ignore[reportUnusedFunction]

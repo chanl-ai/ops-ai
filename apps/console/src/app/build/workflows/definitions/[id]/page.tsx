@@ -87,17 +87,23 @@ function CanvasTab({ view, types }: { view: DefinitionView; types: EngineNodeTyp
 
   const startRun = React.useCallback(
     async (input: Record<string, unknown>, mode: 'live' | 'test') => {
+      // Starting a run leaves the page in code, which the leave guard cannot hold: the change waiting for autosave is
+      // stored first, or it was dropped with the page.
+      if (copy.unsaved) await copy.saveNow();
       const run = await startAsync({ workflowId: id, input, mode });
       router.push(`/build/runs/${run.runId}`);
     },
-    [startAsync, id, router],
+    [startAsync, id, router, copy],
   );
   const startByHand = React.useCallback(
     async (values: Record<string, unknown>, mode: 'live' | 'test') => {
+      // Starting a run leaves the page in code, which the leave guard cannot hold: the change waiting for autosave is
+      // stored first, or it was dropped with the page.
+      if (copy.unsaved) await copy.saveNow();
       const run = await startByFormAsync({ workflowId: id, values, mode });
       router.push(`/build/runs/${run.runId}`);
     },
-    [startByFormAsync, id, router],
+    [startByFormAsync, id, router, copy],
   );
   // The publish reads the newest copy the cache holds, so a save that landed after the page opened is the one published.
   const viewRef = React.useRef(view);

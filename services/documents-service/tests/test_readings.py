@@ -257,6 +257,7 @@ async def test_a_file_with_no_reader_fails_with_its_reason(make: Make) -> None:
         fid = await s.stored(b"PK\x03\x04 an archive", name="bundle.zip", mime="application/octet-stream")
         body = (await ask(c, fid)).json()["data"]
     assert body["status"] == "failed" and body["error"]["code"] == "unsupported_format", body
+    assert "bundle" not in body["error"]["message"], body
 
 
 async def test_reading_events_go_to_kb_and_agents_and_extraction_events_to_agents(engine: AsyncEngine) -> None:

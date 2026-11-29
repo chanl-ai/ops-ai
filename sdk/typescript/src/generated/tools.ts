@@ -3578,6 +3578,15 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[SignedInResult] */
+        Envelope_SignedInResult_: {
+            data: components["schemas"]["SignedInResult"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[SystemCardList] */
         Envelope_SystemCardList_: {
             data: components["schemas"]["SystemCardList"];
@@ -5719,6 +5728,21 @@ export interface components {
             shown: string;
             /** Value */
             value: string;
+        };
+        /** SignedInIn */
+        SignedInIn: {
+            /**
+             * After
+             * Format: date-time
+             */
+            after: string;
+            /** Key */
+            key: string;
+        };
+        /** SignedInResult */
+        SignedInResult: {
+            /** Signedin */
+            signedIn: boolean;
         };
         /** SigningCertificate */
         SigningCertificate: {
