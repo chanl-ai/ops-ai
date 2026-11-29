@@ -39,8 +39,8 @@ opsai people invite a.osei@example.com --role viewer
 ```
 
 On its own, `invite` prints what it would do and creates nothing, so you can check it first. Add `--send` to create the
-invites. Ops AI sends no email: each invite comes back with a link that you pass on yourself, shown once and valid for
-7 days. In the console you find the same views under **Govern › Access**, which holds the members, the
+invites. Ops AI sends no email: each invite comes back with a token that the console turns into a link, which you pass on yourself. The link is shown
+once and is valid for 7 days. In the console you find the same views under **Govern › Access**, which holds the members, the
 teams, the **Roles** grid and **Tool access**.
 
 ## What a team's boundary covers
