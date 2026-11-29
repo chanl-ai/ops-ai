@@ -13,6 +13,7 @@ carries on from the next page. A reading ends done or failed with a reason, and 
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from collections.abc import Callable, Sequence
 from contextlib import ExitStack
@@ -41,6 +42,9 @@ from ops_service_kit.logging import get_logger
 from ops_store import background, isolation
 
 log = get_logger("ops_documents.readings")
+# A reason can name the file or its place on disk, which logs must not carry.
+_PATH = re.compile(r"(?:[A-Za-z]:)?(?:[\\/][^\s\\/:]+)+[\\/]?")
+_FILE_NAME = re.compile(r"[\w.()-]+\.[A-Za-z][A-Za-z0-9]{1,4}\b")
 
 # A file up to this size and page count, with no page to OCR, is read inside the request that asks for it.
 SYNC_PAGES = 5
@@ -240,8 +244,7 @@ class Readings:
             digest, READER_VERSION, settings.key, file_id=file.id, team=who.team, actor=who.actor, at=self.clock()
         )
         await self.store.start(row, at=self.clock())
-        log.info("reading failed", extra={"digest": digest, "code": e.code, "detail": str(e)})
-        await self.store.finish(row, status="failed", at=self.clock(), error_code=e.code, error=reading_words(e.code))
+        await self._fail(row, e.code, str(e), name=file.name)
         found = await self.store.get(who.team, digest, READER_VERSION, settings.key)
         assert found is not None
         return found
@@ -301,16 +304,14 @@ class Readings:
     async def _run(self, row: ReadingRow) -> None:
         tries = await self.store.start(row, at=self.clock())
         if tries > MAX_TRIES:
-            await self.store.finish(
-                row, status="failed", at=self.clock(), error_code="too_many_tries", error=TOO_MANY_TRIES
-            )
+            await self._fail(row, "too_many_tries", TOO_MANY_TRIES)
             return
         who = Who(tenant_id=row.tenant_id, team=row.team, actor=row.actor)
         try:
             file = await self.files.readable(who, row.file_id)
             data = await self.files.read(who, file)
         except (FileMissingError, FileNotReadyError) as e:
-            await self.store.finish(row, status="failed", at=self.clock(), error_code="file_unavailable", error=str(e))
+            await self._fail(row, "file_unavailable", str(e))
             return
         settings = settings_of(*row.key.split(":", 1))
         started = time.perf_counter()
@@ -337,16 +338,10 @@ class Readings:
             done = await self.store.get(row.team, row.digest, row.version, row.key)
             await self.store.finish(done or row, status="done", at=self.clock(), duration_ms=took)
         except ReadingError as e:
-            log.info("reading failed", extra={"digest": row.digest, "code": e.code, "detail": str(e)})
-            await self.store.finish(
-                row, status="failed", at=self.clock(), error_code=e.code, error=reading_words(e.code)
-            )
+            await self._fail(row, e.code, str(e), name=file.name)
         except Exception as e:
             if tries >= MAX_TRIES:
-                log.warning("reading stopped", extra={"digest": row.digest, "error": str(e)})
-                await self.store.finish(
-                    row, status="failed", at=self.clock(), error_code="too_many_tries", error=TOO_MANY_TRIES
-                )
+                await self._fail(row, "too_many_tries", f"{TOO_MANY_TRIES}: {e}")
             else:
                 again = await self.store.get(row.team, row.digest, row.version, row.key)
                 if again is not None:
@@ -355,6 +350,19 @@ class Readings:
         finally:
             stack.close()
 
+    async def _fail(self, row: ReadingRow, code: str, error: str, *, name: str | None = None) -> None:
+        """A reading ended failed: kept with the fixed words for its code, and logged with the reader's own detail,
+        with the file's name and any path in it replaced, so an operator sees why without the file named."""
+        await self.store.finish(row, status="failed", at=self.clock(), error_code=code, error=reading_words(code))
+        log.warning("reading_failed", team=row.team, digest=row.digest[:12], code=code, error=_scrubbed(error, name))
+
     @staticmethod
     def _open(stack: ExitStack, data: bytes, file: FileInfo, settings: ReadingSettings) -> FileReader:
         return stack.enter_context(open_file(data, filename=file.name, mime_type=file.mime, settings=settings))
+
+
+def _scrubbed(error: str, name: str | None) -> str:
+    """The reason with the file's name and any path or file name in it replaced, so it can be logged."""
+    if name:
+        error = error.replace(name, "<file>")
+    return _FILE_NAME.sub("<file>", _PATH.sub("<path>", error))
