@@ -11,6 +11,7 @@ import json
 import time
 
 from usecase_harness import (
+    in_team,
     TOOLS_PORT,
     agents,
     bearer,
@@ -25,7 +26,7 @@ from usecase_harness import (
     tools,
 )
 
-TEAM = {"X-Team-Id": "team_ops"}
+TEAM = in_team("team_ops")
 RUN = int(time.time())
 WRITE = "send_reply"
 

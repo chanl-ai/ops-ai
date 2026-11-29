@@ -12,6 +12,8 @@ from typing import Any
 
 import httpx
 from usecase_harness import (
+    bearer,
+    in_team,
     PLATFORM_INTERNAL_PORT,
     PLATFORM_PORT,
     agents,
@@ -52,7 +54,7 @@ def sign_in(api: httpx.Client, email: str) -> dict[str, str]:
     r = api.post("/v1/auth/sign-in", json={"email": email, "password": PASSWORD})
     if r.status_code != 200:
         raise SystemExit(f"setup: sign-in as {email} answered {r.status_code} {r.text[:200]}")
-    return {"Authorization": f"Bearer {data(r)['token']}", "X-Team-Id": "team_ops"}
+    return bearer({"token": data(r)['token']}, "team_ops")
 
 
 def made(r: httpx.Response, what: str) -> Any:
@@ -94,7 +96,7 @@ with platform() as (api, _), tempfile.TemporaryDirectory(prefix="usecase-kb-") a
         )
         # kb-service checks each file is in the team's Files, so the source names one James uploaded.
         pdf = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
-        SOURCE["fileIds"] = [put_in_files(know.files_url, "branch-099.pdf", pdf, headers={"X-Team-Id": "team_ops"})]
+        SOURCE["fileIds"] = [put_in_files(know.files_url, "branch-099.pdf", pdf, headers=in_team("team_ops"))]
         made(know.post("/v1/sources", json=SOURCE, headers=james), "create a source")
 
         writes: list[tuple[str, httpx.Client, str, str, dict[str, Any] | None]] = [

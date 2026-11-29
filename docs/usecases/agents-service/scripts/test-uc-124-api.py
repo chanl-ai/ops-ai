@@ -19,6 +19,7 @@ import httpx
 from reportlab.lib.pagesizes import LETTER
 from reportlab.pdfgen import canvas
 from usecase_harness import (
+    in_team,
     AGENTS_DIR,
     DB,
     LOG_DIR,
@@ -37,7 +38,7 @@ from usecase_harness import (
 )
 
 RULES = AGENTS_DIR / "tests" / "fixtures" / "invoice-extraction-fake-openai"
-OPS = {"X-Team-Id": "team_ops"}
+OPS = in_team("team_ops")
 FIELDS = """[{key: invoice_no, type: text, required: true}, {key: amount, type: money, required: true%s},
     {key: due_date, type: date, required: true}]"""
 

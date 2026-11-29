@@ -6,10 +6,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from usecase_harness import agents, check, data, finish
+from usecase_harness import dev_user, agents, check, data, finish
 
 RULE = {"name": "No investment advice", "topics": ["investment advice"], "message": "I can't give investment advice."}
-OPS = {"X-Team-Id": "team_ops", "X-Dev-User": "lee@harborpine.example"}
+OPS = dev_user("lee@harborpine.example", team="team_ops")
 
 with agents() as api:
     mine: dict[str, Any] = data(api.post("/v1/guardrails", json=RULE, headers=OPS))

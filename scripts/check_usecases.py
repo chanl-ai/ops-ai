@@ -421,22 +421,34 @@ LOCAL_ONLY = re.compile(
     r"service_headers|subprocess|\bsignal\b|smtplib|socket|sqlalchemy|asyncpg|psycopg|^\s*(?:from|import) ops_|mssql|fake_|ai_steps_stack"
     r"|apps_walk|several_accounts|shared_default|main_chains|connection_calls|http\.server|threading|engine_worker|proxy\(|signin_stack"
     r"|core_bank|demo\(|seed_|pg_url|127\.0\.0\.1|localhost|os\.environ|scripted|runner\(|people_stack|sso_|assistant_sign_in"
-    r"|time\.sleep|LOG_DIR|OPS_|X-Dev-User|X-Team-Id|\bTEAM\b",
+    r"|time\.sleep|LOG_DIR|OPS_|dev_user|X-Dev-User|\bTEAM\b|signed_in\(|team_\w+",
     re.M,
 )
+# A URL or credential a script builds itself instead of taking from the harness (as_role signs in as the staging role
+# account; the harness picks the service address and attaches the session).
+OWN_URL_OR_AUTH = re.compile(r"https?://|Authorization|X-Api-Key|X-API-Key|X-Team-Id|\bbearer\(|base_url\s*=", re.I)
+# Reaches another team than the role account's own, or a person the staging install does not have.
+OTHER_TEAM = re.compile(r"as_role\([^)]*team\s*=|in_team\(")
 # Can run there but writes shared state, spends a model call or touches a seeded person: left for a person to decide.
-SHARED_STATE = re.compile(r"/settings/|/chat/|/test\b|/messages|/runs|publish|/members", re.M)
+SHARED_STATE = re.compile(
+    r"/settings/|/chat/|/test\b|/messages|/runs|publish|/members|\.(?:post|put|patch|delete)\(", re.M
+)
 
 
 def deployed_safe(text: str) -> tuple[str, str] | None:
-    """None when an api script may run on a deployed host; otherwise ("local" | "unsure", why)."""
+    """None when an api script may run on a deployed host: it touches only the team of the role it signs in as, takes
+    its address and credentials only from the harness (as_role) and changes nothing. Otherwise ("local" | "unsure", why)."""
     bad = LOCAL_ONLY.search(text)
     if bad:
         return "local", f"needs {bad.group(0).strip()!r}"
-    if "/v1/auth/sign-in" not in text:
-        return "local", "does not sign in through the public sign-in"
-    if len(set(re.findall(r"team_\w+", text))) > 1:
-        return "unsure", "names more than one team"
+    own = OWN_URL_OR_AUTH.search(text)
+    if own:
+        return "local", f"builds its own url or credential ({own.group(0).strip()!r}), not through the harness"
+    if "as_role(" not in text:
+        return "local", "does not sign in through the harness (as_role)"
+    other = OTHER_TEAM.search(text)
+    if other:
+        return "unsure", f"names another team ({other.group(0).strip()!r}); a role account holds one team"
     shared = SHARED_STATE.search(text)
     if shared:
         return "unsure", f"calls {shared.group(0)!r}, which writes shared state or spends a model call"
@@ -645,22 +657,25 @@ def self_test() -> int:
             print("FAIL a stale baseline entry passed")
             failed += 1
         # deployed
-        unsafe = 'from usecase_harness import check, finish\nwith agents() as api:\n    api.get("/x", headers=TEAM)\n'
-        safe = 'from usecase_harness import check, finish, platform\nr = api.post("/v1/auth/sign-in", json={})\n'
+        unsafe = 'from usecase_harness import check, finish, dev_user\nwith agents() as api:\n    api.get("/x", headers=dev_user("Maya"))\n'
+        safe = 'from usecase_harness import as_role, check, finish, platform\nme = api.get("/v1/me", headers=as_role(api, "viewer"))\n'
+        own = safe + 'api.get("/v1/me", headers={"Authorization": "Bearer x"})\n'
+        own_url = safe + 'httpx.get("https://staging.example/v1/me")\n'
         sure = deployed_safe(unsafe)
-        if (
-            sure
-            and sure[0] == "local"
-            and deployed_safe(safe) is None
-            and (shared := deployed_safe(safe + "/v1/settings/members")) is not None
-            and shared[0] == "unsure"
-        ):
-            print(
-                "PASS the Deployed classifier refuses dev headers, leaves shared writes unsure and accepts a public sign-in read"
-            )
-        else:
-            print("FAIL the Deployed classifier")
-            failed += 1
+        verdicts = {
+            "dev headers are local": sure and sure[0] == "local",
+            "a read through as_role is safe": deployed_safe(safe) is None,
+            "its own Authorization header is local": (deployed_safe(own) or ("",))[0] == "local",
+            "its own url is local": (deployed_safe(own_url) or ("",))[0] == "local",
+            "another team is unsure": (deployed_safe(safe + 'as_role(api, "admin", team="x")') or ("",))[0] == "unsure",
+            "a write is unsure": (deployed_safe(safe + 'api.post("/v1/x", json={})') or ("",))[0] == "unsure",
+        }
+        for what, ok in verdicts.items():
+            if ok:
+                print(f"PASS the Deployed classifier: {what}")
+            else:
+                print(f"FAIL the Deployed classifier: {what}")
+                failed += 1
     return 1 if failed else 0
 
 

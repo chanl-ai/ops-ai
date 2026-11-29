@@ -29,6 +29,8 @@ from typing import Any
 
 import httpx
 from usecase_harness import (
+    in_team,
+    dev_user,
     discovered,
     picks,
     AGENTS_DIR,
@@ -61,9 +63,9 @@ MAILBOX = f"levy-{RUN}@harborpine.example"
 GREENMAIL_SMTP = int(os.environ.get("OPS_GREENMAIL_SMTP_PORT", "3025"))
 GREENMAIL_IMAP = int(os.environ.get("OPS_GREENMAIL_IMAP_PORT", "3143"))
 IMAP_HOST, SECRET = "mail.harborpine.test", "DEV_IMAP_PASSWORD"
-OPS = {"X-Team-Id": "team_ops"}
-MAYA = {**OPS, "X-Dev-User": "m.okafor@harborpine.example"}
-SECURITY = {"X-Dev-User": "Nadia Petrov", "X-Team-Id": "team_security"}
+OPS = in_team("team_ops")
+MAYA = {**OPS, **dev_user("m.okafor@harborpine.example")}
+SECURITY = dev_user("Nadia Petrov", team="team_security")
 BANK_KEY = {"X-Api-Key": "dev-bank-key"}
 SETTLED = ("succeeded", "failed", "cancelled")
 

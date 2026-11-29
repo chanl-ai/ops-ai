@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import re
 
-from usecase_harness import TEAM, agents, check, data, finish, sse
+from usecase_harness import dev_user, TEAM, agents, check, data, finish, sse
 
-SECURITY = {"X-Dev-User": "Nadia Petrov", "X-Team-Id": "team_security"}
+SECURITY = dev_user("Nadia Petrov", team="team_security")
 ASK = "Start workflow dispute_email: I was charged twice for order 4411 and want the second charge reversed."
 
 

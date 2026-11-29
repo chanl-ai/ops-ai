@@ -9,10 +9,10 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from usecase_harness import agents, check, data, finish, save_agent, sse
+from usecase_harness import dev_user, agents, check, data, finish, save_agent, sse
 
 ROOT = Path(__file__).resolve().parents[4]
-TEAM = {"X-Team-Id": "team_ops", "X-Dev-User": "m.okafor@harborpine.example"}
+TEAM = dev_user("m.okafor@harborpine.example", team="team_ops")
 
 
 def say(api: Any, thread: str, text: str) -> list[dict[str, Any]]:

@@ -11,6 +11,9 @@ from pathlib import Path
 
 import pytest
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "docs/usecases/lib"))
+from deployed_guard import deployed_use_cases
+
 ROOT = Path(__file__).resolve().parents[2]
 LIB = ROOT / "docs/usecases/lib"
 STAGING = "https://acme-web.fly.dev"
@@ -110,3 +113,14 @@ def test_a_use_case_not_marked_safe_is_refused(tmp_path: Path) -> None:
 def test_an_unset_or_pattern_staging_host_allows_nothing(tmp_path: Path, staging: str | None) -> None:
     code, out = _run(tmp_path, STAGING, "serve", staging=staging)
     assert code != 0 and "deployed-host guard" in out and "base " not in out, out
+
+
+def test_the_registry_is_found_after_the_readmes_other_tables() -> None:
+    """The README opens with a table of commands; reading its first table as the registry marked nothing safe."""
+    readme = (
+        "| Task | Command |\n|---|---|\n| One | `make usecase-test` |\n\n"
+        "| Id | Service | Title | Layers | Status | Deployed |\n|---|---|---|---|---|---|\n"
+        "| uc-955 | platform-service | t | api | passing | safe |\n| uc-956 | platform-service | t | api | passing |\n"
+    )
+    assert deployed_use_cases(readme) == {"uc-955"}
+    assert deployed_use_cases((ROOT / "docs/usecases/README.md").read_text()) >= {"uc-955"}

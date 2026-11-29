@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx
 from connection_calls import allow_bank, at, bank_control, call, clean, connection, module
-from usecase_harness import AGENTS_PORT, TOOLS_PORT, agents, check, core_bank, data, finish, tools
+from usecase_harness import dev_user, AGENTS_PORT, TOOLS_PORT, agents, check, core_bank, data, finish, tools
 
 CONSOLE = "https://console.bank.test"
 # Shorter than the minute before expiry when the gateway refreshes, so every call refreshes and spends the rotating
@@ -79,7 +79,7 @@ with ExitStack() as stack:
 
     # 3. Only the person who started finishes it, once.
     finish_body = {"state": back.get("state", ""), "code": back.get("code", "")}
-    stolen = gw.post("/v1/sign-ins/complete", json=finish_body, headers={"X-Dev-User": "Maya Okafor"})
+    stolen = gw.post("/v1/sign-ins/complete", json=finish_body, headers=dev_user("Maya Okafor"))
     check(
         "3 another person cannot finish the sign-in (sign_in_expired)",
         stolen.status_code == 400 and stolen.json()["error"]["code"] == "sign_in_expired",
