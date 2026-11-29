@@ -21,7 +21,7 @@ from ops_ai import OpsAI
 from ops_ai._chat import action_body, connect_card
 
 from .chat_script import evals, run_script
-from .common import MARK, client, console_url, emit, marked, parser, refuse, short, table, testing, values, verb_options
+from .common import MARK, client, console_url, emit, marked, parser, refuse, short, table, testing, verb_options
 from .transcript import transcript
 
 
@@ -51,14 +51,14 @@ def main(argv: list[str]) -> int:
     done = sub.add_parser("connected", parents=common, help="the Connect card's follow-up after signing in")
     done.add_argument("thread")
     done.add_argument("app", nargs="?", help="the app named on the card; the newest card's when left out")
-    for name in ("approve", "reject", "submit"):
-        act = sub.add_parser(name, parents=common, help=f"{name} a widget in the conversation")
+    for name in ("approve", "reject"):
+        act = sub.add_parser(name, parents=common, help=f"{name} an approval card in the conversation")
         act.add_argument("thread")
         act.add_argument("widget", nargs="?", help="the widget's id; the newest open one when left out")
         if name == "reject":
             act.add_argument("--reason", required=True)
-        if name == "submit":
-            act.add_argument("--value", action="append", metavar="FIELD=VALUE", default=[])
+        if name == "approve":
+            act.add_argument("--for-chat", action="store_true", help="Allow for this chat: stop asking here")
     tr = sub.add_parser("transcript", parents=common, help="the conversation as Markdown to paste")
     tr.add_argument("--thread", required=True)
     tr.add_argument("--all-turns", action="store_true", help="every turn; the last one when left out")
@@ -122,9 +122,9 @@ def _dispatch(ns: argparse.Namespace) -> int:
         app = ns.app or (last_card(ops.chat.get(ns.thread)) or {}).get("connection") or "the app"
         seen = turn(ns, ops, ns.thread, followup(app))
         return 1 if seen["error"] else 0
-    if ns.verb in ("approve", "reject", "submit"):
+    if ns.verb in ("approve", "reject"):
         message, widget = _widget(ops.chat.get(ns.thread), ns.widget)
-        body = action_body(ns.verb, reason=getattr(ns, "reason", None), values=values(getattr(ns, "value", None)))
+        body = action_body(ns.verb, reason=getattr(ns, "reason", None), for_chat=bool(getattr(ns, "for_chat", False)))
         done = ops.chat.act(ns.thread, message, widget, body)
         return emit(ns, done, text=f"{widget} {done.get('state', '')} {short(done.get('result') or '', 120)}".strip())
     if ns.verb == "transcript":

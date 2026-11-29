@@ -18,7 +18,7 @@ from typing import Literal, NamedTuple, get_args
 
 from pydantic import Field
 
-from .chat import WireModel
+from .wire import WireModel
 
 # A detail is one plain value (`clock`, `end`, `reported`), so the record stays the same JSON in every language.
 Detail = str | int | float | bool | None

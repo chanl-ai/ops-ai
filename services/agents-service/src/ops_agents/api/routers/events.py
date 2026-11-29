@@ -23,7 +23,7 @@ from ops_service_kit.http import Envelope
 from ops_service_kit.narrow import json_object
 
 from ...store.events import EventLog
-from .. import hitl_facade
+from .. import chat_frames, hitl_facade
 from ..auth import Principal, principal
 from ..chat_threads import may_read_run_steps, may_read_thread, reply_usage
 from ..deps import Runtime, runtime
@@ -95,7 +95,8 @@ async def team_frames(
 async def reattach(
     rt: Rt, me: Me, thread_id: str, run_id: str, *, after: int = 0, follow: bool = True
 ) -> EventSourceResponse:
-    """The run's events with `seq` above `after`, in the designed shape; the SSE `id` is the seq to resume from. Not
+    """The run's events with `seq` above `after`, in the designed shape (a conversation's, its chat frames); the SSE
+    `id` is the seq to resume from. Not
     found for a run of a thread the caller may not read (`may_read_thread`). No request transaction: a run's stream
     holds none while it streams, and each poll reads the log afresh as the worker writes it."""
     store = graph_store(rt)
@@ -103,6 +104,10 @@ async def reattach(
     run = await store.run(run_id)
     if thread is None or not may_read_thread(thread.model_dump(), me) or run is None or run.thread_id != thread_id:
         raise NotFound("Run")
+    if json_object(thread.meta).get("chat"):
+        # A conversation's run is its reply: the chat frames it logged, as the stream that started it sent them.
+        frames = chat_frames.follow(rt, me, thread, run_id, after, live=follow)
+        return EventSourceResponse(frames, sep="\n", ping=15)
     team = cast(str | None, thread.team_id)
     return EventSourceResponse(run_frames(rt, me, (thread_id, team), run_id, after, follow=follow), sep="\n", ping=15)
 

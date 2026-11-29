@@ -56,6 +56,22 @@ def test_a_worktree_keeps_its_stack_state_in_the_main_checkout(tmp_path: Path) -
     assert f"state in {main.resolve()}/.run" in ports_line(main)
 
 
+def test_a_worktree_stack_reads_the_main_checkouts_model_key_and_nothing_else(tmp_path: Path) -> None:
+    """A worktree has no .env, so its stack's models-service had no key and every real-model turn answered
+    provider_key_missing. Only the key comes over: the rest of that file names the default stack's ports."""
+    main = checkout(tmp_path / "repo")
+    (main / ".env").write_text('OPENAI_API_KEY="sk-main"\nOPS_AGENTS_PORT=1\n')
+    lane = tmp_path / "repo-lane"
+    git(main, "worktree", "add", "-q", "--detach", str(lane))
+    show = 'show:\n\t@echo "key=$(OPENAI_API_KEY) agents=$(OPS_AGENTS_PORT)"\n'
+    run = ["make", "-s", "--no-print-directory", "-f", "Makefile", "-f", "/dev/stdin", "show", "OPS_PORT_OFFSET=30000"]
+    out = subprocess.run(run, cwd=lane, input=show, env=CLEAN, capture_output=True, text=True, check=True).stdout
+    assert out.strip() == "key=sk-main agents=38700", out
+    own = {**CLEAN, "OPENAI_API_KEY": "sk-own"}
+    given = subprocess.run(run, cwd=lane, input=show, env=own, capture_output=True, text=True, check=True).stdout
+    assert given.startswith("key=sk-own "), given
+
+
 def stack_values(*args: str, env: dict[str, str]) -> dict[str, str]:
     """Every OPS_*_PORT and the models addresses as the root Makefile sets them for `args`."""
     show = "show:\n\t@$(foreach v,$(sort $(filter OPS_%_PORT OPS_MODELS_URL OPS_MODELS_FAKE_OPENAI_URL,$(.VARIABLES))),"

@@ -1,8 +1,9 @@
 """A chat conversation's budget, by failure mode: a chat with no ceiling; a spent budget drawn as an approval
 or leaving the chat stuck; numbers that are not the server's ledger; someone other than the owner continuing, or a
-non-admin raising; Continue or Raise not resuming the paused turn; the run API answering a chat's pause without those
-checks; a run-API agent thread with no budget or a caller's higher one; two answers at once, or a stale tab, both
-recorded; a raise that leaves the paused cap where it was; a new cost cap printed with six places."""
+non-admin raising; Continue or Raise not resuming the paused turn (the run API answering a chat's pause by the
+same checks is in test_chat_turn_stream); a run-API agent thread with no budget or a caller's higher one; two
+answers at once, or a stale tab, both recorded; a raise that leaves the paused cap where it was; a new cost cap
+printed with six places."""
 
 from __future__ import annotations
 
@@ -94,7 +95,14 @@ async def test_a_spent_budget_is_a_budget_card_with_the_ledgers_numbers(dev_plat
     spent = await rt.usage.totals(tid)
     budget = dict(reply.get("budget") or {})
     assert budget.pop("id"), "the pause carries its interrupt id"
-    assert budget == {"limit": "calls", "spent": str(spent.calls), "cap": "1", "state": "waiting"}, reply
+    assert budget == {
+        "limit": "calls",
+        "spent": str(spent.calls),
+        "cap": "1",
+        "state": "waiting",
+        "answeredBy": None,
+        "newCap": None,
+    }, reply
     assert not reply.get("widgets"), "a budget pause is never drawn as an approval"
     again = await dev_platform.post(
         f"/chat/threads/{tid}/messages", json={"content": "hello"}, headers={**OWNER, "Accept": "text/event-stream"}
@@ -141,22 +149,6 @@ async def test_only_a_team_admin_raises(dev_platform: AsyncClient, person: dict[
     assert budget is not None and budget.max_calls == 10
     card = next(m for m in raised.json()["data"]["messages"] if m.get("budget"))
     assert card["budget"]["state"] == "raised" and card["budget"]["newCap"] == "10"
-
-
-async def test_the_run_api_never_answers_a_chats_budget_pause(dev_platform: AsyncClient) -> None:
-    tid, _ = await paused(dev_platform)
-    url = f"/v1/threads/{tid}/runs/stream"
-    raised = await dev_platform.post(
-        url, json={"resume": {"decision": "approved", "budget": {"maxCalls": 100000}}}, headers=OWNER
-    )
-    ended = await dev_platform.post(url, json={"resume": {"decision": "rejected"}}, headers=OTHER)
-    assert raised.status_code == 409 and raised.json()["error"]["code"] == "resume_via_budget", raised.text
-    # A teammate does not reach someone else's chat through the run API at all.
-    assert ended.status_code == 404, ended.text
-    rt = rt_of(dev_platform)
-    assert rt.usage is not None
-    budget = await rt.usage.budget(tid)
-    assert budget is not None and budget.max_calls == 1
 
 
 async def test_a_run_api_agent_thread_takes_the_agents_caps_or_a_lower_one(dev_platform: AsyncClient) -> None:

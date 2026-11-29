@@ -11,9 +11,9 @@ from ops_agent_kernel.testing import Reply, ToolCall
 from ops_agent_kernel.types import TurnRequest
 from ops_agents.activities.catalog import load_catalog
 from ops_agents.activities.gateway import GatewayToolExecutor
-from ops_agents.api.chat_threads import AssistantBuilder
+from ops_agents.api.chat_threads import AssistantBuilder, MessageDraft
 from ops_agents.graphs.common import _call_data as call_data  # pyright: ignore[reportPrivateUsage]
-from ops_contracts.chat import ChatMessage, ToolEndEvent
+from ops_contracts.chat import ToolEndEvent
 from tests.conftest import SEED
 from tests.unit.test_kernel import SETTINGS, FixedKnowledge, run
 from tests.unit.test_model_told_plainly import QUERY, RECORDS, Gateway, model
@@ -28,7 +28,7 @@ async def test_a_team_login_call_carries_who_acted_to_the_chat_card() -> None:
     tools = GatewayToolExecutor(Gateway(answer), None)  # type: ignore[arg-type]
     req = TurnRequest("t1", "th1", SETTINGS, [QUERY], user_turn="status of case 00044818")
     _, result = await run(req, KernelPorts(model=model(steps, seen), tools=tools, knowledge=FixedKnowledge([])))
-    builder = AssistantBuilder(load_catalog(SEED), ChatMessage(id="m1", role="assistant", content="", at="t"))
+    builder = AssistantBuilder(load_catalog(SEED), MessageDraft(id="m1", role="assistant", content="", at="t"))
     events = builder.apply("tool_call", call_data(result.tool_calls[0]))
     call = next(e.call for e in events if isinstance(e, ToolEndEvent))
     assert call.signed_in is not None and call.signed_in.model_dump() == SIGNED, call

@@ -3,7 +3,8 @@
 The guest's only channel out is its stdin and stdout, two fifos in the run's own directory. The prelude reads one
 request line (source, entry, input); `ops.call` writes a call line and blocks reading the answer; the run ends with one
 result or error line. CPython in WASI cannot call host functions without ctypes, so the pipes are the bridge. WASI
-preview 1 has no sockets, the guest's environment is empty, and its only directory is the run's, deleted after it."""
+preview 1 has no sockets, the guest's environment is empty, its only directory is the run's, read-only and deleted after
+it, its prints are a bounded tail in memory, and a wait in the host (a sleep) is refused."""
 
 from __future__ import annotations
 
@@ -21,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypedDict, cast
 
-from wasmtime import Config, Engine, ExitTrap, Linker, Module, Store, Trap, WasiConfig
+from wasmtime import Config, Engine, ExitTrap, FuncType, Linker, Module, Store, Trap, ValType, WasiConfig
 
 from ops_service_kit.http import JsonValue
 from ops_service_kit.settings import RunnerWaits
@@ -35,6 +36,9 @@ def _no_calls(_tool: str, _args: dict[str, JsonValue]) -> CallReply:
 
 LOG_CAP = 8192
 OUTPUT_CAP = 1 << 20
+# WASI's `nosys`. The epoch limit stops only running code, so a guest parked in a host wait (`poll_oneoff`: a sleep, a
+# select) would outlive its run, holding its thread and memory outside `runner_concurrency`. Waits are refused instead.
+_NOSYS = 52
 
 # What the guest runs first: reads the request, gives the function `ops`, and writes one result line (guest.py).
 PRELUDE = (Path(__file__).parent / "guest.py").read_text()
@@ -148,8 +152,14 @@ class _Run:
         self.limits = limits
         self.answer = answer
         self.app = work / "app"
-        self.stdin, self.stdout, self.stderr = (str(work / n) for n in ("in", "out", "err"))
+        self.stdin, self.stdout = (str(work / n) for n in ("in", "out"))
+        # The log is the last LOG_CAP bytes the guest printed, kept in memory: a file would let it fill the disk.
+        self.log = bytearray()
         self.ended = _Ended()
+
+    def _print(self, data: bytes) -> None:
+        self.log.extend(data)
+        del self.log[:-LOG_CAP]
 
     def _guest(self) -> None:
         store = Store(self.runtime.engine)
@@ -158,13 +168,18 @@ class _Run:
             store.set_epoch_deadline(max(1, round(self.limits.time_s / self.runtime.waits.tick_s)))
             wasi = WasiConfig()
             wasi.argv = ["python", "-I", "-S", "/app/main.py"]
-            wasi.preopen_dir(str(self.app), "/app")
+            # Read-only, so a function cannot write files to the runner's disk; it holds only the prelude.
+            wasi.preopen_dir(str(self.app), "/app", fs_mutable=False)
             wasi.stdin_file = self.stdin
             wasi.stdout_file = self.stdout
-            wasi.stderr_file = self.stderr
+            wasi.stderr_custom = self._print
             store.set_wasi(wasi)
             linker = Linker(self.runtime.engine)
             linker.define_wasi()
+            linker.allow_shadowing = True
+            # A fresh type each time: define_func takes ownership of it, and a shared one aborts the next run.
+            wait = FuncType([ValType.i32()] * 4, [ValType.i32()])
+            linker.define_func("wasi_snapshot_preview1", "poll_oneoff", wait, lambda *_: _NOSYS)
             instance = linker.instantiate(store, self.runtime.module)
             start: Callable[..., Any] = instance.exports(store)["_start"]  # pyright: ignore[reportAssignmentType]
             start(store)
@@ -202,7 +217,7 @@ class _Run:
             os.close(out_fd)
         if not result.ok and result.error is None:
             result.error = self._why(thread)
-        result.log = _tail(self.stderr)
+        result.log = self.log.decode(errors="replace")
         result.execute_ms = self._ms() - result.create_ms
         return result
 
@@ -291,13 +306,3 @@ def _write(fd: int, msg: _Request | CallReply) -> None:
     # A broken pipe means the guest ended; its outcome is read from the trap.
     with contextlib.suppress(BrokenPipeError):
         os.write(fd, (json.dumps(msg) + "\n").encode())
-
-
-def _tail(path: str) -> str:
-    try:
-        with open(path, "rb") as f:
-            f.seek(0, os.SEEK_END)
-            f.seek(max(0, f.tell() - LOG_CAP))
-            return f.read().decode(errors="replace")
-    except OSError:
-        return ""

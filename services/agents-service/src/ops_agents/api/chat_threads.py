@@ -11,13 +11,13 @@ assistant message of a run is `m_<run id>`. Feedback and superseded turns are th
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal, cast
 
-from pydantic import TypeAdapter
+from pydantic import ConfigDict, TypeAdapter
 
 from ops_access import can
 from ops_agent_kernel.ask import NAME as ASK_TOOL
@@ -115,7 +115,15 @@ EARLIER = ", from earlier in this chat"
 MAX_FOLLOW_UPS = 3
 
 
-def _worth_more_thought(m: ChatMessage) -> bool:
+class MessageDraft(ChatMessage):
+    """A message while a thread read builds it: a run's events fold into it, and the read passes after (feedback,
+    usage, remembered items, cards, who may decide) fill it in. A reply carries it as the frozen `ChatMessage` it
+    subclasses."""
+
+    model_config = ConfigDict(frozen=False)
+
+
+def _worth_more_thought(m: MessageDraft) -> bool:
     """A reply that made a plan or two or more calls to a system: an ask a deeper model may answer better."""
     calls = [c for c in m.tool_calls or [] if c.server != "kernel"]
     return any(p.id == PLAN_PART for p in m.parts or []) or len(calls) >= 2
@@ -136,7 +144,7 @@ class AssistantBuilder:
     """One assistant message, built from one run's events."""
 
     catalog: Catalog
-    message: ChatMessage
+    message: MessageDraft
     decisions: dict[str, DecisionOut] = field(default_factory=dict[str, DecisionOut])
     # Approvers so far per call step, for a money call that needs two before it is decided.
     approvals: dict[str, list[str]] = field(default_factory=dict[str, list[str]])
@@ -192,13 +200,14 @@ class AssistantBuilder:
 
     def _call(self, c: Json) -> ToolCall:
         status = str(c.get("status") or "")
-        gated, output = None, c.get("output")
+        gated: ToolGate | None = None
+        output: JsonValue = c.get("output")
         definition = self.catalog.tool(str(c.get("tool")))
         if status == "gated":
             # A registry operation has no template: the gate is the approval itself, decided by a reviewer.
             tpl = definition.approval if definition else None
             gated = ToolGate(gate=tpl.gate if tpl else "Approval", reviewers=tpl.reviewers if tpl else "a reviewer")
-            output = {"status": "awaiting_approval"}
+            output = cast(JsonValue, {"status": "awaiting_approval"})
         return ToolCall(
             id=str(c["id"]),
             name=str(c.get("tool")),
@@ -206,7 +215,13 @@ class AssistantBuilder:
             server=str(c.get("server") or ""),
             input=json_object(c.get("input")),
             output=output,
-            status="running" if status == "running" else "failed" if status == "error" else "success",
+            status="running"
+            if status == "running"
+            else "waiting"
+            if status == "gated"
+            else "failed"
+            if status == "error"
+            else "success",
             duration_ms=int(cast(float | str, c.get("durationMs") or 0)),
             gated=gated,
             signed_in=SignedIn.model_validate(c["signedIn"]) if isinstance(c.get("signedIn"), dict) else None,
@@ -367,7 +382,7 @@ class AssistantBuilder:
                 return []
             case "mode":
                 d = json_object(data)
-                mode = ModeEvent.model_validate({k: d[k] for k in ("mode", "reason", "fixed")})
+                mode = ModeEvent.model_validate({k: d[k] for k in ("mode", "reason", "fixed", "atStep") if k in d})
                 turn = self._turn()
                 # The first way of working is the one the reply names; the trace lists every one.
                 turn.mode = turn.mode or ModeStep(
@@ -451,20 +466,28 @@ class AssistantBuilder:
                 return []
             case "budget.answered":
                 d = json_object(data)
-                if m.budget is not None:
-                    m.budget.state = "continued" if d.get("action") == "continue" else "raised"
-                    m.budget.answered_by = str(d.get("by") or "")
+                if (paused := m.budget) is not None:
                     caps = json_object(d.get("budget"))
-                    m.budget.new_cap = (
-                        _like(m.budget.cap, caps.get("maxCost"))
-                        if m.budget.limit == "cost"
-                        else str(caps.get("maxCalls"))
+                    m.budget = paused.model_copy(
+                        update={
+                            "state": "continued" if d.get("action") == "continue" else "raised",
+                            "answered_by": str(d.get("by") or ""),
+                            "new_cap": _like(paused.cap, caps.get("maxCost"))
+                            if paused.limit == "cost"
+                            else str(caps.get("maxCalls")),
+                        }
                     )
                 return []
             case "waiting_review":
                 widget = self._approval(json_object(data))
                 m.widgets = [*(m.widgets or []), widget]
                 out = [WidgetEvent(widget=widget)]
+                if widget.state in ("approved", "rejected"):
+                    # Decided: the held call ran (or was refused) in the reply the decision resumed.
+                    ran: Literal["success", "failed"] = "success" if widget.state == "approved" else "failed"
+                    m.tool_calls = [
+                        c.model_copy(update={"status": ran}) if c.status == "waiting" else c for c in m.tool_calls or []
+                    ]
                 if widget.ask_first:
                     # The person answers it on the card; no reviewer's gate is named on the held call.
                     m.tool_calls = [c.model_copy(update={"gated": None}) for c in m.tool_calls or []]
@@ -474,7 +497,7 @@ class AssistantBuilder:
                 elif not m.content.strip():
                     # The model went straight to the gated call; say what is waiting and for whom.
                     reviewers = str(json_object(json_object(data).get("payload")).get("reviewers") or "a reviewer")
-                    m.content = f"I drafted this for review: {widget.action}. It runs once {reviewers} approve it."
+                    m.content = f"I drafted this for review: {widget.action}. It waits for {reviewers} to approve it."
                     out.append(TextEvent(delta=m.content))
                 self.ended = True
                 return out
@@ -515,12 +538,12 @@ async def messages_of(
     audit: bool = False,
     reader: str | None = None,
     me: Principal | None = None,
-) -> dict[str, list[ChatMessage]]:
+) -> dict[str, list[MessageDraft]]:
     """Current (non-superseded) messages per thread, rebuilt from runs and events. What a guardrail kept back or took
     back (guardrail_audit) is left out unless `audit`, which only a caller allowed to view the audit may ask for. What
     a reply remembered carries its text only for `reader` when it is that memory's person (memory.fill_remembered)."""
     store = graph_store(rt)
-    out: dict[str, list[ChatMessage]] = {}
+    out: dict[str, list[MessageDraft]] = {}
     if not thread_ids:
         return out
     rows = await EventLog(store.engine).for_threads(thread_ids)
@@ -536,7 +559,7 @@ async def messages_of(
 
 async def _thread_messages(
     rt: Runtime, thread_id: str, events: list[EventOut], *, audit: bool = False, me: Principal | None = None
-) -> list[ChatMessage]:
+) -> list[MessageDraft]:
     runs = [r for r in await graph_store(rt).runs(thread_id) if r.kind in ("input", "resume", "recovery")]
     decisions = await decisions_of(rt, thread_id) if runs else {}
     approvals = await approvals_of(rt, thread_id) if runs else {}
@@ -558,12 +581,12 @@ async def _thread_messages(
             answers.setdefault(str(json_object(e.data).get("widgetId")), json_object(e.data))
         elif e.run_id:
             per_run.setdefault(e.run_id, []).append(e)
-    messages: list[ChatMessage] = []
+    messages: list[MessageDraft] = []
     for run in runs:
         given = json_object(json_object(run.input).get("input"))
         if run.kind == "input" and given.get("user_message_id"):
             messages.append(
-                ChatMessage.model_validate(
+                MessageDraft.model_validate(
                     {
                         "id": given["user_message_id"],
                         "role": "user",
@@ -573,7 +596,7 @@ async def _thread_messages(
                     }
                 )
             )
-        reply = ChatMessage(id=assistant_id(run.id), role="assistant", content="", at=run.created_at, run_id=run.id)
+        reply = MessageDraft(id=assistant_id(run.id), role="assistant", content="", at=run.created_at, run_id=run.id)
         if run.kind == "input" and given.get("settings"):
             reply.settings = EffectiveSettings.model_validate(given["settings"])
         if given.get("agent_id"):
@@ -604,7 +627,7 @@ async def _thread_messages(
             name = str(d.get("workflow") or "").replace("_", " ")
             outcome = f": {d['outcome']}" if d.get("outcome") else ""
             content = f"The {name} workflow ({d.get('childThreadId')}) finished{outcome}."
-            messages.append(ChatMessage(id=f"m_{d.get('childThreadId')}", role="assistant", content=content, at=e.at))
+            messages.append(MessageDraft(id=f"m_{d.get('childThreadId')}", role="assistant", content=content, at=e.at))
     for m in messages:
         if m.id in feedback:
             m.feedback = MessageFeedback.model_validate(feedback[m.id]) if feedback[m.id] else None
@@ -615,7 +638,7 @@ async def _thread_messages(
     return [m for m in messages if m.id not in superseded]
 
 
-async def _with_usage(rt: Runtime, thread_id: str, runs: list[RunRow], messages: list[ChatMessage]) -> None:
+async def _with_usage(rt: Runtime, thread_id: str, runs: list[RunRow], messages: list[MessageDraft]) -> None:
     """Each reply's model calls, tokens, cost and seconds, from one grouped read of the thread's model call
     records and the run's own start and finish."""
     if rt.usage is None or not runs:
@@ -647,7 +670,7 @@ def reply_usage(run: RunRow, spent: Totals | None) -> StepUsage | None:
     )
 
 
-def thread_base(rt: Runtime, row: StoredThread, messages: list[ChatMessage]) -> Json:
+def thread_base(rt: Runtime, row: StoredThread, messages: Sequence[ChatMessage]) -> Json:
     meta = json_object(row.meta)
     kb_ids = [str(k) for k in cast(list[Any], meta.get("kbIds") or [])]
     return {
@@ -671,11 +694,11 @@ def thread_base(rt: Runtime, row: StoredThread, messages: list[ChatMessage]) -> 
     }
 
 
-def thread_view(rt: Runtime, row: StoredThread, messages: list[ChatMessage]) -> ChatThread:
+def thread_view(rt: Runtime, row: StoredThread, messages: Sequence[ChatMessage]) -> ChatThread:
     return ChatThread.model_validate({**thread_base(rt, row, messages), "messages": messages})
 
 
-def thread_row_view(rt: Runtime, row: StoredThread, messages: list[ChatMessage]) -> ChatThreadRow:
+def thread_row_view(rt: Runtime, row: StoredThread, messages: Sequence[ChatMessage]) -> ChatThreadRow:
     last = next((m for m in reversed(messages) if m.content), None)
     return ChatThreadRow.model_validate(
         {
@@ -804,7 +827,7 @@ async def update_meta(rt: Runtime, thread_id: str, **patch: Any) -> None:
     await graph_store(rt).merge_meta(thread_id, patch, updated_at=now_iso())
 
 
-def summary(messages: list[ChatMessage]) -> Json:
+def summary(messages: Sequence[ChatMessage]) -> Json:
     """What a thread list reads from meta instead of rebuilding the messages; kept current after every turn."""
     last = next((m for m in reversed(messages) if m.content), None)
     return {
@@ -813,7 +836,7 @@ def summary(messages: list[ChatMessage]) -> Json:
     }
 
 
-async def index_chat(rt: Runtime, row: StoredThread, messages: list[ChatMessage]) -> None:
+async def index_chat(rt: Runtime, row: StoredThread, messages: Sequence[ChatMessage]) -> None:
     """The thread's search row: title, agent, last reply and every question, as plain columns (store/chat_search)."""
     meta = json_object(row.meta)
     await index_thread(

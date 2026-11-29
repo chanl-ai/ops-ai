@@ -133,7 +133,8 @@ export interface ToolCall {
   server: string;
   input: Record<string, unknown>;
   output?: unknown;
-  status: 'running' | 'success' | 'failed';
+  /** waiting: held for an approval and not run yet; it reads success or failed once the approval is decided. */
+  status: 'running' | 'waiting' | 'success' | 'failed';
   durationMs: number;
   /** Write tools stop at a gate: the call drafts the action and a person decides. */
   gated?: { gate: string; reviewers: string };
