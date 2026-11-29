@@ -37,6 +37,16 @@ class AddReference(TypedDict, closed=True):
     kind: Literal["tool", "knowledge", "skill", "agent", "workflow"]
 
 
+class AgentAskedEvent(TypedDict, closed=True):
+    agentId: str
+    agentName: str
+    callId: str
+    question: str
+    status: Literal["started", "finished"]
+    summary: NotRequired[str | None]
+    type: NotRequired[Literal["agent_asked"]]
+
+
 class AgentControls(TypedDict, closed=True):
     channels: list[Literal["voice", "chat", "email", "api"]]
     evals: bool
@@ -597,6 +607,11 @@ class CitationView(TypedDict, closed=True):
     source: str
 
 
+class CitationsEvent(TypedDict, closed=True):
+    citations: list[Citation]
+    type: NotRequired[Literal["citations"]]
+
+
 class Clock(TypedDict, closed=True):
     dueAt: str
     leftS: int | None
@@ -1139,6 +1154,13 @@ class HandoffData(TypedDict, closed=True):
     toName: str
 
 
+class HandoffEvent(TypedDict, closed=True):
+    message: str
+    to: str
+    toName: str
+    type: NotRequired[Literal["handoff"]]
+
+
 class HandoffFrame(TypedDict, closed=True):
     data: HandoffData
     event: Literal["handoff"]
@@ -1175,6 +1197,13 @@ class Hold(TypedDict, closed=True):
     step: str
     tools: list[str]
     version: int
+
+
+class IfNot(TypedDict, closed=True):
+    action: Literal["retry", "goto", "exit"]
+    exit: str | None
+    retries: int
+    step: int | None
 
 
 class IfNotInput(TypedDict, closed=True):
@@ -1263,6 +1292,11 @@ class JobInput(TypedDict, closed=True):
 JsonValue: TypeAlias = Any
 
 
+class Jump(TypedDict, closed=True):
+    exit: str | None
+    step: int | None
+
+
 class JumpInput(TypedDict, closed=True):
     exit: NotRequired[str | None]
     step: NotRequired[int | None]
@@ -1323,6 +1357,16 @@ class LinkIn(TypedDict, closed=True):
 
 class LiveVersion(TypedDict, closed=True):
     places: int
+    version: int
+
+
+class LoadedSkill(TypedDict, closed=True):
+    how: Literal["picked", "carried", "loaded", "always", "started"] | None
+    inputs: dict[str, str] | None
+    matched: str
+    name: str
+    part: str | None
+    skillId: str
     version: int
 
 
@@ -1426,6 +1470,11 @@ class MemoryView(TypedDict, closed=True):
     value: str
 
 
+class MessageFeedback(TypedDict, closed=True):
+    rating: Literal["up", "down"]
+    reason: str | None
+
+
 class MessageFeedbackInput(TypedDict, closed=True):
     rating: Literal["up", "down"]
     reason: NotRequired[str | None]
@@ -1463,6 +1512,13 @@ class Migrated(TypedDict, closed=True):
     threadId: str
     toVersion: int
     waitingAt: list[str]
+
+
+class ModeEvent(TypedDict, closed=True):
+    fixed: bool
+    mode: Literal["direct", "plan", "helpers", "sandbox"]
+    reason: str
+    type: NotRequired[Literal["mode"]]
 
 
 class ModeStep(TypedDict, closed=True):
@@ -1671,6 +1727,13 @@ class PlanStepData(TypedDict, closed=True):
     title: str
 
 
+class PlanStepOut(TypedDict, closed=True):
+    id: str
+    note: NotRequired[str | None]
+    status: Literal["pending", "doing", "done", "skipped"]
+    text: str
+
+
 class PlatformEventIn(TypedDict, closed=True):
     actor: NotRequired[str | None]
     key: str
@@ -1833,6 +1896,11 @@ class RecordWidget(TypedDict, closed=True):
     toolLabel: str
 
 
+class Ref(TypedDict, closed=True):
+    id: str
+    kind: Literal["tool", "knowledge", "skill", "agent", "workflow"]
+
+
 class RefInput(TypedDict, closed=True):
     id: str
     kind: Literal["tool", "knowledge", "skill", "agent", "workflow"]
@@ -1867,6 +1935,11 @@ class RemoveCell(TypedDict, closed=True):
     action: str
     area: str
     owner: NotRequired[str | None]
+
+
+class ReplaceEvent(TypedDict, closed=True):
+    text: str
+    type: NotRequired[Literal["replace"]]
 
 
 class ReplyCase(TypedDict, closed=True):
@@ -1908,6 +1981,13 @@ class Retried(TypedDict, closed=True):
 class RetryView(TypedDict, closed=True):
     attempts: int
     backoffSeconds: list[float]
+
+
+class ReturnField(TypedDict, closed=True):
+    description: str
+    name: str
+    required: bool
+    type: Literal["text", "number", "yes_no"]
 
 
 class ReturnFieldInput(TypedDict, closed=True):
@@ -2062,12 +2142,6 @@ class RunFailure(TypedDict, closed=True):
 class RunFile(TypedDict, closed=True):
     id: str
     name: str | None
-
-
-class RunInput(TypedDict, closed=True):
-    input: NotRequired[dict[str, Any] | None]
-    resume: NotRequired[Decision | None]
-    runId: NotRequired[str | None]
 
 
 class RunLink(TypedDict, closed=True):
@@ -2311,6 +2385,12 @@ class SkillPendingReview(TypedDict, closed=True):
     version: int
 
 
+class SkillPick(TypedDict, closed=True):
+    inputs: NotRequired[dict[str, str]]
+    part: NotRequired[str | None]
+    skillId: str
+
+
 class SkillProvenance(TypedDict, closed=True):
     citations: list[SkillCitation]
     detail: str
@@ -2520,6 +2600,11 @@ class StartInput(TypedDict, closed=True):
     workflowId: str
 
 
+class StatusEvent(TypedDict, closed=True):
+    phase: Literal["thinking", "retrieving", "calling_tool", "writing", "checking"]
+    type: NotRequired[Literal["status"]]
+
+
 class StatusInput(TypedDict, closed=True):
     status: Literal["live", "draft", "paused"]
 
@@ -2535,6 +2620,11 @@ class StepAttempt(TypedDict, closed=True):
     port: str | None
     startedAt: str
     status: str
+
+
+class StepCheck(TypedDict, closed=True):
+    by: Literal["rule", "model"] | None
+    text: str
 
 
 class StepCheckInput(TypedDict, closed=True):
@@ -2834,6 +2924,11 @@ class TestView(TypedDict, closed=True):
     steps: list[TestStepView]
 
 
+class TextEvent(TypedDict, closed=True):
+    delta: str
+    type: NotRequired[Literal["text"]]
+
+
 class TextHint(TypedDict, closed=True):
     line: int
     message: str
@@ -2975,6 +3070,15 @@ class TryStep(TypedDict, closed=True):
     sampleFrom: NotRequired[Literal["last_run", "schema", "none"]]
     test: NotRequired[str | None]
     tool: NotRequired[str | None]
+
+
+class TurnMessage(TypedDict, closed=True):
+    attachments: NotRequired[list[ChatAttachment] | None]
+    content: str
+    edit: NotRequired[str | None]
+    overrides: NotRequired[dict[str, JsonValue] | None]
+    regenerate: NotRequired[str | None]
+    skill: NotRequired[SkillPick | None]
 
 
 class TypeRef(TypedDict, closed=True):
@@ -3555,6 +3659,11 @@ class BatchView(TypedDict, closed=True):
     stopped: NotRequired[Stopped | None]
     total: int
     workflowId: str
+
+
+class Branch(TypedDict, closed=True):
+    otherwise: Jump
+    test: StepCheck
 
 
 class BranchInput(TypedDict, closed=True):
@@ -4505,6 +4614,13 @@ class PlanData(TypedDict, closed=True):
     title: str
 
 
+class PlanEvent(TypedDict, closed=True):
+    revision: int
+    steps: list[PlanStepOut]
+    title: str
+    type: NotRequired[Literal["plan"]]
+
+
 class PlanFrame(TypedDict, closed=True):
     data: PlanData
     event: Literal["plan"]
@@ -4623,6 +4739,13 @@ class RunDecision(TypedDict, closed=True):
     nodeId: str
     reason: str | None
     reviewId: str
+
+
+class RunInput(TypedDict, closed=True):
+    input: NotRequired[dict[str, Any] | None]
+    message: NotRequired[TurnMessage | None]
+    resume: NotRequired[Decision | None]
+    runId: NotRequired[str | None]
 
 
 class RunJournalEntry(TypedDict, closed=True):
@@ -4779,6 +4902,16 @@ class SkillPublishInfo(TypedDict, closed=True):
     textBefore: NotRequired[str | None]
     toVersion: int
     toolsAdded: list[str]
+
+
+class SkillStep(TypedDict, closed=True):
+    branch: Branch | None
+    check: StepCheck | None
+    do: str
+    ifNot: IfNot | None
+    locked: bool | None
+    next: Jump | None
+    use: Ref | None
 
 
 class SkillStepInput(TypedDict, closed=True):
@@ -4965,6 +5098,11 @@ class ToolCall(TypedDict, closed=True):
     status: Literal["running", "success", "failed"]
 
 
+class ToolEndEvent(TypedDict, closed=True):
+    call: ToolCall
+    type: NotRequired[Literal["tool_end"]]
+
+
 class ToolModuleDiffInput(TypedDict, closed=True):
     added: NotRequired[list[FieldOp]]
     changed: NotRequired[list[FieldChanged]]
@@ -4990,6 +5128,11 @@ class ToolOptionsPage(TypedDict, closed=True):
     data: list[ToolOption]
     nextCursor: NotRequired[str | None]
     notAdded: NotRequired[list[ToolsNotAdded]]
+
+
+class ToolStartEvent(TypedDict, closed=True):
+    call: ToolCall
+    type: NotRequired[Literal["tool_start"]]
 
 
 class ToolUsedBy(TypedDict, closed=True):
@@ -5032,6 +5175,11 @@ class ValidationRun(TypedDict, closed=True):
     summary: ValidationSummary
     target: Literal["draft", "live"]
     workflowId: str
+
+
+class WidgetEvent(TypedDict, closed=True):
+    type: NotRequired[Literal["widget"]]
+    widget: TableWidget | ChartWidget | RecordWidget | ApprovalWidget | FormWidget | MetricWidget
 
 
 class WidgetPart(TypedDict, closed=True):
@@ -5617,6 +5765,11 @@ class Live(TypedDict, closed=True):
     versions: list[LiveVersion]
 
 
+class PartEvent(TypedDict, closed=True):
+    part: WidgetPart
+    type: NotRequired[Literal["part"]]
+
+
 class Plan(TypedDict, closed=True):
     items: list[PlanItem]
     ready: bool
@@ -5751,8 +5904,8 @@ class SkillDraftPatch(TypedDict, closed=True):
 class SkillProgram(TypedDict, closed=True):
     exit: dict[str, str]
     notWhen: str
-    returns: list[ReturnFieldOutput]
-    steps: list[SkillStepOutput]
+    returns: list[ReturnField]
+    steps: list[SkillStep]
     success: list[Succes]
 
 
@@ -6059,7 +6212,7 @@ class ChatMessage(TypedDict, closed=True):
     content: str
     error: str | None
     errorCode: str | None
-    feedback: MessageFeedbackOutput | None
+    feedback: MessageFeedback | None
     followUps: list[FollowUp] | None
     guardrail: GuardrailHit | None
     guardrailAudit: list[GuardrailAudit] | None
@@ -6071,7 +6224,7 @@ class ChatMessage(TypedDict, closed=True):
     role: Literal["user", "assistant"]
     settings: EffectiveSettings | None
     skillRun: SkillRunState | None
-    skills: list[OpsContractsChatLoadedSkill] | None
+    skills: list[LoadedSkill] | None
     stopped: bool | None
     toolCalls: list[ToolCall] | None
     trace: dict[str, JsonValue] | None
@@ -6097,6 +6250,12 @@ class ChatThread(TypedDict, closed=True):
     startAgentName: str | None
     test: bool
     title: str
+
+
+class DoneEvent(TypedDict, closed=True):
+    message: ChatMessage
+    modes: NotRequired[list[ModeStep] | None]
+    type: NotRequired[Literal["done"]]
 
 
 class EnvelopeChatThread(TypedDict, closed=True):
@@ -6134,6 +6293,15 @@ class EnvelopeWorkflowDetail(TypedDict, closed=True):
     success: Literal[True]
 
 
+class ErrorEvent(TypedDict, closed=True):
+    code: NotRequired[str | None]
+    kind: NotRequired[Literal["input", "refused", "upstream", "timeout", "internal"] | None]
+    message: str
+    partial: ChatMessage
+    retryable: NotRequired[bool | None]
+    type: NotRequired[Literal["error"]]
+
+
 class RunDetail(TypedDict, closed=True):
     canCancel: NotRequired[bool | None]
     canRedrive: NotRequired[bool | None]
@@ -6163,6 +6331,53 @@ class RunDetail(TypedDict, closed=True):
     waiting: RunWaiting | None
     workflowId: str
     workflowName: NotRequired[str | None]
+
+
+class StartEvent(TypedDict, closed=True):
+    messageId: str
+    runId: NotRequired[str | None]
+    type: NotRequired[Literal["start"]]
+    userMessage: NotRequired[ChatMessage | None]
+
+
+class ChatFrame(TypedDict, closed=True):
+    data: (
+        StartEvent
+        | StatusEvent
+        | ToolStartEvent
+        | ToolEndEvent
+        | WidgetEvent
+        | PartEvent
+        | TextEvent
+        | ReplaceEvent
+        | CitationsEvent
+        | ModeEvent
+        | PlanEvent
+        | AgentAskedEvent
+        | HandoffEvent
+        | DoneEvent
+        | ErrorEvent
+    )
+    event: Literal[
+        "chat.start",
+        "chat.status",
+        "chat.tool_start",
+        "chat.tool_end",
+        "chat.widget",
+        "chat.part",
+        "chat.text",
+        "chat.replace",
+        "chat.citations",
+        "chat.mode",
+        "chat.plan",
+        "chat.agent_asked",
+        "chat.handoff",
+        "chat.done",
+        "chat.error",
+    ]
+    node: NotRequired[str | None]
+    runId: str
+    seq: int
 
 
 class EnvelopeRunDetail(TypedDict, closed=True):

@@ -107,6 +107,7 @@ packages/ops_access/src/ops_access/policies.py policy-default approvalsFloor={} 
 * conflict builtin_role 0 state
 * conflict channel_managed_elsewhere 0 state
 * conflict channel_retired 0 state
+* conflict chat_needs_message 0 state
 * conflict conflict 0 state
 * conflict connect_wait 0 state
 * conflict connection_in_use 0 state
@@ -166,7 +167,6 @@ packages/ops_access/src/ops_access/policies.py policy-default approvalsFloor={} 
 * conflict provider_exists 0 state
 * conflict provider_not_rebindable 0 state
 * conflict purged 0 state
-* conflict resume_via_budget 0 state
 * conflict resume_via_review 0 state
 * conflict review_open 0 state
 * conflict review_required 0 state

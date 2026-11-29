@@ -99,9 +99,26 @@ def _owner_or_manager(me: Principal, meta: Json, team: str) -> bool:
 
 
 async def answer(rt: Runtime, me: Principal, thread_id: str, body: BudgetAnswer) -> None:
-    """Continues or raises a spent conversation budget and runs the paused turn to its end (or its next pause). The
-    thread's lease is taken before the pause is read, so of two answers at once one applies and the other gets 409, and
-    nothing is recorded for an answer that does not run."""
+    """Continues or raises a spent conversation budget and runs the paused turn to its end (or its next pause)."""
+    run_id, resume = await start_answer(rt, me, thread_id, body)
+    await run_answer(rt, thread_id, run_id, resume)
+
+
+async def run_answer(rt: Runtime, thread_id: str, run_id: str, resume: Json) -> None:
+    """The paused turn, resumed under `run_id` with `resume`; its reply is logged as chat frames (chat_frames)."""
+    from . import chat_frames  # noqa: PLC0415 - chat_frames reads the conversation through modules that import this
+
+    row, graph = await resolve(rt, thread_id)
+    events = execute(rt, row, graph, graph_input=Command(resume=resume), run_id=run_id, kind="resume")
+    async for _ in chat_frames.resume_frames(rt, thread_id, run_id, events):
+        pass
+    await update_meta(rt, thread_id, lastMessageAt=now_iso())
+
+
+async def start_answer(rt: Runtime, me: Principal, thread_id: str, body: BudgetAnswer) -> tuple[str, Json]:
+    """Checks an answer to a spent conversation budget and starts its resume run; the run id and the resume value it
+    runs with. The thread's lease is taken before the pause is read, so of two answers at once one applies and the
+    other gets 409, and nothing is recorded for an answer that does not run."""
     row = await chat_row(rt, thread_id, None)
     if row is None:
         raise NotFound("Conversation")
@@ -140,10 +157,7 @@ async def answer(rt: Runtime, me: Principal, thread_id: str, body: BudgetAnswer)
         data={"action": body.action, "by": me.email or me.name, "budget": _caps(new)},
     )
     await store.set_thread_status(thread_id, "busy", now_iso(), generation=generation)
-    row, graph = await resolve(rt, thread_id)
-    async for _ in execute(rt, row, graph, graph_input=Command(resume=resume), run_id=run_id, kind="resume"):
-        pass
-    await update_meta(rt, thread_id, lastMessageAt=now_iso())
+    return run_id, resume
 
 
 async def _answered_budget(rt: Runtime, thread_id: str, meta: Json, body: BudgetAnswer) -> Budget:

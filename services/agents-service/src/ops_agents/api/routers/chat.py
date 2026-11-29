@@ -12,7 +12,7 @@ import base64
 import json
 import math
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Coroutine
 from contextlib import aclosing
 from dataclasses import replace
 from typing import Annotated, Any, TypeAlias, cast
@@ -31,6 +31,7 @@ from ops_agents.activities.overrides import resolve as resolve_settings
 from ops_contracts.chat import (
     ApprovalWidget,
     ApproveAction,
+    BudgetAnswer,
     BulkDeleteInput,
     BulkResult,
     BulkSkip,
@@ -79,12 +80,13 @@ from ...store.graphs import StoredThread
 from ...store.leases import LeaseHeldError
 from ...store.team_defaults import TeamDefaults
 from ...store.tenancy import current_tenant
-from .. import chat_turns, hitl_facade
+from .. import chat_frames, chat_turns, hitl_facade
 from ..agent_calls import agent_team
 from ..agent_registry import definition_of, live_agent, pinned_definition, refuse_new_turns, registry
 from ..auth import Principal, caller_of, principal, require_chat_change, require_chat_use
 from ..chat_attachments import ChatAttachmentReader
-from ..chat_budget import ensure_budget
+from ..chat_budget import ensure_budget, run_answer, start_answer
+from ..chat_frames import as_read
 from ..chat_history import COMPACT_AFTER, SUMMARY_PROMPT, compacted, history_entry
 from ..chat_threads import (
     CHAT_GRAPH,
@@ -106,7 +108,7 @@ from ..child_runs import acting_for
 from ..deps import Runtime, runtime
 from ..envelope import ok
 from ..memory import Extraction, finish_learning, person_of, start_learning
-from ..ops_tools import ensure_ops_assistant, fill_cards
+from ..ops_tools import ensure_ops_assistant
 from ..review_text import tool_titles
 from ..runs import config, execute, graph_store, pending, require_graphs, resolve
 from ..skills import skill_turn
@@ -525,21 +527,7 @@ async def get_thread(rt: Rt, me: Me, thread_id: str) -> JSONResponse:
         raise NotFound("Conversation")
     if not readable:
         return ok({"id": thread_id, "readable": False})
-    # An open approval says whether the reader may decide it, so the card offers Approve and Reject only then.
-    for m in messages:
-        if any(isinstance(w, ApprovalWidget) and w.state in ("pending", "awaiting_second") for w in m.widgets or []):
-            may = await hitl_facade.can_decide(rt, me, thread_id)
-            m.widgets = [
-                w.model_copy(update={"can_decide": may})
-                if isinstance(w, ApprovalWidget) and w.state in ("pending", "awaiting_second")
-                else w
-                for w in m.widgets or []
-            ]
-    # An approval card's values as its task shows them to this reader: real only to whoever may decide it.
-    messages = [hitl_facade.message_as_seen_by(me, m, row.team_id) for m in messages]
-    # Ops cards are drawn from their records as this reader sees them now.
-    await fill_cards(rt, me, messages)
-    return ok(thread_view(rt, row, messages).wire())
+    return ok(thread_view(rt, row, await as_read(rt, me, row, messages)).wire())
 
 
 @router.patch("/threads/{thread_id}")
@@ -674,7 +662,9 @@ def _frame(event: ChatStreamEvent) -> dict[str, str]:
     return {"data": json.dumps(event.wire(), ensure_ascii=False)}
 
 
-async def _start_run(rt: Runtime, thread_id: str, graph_input: Json) -> tuple[str, Json, Any, Work]:
+async def _start_run(
+    rt: Runtime, thread_id: str, graph_input: Json, run_id: str | None = None
+) -> tuple[str, Json, Any, Work]:
     """Takes the thread's lease, records the run, as POST /v1/threads/{id}/runs/stream does, and queues the reply as
     a turn this process claims (chat_turns.py): a worker continues it if this process dies."""
     store = graph_store(rt)
@@ -686,7 +676,7 @@ async def _start_run(rt: Runtime, thread_id: str, graph_input: Json) -> tuple[st
         if "budget_exhausted" in kinds:
             raise Conflict("This conversation is paused on its budget; continue it first.", code="budget_paused")
         raise Conflict("This conversation is waiting for an approval; decide it first.", code="run_waiting")
-    run_id = new_id("run")
+    run_id = run_id or new_id("run")
     require_graphs(rt)
     assert rt.leases is not None
     await chat_turns.refuse_at_capacity(rt, str(row["team_id"]))
@@ -726,6 +716,14 @@ async def _compacted(rt: Runtime, thread_id: str, meta: Json, history: list[Json
 async def send(rt: Rt, me: Me, thread_id: str, body: SendInput) -> EventSourceResponse:
     """Off the request transaction: a long history is summarised by a model and attachments are read before the
     stream starts, and the stream holds nothing while the model answers."""
+    return EventSourceResponse(await chat_turn(rt, me, thread_id, body), sep="\n", ping=15)
+
+
+async def chat_turn(
+    rt: Runtime, me: Principal, thread_id: str, body: SendInput, *, run_id: str | None = None, logged: bool = False
+) -> AsyncIterator[dict[str, str]]:
+    """One turn of a conversation, checked and started before the first frame: its frames bare (the private route
+    and the widget) or, `logged`, as thread-stream envelopes whose every frame is a log row first (chat_frames)."""
     row = await _thread_row(rt, me, thread_id)
     meta = _meta(row)
     if not body.content.strip() and not body.regenerate:
@@ -868,7 +866,7 @@ async def send(rt: Rt, me: Me, thread_id: str, body: SendInput) -> EventSourceRe
         ]
         if read.passages:
             graph_input["attached_passages"] = [*read.passages]
-    run_id, thread_row, graph, turn = await _start_run(rt, thread_id, graph_input)
+    run_id, thread_row, graph, turn = await _start_run(rt, thread_id, graph_input, run_id)
     if replaced:
         # The supersede rule: the replaced turns stay in the log and drop out of the conversation.
         await EventLog(graph_store(rt).engine).append(
@@ -932,8 +930,12 @@ async def send(rt: Rt, me: Me, thread_id: str, body: SendInput) -> EventSourceRe
                     extraction = asyncio.get_running_loop().create_future()
                     child = group.create_task(learn(extraction))
                 try:
-                    async for frame in reply(extraction):
-                        frames.put_nowait(frame)
+                    if logged:
+                        async for item in chat_frames.logged(rt, me, row, run_id, reply(extraction)):
+                            frames.put_nowait(item)
+                    else:
+                        async for frame in reply(extraction):
+                            frames.put_nowait(_frame(await chat_frames.seen(rt, me, row, frame)))
                 finally:
                     renewing.cancel()
                     if child is not None:
@@ -950,19 +952,18 @@ async def send(rt: Rt, me: Me, thread_id: str, body: SendInput) -> EventSourceRe
 
     async def stream() -> AsyncIterator[dict[str, str]]:
         frames: asyncio.Queue[dict[str, str] | BaseException | None] = asyncio.Queue()
-        running = asyncio.create_task(run_turn(frames), name=f"chat_turn:{run_id}")
-        _TURNS.add(running)
-        running.add_done_callback(_TURNS.discard)
+        _keep(run_turn(frames), f"chat_turn:{run_id}")
         while (item := await frames.get()) is not None:
             if isinstance(item, BaseException):
                 raise item
             yield item
 
-    async def reply(extraction: asyncio.Future[Extraction] | None) -> AsyncIterator[dict[str, str]]:
-        yield _frame(StartEvent(user_message=user_message, message_id=assistant.id, run_id=run_id))
+    async def reply(extraction: asyncio.Future[Extraction] | None) -> AsyncIterator[ChatStreamEvent]:
+        """The turn's frames as written; what this reader may see of each is applied as it is sent."""
+        yield StartEvent(user_message=user_message, message_id=assistant.id, run_id=run_id)
         # The turn runs for this person: a workflow tool is offered and started only if they may start it.
         # The turn's id keys its model calls and writes, so a worker that continues it pays and sends nothing twice.
-        cards: list[tuple[ChatStreamEvent, ApprovalWidget]] = []
+        cards: list[ChatStreamEvent] = []
         with acting_for(me), step_calls(run_id):
             async with aclosing(
                 execute(rt, thread_row, graph, graph_input=graph_input, run_id=run_id, kind="input")
@@ -972,19 +973,14 @@ async def send(rt: Rt, me: Me, thread_id: str, body: SendInput) -> EventSourceRe
                         # A card's values are as its task shows them to this reader: real only to whoever may decide it.
                         w = getattr(out, "widget", None)
                         if isinstance(w, ApprovalWidget) and w.state in ("pending", "awaiting_second"):
-                            cards.append((out, w))
+                            cards.append(out)
                             continue
-                        if isinstance(w, ApprovalWidget):
-                            seen = hitl_facade.card_as_seen_by(me, w, row.team_id)
-                            yield _frame(out.model_copy(update={"widget": seen}))
-                        else:
-                            yield _frame(out)
+                        yield out
         # A waiting card is sent once the run has ended and its interrupt is checkpointed, so whether this reader may
         # decide it reads the wait itself, as the thread read does. A person who may decide their own write gets
         # Approve on it and the write waits for that click: an approval is always a decision someone made.
-        for out, waiting in cards:
-            card = waiting.model_copy(update={"can_decide": await hitl_facade.can_decide(rt, me, thread_id)})
-            yield _frame(out.model_copy(update={"widget": hitl_facade.card_as_seen_by(me, card, row.team_id)}))
+        for out in cards:
+            yield out
         if notes:
             # What could not be read, told in the reply, and kept in the log so a reload says the same.
             note = "".join(f"\n\n_{n}_" for n in notes)
@@ -992,7 +988,7 @@ async def send(rt: Rt, me: Me, thread_id: str, body: SendInput) -> EventSourceRe
                 thread_id=thread_id, team_id=row.team_id, run_id=run_id, type_="text", data=note
             )
             for out in builder.apply("text", note):
-                yield _frame(out)
+                yield out
         await update_meta(rt, thread_id, lastMessageAt=now_iso())
         await store_summary(rt, thread_id)
         if extraction is not None and not assistant.error:
@@ -1009,17 +1005,46 @@ async def send(rt: Rt, me: Me, thread_id: str, body: SendInput) -> EventSourceRe
             err = run_error(assistant.error_code or "internal_error", assistant.error)
             said = assistant.error if assistant.error_code else err.user_message
             partial = assistant if assistant.error_code else assistant.model_copy(update={"error": said})
-            partial = hitl_facade.message_as_seen_by(me, partial, row.team_id)
-            yield _frame(
-                ErrorEvent(message=said, partial=partial, code=err.code, kind=err.kind, retryable=err.retryable)
-            )
+            yield ErrorEvent(message=said, partial=partial, code=err.code, kind=err.kind, retryable=err.retryable)
         else:
-            yield _frame(
-                DoneEvent(message=hitl_facade.message_as_seen_by(me, assistant, row.team_id), modes=builder.modes)
-            )
+            yield DoneEvent(message=assistant, modes=builder.modes)
 
-    # `sep="\n"`: the console splits frames on a blank line made of "\n\n", not "\r\n\r\n".
-    return EventSourceResponse(stream(), sep="\n", ping=15)
+    # The caller wraps it with `sep="\n"`: the console splits frames on a blank line made of "\n\n".
+    return stream()
+
+
+def _keep(coro: Coroutine[Any, Any, None], name: str) -> None:
+    """A turn that outlives its request, held so it is not collected mid-run (`_TURNS`)."""
+    running = asyncio.create_task(coro, name=name)
+    _TURNS.add(running)
+    running.add_done_callback(_TURNS.discard)
+
+
+async def conversation_turn(
+    rt: Runtime,
+    me: Principal,
+    row: StoredThread,
+    body: SendInput | None,
+    *,
+    budget: BudgetAnswer | None,
+    run_id: str | None,
+) -> AsyncIterator[dict[str, str]]:
+    """A conversation's turn on the thread stream: a message, or an answer to its spent budget, its frames as
+    envelopes (chat_frames). A run id used before replays that run's frames, for a reader who may read the
+    conversation. The budget answer reads the conversation by the team rule only and checks its own rule (owner or
+    chat.manage, chat_budget.start_answer), so an admin raises a cap on a conversation they cannot read; its reply
+    streams to them from the log as the run writes it."""
+    store = graph_store(rt)
+    if run_id is not None and (existing := await store.run(run_id)) is not None:
+        if existing.thread_id != row.id or existing.status == "running" or not may_read(_meta(row), me):
+            raise Conflict("That run id is already in use.", code="run_active")
+        return chat_frames.follow(rt, me, row, run_id, 0, live=False)
+    if budget is not None:
+        started, resume = await start_answer(rt, me, row.id, budget)
+        _keep(run_answer(rt, row.id, started, resume), f"chat_budget:{started}")
+        return chat_frames.follow(rt, me, row, started, 0)
+    assert body is not None
+    return await chat_turn(rt, me, row.id, body, run_id=run_id, logged=True)
 
 
 async def _renew(queue: WorkQueue, turn: Work) -> None:

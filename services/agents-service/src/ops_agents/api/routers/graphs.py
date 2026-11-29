@@ -22,7 +22,7 @@ from sse_starlette import EventSourceResponse
 
 from ops_agents.graphs.definition import InvalidDefinitionError, WorkflowDefinition, validate
 from ops_agents.graphs.metering import budget_from
-from ops_contracts.chat import ChatThread, ChatThreadInput, ThreadList
+from ops_contracts.chat import BudgetAnswer, ChatThread, ChatThreadInput, SendInput, ThreadList
 from ops_identity.fastapi import Tx
 from ops_service_kit.errors import (
     Conflict,
@@ -38,6 +38,7 @@ from ops_service_kit.listing import ListQuery
 from ops_service_kit.narrow import an_object, json_object
 from ops_store import isolation
 
+from ...store.graphs import StoredThread
 from ...store.leases import LeaseHeldError
 from ...store.thread_list import threads_page
 from .. import hitl_facade
@@ -56,7 +57,7 @@ from ..auth import (
     started_by,
 )
 from ..chat_budget import cap_at_agent, run_api_answer
-from ..chat_threads import CHAT_GRAPH, may_read_thread, thread_reader
+from ..chat_threads import CHAT_GRAPH, chat_row, may_read_thread, thread_reader
 from ..child_runs import acting_for
 from ..deps import Runtime, runtime
 from ..envelope import ok
@@ -81,6 +82,7 @@ from ..usage import budget_view, totals_view
 from ..workflow_registry import held as registry_held
 from ..workflow_registry import move_pointer, thread_pin
 from . import chat as chat_routes
+from .chat import conversation_turn
 
 router = APIRouter(prefix="/v1/threads", dependencies=[Depends(principal)])
 Rt: TypeAlias = Annotated[Runtime, Depends(runtime)]  # noqa: UP040 - FastAPI reads Annotated aliases
@@ -133,9 +135,16 @@ class Decision(In):
     budget: BudgetInput | None = None
 
 
+class TurnMessage(In, SendInput):
+    """A conversation's next message: the person's text, and what the chat's composer adds to it."""
+
+
 class RunInput(In):
     run_id: str | None = None
     input: dict[str, Any] | None = None
+    # A conversation's turn; exactly one of input, message and resume. A conversation takes no input (409
+    # chat_needs_message) and any other thread no message (422).
+    message: TurnMessage | None = None
     resume: Decision | None = None
 
 
@@ -403,10 +412,14 @@ async def stream_run(rt: Rt, me: Me, thread_id: str, body: RunInput) -> EventSou
     """A run of the thread, streamed as it goes. No request transaction: the run calls models and tools while it
     streams, and each step's store call (the run's journal, the lease, the thread's status) commits on its own so a
     frame sent is a frame kept even if the stream breaks."""
+    if sum(x is not None for x in (body.input, body.message, body.resume)) != 1:
+        raise ValidationFailed("Send exactly one of input, message or resume.")
+    if (conversation := await chat_row(rt, thread_id, None)) is not None:
+        return EventSourceResponse(await _conversation_run(rt, me, conversation, body), sep="\n", ping=15)
     store = graph_store(rt)
     row, graph = await thread_for(rt, me, thread_id)
-    if (body.input is None) == (body.resume is None):
-        raise ValidationFailed("Send exactly one of input or resume.")
+    if body.message is not None:
+        raise Unprocessable("This thread is not a conversation; start its run with input.", code="not_a_conversation")
     run_id = body.run_id or new_id("run")
 
     existing = await store.run(run_id)
@@ -435,13 +448,9 @@ async def stream_run(rt: Rt, me: Me, thread_id: str, body: RunInput) -> EventSou
             raise Conflict(
                 "This step is decided in Reviews: POST /reviews/{threadId}/decision.", code="resume_via_review"
             )
-        # A spent budget follows the chat's rules on every thread: owner or admin, caps only up from spent. A chat
-        # answers on its budget route; any other thread here, through the same checks (chat_budget.run_api_answer).
+        # A spent budget follows the chat's rules on every thread: owner or admin, caps only up from spent
+        # (chat_budget.run_api_answer); a conversation answers its own in _conversation_run.
         budget_pause = json_object(waiting[0]["payload"]).get("kind") == "budget_exhausted"
-        if budget_pause and an_object(row["meta"] or {}, "thread meta").get("chat"):
-            raise Conflict(
-                "A spent budget is answered with POST /chat/threads/{threadId}/budget.", code="resume_via_budget"
-            )
         answered = (
             await run_api_answer(
                 rt, me, row, json_object(waiting[0]["payload"]), body.resume.model_dump(mode="json", exclude_none=True)
@@ -519,6 +528,33 @@ async def stream_run(rt: Rt, me: Me, thread_id: str, body: RunInput) -> EventSou
                 yield _frame(e)
 
     return EventSourceResponse(stream(), sep="\n", ping=15)
+
+
+async def _conversation_run(
+    rt: Runtime, me: Principal, row: StoredThread, body: RunInput
+) -> AsyncIterator[dict[str, str]]:
+    """A conversation's run: a message, or a resume that answers its spent budget (continue, or raise with caps).
+    Anything else a conversation waits on is an approval, decided in Reviews."""
+    if body.input is not None:
+        raise Conflict("A conversation takes a message, not input.", code="chat_needs_message")
+    budget: BudgetAnswer | None = None
+    if body.resume is not None:
+        _, graph = await _thread(rt, row.id)
+        waiting = _pending(await graph.aget_state(_config(row.id)))
+        if not waiting or json_object(waiting[0]["payload"]).get("kind") != "budget_exhausted":
+            raise Conflict(
+                "This step is decided in Reviews: POST /reviews/{threadId}/decision.", code="resume_via_review"
+            )
+        if body.resume.decision == "rejected":
+            raise Unprocessable("A spent budget is continued or raised; the conversation stays paused.")
+        caps = body.resume.budget
+        budget = BudgetAnswer(
+            action="raise" if caps is not None and (caps.max_calls or caps.max_cost) else "continue",
+            max_calls=caps.max_calls if caps else None,
+            max_cost=caps.max_cost if caps else None,
+        )
+    message = SendInput.model_validate(body.message.model_dump()) if body.message is not None else None
+    return await conversation_turn(rt, me, row, message, budget=budget, run_id=body.run_id)
 
 
 @router.post(

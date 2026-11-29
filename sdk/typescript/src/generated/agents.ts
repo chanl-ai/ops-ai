@@ -3451,7 +3451,8 @@ export interface paths {
         };
         /**
          * Reattach
-         * @description The run's events with `seq` above `after`, in the designed shape; the SSE `id` is the seq to resume from. Not
+         * @description The run's events with `seq` above `after`, in the designed shape (a conversation's, its chat frames); the SSE
+         *     `id` is the seq to resume from. Not
          *     found for a run of a thread the caller may not read (`may_read_thread`). No request transaction: a run's stream
          *     holds none while it streams, and each poll reads the log afresh as the worker writes it.
          */
@@ -4735,6 +4736,35 @@ export interface components {
             wrapperWorkflowId?: string | null;
         };
         /**
+         * AgentAskedEvent
+         * @description A helper agent was asked a question on this turn (`started`), then answered it (`finished`).
+         */
+        AgentAskedEvent: {
+            /** Agentid */
+            agentId: string;
+            /** Agentname */
+            agentName: string;
+            /** Callid */
+            callId: string;
+            /** Question */
+            question: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "started" | "finished";
+            /**
+             * Summary
+             * @default null
+             */
+            summary: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "agent_asked";
+        };
+        /**
          * AgentControls
          * @description What the runtime enforces; the console hides every other control.
          */
@@ -5273,13 +5303,25 @@ export interface components {
             app: string;
             /** Asof */
             asOf: string;
-            /** Askfirst */
+            /**
+             * Askfirst
+             * @default null
+             */
             askFirst: boolean | null;
-            /** Candecide */
+            /**
+             * Candecide
+             * @default null
+             */
             canDecide: boolean | null;
-            /** Consequence */
+            /**
+             * Consequence
+             * @default null
+             */
             consequence: string | null;
-            /** Decidedby */
+            /**
+             * Decidedby
+             * @default null
+             */
             decidedBy: string | null;
             /** Fields */
             fields: components["schemas"]["LabelValue"][];
@@ -5290,7 +5332,10 @@ export interface components {
              * @enum {string}
              */
             kind: "approval";
-            /** Reason */
+            /**
+             * Reason
+             * @default null
+             */
             reason: string | null;
             /** Reviewid */
             reviewId: string;
@@ -5304,7 +5349,10 @@ export interface components {
              * @enum {string}
              */
             state: "pending" | "awaiting_second" | "approved" | "rejected";
-            /** Stepup */
+            /**
+             * Stepup
+             * @default null
+             */
             stepUp: boolean | null;
             /** Summary */
             summary: string;
@@ -5317,7 +5365,10 @@ export interface components {
              * @default
              */
             toolLabel: string;
-            /** Waitingon */
+            /**
+             * Waitingon
+             * @default null
+             */
             waitingOn: string | null;
         };
         /** AssetRef */
@@ -5665,6 +5716,21 @@ export interface components {
          *     model decided it. A rule test runs in code on the step's result; a sentence is decided by the model,
          *     which says which way it went (`step_done` with `holds`).
          */
+        Branch: {
+            otherwise: components["schemas"]["Jump"];
+            test: components["schemas"]["StepCheck"];
+        };
+        /**
+         * Branch
+         * @description A path, written `if <test>:` in a skill's text. Once the step is done its test decides: when it holds the
+         *     skill goes on (to the step's `next`, or the step after it); when it does not, to `otherwise`. A test that does
+         *     not hold is a path the author wrote, not a failed check: it counts no attempt and takes no hold, unless
+         *     `otherwise` ends the skill with an exit other than done, which is how a guard is written
+         *     (`if not ...: stop "..."`). A stop that a rule test's path reaches takes the hold on either side
+         *     (`if found: stop "..."` as much as `else: stop "..."`); one a sentence test's path reaches takes none, since the
+         *     model decided it. A rule test runs in code on the step's result; a sentence is decided by the model,
+         *     which says which way it went (`step_done` with `holds`).
+         */
         "Branch-Input": {
             otherwise: components["schemas"]["Jump-Input"];
             test: components["schemas"]["StepCheck-Input"];
@@ -5856,18 +5922,27 @@ export interface components {
          *     agents-service's meter, never a sum the client made.
          */
         BudgetPause: {
-            /** Answeredby */
+            /**
+             * Answeredby
+             * @default null
+             */
             answeredBy: string | null;
             /** Cap */
             cap: string;
-            /** Id */
+            /**
+             * Id
+             * @default null
+             */
             id: string | null;
             /**
              * Limit
              * @enum {string}
              */
             limit: "calls" | "tokens" | "cost";
-            /** Newcap */
+            /**
+             * Newcap
+             * @default null
+             */
             newCap: string | null;
             /** Spent */
             spent: string;
@@ -6604,7 +6679,10 @@ export interface components {
             toolLabel: string;
             /** Xkey */
             xKey: string;
-            /** Ylabel */
+            /**
+             * Ylabel
+             * @default null
+             */
             yLabel: string | null;
         };
         /**
@@ -6673,60 +6751,141 @@ export interface components {
             /** Threadid */
             threadId: string;
         };
+        /**
+         * ChatFrame
+         * @description A conversation's reply, one frame of it: `chat.<type>` carries the chat stream's frame of that type, as the
+         *     private chat route sends it. `seq` is the frame's row in the thread's event log, the cursor a reconnect passes
+         *     back as `after`.
+         */
+        ChatFrame: {
+            /** Data */
+            data: components["schemas"]["StartEvent"] | components["schemas"]["StatusEvent"] | components["schemas"]["ToolStartEvent"] | components["schemas"]["ToolEndEvent"] | components["schemas"]["WidgetEvent"] | components["schemas"]["PartEvent"] | components["schemas"]["TextEvent"] | components["schemas"]["ReplaceEvent"] | components["schemas"]["CitationsEvent"] | components["schemas"]["ModeEvent"] | components["schemas"]["PlanEvent"] | components["schemas"]["AgentAskedEvent"] | components["schemas"]["HandoffEvent"] | components["schemas"]["DoneEvent"] | components["schemas"]["ErrorEvent"];
+            /**
+             * Event
+             * @enum {string}
+             */
+            event: "chat.start" | "chat.status" | "chat.tool_start" | "chat.tool_end" | "chat.widget" | "chat.part" | "chat.text" | "chat.replace" | "chat.citations" | "chat.mode" | "chat.plan" | "chat.agent_asked" | "chat.handoff" | "chat.done" | "chat.error";
+            /**
+             * Node
+             * @default null
+             */
+            node: string | null;
+            /** Runid */
+            runId: string;
+            /** Seq */
+            seq: number;
+        };
         /** ChatMessage */
         ChatMessage: {
-            /** Agentid */
+            /**
+             * Agentid
+             * @default null
+             */
             agentId: string | null;
-            /** Agentname */
+            /**
+             * Agentname
+             * @default null
+             */
             agentName: string | null;
             /** At */
             at: string;
-            /** Attachments */
+            /**
+             * Attachments
+             * @default null
+             */
             attachments: components["schemas"]["ChatAttachment"][] | null;
+            /** @default null */
             budget: components["schemas"]["BudgetPause"] | null;
-            /** Citations */
+            /**
+             * Citations
+             * @default null
+             */
             citations: components["schemas"]["Citation"][] | null;
             /** Content */
             content: string;
-            /** Error */
+            /**
+             * Error
+             * @default null
+             */
             error: string | null;
-            /** Errorcode */
+            /**
+             * Errorcode
+             * @default null
+             */
             errorCode: string | null;
-            feedback: components["schemas"]["MessageFeedback-Output"] | null;
-            /** Followups */
+            /** @default null */
+            feedback: components["schemas"]["MessageFeedback"] | null;
+            /**
+             * Followups
+             * @default null
+             */
             followUps: string[] | null;
+            /** @default null */
             guardrail: components["schemas"]["GuardrailHit"] | null;
-            /** Guardrailaudit */
+            /**
+             * Guardrailaudit
+             * @default null
+             */
             guardrailAudit: components["schemas"]["GuardrailAudit"][] | null;
             /** Id */
             id: string;
-            /** Model */
+            /**
+             * Model
+             * @default null
+             */
             model: string | null;
-            /** Noanswer */
+            /**
+             * Noanswer
+             * @default null
+             */
             noAnswer: boolean | null;
-            /** Parts */
+            /**
+             * Parts
+             * @default null
+             */
             parts: components["schemas"]["WidgetPart"][] | null;
-            /** Remembered */
+            /**
+             * Remembered
+             * @default null
+             */
             remembered: components["schemas"]["RememberedItem"][] | null;
             /**
              * Role
              * @enum {string}
              */
             role: "user" | "assistant";
+            /** @default null */
             settings: components["schemas"]["EffectiveSettings"] | null;
+            /** @default null */
             skillRun: components["schemas"]["SkillRunState"] | null;
-            /** Skills */
-            skills: components["schemas"]["ops_contracts__chat__LoadedSkill"][] | null;
-            /** Stopped */
+            /**
+             * Skills
+             * @default null
+             */
+            skills: components["schemas"]["LoadedSkill"][] | null;
+            /**
+             * Stopped
+             * @default null
+             */
             stopped: boolean | null;
-            /** Toolcalls */
+            /**
+             * Toolcalls
+             * @default null
+             */
             toolCalls: components["schemas"]["ToolCall"][] | null;
-            /** Trace */
+            /**
+             * Trace
+             * @default null
+             */
             trace: {
                 [key: string]: components["schemas"]["JsonValue"];
             } | null;
+            /** @default null */
             usage: components["schemas"]["StepUsage"] | null;
-            /** Widgets */
+            /**
+             * Widgets
+             * @default null
+             */
             widgets: (components["schemas"]["TableWidget"] | components["schemas"]["ChartWidget"] | components["schemas"]["RecordWidget"] | components["schemas"]["ApprovalWidget"] | components["schemas"]["FormWidget"] | components["schemas"]["MetricWidget"])[] | null;
         };
         /**
@@ -6874,31 +7033,55 @@ export interface components {
         };
         /** Citation */
         Citation: {
-            /** Connectionrevoked */
+            /**
+             * Connectionrevoked
+             * @default null
+             */
             connectionRevoked: boolean | null;
             /** Documentid */
             documentId: string;
-            /** Fileid */
+            /**
+             * Fileid
+             * @default null
+             */
             fileId: string | null;
-            /** Inforceon */
+            /**
+             * Inforceon
+             * @default null
+             */
             inForceOn: string | null;
             /** N */
             n: number;
-            /** Page */
+            /**
+             * Page
+             * @default null
+             */
             page: number | null;
-            /** Precedencenote */
+            /**
+             * Precedencenote
+             * @default null
+             */
             precedenceNote: string | null;
             /** Section */
             section: string;
             /** Snippet */
             snippet: string;
-            /** Stale */
+            /**
+             * Stale
+             * @default null
+             */
             stale: boolean | null;
-            /** Supersededtoday */
+            /**
+             * Supersededtoday
+             * @default null
+             */
             supersededToday: boolean | null;
             /** Title */
             title: string;
-            /** Url */
+            /**
+             * Url
+             * @default null
+             */
             url: string | null;
             /** Version */
             version: string;
@@ -6917,6 +7100,16 @@ export interface components {
             section: string;
             /** Source */
             source: string;
+        };
+        /** CitationsEvent */
+        CitationsEvent: {
+            /** Citations */
+            citations: components["schemas"]["Citation"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "citations";
         };
         /** Clock */
         Clock: {
@@ -7345,6 +7538,20 @@ export interface components {
             /** Sources */
             sources?: string[];
         };
+        /** DoneEvent */
+        DoneEvent: {
+            message: components["schemas"]["ChatMessage"];
+            /**
+             * Modes
+             * @default null
+             */
+            modes: components["schemas"]["ModeStep"][] | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "done";
+        };
         /** DraftedAction */
         DraftedAction: {
             /** Approvalsgiven */
@@ -7392,7 +7599,10 @@ export interface components {
         EffectiveSettings: {
             /** Addedinstructions */
             addedInstructions: string[];
-            /** Budgetusd */
+            /**
+             * Budgetusd
+             * @default null
+             */
             budgetUsd: number | null;
             /**
              * Composeoff
@@ -7403,7 +7613,10 @@ export interface components {
             knowledgeBaseIds: string[];
             /** Model */
             model: string;
-            /** Outputschema */
+            /**
+             * Outputschema
+             * @default null
+             */
             outputSchema: {
                 [key: string]: components["schemas"]["JsonValue"];
             } | null;
@@ -7411,17 +7624,26 @@ export interface components {
             sources: {
                 [key: string]: string;
             };
-            /** Temperature */
+            /**
+             * Temperature
+             * @default null
+             */
             temperature: number | null;
             /** Toolsoff */
             toolsOff: string[];
-            /** Variables */
+            /**
+             * Variables
+             * @default null
+             */
             variables: {
                 [key: string]: components["schemas"]["JsonValue"];
             } | null;
             /** Widgetsoff */
             widgetsOff: string[];
-            /** Widgetsperturn */
+            /**
+             * Widgetsperturn
+             * @default null
+             */
             widgetsPerTurn: number | null;
         };
         /**
@@ -7487,7 +7709,10 @@ export interface components {
         EndedSkill: {
             /** Atstep */
             atStep: number;
-            /** Check */
+            /**
+             * Check
+             * @default null
+             */
             check: string | null;
             /** Ended */
             ended: string;
@@ -7496,7 +7721,10 @@ export interface components {
              * @default false
              */
             inReply: boolean;
-            /** Meaning */
+            /**
+             * Meaning
+             * @default null
+             */
             meaning: string | null;
             /** Name */
             name: string;
@@ -7510,7 +7738,10 @@ export interface components {
             tools: string[];
             /** Version */
             version: number;
-            /** Why */
+            /**
+             * Why
+             * @default null
+             */
             why: ("check" | "denied" | "error" | "held" | "exit" | "stop") | null;
         };
         /** EngineRunInput */
@@ -9034,6 +9265,32 @@ export interface components {
              */
             success: false;
         };
+        /** ErrorEvent */
+        ErrorEvent: {
+            /**
+             * Code
+             * @default null
+             */
+            code: string | null;
+            /**
+             * Kind
+             * @default null
+             */
+            kind: ("input" | "refused" | "upstream" | "timeout" | "internal") | null;
+            /** Message */
+            message: string;
+            partial: components["schemas"]["ChatMessage"];
+            /**
+             * Retryable
+             * @default null
+             */
+            retryable: boolean | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "error";
+        };
         /** EvalCaseContextInput */
         EvalCaseContextInput: {
             /** Collections */
@@ -9417,7 +9674,10 @@ export interface components {
              * @enum {string}
              */
             kind: "form";
-            /** Result */
+            /**
+             * Result
+             * @default null
+             */
             result: string | null;
             /**
              * State
@@ -9435,7 +9695,10 @@ export interface components {
              * @default
              */
             toolLabel: string;
-            /** Values */
+            /**
+             * Values
+             * @default null
+             */
             values: {
                 [key: string]: string;
             } | null;
@@ -9446,16 +9709,25 @@ export interface components {
             key: string;
             /** Label */
             label: string;
-            /** Options */
+            /**
+             * Options
+             * @default null
+             */
             options: string[] | null;
-            /** Required */
+            /**
+             * Required
+             * @default null
+             */
             required: boolean | null;
             /**
              * Type
              * @enum {string}
              */
             type: "text" | "select" | "textarea";
-            /** Value */
+            /**
+             * Value
+             * @default null
+             */
             value: string | null;
         };
         /** GateList */
@@ -9623,15 +9895,22 @@ export interface components {
          *     with the rule and when. Only a reader allowed to view the audit gets it; the stream never carries it.
          */
         GuardrailAudit: {
-            /** At */
+            /**
+             * At
+             * @default null
+             */
             at: string | null;
+            /** @default null */
             guardrail: components["schemas"]["GuardrailHit"] | null;
             /**
              * Kind
              * @enum {string}
              */
             kind: "withheld" | "retracted";
-            /** Stopreason */
+            /**
+             * Stopreason
+             * @default null
+             */
             stopReason: string | null;
             /** Text */
             text: string;
@@ -9863,6 +10142,23 @@ export interface components {
             /** Toname */
             toName: string;
         };
+        /**
+         * HandoffEvent
+         * @description The conversation was handed to another agent, with the message it starts from.
+         */
+        HandoffEvent: {
+            /** Message */
+            message: string;
+            /** To */
+            to: string;
+            /** Toname */
+            toName: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "handoff";
+        };
         /** HandoffFrame */
         HandoffFrame: {
             data: components["schemas"]["HandoffData"];
@@ -9942,6 +10238,33 @@ export interface components {
             tools: string[];
             /** Version */
             version: number;
+        };
+        /**
+         * IfNot
+         * @description What happens when a step's check fails: ask again, go to another step, or end the skill with an exit.
+         */
+        IfNot: {
+            /**
+             * Action
+             * @default retry
+             * @enum {string}
+             */
+            action: "retry" | "goto" | "exit";
+            /**
+             * Exit
+             * @default null
+             */
+            exit: string | null;
+            /**
+             * Retries
+             * @default 1
+             */
+            retries: number;
+            /**
+             * Step
+             * @default null
+             */
+            step: number | null;
         };
         /**
          * IfNot
@@ -10124,6 +10447,22 @@ export interface components {
             message: string;
         };
         JsonValue: unknown;
+        /**
+         * Jump
+         * @description Where a skill goes from a step: a step further on, or an exit that ends it. Exactly one of the two.
+         */
+        Jump: {
+            /**
+             * Exit
+             * @default null
+             */
+            exit: string | null;
+            /**
+             * Step
+             * @default null
+             */
+            step: number | null;
+        };
         /**
          * Jump
          * @description Where a skill goes from a step: a step further on, or an exit that ends it. Exactly one of the two.
@@ -10438,6 +10777,34 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** LoadedSkill */
+        LoadedSkill: {
+            /**
+             * How
+             * @default null
+             */
+            how: ("picked" | "carried" | "loaded" | "always" | "started") | null;
+            /**
+             * Inputs
+             * @default null
+             */
+            inputs: {
+                [key: string]: string;
+            } | null;
+            /** Matched */
+            matched: string;
+            /** Name */
+            name: string;
+            /**
+             * Part
+             * @default null
+             */
+            part: string | null;
+            /** Skillid */
+            skillId: string;
+            /** Version */
+            version: number;
+        };
         /**
          * LoopKindOut
          * @description One loop kind an agent can run, with its own settings as JSON Schema; the console draws the form from it.
@@ -10673,6 +11040,19 @@ export interface components {
             value: string;
         };
         /** MessageFeedback */
+        MessageFeedback: {
+            /**
+             * Rating
+             * @enum {string}
+             */
+            rating: "up" | "down";
+            /**
+             * Reason
+             * @default null
+             */
+            reason: string | null;
+        };
+        /** MessageFeedback */
         "MessageFeedback-Input": {
             /**
              * Rating
@@ -10694,11 +11074,17 @@ export interface components {
         };
         /** Metric */
         Metric: {
-            /** Delta */
+            /**
+             * Delta
+             * @default null
+             */
             delta: string | null;
             /** Label */
             label: string;
-            /** Tone */
+            /**
+             * Tone
+             * @default null
+             */
             tone: ("good" | "bad" | "neutral") | null;
             /** Value */
             value: string;
@@ -10743,6 +11129,27 @@ export interface components {
             toVersion: number;
             /** Waitingat */
             waitingAt: string[];
+        };
+        /**
+         * ModeEvent
+         * @description The turn used a way of working for the first time: answered directly, planned, asked a helper or opened the
+         *     workspace. `fixed` when the builder set the loop kind.
+         */
+        ModeEvent: {
+            /** Fixed */
+            fixed: boolean;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "direct" | "plan" | "helpers" | "sandbox";
+            /** Reason */
+            reason: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "mode";
         };
         /**
          * ModeFrame
@@ -11142,6 +11549,18 @@ export interface components {
             totalPages: number;
         };
         /**
+         * PartEvent
+         * @description A shaped tool result, after the tool_end it came from.
+         */
+        PartEvent: {
+            part: components["schemas"]["WidgetPart"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "part";
+        };
+        /**
          * Patterns
          * @description How the agent's turn runs: how hard the model thinks, and whether reads may run side by side.
          */
@@ -11229,6 +11648,23 @@ export interface components {
             /** Title */
             title: string;
         };
+        /**
+         * PlanEvent
+         * @description The turn's plan, sent whole each time it changes; `revision` counts the replans.
+         */
+        PlanEvent: {
+            /** Revision */
+            revision: number;
+            /** Steps */
+            steps: components["schemas"]["PlanStepOut"][];
+            /** Title */
+            title: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "plan";
+        };
         /** PlanFrame */
         PlanFrame: {
             data: components["schemas"]["PlanData"];
@@ -11301,6 +11737,23 @@ export interface components {
             status: "todo" | "doing" | "done" | "blocked" | "skipped";
             /** Title */
             title: string;
+        };
+        /** PlanStepOut */
+        PlanStepOut: {
+            /** Id */
+            id: string;
+            /**
+             * Note
+             * @default null
+             */
+            note: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "doing" | "done" | "skipped";
+            /** Text */
+            text: string;
         };
         /** PlatformEventIn */
         PlatformEventIn: {
@@ -11696,7 +12149,10 @@ export interface components {
             asOf: string;
             /** Fields */
             fields: components["schemas"]["LabelValue"][];
-            /** Href */
+            /**
+             * Href
+             * @default null
+             */
             href: string | null;
             /** Id */
             id: string;
@@ -11705,9 +12161,15 @@ export interface components {
              * @enum {string}
              */
             kind: "record";
-            /** Status */
+            /**
+             * Status
+             * @default null
+             */
             status: string | null;
-            /** Subtitle */
+            /**
+             * Subtitle
+             * @default null
+             */
             subtitle: string | null;
             /** Title */
             title: string;
@@ -11718,6 +12180,20 @@ export interface components {
              * @default
              */
             toolLabel: string;
+        };
+        /**
+         * Ref
+         * @description Something a text or a step names: a tool, a knowledge base, a skill, an agent or a workflow, by its id. An
+         *     agent or a workflow is named by its bare id; `grant` and `tool_name` are its two other spellings.
+         */
+        Ref: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "tool" | "knowledge" | "skill" | "agent" | "workflow";
         };
         /**
          * Ref
@@ -11811,20 +12287,32 @@ export interface components {
          *     neither.
          */
         RememberedItem: {
-            /** Decision */
+            /**
+             * Decision
+             * @default null
+             */
             decision: ("new" | "same" | "replaces" | "conflicts") | null;
             /** Id */
             id: string;
-            /** Key */
+            /**
+             * Key
+             * @default null
+             */
             key: string | null;
             /**
              * Kind
              * @enum {string}
              */
             kind: "preference" | "procedure" | "fact" | "person" | "case" | "episode";
-            /** Status */
+            /**
+             * Status
+             * @default null
+             */
             status: ("active" | "suggested" | "conflict" | "superseded" | "forgotten") | null;
-            /** Value */
+            /**
+             * Value
+             * @default null
+             */
             value: string | null;
         };
         /** RemoveCell */
@@ -11835,6 +12323,22 @@ export interface components {
             area: string;
             /** Owner */
             owner?: string | null;
+        };
+        /**
+         * ReplaceEvent
+         * @description The answer streamed so far is replaced by `text`: a guarded answer its after-answer check corrected or refused,
+         *     or cleared when the turn ended before the check ran. What was shown before it is kept on the record as a
+         *     `retracted` GuardrailAudit, for a reader allowed to view the audit
+         *     (docs/services/agents-service/chat-streaming.md).
+         */
+        ReplaceEvent: {
+            /** Text */
+            text: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "replace";
         };
         /** ReplyCase */
         ReplyCase: {
@@ -11900,6 +12404,29 @@ export interface components {
             attempts: number;
             /** Backoffseconds */
             backoffSeconds: number[];
+        };
+        /**
+         * ReturnField
+         * @description One value a skill hands back when it ends.
+         */
+        ReturnField: {
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Name */
+            name: string;
+            /**
+             * Required
+             * @default true
+             */
+            required: boolean;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "text" | "number" | "yes_no";
         };
         /**
          * ReturnField
@@ -12326,6 +12853,7 @@ export interface components {
             input?: {
                 [key: string]: unknown;
             } | null;
+            message?: components["schemas"]["TurnMessage"] | null;
             resume?: components["schemas"]["Decision"] | null;
             /** Runid */
             runId?: string | null;
@@ -12541,8 +13069,11 @@ export interface components {
             maskedInputs: string[];
             /** Name */
             name: string;
-            /** Owing */
-            owing?: boolean | null;
+            /**
+             * Owing
+             * @default null
+             */
+            owing: boolean | null;
             program: components["schemas"]["SkillProgram"];
             /** Results */
             results: {
@@ -12568,6 +13099,7 @@ export interface components {
             stepText: string;
             /** Stepstotal */
             stepsTotal: number;
+            /** @default null */
             sub: components["schemas"]["SubRun"] | null;
             /** Version */
             version: number;
@@ -13412,6 +13944,21 @@ export interface components {
             version: number;
         };
         /**
+         * SkillPick
+         * @description A skill picked from the / menu for this one reply: a published skill of the team, one of its parts when it has
+         *     parts, and the values of its inputs.
+         */
+        SkillPick: {
+            /** Inputs */
+            inputs?: {
+                [key: string]: string;
+            };
+            /** Part */
+            part?: string | null;
+            /** Skillid */
+            skillId: string;
+        };
+        /**
          * SkillProgram
          * @description A skill's steps and what it ends with. A skill with no steps has no program and is loaded as text.
          */
@@ -13426,9 +13973,9 @@ export interface components {
              */
             notWhen: string;
             /** Returns */
-            returns: components["schemas"]["ReturnField-Output"][];
+            returns: components["schemas"]["ReturnField"][];
             /** Steps */
-            steps: components["schemas"]["SkillStep-Output"][];
+            steps: components["schemas"]["SkillStep"][];
             /** Success */
             success: string[];
         };
@@ -13580,7 +14127,28 @@ export interface components {
             history: components["schemas"]["EndedSkill"][];
             /** Holds */
             holds: components["schemas"]["Hold"][];
+            /** @default null */
             running: components["schemas"]["RunningSkill"] | null;
+        };
+        /** SkillStep */
+        SkillStep: {
+            /** @default null */
+            branch: components["schemas"]["Branch"] | null;
+            /** @default null */
+            check: components["schemas"]["StepCheck"] | null;
+            /** Do */
+            do: string;
+            /** @default null */
+            ifNot: components["schemas"]["IfNot"] | null;
+            /**
+             * Locked
+             * @default null
+             */
+            locked: boolean | null;
+            /** @default null */
+            next: components["schemas"]["Jump"] | null;
+            /** @default null */
+            use: components["schemas"]["Ref"] | null;
         };
         /** SkillStep */
         "SkillStep-Input": {
@@ -13993,6 +14561,23 @@ export interface components {
             /** Code */
             code: string;
         };
+        /** StartEvent */
+        StartEvent: {
+            /** Messageid */
+            messageId: string;
+            /**
+             * Runid
+             * @default null
+             */
+            runId: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "start";
+            /** @default null */
+            userMessage: components["schemas"]["ChatMessage"] | null;
+        };
         /** StartFormView */
         StartFormView: {
             /** Action */
@@ -14026,6 +14611,19 @@ export interface components {
             version?: number | null;
             /** Workflowid */
             workflowId: string;
+        };
+        /** StatusEvent */
+        StatusEvent: {
+            /**
+             * Phase
+             * @enum {string}
+             */
+            phase: "thinking" | "retrieving" | "calling_tool" | "writing" | "checking";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "status";
         };
         /** StatusInput */
         StatusInput: {
@@ -14072,6 +14670,20 @@ export interface components {
          * @description What must hold before a step is done. `by` is set when the skill is saved: a rule is run on the step's result
          *     in code, a sentence is decided by the judge model (`ops_agent_kernel.judge`).
          */
+        StepCheck: {
+            /**
+             * By
+             * @default null
+             */
+            by: ("rule" | "model") | null;
+            /** Text */
+            text: string;
+        };
+        /**
+         * StepCheck
+         * @description What must hold before a step is done. `by` is set when the skill is saved: a rule is run on the step's result
+         *     in code, a sentence is decided by the judge model (`ops_agent_kernel.judge`).
+         */
         "StepCheck-Input": {
             /** By */
             by?: ("rule" | "model") | null;
@@ -14112,17 +14724,27 @@ export interface components {
          *     line; both are None on a step with no check, and on records written before the judge.
          */
         StepResult: {
-            /** Judgedby */
+            /**
+             * Judgedby
+             * @default null
+             */
             judgedBy: ("rule" | "judge") | null;
-            /** Passed */
+            /**
+             * Passed
+             * @default null
+             */
             passed: boolean | null;
-            /** Reason */
+            /**
+             * Reason
+             * @default null
+             */
             reason: string | null;
             /**
              * Truncated
              * @default false
              */
             truncated: boolean;
+            /** @default null */
             value: components["schemas"]["JsonValue"] | null;
         };
         /** StepUpInput */
@@ -14148,15 +14770,24 @@ export interface components {
         StepUsage: {
             /** Calls */
             calls: number;
-            /** Cost */
+            /**
+             * Cost
+             * @default null
+             */
             cost: string | null;
             /** Inputtokens */
             inputTokens: number;
-            /** Model */
+            /**
+             * Model
+             * @default null
+             */
             model: string | null;
             /** Outputtokens */
             outputTokens: number;
-            /** Seconds */
+            /**
+             * Seconds
+             * @default null
+             */
             seconds: number | null;
         };
         /** Stopped */
@@ -14318,8 +14949,11 @@ export interface components {
             maskedInputs: string[];
             /** Name */
             name: string;
-            /** Owing */
-            owing?: boolean | null;
+            /**
+             * Owing
+             * @default null
+             */
+            owing: boolean | null;
             program: components["schemas"]["SkillProgram"];
             /** Results */
             results: {
@@ -14428,13 +15062,19 @@ export interface components {
         };
         /** TableColumn */
         TableColumn: {
-            /** Align */
+            /**
+             * Align
+             * @default null
+             */
             align: ("left" | "right") | null;
             /** Key */
             key: string;
             /** Label */
             label: string;
-            /** Tone */
+            /**
+             * Tone
+             * @default null
+             */
             tone: boolean | null;
         };
         /** TableWidget */
@@ -14445,7 +15085,10 @@ export interface components {
             asOf: string;
             /** Columns */
             columns: components["schemas"]["TableColumn"][];
-            /** Href */
+            /**
+             * Href
+             * @default null
+             */
             href: string | null;
             /** Id */
             id: string;
@@ -14775,6 +15418,16 @@ export interface components {
             /** Steps */
             steps: components["schemas"]["TestStepView"][];
         };
+        /** TextEvent */
+        TextEvent: {
+            /** Delta */
+            delta: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "text";
+        };
         /**
          * TextHint
          * @description A hint the reader put on one line of a skill's text (from 1).
@@ -15096,6 +15749,7 @@ export interface components {
         ToolCall: {
             /** Durationms */
             durationMs: number;
+            /** @default null */
             gated: components["schemas"]["ToolGate"] | null;
             /** Id */
             id: string;
@@ -15103,13 +15757,18 @@ export interface components {
             input: {
                 [key: string]: components["schemas"]["JsonValue"];
             };
-            /** Label */
+            /**
+             * Label
+             * @default null
+             */
             label: string | null;
             /** Name */
             name: string;
+            /** @default null */
             output: components["schemas"]["JsonValue"];
             /** Server */
             server: string;
+            /** @default null */
             signedIn: components["schemas"]["SignedIn"] | null;
             /**
              * Status
@@ -15136,6 +15795,15 @@ export interface components {
              * @enum {string}
              */
             status: "ok" | "error" | "gated" | "running";
+        };
+        /** ToolEndEvent */
+        ToolEndEvent: {
+            call: components["schemas"]["ToolCall"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "tool_end";
         };
         /** ToolGate */
         ToolGate: {
@@ -15307,6 +15975,15 @@ export interface components {
             title?: string | null;
             usedBy: components["schemas"]["ToolUsedBy"];
         };
+        /** ToolStartEvent */
+        ToolStartEvent: {
+            call: components["schemas"]["ToolCall"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "tool_start";
+        };
         /** ToolUsedBy */
         ToolUsedBy: {
             /** Agents */
@@ -15435,6 +16112,25 @@ export interface components {
             name: string;
             /** Paths */
             paths: components["schemas"]["TryPath"][];
+        };
+        /**
+         * TurnMessage
+         * @description A conversation's next message: the person's text, and what the chat's composer adds to it.
+         */
+        TurnMessage: {
+            /** Attachments */
+            attachments?: components["schemas"]["ChatAttachment"][] | null;
+            /** Content */
+            content: string;
+            /** Edit */
+            edit?: string | null;
+            /** Overrides */
+            overrides?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /** Regenerate */
+            regenerate?: string | null;
+            skill?: components["schemas"]["SkillPick"] | null;
         };
         /** TypeRef */
         TypeRef: {
@@ -15668,17 +16364,42 @@ export interface components {
             /** Workflowid */
             workflowId?: string | null;
         };
+        /** WidgetEvent */
+        WidgetEvent: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "widget";
+            /** Widget */
+            widget: components["schemas"]["TableWidget"] | components["schemas"]["ChartWidget"] | components["schemas"]["RecordWidget"] | components["schemas"]["ApprovalWidget"] | components["schemas"]["FormWidget"] | components["schemas"]["MetricWidget"];
+        };
         /** WidgetHint */
         WidgetHint: {
-            /** Prefer */
+            /**
+             * Prefer
+             * @default null
+             */
             prefer: string | null;
-            /** Title */
+            /**
+             * Title
+             * @default null
+             */
             title: string | null;
-            /** Truncatedfrom */
+            /**
+             * Truncatedfrom
+             * @default null
+             */
             truncatedFrom: number | null;
-            /** X */
+            /**
+             * X
+             * @default null
+             */
             x: string | null;
-            /** Y */
+            /**
+             * Y
+             * @default null
+             */
             y: string[] | null;
         };
         /** WidgetInput */
@@ -15709,19 +16430,32 @@ export interface components {
          *     agent's widget template (`template` names it) or composed by the model. Exactly one of `shape` and `layout`.
          */
         WidgetPart: {
+            /** @default null */
             data: components["schemas"]["JsonValue"];
+            /** @default null */
             hint: components["schemas"]["WidgetHint"] | null;
             /** Id */
             id: string;
-            /** Kind */
+            /**
+             * Kind
+             * @default null
+             */
             kind: string | null;
-            /** Layout */
+            /**
+             * Layout
+             * @default null
+             */
             layout: {
                 [key: string]: components["schemas"]["JsonValue"];
             } | null;
+            /** @default null */
             schema: components["schemas"]["JsonValue"];
-            /** Shape */
+            /**
+             * Shape
+             * @default null
+             */
             shape: ("rows" | "series" | "record" | "metric" | "form" | "decision" | "steps") | null;
+            /** @default null */
             template: components["schemas"]["WidgetTemplateRef"] | null;
             /**
              * Type
@@ -36463,7 +37197,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "text/event-stream": components["schemas"]["PlanFrame"] | components["schemas"]["ModeFrame"] | components["schemas"]["HandoffFrame"] | components["schemas"]["ThreadFrame"];
+                    "text/event-stream": components["schemas"]["ChatFrame"] | components["schemas"]["PlanFrame"] | components["schemas"]["ModeFrame"] | components["schemas"]["HandoffFrame"] | components["schemas"]["ThreadFrame"];
                 };
             };
             /** @description Invalid request */

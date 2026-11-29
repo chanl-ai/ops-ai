@@ -30,9 +30,8 @@ from ops_agent_kernel.types import (
 )
 from ops_agents.activities.catalog import load_catalog
 from ops_agents.api.chat_history import history_entry
-from ops_agents.api.chat_threads import THINK_HARDER, AssistantBuilder
+from ops_agents.api.chat_threads import THINK_HARDER, AssistantBuilder, MessageDraft
 from ops_agents.graphs.common import interrupt_from_state, interrupt_to_state
-from ops_contracts.chat import ChatMessage
 from ops_contracts.skill_run import SkillRunState
 from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.narrow import json_list, json_object
@@ -206,7 +205,7 @@ async def test_a_plan_left_open_goes_on_at_its_blocked_step_in_two_model_calls()
 
 
 def test_the_chat_keeps_one_plan_part_on_top_and_hands_an_open_plan_to_the_next_turn() -> None:
-    builder = AssistantBuilder(load_catalog(SEED), ChatMessage(id="m1", role="assistant", content="", at="t"))
+    builder = AssistantBuilder(load_catalog(SEED), MessageDraft(id="m1", role="assistant", content="", at="t"))
     read: dict[str, Any] = {
         "id": "c1",
         "tool": "find_cases",
@@ -256,7 +255,7 @@ def test_the_chat_keeps_one_plan_part_on_top_and_hands_an_open_plan_to_the_next_
 def test_think_harder_is_offered_on_a_planned_reply_and_not_on_one_already_run_deeper() -> None:
     def built(model: str) -> list[str]:
         b = AssistantBuilder(
-            load_catalog(SEED), ChatMessage(id="m", role="assistant", content="", at="t"), think_alias="thinking"
+            load_catalog(SEED), MessageDraft(id="m", role="assistant", content="", at="t"), think_alias="thinking"
         )
         drawn = planner.part({"title": "Check", "steps": steps("done", "done", "done")})
         b.apply(
