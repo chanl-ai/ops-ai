@@ -17,6 +17,7 @@ from usecase_harness import (
     check,
     data,
     finish,
+    new_agent,
     save_agent,
     service_headers,
     sse,
@@ -86,7 +87,7 @@ with (
     check("tools-service answers the published policy: two approvers", policy.get("approvers") == 2, policy)
 
     time.sleep(31)  # agents-service keeps each tenant's tool list for 30 seconds
-    agent = data(api.post("/v1/agents", json={"name": f"Freezer {RUN}", "role": "Freezes accounts"}, headers=TEAM))
+    agent = data(api.post("/v1/agents", json=new_agent(f"Freezer {RUN}", "Freezes accounts"), headers=TEAM))
     granted = data(save_agent(api, agent["id"], {"toolIds": [WRITE]}, headers=TEAM))
     api.post(
         f"/v1/agents/{agent['id']}/publish-requests",

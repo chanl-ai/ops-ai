@@ -22,6 +22,7 @@ from usecase_harness import (
     check,
     data,
     finish,
+    new_agent,
     save_agent,
     sse,
     tools,
@@ -126,7 +127,7 @@ with (
     )
 
     agent = data(
-        api.post("/v1/agents", json={"name": f"Account Checker {RUN}", "role": "Checks accounts"}, headers=TEAM)
+        api.post("/v1/agents", json=new_agent(f"Account Checker {RUN}", "Checks accounts"), headers=TEAM)
     )
     aid = agent["id"]
     refused = save_agent(api, aid, {"toolIds": ["lookup_account"]}, headers=TEAM)

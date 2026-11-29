@@ -17,7 +17,7 @@ from collections import Counter
 from typing import Any
 
 import httpx
-from usecase_harness import TEAM, agents, check, data, finish, free_port, save_agent
+from usecase_harness import TEAM, agents, check, data, finish, free_port, save_agent, new_agent
 
 
 def listed_grants(api: httpx.Client, agent_id: str) -> tuple[list[str], list[str]]:
@@ -34,7 +34,7 @@ def listed_grants(api: httpx.Client, agent_id: str) -> tuple[list[str], list[str
 
 
 with agents() as api:
-    made = api.post("/v1/agents", json={"name": f"Tools by app {secrets.token_hex(2)}", "role": "Reads"}, headers=TEAM)
+    made = api.post("/v1/agents", json=new_agent(f"Tools by app {secrets.token_hex(2)}", "Reads"), headers=TEAM)
     assert made.status_code == 201, made.text[:300]
     agent = data(made)["id"]
     apps_path = f"/v1/agents/{agent}/tool-apps"
@@ -95,7 +95,7 @@ with agents() as api:
     )
 
     # A second agent, live, granted to the first as a tool and then paused: it is no longer offered.
-    helper = data(api.post("/v1/agents", json={"name": f"Helper {secrets.token_hex(2)}", "role": "Helps"}, headers=TEAM))
+    helper = data(api.post("/v1/agents", json=new_agent(f"Helper {secrets.token_hex(2)}", "Helps"), headers=TEAM))
     live = api.post(
         f"/v1/agents/{helper['id']}/publish-requests", json={"version": helper["version"], "note": "x"}, headers=TEAM
     )

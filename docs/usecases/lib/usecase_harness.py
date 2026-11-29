@@ -1000,6 +1000,11 @@ def data(res: httpx.Response) -> Any:
     return body.get("data") if isinstance(body, dict) else None
 
 
+def new_agent(name: str, role: str, **more: Any) -> dict[str, Any]:
+    """The `POST /v1/agents` body for the smallest spec with `name` and `role`; `more` adds spec keys such as model."""
+    return {"spec": {"apiVersion": "ops.ai/v2", "name": name, "role": role, **more}}
+
+
 def save_agent(
     client: httpx.Client, agent_id: Any, fields: dict[str, Any], *, headers: Any = None, read_headers: Any = None
 ) -> httpx.Response:

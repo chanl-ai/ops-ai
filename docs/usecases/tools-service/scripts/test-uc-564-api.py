@@ -25,6 +25,7 @@ from usecase_harness import (
     check,
     data,
     finish,
+    new_agent,
     platform,
     save_agent,
     service_headers,
@@ -329,7 +330,7 @@ with ExitStack() as stack:
     james = bearer(signed_in(api, "j.richardson@harborpine.example"), "team_ops")
     wanjiru = bearer(signed_in(api, "w.kamau@harborpine.example"), "team_platform")
     maya = bearer(signed_in(api, "m.okafor@harborpine.example"), "team_ops")
-    helper = required(chat.post("/v1/agents", json={"name": "Case desk", "role": "Finds cases"}, headers=james), "/v1/agents")
+    helper = required(chat.post("/v1/agents", json=new_agent("Case desk", "Finds cases"), headers=james), "/v1/agents")
     first = (
 required(save_agent(chat, helper.get("id"), {"instructions": "Find cases."}, headers=james), "set the helper's instructions")
     )
