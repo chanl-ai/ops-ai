@@ -4099,7 +4099,7 @@
         "title": "BulkDecisionInput",
         "type": "object"
       },
-      "BulkDeleteInput": {
+      "BulkDeleteIn": {
         "additionalProperties": false,
         "properties": {
           "ids": {
@@ -4113,7 +4113,7 @@
         "required": [
           "ids"
         ],
-        "title": "BulkDeleteInput",
+        "title": "BulkDeleteIn",
         "type": "object"
       },
       "BulkResult": {
@@ -4240,7 +4240,7 @@
         "title": "BulkThreadPatch",
         "type": "object"
       },
-      "BulkUpdateInput": {
+      "BulkUpdateIn": {
         "additionalProperties": false,
         "properties": {
           "ids": {
@@ -4258,7 +4258,7 @@
           "ids",
           "patch"
         ],
-        "title": "BulkUpdateInput",
+        "title": "BulkUpdateIn",
         "type": "object"
       },
       "CaseCounts": {
@@ -6674,70 +6674,6 @@
         "title": "ChatAccount",
         "type": "object"
       },
-      "ChatAgent": {
-        "additionalProperties": false,
-        "properties": {
-          "defaultKbIds": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Defaultkbids",
-            "type": "array"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "kbs": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/KbRef"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Kbs"
-          },
-          "model": {
-            "title": "Model",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "role": {
-            "title": "Role",
-            "type": "string"
-          },
-          "suggestions": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Suggestions",
-            "type": "array"
-          },
-          "version": {
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "role",
-          "version",
-          "model",
-          "defaultKbIds",
-          "suggestions"
-        ],
-        "title": "ChatAgent",
-        "type": "object"
-      },
       "ChatAttachment": {
         "additionalProperties": false,
         "properties": {
@@ -7570,71 +7506,6 @@
         "title": "ChatThreadInput",
         "type": "object"
       },
-      "ChatThreadPatch": {
-        "additionalProperties": false,
-        "properties": {
-          "agentId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Agentid"
-          },
-          "archived": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Archived"
-          },
-          "kbIds": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Kbids"
-          },
-          "pinned": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pinned"
-          },
-          "title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
-          }
-        },
-        "title": "ChatThreadPatch",
-        "type": "object"
-      },
       "ChatThreadRow": {
         "additionalProperties": false,
         "properties": {
@@ -8086,6 +7957,71 @@
         "title": "ConnectorsIn",
         "type": "object"
       },
+      "ConversationPatchIn": {
+        "additionalProperties": false,
+        "properties": {
+          "agentId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agentid"
+          },
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived"
+          },
+          "kbIds": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kbids"
+          },
+          "pinned": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinned"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "ConversationPatchIn",
+        "type": "object"
+      },
       "CopiedFrom": {
         "additionalProperties": false,
         "properties": {
@@ -8306,6 +8242,20 @@
           "decision"
         ],
         "title": "DecisionInput",
+        "type": "object"
+      },
+      "DefaultAgentIn": {
+        "additionalProperties": false,
+        "properties": {
+          "agentId": {
+            "title": "Agentid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agentId"
+        ],
+        "title": "DefaultAgentIn",
         "type": "object"
       },
       "DefinitionCheck": {
@@ -12638,29 +12588,6 @@
         "title": "Envelope[list[AgentVersion]]",
         "type": "object"
       },
-      "Envelope_list_ChatAgent__": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "items": {
-              "$ref": "#/components/schemas/ChatAgent"
-            },
-            "title": "Data",
-            "type": "array"
-          },
-          "success": {
-            "const": true,
-            "title": "Success",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "success",
-          "data"
-        ],
-        "title": "Envelope[list[ChatAgent]]",
-        "type": "object"
-      },
       "Envelope_list_GraphInfo__": {
         "additionalProperties": false,
         "properties": {
@@ -13708,7 +13635,7 @@
         "title": "Evidence",
         "type": "object"
       },
-      "FeedbackInput": {
+      "FeedbackIn": {
         "additionalProperties": false,
         "properties": {
           "feedback": {
@@ -13725,7 +13652,7 @@
         "required": [
           "feedback"
         ],
-        "title": "FeedbackInput",
+        "title": "FeedbackIn",
         "type": "object"
       },
       "FieldChangeView": {
@@ -16050,25 +15977,6 @@
           }
         },
         "title": "JumpOut",
-        "type": "object"
-      },
-      "KbRef": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name"
-        ],
-        "title": "KbRef",
         "type": "object"
       },
       "KindRow": {
@@ -18655,6 +18563,163 @@
           "newerAt"
         ],
         "title": "OutdatedCopyView",
+        "type": "object"
+      },
+      "OverridesIn": {
+        "additionalProperties": false,
+        "properties": {
+          "accounts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accounts"
+          },
+          "budgetUsd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budgetusd"
+          },
+          "composeOff": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Composeoff"
+          },
+          "instructions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instructions"
+          },
+          "knowledgeBaseIds": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Knowledgebaseids"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "outputSchema": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outputschema"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature"
+          },
+          "toolsOff": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Toolsoff"
+          },
+          "variables": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variables"
+          },
+          "widgetsOff": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Widgetsoff"
+          },
+          "widgetsPerTurn": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Widgetsperturn"
+          }
+        },
+        "title": "OverridesIn",
         "type": "object"
       },
       "OverviewCaseRow": {
@@ -29394,20 +29459,6 @@
           "agentId"
         ],
         "title": "TeamDefaultAgent",
-        "type": "object"
-      },
-      "TeamDefaultAgentInput": {
-        "additionalProperties": false,
-        "properties": {
-          "agentId": {
-            "title": "Agentid",
-            "type": "string"
-          }
-        },
-        "required": [
-          "agentId"
-        ],
-        "title": "TeamDefaultAgentInput",
         "type": "object"
       },
       "TeamUsage": {
@@ -51678,185 +51729,6 @@
         "x-ops-public": "sdk"
       }
     },
-    "/v1/chat-targets": {
-      "get": {
-        "description": "The live agents the caller's team may chat with (chat.run in the team). A key is refused; it lists agents with\nagents_list.",
-        "operationId": "agents_chat_targets",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-api-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-team-id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Team-Id"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-dev-user",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope_list_ChatAgent__"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Invalid request"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Not signed in"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Not allowed"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Not found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Conflicts with the current state"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Refused by a rule"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Over a budget or rate limit"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Server error"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Degraded: no model, or the graph runtime did not start"
-          }
-        },
-        "summary": "Chat Targets",
-        "tags": [
-          "agents"
-        ],
-        "x-ops-public": "sdk"
-      }
-    },
     "/v1/chat-targets/connectors": {
       "get": {
         "description": "A new chat's connectors before it exists: the agent's (the team's default when none is named), every one on.",
@@ -52539,7 +52411,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/TeamDefaultAgentInput"
+                "$ref": "#/components/schemas/DefaultAgentIn"
               }
             }
           },
@@ -70964,7 +70836,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/BulkDeleteInput"
+                "$ref": "#/components/schemas/BulkDeleteIn"
               }
             }
           },
@@ -71153,7 +71025,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/BulkUpdateInput"
+                "$ref": "#/components/schemas/BulkUpdateIn"
               }
             }
           },
@@ -71723,7 +71595,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ChatThreadPatch"
+                "$ref": "#/components/schemas/ConversationPatchIn"
               }
             }
           },
@@ -73093,7 +72965,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/FeedbackInput"
+                "$ref": "#/components/schemas/FeedbackIn"
               }
             }
           },
@@ -74886,7 +74758,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ChatOverrides"
+                "$ref": "#/components/schemas/OverridesIn"
               }
             }
           },

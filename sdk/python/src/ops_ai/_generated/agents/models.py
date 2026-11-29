@@ -369,7 +369,7 @@ class BulkDecisionInput(TypedDict, closed=True):
     stepUpToken: NotRequired[str | None]
 
 
-class BulkDeleteInput(TypedDict, closed=True):
+class BulkDeleteIn(TypedDict, closed=True):
     ids: list[str]
 
 
@@ -389,7 +389,7 @@ class BulkThreadPatch(TypedDict, closed=True):
     pinned: NotRequired[bool | None]
 
 
-class BulkUpdateInput(TypedDict, closed=True):
+class BulkUpdateIn(TypedDict, closed=True):
     ids: list[str]
     patch: BulkThreadPatch
 
@@ -549,14 +549,6 @@ class ChatConnectors(TypedDict, closed=True):
 FollowUp: TypeAlias = str
 
 
-class ChatThreadPatch(TypedDict, closed=True):
-    agentId: NotRequired[str | None]
-    archived: NotRequired[bool | None]
-    kbIds: NotRequired[list[str] | None]
-    pinned: NotRequired[bool | None]
-    title: NotRequired[str | None]
-
-
 class ChatThreadRow(TypedDict, closed=True):
     agentId: str
     agentName: str
@@ -628,6 +620,14 @@ class ConnectorsIn(TypedDict, closed=True):
     off: list[OffItem]
 
 
+class ConversationPatchIn(TypedDict, closed=True):
+    agentId: NotRequired[str | None]
+    archived: NotRequired[bool | None]
+    kbIds: NotRequired[list[str] | None]
+    pinned: NotRequired[bool | None]
+    title: NotRequired[str | None]
+
+
 class CopiedFrom(TypedDict, closed=True):
     id: str
     version: int
@@ -674,6 +674,10 @@ class Decision(TypedDict, closed=True):
 class DecisionInput(TypedDict, closed=True):
     decision: Literal["approved", "rejected", "returned"]
     reason: NotRequired[str | None]
+
+
+class DefaultAgentIn(TypedDict, closed=True):
+    agentId: str
 
 
 class DefinitionCheck(TypedDict, closed=True):
@@ -1262,11 +1266,6 @@ class JumpOut(TypedDict, closed=True):
     step: NotRequired[int | None]
 
 
-class KbRef(TypedDict, closed=True):
-    id: str
-    name: str
-
-
 class KindRow(TypedDict, closed=True):
     active: int
     attention: int
@@ -1538,6 +1537,21 @@ class OutdatedCopyView(TypedDict, closed=True):
     newerVersion: int
     updatedAt: str
     updatedBy: str
+
+
+class OverridesIn(TypedDict, closed=True):
+    accounts: NotRequired[dict[str, str] | None]
+    budgetUsd: NotRequired[float | None]
+    composeOff: NotRequired[bool | None]
+    instructions: NotRequired[str | None]
+    knowledgeBaseIds: NotRequired[list[str] | None]
+    model: NotRequired[str | None]
+    outputSchema: NotRequired[dict[str, JsonValue] | None]
+    temperature: NotRequired[float | None]
+    toolsOff: NotRequired[list[str] | None]
+    variables: NotRequired[dict[str, JsonValue] | None]
+    widgetsOff: NotRequired[list[str] | None]
+    widgetsPerTurn: NotRequired[int | None]
 
 
 class OverviewCaseRow(TypedDict, closed=True):
@@ -2723,10 +2737,6 @@ class TeamDefaultAgent(TypedDict, closed=True):
     canChange: NotRequired[bool]
 
 
-class TeamDefaultAgentInput(TypedDict, closed=True):
-    agentId: str
-
-
 class TeamUsage(TypedDict, closed=True):
     liveWorkflows: list[str]
     runsInProgress: int
@@ -3688,17 +3698,6 @@ class ChannelRow(TypedDict, closed=True):
     type: Literal["email", "chat", "api"]
 
 
-class ChatAgent(TypedDict, closed=True):
-    defaultKbIds: list[str]
-    id: str
-    kbs: NotRequired[list[KbRef] | None]
-    model: str
-    name: str
-    role: str
-    suggestions: list[str]
-    version: int
-
-
 class ChatOverrides(TypedDict, closed=True):
     accounts: NotRequired[dict[str, str] | None]
     budgetUsd: NotRequired[float | None]
@@ -4108,11 +4107,6 @@ class EnvelopeDictStrListToolUser(TypedDict, closed=True):
     success: Literal[True]
 
 
-class EnvelopeListChatAgent(TypedDict, closed=True):
-    data: list[ChatAgent]
-    success: Literal[True]
-
-
 class EnvelopeListGraphVersion(TypedDict, closed=True):
     data: list[GraphVersion]
     success: Literal[True]
@@ -4236,7 +4230,7 @@ class EvalRunRow(TypedDict, closed=True):
     version: int
 
 
-class FeedbackInput(TypedDict, closed=True):
+class FeedbackIn(TypedDict, closed=True):
     feedback: MessageFeedback | None
 
 

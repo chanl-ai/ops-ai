@@ -13,7 +13,6 @@ from ops_contracts.chat import (
     BulkDeleteInput,
     BulkResult,
     BulkUpdateInput,
-    ChatAgent,
     ChatOverrides,
     ChatThread,
     ChatThreadPatch,
@@ -23,7 +22,7 @@ from ops_contracts.chat import (
     ThreadSettings,
 )
 from ops_identity.fastapi import Tx
-from ops_service_kit.http import Envelope, OptionsPage, Out
+from ops_service_kit.http import Envelope, In, OptionsPage, Out
 from ops_store import isolation
 
 from ..auth import Principal, principal
@@ -52,14 +51,35 @@ class UnreadableConversation(Out):
     team_name: str | None = None
 
 
+# The request bodies as `In`s: the shared chat shapes sit in ops_contracts, below the kit, so they cannot subclass
+# `In` themselves; each public body adds it here and is still the shape the chat handler takes.
+
+
+class DefaultAgentIn(In, TeamDefaultAgentInput):
+    pass
+
+
+class BulkUpdateIn(In, BulkUpdateInput):
+    pass
+
+
+class BulkDeleteIn(In, BulkDeleteInput):
+    pass
+
+
+class ConversationPatchIn(In, ChatThreadPatch):
+    pass
+
+
+class FeedbackIn(In, FeedbackInput):
+    pass
+
+
+class OverridesIn(In, ChatOverrides):
+    pass
+
+
 # ── the chat's pickers ──
-
-
-@targets_router.get("/chat-targets", name="chat_targets", tags=["agents"], response_model=Envelope[list[ChatAgent]])
-async def chat_targets(rt: Rt, me: Me) -> JSONResponse:
-    """The live agents the caller's team may chat with (chat.run in the team). A key is refused; it lists agents with
-    agents_list."""
-    return await chat.agents(rt, me)
 
 
 @targets_router.get("/chat-targets/options", name="chat_options", tags=["agents"], response_model=Envelope[OptionsPage])
@@ -95,7 +115,7 @@ async def get_default(rt: Rt, me: Me, tx: Tx) -> JSONResponse:
 
 
 @targets_router.put("/default-agent", name="update_default", tags=["agents"], response_model=Envelope[TeamDefaultAgent])
-async def update_default(rt: Rt, me: Me, body: TeamDefaultAgentInput, tx: Tx) -> JSONResponse:
+async def update_default(rt: Rt, me: Me, body: DefaultAgentIn, tx: Tx) -> JSONResponse:
     """chat.manage in the team: where every member's new chat starts."""
     return await chat.set_default_agent(rt, me, body, tx)
 
@@ -104,13 +124,13 @@ async def update_default(rt: Rt, me: Me, body: TeamDefaultAgentInput, tx: Tx) ->
 
 
 @router.post("/bulk-update", name="bulk_update", tags=["threads"], response_model=Envelope[BulkResult])
-async def bulk_update(rt: Rt, me: Me, body: BulkUpdateInput, tx: Tx) -> JSONResponse:
+async def bulk_update(rt: Rt, me: Me, body: BulkUpdateIn, tx: Tx) -> JSONResponse:
     """Pin, unpin, archive or restore conversations: chat.edit on each, which is skipped with its reason otherwise."""
     return await chat.bulk_update(rt, me, body, tx)
 
 
 @router.post("/bulk-delete", name="bulk_delete", tags=["threads"], response_model=Envelope[BulkResult])
-async def bulk_delete(rt: Rt, me: Me, body: BulkDeleteInput, tx: Tx) -> JSONResponse:
+async def bulk_delete(rt: Rt, me: Me, body: BulkDeleteIn, tx: Tx) -> JSONResponse:
     """Hide conversations: chat.delete on each, which is skipped with its reason otherwise."""
     return await chat.bulk_delete(rt, me, body, tx)
 
@@ -135,7 +155,7 @@ async def get_thread(rt: Rt, me: Me, thread_id: str) -> JSONResponse:
 
 
 @router.patch("/{thread_id}", name="update", tags=["threads"], response_model=Envelope[ChatThread])
-async def update_thread(rt: Rt, me: Me, thread_id: str, body: ChatThreadPatch) -> JSONResponse:
+async def update_thread(rt: Rt, me: Me, thread_id: str, body: ConversationPatchIn) -> JSONResponse:
     """Rename, pin, archive, change bases or hand over a conversation: chat.edit; a hand-over also needs chat.run in
     the new agent's team. A thread that is not a conversation is not found."""
     return await chat.update_thread(rt, me, thread_id, body)
@@ -151,7 +171,7 @@ async def delete_thread(rt: Rt, me: Me, thread_id: str, tx: Tx) -> Response:
     "/{thread_id}/messages/{message_id}", name="messages_update", tags=["threads"], response_model=Envelope[None]
 )
 async def update_message(  # noqa: PLR0917 - FastAPI reads each parameter from the signature
-    rt: Rt, me: Me, thread_id: str, message_id: str, body: FeedbackInput, tx: Tx
+    rt: Rt, me: Me, thread_id: str, message_id: str, body: FeedbackIn, tx: Tx
 ) -> JSONResponse:
     """Rate a reply in one's conversation (chat.edit)."""
     return await chat.feedback(rt, me, thread_id, message_id, body, tx)
@@ -166,7 +186,7 @@ async def get_settings(rt: Rt, me: Me, thread_id: str) -> JSONResponse:
 @router.patch(
     "/{thread_id}/settings", name="settings_update", tags=["threads"], response_model=Envelope[ThreadSettings]
 )
-async def update_settings(rt: Rt, me: Me, thread_id: str, body: ChatOverrides) -> JSONResponse:
+async def update_settings(rt: Rt, me: Me, thread_id: str, body: OverridesIn) -> JSONResponse:
     """Change the conversation's overrides (chat.edit): a field sent as null clears it and one left out is kept, so
     only the fields the caller set are passed on."""
     sent = body.model_dump(mode="json", by_alias=True, exclude_unset=True)

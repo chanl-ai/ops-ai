@@ -90,7 +90,7 @@ async def test_a_key_is_refused_the_chat_pickers_and_still_lists_agents(
     key_stack: tuple[AsyncClient, AsyncEngine],  # noqa: F811
 ) -> None:
     client, _ = key_stack
-    for path in ("/v1/chat-targets", "/v1/chat-targets/options", "/v1/default-agent"):
+    for path in ("/v1/chat-targets/options", "/v1/default-agent"):
         assert (await client.get(path, headers=KEY)).status_code == 403, path
     assert (await client.get("/v1/agents", headers=KEY)).status_code == 200
 

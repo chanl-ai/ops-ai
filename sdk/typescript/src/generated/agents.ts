@@ -1451,27 +1451,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/chat-targets": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Chat Targets
-         * @description The live agents the caller's team may chat with (chat.run in the team). A key is refused; it lists agents with
-         *     agents_list.
-         */
-        get: operations["agents_chat_targets"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/chat-targets/connectors": {
         parameters: {
             query?: never;
@@ -5895,8 +5874,8 @@ export interface components {
             /** Stepuptoken */
             stepUpToken?: string | null;
         };
-        /** BulkDeleteInput */
-        BulkDeleteInput: {
+        /** BulkDeleteIn */
+        BulkDeleteIn: {
             /** Ids */
             ids: string[];
         };
@@ -5939,8 +5918,8 @@ export interface components {
             /** Pinned */
             pinned?: boolean | null;
         };
-        /** BulkUpdateInput */
-        BulkUpdateInput: {
+        /** BulkUpdateIn */
+        BulkUpdateIn: {
             /** Ids */
             ids: string[];
             patch: components["schemas"]["BulkThreadPatch"];
@@ -6635,25 +6614,6 @@ export interface components {
              */
             own: boolean;
         };
-        /** ChatAgent */
-        ChatAgent: {
-            /** Defaultkbids */
-            defaultKbIds: string[];
-            /** Id */
-            id: string;
-            /** Kbs */
-            kbs?: components["schemas"]["KbRef"][] | null;
-            /** Model */
-            model: string;
-            /** Name */
-            name: string;
-            /** Role */
-            role: string;
-            /** Suggestions */
-            suggestions: string[];
-            /** Version */
-            version: number;
-        };
         /** ChatAttachment */
         ChatAttachment: {
             /** Fileid */
@@ -6853,19 +6813,6 @@ export interface components {
             /** Title */
             title?: string | null;
         };
-        /** ChatThreadPatch */
-        ChatThreadPatch: {
-            /** Agentid */
-            agentId?: string | null;
-            /** Archived */
-            archived?: boolean | null;
-            /** Kbids */
-            kbIds?: string[] | null;
-            /** Pinned */
-            pinned?: boolean | null;
-            /** Title */
-            title?: string | null;
-        };
         /** ChatThreadRow */
         ChatThreadRow: {
             /** Agentid */
@@ -6999,6 +6946,19 @@ export interface components {
             /** Off */
             off: string[];
         };
+        /** ConversationPatchIn */
+        ConversationPatchIn: {
+            /** Agentid */
+            agentId?: string | null;
+            /** Archived */
+            archived?: boolean | null;
+            /** Kbids */
+            kbIds?: string[] | null;
+            /** Pinned */
+            pinned?: boolean | null;
+            /** Title */
+            title?: string | null;
+        };
         /** CopiedFrom */
         CopiedFrom: {
             /** Id */
@@ -7072,6 +7032,11 @@ export interface components {
             decision: "approved" | "rejected" | "returned";
             /** Reason */
             reason?: string | null;
+        };
+        /** DefaultAgentIn */
+        DefaultAgentIn: {
+            /** Agentid */
+            agentId: string;
         };
         /** DefinitionCheck */
         DefinitionCheck: {
@@ -8885,16 +8850,6 @@ export interface components {
              */
             success: true;
         };
-        /** Envelope[list[ChatAgent]] */
-        Envelope_list_ChatAgent__: {
-            /** Data */
-            data: components["schemas"]["ChatAgent"][];
-            /**
-             * Success
-             * @constant
-             */
-            success: true;
-        };
         /** Envelope[list[GraphInfo]] */
         Envelope_list_GraphInfo__: {
             /** Data */
@@ -9285,8 +9240,8 @@ export interface components {
             /** Label */
             label: string;
         };
-        /** FeedbackInput */
-        FeedbackInput: {
+        /** FeedbackIn */
+        FeedbackIn: {
             feedback: components["schemas"]["MessageFeedback"] | null;
         };
         /** FieldChangeView */
@@ -10150,13 +10105,6 @@ export interface components {
             /** Step */
             step?: number | null;
         };
-        /** KbRef */
-        KbRef: {
-            /** Id */
-            id: string;
-            /** Name */
-            name: string;
-        };
         /** KindRow */
         KindRow: {
             /** Active */
@@ -11004,6 +10952,39 @@ export interface components {
             updatedAt: string;
             /** Updatedby */
             updatedBy: string;
+        };
+        /** OverridesIn */
+        OverridesIn: {
+            /** Accounts */
+            accounts?: {
+                [key: string]: string;
+            } | null;
+            /** Budgetusd */
+            budgetUsd?: number | null;
+            /** Composeoff */
+            composeOff?: boolean | null;
+            /** Instructions */
+            instructions?: string | null;
+            /** Knowledgebaseids */
+            knowledgeBaseIds?: string[] | null;
+            /** Model */
+            model?: string | null;
+            /** Outputschema */
+            outputSchema?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /** Temperature */
+            temperature?: number | null;
+            /** Toolsoff */
+            toolsOff?: string[] | null;
+            /** Variables */
+            variables?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /** Widgetsoff */
+            widgetsOff?: string[] | null;
+            /** Widgetsperturn */
+            widgetsPerTurn?: number | null;
         };
         /** OverviewCaseRow */
         OverviewCaseRow: {
@@ -14586,11 +14567,6 @@ export interface components {
              * @default false
              */
             canChange: boolean;
-        };
-        /** TeamDefaultAgentInput */
-        TeamDefaultAgentInput: {
-            /** Agentid */
-            agentId: string;
         };
         /** TeamUsage */
         TeamUsage: {
@@ -24992,107 +24968,6 @@ export interface operations {
             };
         };
     };
-    agents_chat_targets: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Envelope_list_ChatAgent__"];
-                };
-            };
-            /** @description Invalid request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not signed in */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not allowed */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Conflicts with the current state */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Refused by a rule */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Over a budget or rate limit */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Server error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Degraded: no model, or the graph runtime did not start */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
     agents_chat_connectors: {
         parameters: {
             query?: {
@@ -25412,7 +25287,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["TeamDefaultAgentInput"];
+                "application/json": components["schemas"]["DefaultAgentIn"];
             };
         };
         responses: {
@@ -34911,7 +34786,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["BulkDeleteInput"];
+                "application/json": components["schemas"]["BulkDeleteIn"];
             };
         };
         responses: {
@@ -35016,7 +34891,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["BulkUpdateInput"];
+                "application/json": components["schemas"]["BulkUpdateIn"];
             };
         };
         responses: {
@@ -35329,7 +35204,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ChatThreadPatch"];
+                "application/json": components["schemas"]["ConversationPatchIn"];
             };
         };
         responses: {
@@ -36071,7 +35946,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["FeedbackInput"];
+                "application/json": components["schemas"]["FeedbackIn"];
             };
         };
         responses: {
@@ -37021,7 +36896,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ChatOverrides"];
+                "application/json": components["schemas"]["OverridesIn"];
             };
         };
         responses: {

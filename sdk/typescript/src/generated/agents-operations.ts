@@ -72,15 +72,6 @@ export const agentsOperations = {
     ],
     "stream": false
   },
-  "agents_chat_targets": {
-    "body": null,
-    "headers": [],
-    "method": "GET",
-    "path": "/v1/chat-targets",
-    "pathParams": [],
-    "query": [],
-    "stream": false
-  },
   "agents_create": {
     "body": "json",
     "headers": [
