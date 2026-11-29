@@ -99,6 +99,10 @@ await withUiStack(
       check('1 Sam allows the bank host and range', true);
     });
 
+    // Approvals are off by default (2026-11-01): steps 9-11 prove a held chat write, so the team turns tool write
+    // approvals on before anyone signs in. A policy change raises the workspace's permission version, and a session
+    // that began before it gets 401 permissions_changed on its next requests.
+    await setWriteApprovals(samInOps, true);
     const james = await signIn(browser, consoleUrl, JAMES, errors);
 
     // 2. The bank's two keys go in as secrets; no response, list or page shows a value again.
@@ -247,9 +251,6 @@ await withUiStack(
 
     // 7. Grant the three operations to Branch Concierge, save the draft and publish it.
     await step('7 James grants the operations to Branch Concierge and publishes it', async () => {
-      // Approvals are off by default (2026-11-01): steps 9-11 prove a held chat write, so the team turns tool write
-      // approvals on before the agent is granted the write.
-      await setWriteApprovals(samInOps, true);
       await james.goto(`${consoleUrl}/agents/${AGENT}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       // The agent page saves each edit into its draft by itself; the save after the last grant holds every tool.
       const patched = armed(james.waitForResponse((r) => r.request().method() === 'PATCH' && r.url() === `${agents}/v1/agents/${AGENT}` && ['get_account', 'get_statement', 'place_hold'].every((op) => (r.request().postData() ?? '').includes(`"${op}"`)), { timeout: 60_000 }));
@@ -281,12 +282,13 @@ await withUiStack(
       before = await holdsOn(moduleId, ownerContext);
       await chat(james, consoleUrl, `call place_hold {"account_id": "${ACCOUNT}", "amount": 25, "reason": "uc-086 suspected fraud"}`);
       thread = /\/chat\/([^/?#]+)/.exec(james.url())?.[1];
-      // The card waits on a reviewer; James asked for the write, so he is offered no Approve on it (canDecide).
+      // The card waits on a decision. A run's starter may approve their own run by default (the two-person rule is an opt-in
+      // team setting), so James is offered Approve; Maya decides it in step 10.
       const card = await james.getByTestId('approval-waiting-on').last().waitFor({ timeout: 60_000 }).then(() => true, () => false);
       const selfApprove = await james.getByRole('button', { name: /^Approve/ }).count();
       const sent = ((await get(`/v1/tool-modules/${moduleId}/activity`))?.recent ?? []).filter((c) => c.target === 'place_hold');
       const after = await holdsOn(moduleId, ownerContext);
-      check('9 a chat write holds for approval and reaches nothing', card && selfApprove === 0 && sent.length === 0 && before !== undefined && after?.length === before.length, { card, selfApprove, calls: sent.length, holdsBefore: before?.length, holdsAfter: after?.length, thread });
+      check('9 a chat write holds for approval and reaches nothing', card && selfApprove >= 1 && sent.length === 0 && before !== undefined && after?.length === before.length, { card, selfApprove, calls: sent.length, holdsBefore: before?.length, holdsAfter: after?.length, thread });
     });
 
     // 10. An approver on the module's team decides it in Reviews; the write reaches the bank once.

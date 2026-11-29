@@ -75,6 +75,16 @@ async def test_a_groups_role_in_every_team_applies_in_a_team_made_after_it(platf
     assert await _may(platform, ana, later, "agents", "edit")
 
 
+async def test_a_group_given_builder_adds_secrets_in_that_team_only(platform: Platform) -> None:
+    """Builder holds the team's secret cells, so a group given it must still be accepted (the cells are not
+    privileged), and the cells apply in the team it was given in and nowhere else."""
+    ana = await platform.person(roles=("chat_user", "chat_user"))
+    team_a, team_b = list(ana.teams)
+    await _give(platform, ana, await _group(platform, ana, ana), "builder", team_a)
+    assert await _may(platform, ana, team_a, "secrets_egress", "create")
+    assert not await _may(platform, ana, team_b, "secrets_egress", "create")
+
+
 async def test_a_group_never_carries_a_privileged_cell(platform: Platform) -> None:
     ana = await platform.person(roles=("chat_user",))
     team = next(iter(ana.teams))
