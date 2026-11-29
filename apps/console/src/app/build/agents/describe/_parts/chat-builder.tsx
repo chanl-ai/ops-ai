@@ -350,8 +350,10 @@ function summary(p: DraftSection, spec: Spec): string {
 function ChangePart({ part, spec, onClose, onSave }: { part: DraftSection; spec: Spec; onClose: () => void; onSave: (patch: Spec) => void }) {
   const keys = Object.keys(part.patch).length ? Object.keys(part.patch) : [part.name];
   const current = Object.fromEntries(keys.map((k) => [k, spec[k] ?? part.patch[k] ?? null]));
-  const asText = TEXT_PARTS.has(part.name) && keys.length === 1 && typeof current[keys[0]] === 'string';
-  const [text, setText] = React.useState(asText ? String(current[keys[0]]) : '');
+  // Instructions is one text: the brief when the agent works from a brief, else the instructions.
+  const textKey = spec.promptMode === 'brief' && typeof spec.brief === 'string' ? 'brief' : 'instructions';
+  const asText = TEXT_PARTS.has(part.name) && (spec[textKey] === undefined || typeof spec[textKey] === 'string');
+  const [text, setText] = React.useState(asText ? String(spec[textKey] ?? '') : '');
   const [json, setJson] = React.useState<unknown>(current);
   return (
     <DetailSheet
@@ -366,7 +368,7 @@ function ChangePart({ part, spec, onClose, onSave }: { part: DraftSection; spec:
             Cancel
           </Button>
           <Button
-            onClick={() => onSave(asText ? { [keys[0]]: text } : json && typeof json === 'object' && !Array.isArray(json) ? (json as Spec) : current)}
+            onClick={() => onSave(asText ? { [textKey]: text } : json && typeof json === 'object' && !Array.isArray(json) ? (json as Spec) : current)}
             data-testid="builder-change-save"
           >
             Save change

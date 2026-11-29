@@ -71,7 +71,11 @@ await withUiStack(
       );
 
       // Create: one POST with the spec, then the agent's Instructions tab.
-      for (const b of await page.locator('[data-testid$="-accept"]:not([disabled])').all()) await b.click();
+      // Every listed part is decided before Create: accept what can be, skip the rest.
+      const open = page.locator('[data-testid$="-accept"]:not([disabled])');
+      while (await open.count()) await open.first().click();
+      const left = page.locator('[data-testid^="part-"][data-testid$="-skip"]');
+      while (await left.count()) await left.first().click();
       const creates = [];
       page.on('request', (r) => r.method() === 'POST' && /\/v1\/agents$/.test(r.url()) && creates.push(r.postDataJSON()));
       await page.getByTestId('builder-create').click();
