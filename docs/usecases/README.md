@@ -341,7 +341,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-673 | agents-service | A scanned file attached in chat is read with OCR and reaches the agent whole | api, ui | passing |
 | uc-674 | tools-service | An app's page shows one state and its next action | ui | current |
 | uc-675 | kb-service | A website source keeps a knowledge base current, and answers cite it | api, sdk | passing |
-| uc-676 | kb-service | Push knowledge from another system | api, sdk, cli, ui | passing |
+| uc-676 | kb-service | Push knowledge from another system | api, sdk, cli, ui | passing | safe |
 | uc-677 | kb-service | Turn on rerank and query rewrite | api, sdk, cli, ui | passing |
 | uc-678 | kb-service | Take in SharePoint libraries and Confluence spaces | api, sdk, cli, ui | passing |
 | uc-691 | tools-service | A second live org signs in at its own address and a call naming it reaches it | api | current |
@@ -406,7 +406,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-770 | tools-service | Admins see people's app sign-ins and end one | ui | current |
 | uc-771 | agents-service | A builder takes a new skill to its first publish in under ten minutes | ui | current |
 | uc-781 | console | Record editors and list pages share one header, one tab strip and one section style | ui | draft |
-| uc-772 | kb-service | Search a long document's pieces on the server | api | draft |
+| uc-772 | kb-service | Search a long document's pieces on the server | api | draft | safe |
 | uc-782 | agents-service | Only a person who may decide a review decides, resumes or replays it | api | current |
 | uc-790 | tools-service | A chat user never chooses between their own login and the team's | api, ui | current |
 | uc-779 | files-service | A watched folder brings files in | api, ui | draft |

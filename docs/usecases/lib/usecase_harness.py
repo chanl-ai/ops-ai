@@ -1305,6 +1305,7 @@ def turn_citations(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 _LOCAL_TEAM = "team_ops"
 _USED_MODEL_CALLS = {"count": 0}
+_MODEL_ROUTE = re.compile(r"/chat/threads/[^/]+/messages|/v1/runs\b|/test-runs?\b|/v1/threads/[^/]+/(?:run|messages)")
 
 
 def target_team() -> str:
@@ -1382,6 +1383,10 @@ class _Client(httpx.Client):
 
     def request(self, method: str, url: Any, **kwargs: Any) -> httpx.Response:
         res = super().request(method, url, **kwargs)
+        # Requests that make the model answer: a chat message, a run or a test run. Reported per run, so a staging run's
+        # model spend is known (R-WALK-11).
+        if method == "POST" and _MODEL_ROUTE.search(str(url)):
+            _USED_MODEL_CALLS["count"] += 1
         if self.run is not None and method in ("POST", "PUT") and res.status_code == 201:
             try:
                 made = (res.json().get("data") or {}).get("id")
@@ -1418,3 +1423,20 @@ def client(service: str, role: str = "admin", run: Scratch | None = None) -> Gen
             # Deleted while this client is still open, whether the script passed or failed.
             if run is not None:
                 run.cleanup(only=c)
+            print(f"MODEL-CALLS {_USED_MODEL_CALLS['count']} ({OPS_ENV})", flush=True)
+
+
+def person(role: str) -> str:
+    """The email of the person `client(.., role)` acts as, for a field that names an owner."""
+    if OPS_ENV == "local":
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from api_as import roles
+
+        return roles()[role]
+    sys.path.insert(0, str(ROOT / "deploy" / "fly"))
+    import role_accounts
+
+    who = role_accounts.deployed_account(role_accounts.read_env(role_accounts.roles_file()), role)
+    if who is None:
+        raise SystemExit(f"FAIL no staging account for {role}; fix: {role_accounts.SEED_FIX}")
+    return who.email

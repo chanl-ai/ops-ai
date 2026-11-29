@@ -3,17 +3,20 @@ Reads only, so it runs on a deployed host too."""
 
 from __future__ import annotations
 
-from usecase_harness import as_role, check, data, finish, platform
+import httpx
+from usecase_harness import check, client, data, finish, scratch, service_url
 
-with platform() as (api, _):
+with scratch() as run:
     for step, role in ((1, "viewer"), (2, "builder")):
-        r = api.get("/v1/me", headers=as_role(api, role))
-        me = data(r) if r.status_code == 200 else {}
-        check(f"{step} the {role} reads their own profile (200)", r.status_code == 200, r.status_code)
-        held = [t.get("role") for t in me.get("teams") or []]
-        check(f"{step} the profile names the {role} role in a team", role in held, held)
+        with client("platform", role, run) as api:
+            r = api.get("/v1/me")
+            me = data(r) if r.status_code == 200 else {}
+            check(f"{step} the {role} reads their own profile (200)", r.status_code == 200, r.status_code)
+            held = [t.get("role") for t in me.get("teams") or []]
+            check(f"{step} the profile names the {role} role in a team", role in held, held)
 
-    r = api.get("/v1/me")
+    # No credentials: a call that carries none, to the target's own address.
+    r = httpx.get(f"{service_url('platform')}/v1/me", timeout=30)
     check("3 the profile route refuses a call with no credentials (401)", r.status_code == 401, r.status_code)
 
 finish()

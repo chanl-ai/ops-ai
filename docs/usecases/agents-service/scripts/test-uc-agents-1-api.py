@@ -1,7 +1,7 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
 """uc-agents-1 an agent's tools are chosen by app, api layer:
-docs/usecases/agents-service/an-agents-tools-are-chosen-by-app.md, steps 1 to 7.
+docs/usecases/agents-service/an-agents-tools-are-chosen-by-app.md, steps 1 to 6.
 
 The agents service on the target, with the tools it offers, which belong to several systems. A builder's new agent
 holds no tool. The builder finds an app by the name of one of its tools, lists that app's tools, grants all of them in

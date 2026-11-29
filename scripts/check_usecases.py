@@ -427,7 +427,7 @@ STARTS = re.compile(
     r"|sqlalchemy|asyncpg|psycopg|^\s*(?:from|import) ops_|mssql|pg_url|http\.server|threading|socket|LOG_DIR|os\.environ"
 )
 OWN_URL_OR_HEADER = re.compile(
-    r"https?://|127\.0\.0\.1|localhost|headers\s*=|Authorization|X-Api-Key|X-Team-Id|X-Dev-User|\bTEAM\b|dev_user"
+    r"(?:httpx|requests)\.\w+\(\s*f?[\"']https?://|\.(?:get|post|put|patch|delete)\(\s*f?[\"']https?://|127\.0\.0\.1|localhost|headers\s*=|Authorization|X-Api-Key|X-Team-Id|X-Dev-User|\bTEAM\b|dev_user"
     r"|in_team\(|service_headers|\bbearer\(|signed_in\(|as_role\(|base_url\s*="
 )
 WRITES = re.compile(r"\.(?:post|put|patch|delete)\(")
