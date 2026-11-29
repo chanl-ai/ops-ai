@@ -6,12 +6,11 @@
 
 Rules (each finding is `<rule> <where>: <detail>`):
 
-  layout        A page sits in an area folder (docs/usecases/<area>/<topic>.md, or <area>/<job>/page.md with only the
-                job folder's known files), is named in lower-case kebab-case, carries `| Id | `uc-NNN` |` that the
+  layout        A page sits in a job folder (docs/usecases/<area>/<job>/page.md with only the job folder's known files), is named in lower-case kebab-case, carries `| Id | `uc-NNN` |` that the
                 registry lists, and has its sections in order: Who is in it, Before you start, Steps, What proves it.
-                A page in a service folder (agents-service/ and the rest) is the old layout and is counted, not
-                failed; it moves in batches.
-  style         The Python, TypeScript and CLI tabs publish as how-to pages (the usecases skill, "Doc-grade
+                A page in a service folder (agents-service/ and the rest) or flat as <area>/<topic>.md is the old
+                layout: counted, never failed on layout; it moves into a job folder in batches.
+  style         The Python, TypeScript and CLI tabs publish as how-to pages (the `usecases` skill, "Doc-grade
                 SDK and CLI code"): at most 40 lines a tab block, no placeholder names (test1, foo), no test harness in
                 sight, a why-comment in each step's code, and "What proves it" names the step that fails.
   check         A use case names at least one check that can fail. A script or page whose checks are all `True`, or
@@ -228,7 +227,10 @@ def lint(root: Path, ledger: Mapping[str, Mapping[str, object]] | None = None) -
         if is_index:
             continue
         legacy = bool(LEGACY.match(area))
-        stats["legacy_pages" if legacy else "pages"] += 1
+        old = (
+            legacy or not job
+        )  # a service folder or a flat <area>/<topic>.md: the old layout, counted and never failed on layout
+        stats["legacy_pages" if old else "pages"] += 1
         uc = m.group(1) if m else ""
         if uc:
             if uc in seen:
@@ -236,11 +238,11 @@ def lint(root: Path, ledger: Mapping[str, Mapping[str, object]] | None = None) -
             seen[uc] = rel
             if not LEGACY.match(area):
                 area_ids.add(uc)
-        if not legacy:
+        if not old:
             if area not in AREAS:
                 found.append(Finding("layout", rel, f"{area}/ is not an area folder ({', '.join(sorted(AREAS))})"))
-            name = rest[1] if job else page.name
-            if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*(\.md)?", name):
+            name = rest[1]
+            if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", name):
                 found.append(Finding("layout", rel, "name is not lower-case kebab-case"))
             if job:
                 extra = sorted(f.name for f in page.parent.iterdir() if f.is_file() and f.name not in JOB_FILES)
@@ -398,7 +400,7 @@ def run(root: Path, ledger: Mapping[str, Mapping[str, object]] | None) -> tuple[
         else ""
     )
     head = (
-        f"usecase-lint: {stats['pages']} area pages, {stats['legacy_pages']} service-folder pages (old layout, not failed), "
+        f"usecase-lint: {stats['pages']} job-folder pages, {stats['legacy_pages']} old-layout pages (service folders and flat area pages, not failed), "
         f"{stats['scripts']} scripts; {len(found) - len(errors)} baselined, {len(errors)} to fix{older}"
     )
     return errors, head
@@ -558,11 +560,11 @@ def fixture(
     page: str = GOOD_PAGE,
     script: str = GOOD_SCRIPT,
     area: str = "agents",
-    name: str = "refuse-a-late-payee.md",
+    name: str = "refuse-a-late-payee",
 ) -> None:
-    (root / USECASES / area).mkdir(parents=True, exist_ok=True)
+    (root / USECASES / area / name).mkdir(parents=True, exist_ok=True)
     (root / USECASES / "README.md").write_text(GOOD_README)
-    (root / USECASES / area / name).write_text(page)
+    (root / USECASES / area / name / "page.md").write_text(page)
     scripts = root / USECASES / "agents-service" / "scripts"
     scripts.mkdir(parents=True, exist_ok=True)
     (scripts / "test-uc-901-api.py").write_text(script)
@@ -572,7 +574,7 @@ def self_test() -> int:
     ledger = {"uc-900": {"last_red": "2026-11-29"}, "uc-901": {"last_red": None}}
     plants = {
         "layout": {"area": "agent-pages"},
-        "layout:name": {"name": "Refuse_A_Late_Payee.md"},
+        "layout:name": {"name": "Refuse_A_Late_Payee"},
         "layout:section": {"page": GOOD_PAGE.replace("## What proves it", "## Notes")},
         "layout:id": {"page": GOOD_PAGE.replace("`uc-900`", "`uc-777`")},
         "style:length": {
