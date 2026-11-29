@@ -19,6 +19,7 @@ same saved version.
 | S4 | A copy made from an older version is refused | api | 7 | 7 |
 | S5 | The SDK makes the agent from a new file in one call, saves a changed one, and raises StaleBase on an older copy | sdk | 8-11 | 11 |
 | S6 | `opsai agents` applies, exports and validates a file, with an exit code per outcome | cli | 12-15 | 15 |
+| S7 | The SDK's publish raises EvalGateFailed while the file's eval case fails, and goes through once it passes | sdk | 18-19 | 19 |
 
 ## Preconditions
 
@@ -52,12 +53,14 @@ needs making. No model is called.
 | 15 | `opsai agents validate -f broken.yaml` (an unknown loop field), then `apply -f` it | validate exits 1 naming `/loop/maxStepz`; apply exits 2 and no agent of that name exists |
 | 16 | Apply a file whose one eval case expects text the reply lacks, then `opsai agents eval <id>` and `opsai agents publish <id>` | eval exits 1 and names the case as failed; publish exits 3 and names `eval_failed` |
 | 17 | Apply the file with the case fixed, then `opsai agents publish <id>` | exit 0; the request is `approved` with its id (this team's policy publishes without review) |
+| 18 | Through the SDK, apply a file whose one eval case expects text the reply lacks, `ops.agents.eval`, then `ops.agents.publish` | the run's case fails; publish raises EvalGateFailed with `problems` kind `eval_failed` |
+| 19 | Apply it with the case fixed, `ops.agents.eval`, then `ops.agents.publish` | the publish request is made with no blockers (approved or waiting for a reviewer, by the team's policy) |
 
 ## Acceptance layers
 
 | Layer | Script | State |
 |---|---|---|
-| api | `agents-service/scripts/test-uc-agents-2-api.py` | Written, not yet run on a stack |
-| sdk | `agents-service/scripts/test-uc-agents-2-sdk.py` | Passes locally (steps 8 to 11) |
+| api | `agents-service/scripts/test-uc-agents-2-api.py` | Passes locally (steps 1 to 7) |
+| sdk | `agents-service/scripts/test-uc-agents-2-sdk.py` | Passes locally (steps 8 to 11, 18 to 19) |
 | cli | `agents-service/scripts/test-uc-agents-2-cli.py` | Steps 12 to 17 |
 | ui | none | View as file on the agent page is not built yet |
