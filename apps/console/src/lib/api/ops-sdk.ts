@@ -1,3 +1,4 @@
+// probe
 /**
  * The generated TypeScript SDK (@chanl-ai/ops-ai) as the console's screens call it. Its typed operations go out
  * through the console's own fetch (request-identity), so each call carries the signed-in person's token and team and
