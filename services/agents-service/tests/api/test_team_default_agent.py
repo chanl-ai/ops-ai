@@ -308,7 +308,7 @@ async def test_a_guarded_agent_asked_at_the_cap_makes_no_model_call_for_its_guar
     gid = made.json()["data"]["id"]
     live = await c.post(f"/v1/guardrails/{gid}/publish-requests", json={"version": 1}, headers=ADMIN)
     assert live.status_code == 201, live.text
-    pins = {"guardrailPins": [{"guardrailId": gid, "version": 1}]}
+    pins = {"guardrails": [{"id": gid, "version": 1}]}
     saved = await save_agent(c, "ag_dispute", pins, headers=ADMIN)
     assert saved.status_code == 200, saved.text
     body = {"version": saved.json()["data"]["version"], "note": "go"}

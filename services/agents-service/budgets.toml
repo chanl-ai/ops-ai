@@ -110,7 +110,7 @@ queries = 2
 ["GET /v1/agents/{agent_id}/publish-check"]
 # The spec's rules are read again at publish: the tools the team may use (published and engine workflows, the
 # tenant's agents) are three of these.
-queries = 6
+queries = 7
 query = { version = "1" }
 
 ["GET /v1/agents/{agent_id}/spec"]
@@ -203,6 +203,9 @@ queries = 8
 queries = 3
 
 ["GET /v1/chat/threads/{thread_id}/connectors"]
+queries = 2
+
+["GET /v1/chat/threads/{thread_id}/settings"]
 queries = 2
 
 ["GET /v1/document-type-uses"]
