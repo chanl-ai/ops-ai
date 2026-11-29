@@ -274,6 +274,18 @@ async def test_every_field_the_agent_page_saves_survives_a_spec_round_trip(datab
         assert {k: after.get(k) for k in keys} == {k: before.get(k) for k in keys}, json.dumps(
             [{k: (before.get(k), after.get(k)) for k in keys if before.get(k) != after.get(k)}, read["spec"]]
         )
+        # The patterns have their place in the document, and a save there is what the runtime reads.
+        assert read["spec"]["modelSettings"].get("thinking") == "high", read["spec"]
+        assert read["spec"]["loop"].get("parallelReads") is False, read["spec"]
+        moved = _ok(await client.get(f"/v1/agents/{aid}/spec", headers=who))
+        spec = {**moved["spec"], "modelSettings": {"thinking": "low"}, "loop": {"kind": "auto"}}
+        _ok(await _apply(client, who, moved, spec))
+        saved = _ok(await client.get(f"/v1/agents/{aid}", headers=who))
+        assert saved["patterns"] == {"thinking": "low", "parallelReads": True}, saved["patterns"]
+        assert "thinking" not in saved["modelSettings"], saved["modelSettings"]
+        bad = {**spec, "modelSettings": {"thinking": "hardest"}}
+        checked = _ok(await client.post("/v1/agents/spec/validate", json={"spec": bad}, headers=who))
+        assert [p["path"] for p in checked["problems"]] == ["/modelSettings/thinking"], checked
 
 
 async def test_create_from_a_spec_makes_the_agent_in_one_call_or_nothing(database_url: str) -> None:

@@ -469,6 +469,9 @@ def document_problems(spec: AgentSpec) -> list[Problem]:
                 f"The default budget {budget.default_usd} is above the ceiling {budget.ceiling_usd}.",
             )
         )
+    thinking = (spec.model_settings or {}).get("thinking")
+    if thinking is not None and thinking not in THINKING:
+        out.append(Problem("/modelSettings/thinking", "thinking_unknown", f"thinking is one of {', '.join(THINKING)}."))
     fallback = (spec.model_settings or {}).get("fallback")
     if fallback is not None and fallback == spec.model:
         out.append(Problem("/modelSettings/fallback", "fallback_same", "The fallback alias is the agent's own model."))
@@ -587,12 +590,14 @@ def to_stored(
     headings: tuple[Heading, ...] = DEFAULT_HEADINGS,
 ) -> Json:
     """The version a save stores for `spec`: today's keys, written from the document, plus the document itself.
-    `kept` is the previous version; only what the document never holds (suggestions, the console's patterns) is
-    carried over. A brief is stored as the brief editor and the runtime read it; in brief mode the role and the
-    instructions are written from it in `headings`' order, as a save from the brief editor writes them."""
+    `kept` is the previous version; only what the document never holds (suggestions) is carried over. The patterns
+    the runtime reads are written from `modelSettings.thinking` and `loop.parallelReads`. A brief is stored as the
+    brief editor and the runtime read it; in brief mode the role and the instructions are written from it in
+    `headings`' order, as a save from the brief editor writes them."""
     loop = spec.loop if not isinstance(spec.loop, LoopWorkflow) else None
     conversation = spec.limits.conversation_budget if spec.limits is not None else None
-    settings = {k: v for k, v in (spec.model_settings or {}).items() if k != "fallback"}
+    # The fallback and the thinking level are not model knobs: each has its own stored key the runtime reads.
+    settings = {k: v for k, v in (spec.model_settings or {}).items() if k not in ("fallback", "thinking")}
     out: Json = {
         "name": spec.name,
         "role": spec.role,
@@ -632,8 +637,10 @@ def to_stored(
         out["widgets"] = {"compose": spec.widgets.compose, "perTurn": spec.widgets.per_turn}
     if spec.limits is not None:
         out["limits"] = _stored_limits(spec)
-    if "patterns" in kept:
-        out["patterns"] = kept["patterns"]
+    out["patterns"] = {
+        "thinking": str((spec.model_settings or {}).get("thinking") or "default"),
+        "parallelReads": loop.parallel_reads if loop is not None else True,
+    }
     if (brief := stored_brief(spec)) is not None:
         out["brief"] = brief.model_dump(by_alias=True)
         out["promptMode"] = spec.prompt_mode or "brief"
@@ -689,6 +696,8 @@ def _stored_limits(spec: AgentSpec) -> Json:
     return out
 
 
+# The thinking levels a turn runs at (ops_agent_kernel.prompt_writer.Patterns).
+THINKING: Final = ("default", "low", "medium", "high")
 # The document's fields in the order export writes them.
 FIELDS: Final = (
     "name",
@@ -748,6 +757,9 @@ def canonical(stored: Mapping[str, JsonValue]) -> Json:
     settings = dict(cast(Json, stored.get("modelSettings") or {}))
     if stored.get("modelFallback") is not None:
         settings["fallback"] = stored["modelFallback"]
+    patterns = cast(Json, stored.get("patterns") or {})
+    if patterns.get("thinking") not in (None, "default"):
+        settings["thinking"] = patterns["thinking"]
     if settings:
         out["modelSettings"] = settings
     if pins := cast(list[Json], stored.get("skillPins") or []):
@@ -780,7 +792,7 @@ def canonical(stored: Mapping[str, JsonValue]) -> Json:
         budget["maxCostUsd"] = caps["maxCostPerConversation"]
     if budget:
         out["limits"] = {**cast(Json, out.get("limits") or {}), "conversationBudget": budget}
-    if (loop := _loop_of(doc, caps)) is not None:
+    if (loop := _loop_of(doc, caps, patterns)) is not None:
         out["loop"] = loop
     for key in DOCUMENT_ONLY:
         if key in doc:
@@ -830,8 +842,9 @@ def _limits_of(limits: Json) -> Json:
     return out
 
 
-def _loop_of(doc: Json, caps: Json) -> Json | None:
-    """The loop as written, with its step and tool caps as the stored caps say now (the console edits those)."""
+def _loop_of(doc: Json, caps: Json, patterns: Json) -> Json | None:
+    """The loop as written, with its step and tool caps and whether reads run together as the stored caps and
+    patterns say now (the console edits those)."""
     loop = dict(cast(Json, doc.get("loop") or {}))
     steps, tools = caps.get("maxModelCallsPerTurn"), caps.get("maxToolCallsPerTurn")
     if loop.get("kind") == "workflow":
@@ -844,6 +857,10 @@ def _loop_of(doc: Json, caps: Json) -> Json | None:
         loop["maxToolCalls"] = tools
     else:
         loop.pop("maxToolCalls", None)
+    if patterns.get("parallelReads") is False:
+        loop["parallelReads"] = False
+    else:
+        loop.pop("parallelReads", None)
     if not loop:
         return None
     loop.setdefault("kind", "auto")
