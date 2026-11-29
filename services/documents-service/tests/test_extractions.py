@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -29,6 +30,9 @@ from ops_store import background
 
 from .conftest import OPS, Make, tenant_outbox
 
+SCANNED = Path(__file__).resolve().parents[3] / "packages" / "ops_ingest" / "tests" / "fixtures" / "scanned.pdf"
+# Said for a scan that cannot be read because OCR is not installed: fixed words, never the system's own message.
+OCR_WORDS = "Scanned pages need text recognition (OCR), which is not installed on this server."
 NOTICE = b"Invoice INV-2207\nAmount due: 1,250.00 CAD\nCustomer: Marcus Bell\n"
 FIELDS = [
     {"key": "invoice", "label": "Invoice number", "type": "text", "required": True},
@@ -369,3 +373,21 @@ async def test_a_queued_read_whose_task_cannot_start_is_settled_and_drain_return
         body = (await c.get(f"/v1/documents/extractions/{again['id']}", headers=OPS)).json()["data"]
     assert first.status_code >= 500, first.text
     assert again["status"] == "queued" and body["status"] == "done", (again, body)
+
+
+async def test_a_scan_with_no_ocr_installed_fails_the_extraction_with_its_reason(
+    make: Make, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Tesseract missing from the machine: the read of a scanned page is a failed extraction that says why, as for any
+    file the reader cannot read, not a 500 that tells the caller nothing."""
+    s = make(Models(), Floor())
+    async with s.client as c:
+        fid = await s.stored(SCANNED.read_bytes(), name="scanned.pdf", mime="application/pdf")
+        monkeypatch.setenv("PATH", "")
+        r = await extract(c, fid, ocr=True)
+        layout = await c.post("/v1/documents/layout", json={"fileId": fid, "ocr": True}, headers=OPS)
+    body = r.json()["data"]
+    assert r.status_code == 200 and body["status"] == "failed", r.text
+    assert body["error"] == {"code": "ocr_unavailable", "message": OCR_WORDS}, body
+    assert layout.status_code == 422 and layout.json()["error"]["code"] == "ocr_unavailable", layout.text
+    assert layout.json()["error"]["message"] == OCR_WORDS, layout.text

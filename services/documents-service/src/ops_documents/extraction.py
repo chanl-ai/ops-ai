@@ -44,7 +44,7 @@ from ops_extract.pages import Pages
 from ops_extract.shapes import Box, Check, DocumentKind, FieldDefinition, Layout, SavedTemplate
 from ops_files_client import FileInfo
 from ops_identity import ServiceCallError, ServiceClient, ServiceUnreachable
-from ops_ingest.reading import Reading, read
+from ops_ingest.reading import Reading, ReadingError, read
 from ops_service_kit import narrow
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.listing import ListParams
@@ -589,6 +589,12 @@ class Extractor:
                 return 202, answer_of(held)
             assert pages is not None  # parsed above whenever the extraction runs now
             return 200, answer_of(await self._run(held, row, pages))
+        except ReadingError as e:
+            # A file the reader cannot read is a failed extraction with the reader's reason, not an error answer.
+            await self.store.finish(held.id, status="failed", at=self.clock(), error_code=e.code, error=str(e))
+            failed = await self.store.get(held.id)
+            assert failed is not None
+            return 200, answer_of(failed)
         except BaseException as e:
             # A read this request started and did not finish (an error, the request cancelled, its task not
             # started) is settled as failed, not left queued or running: a retry with the same key then runs again
@@ -867,6 +873,8 @@ class Extractor:
             who = Who(tenant_id=row.tenant_id, team=row.team, actor=row.asked_by)
             file = await self.files.readable(who, row.file_id)
             await self._run(row, file, await self._pages(who, file, row.request))
+        except ReadingError as e:
+            await self.store.finish(row.id, status="failed", at=self.clock(), error_code=e.code, error=str(e))
         except Exception as e:
             log.warning("extraction failed", extra={"extraction": row.id, "error": str(e)})
             await self.store.finish(row.id, status="failed", at=self.clock(), error_code="failed", error=str(e))
