@@ -4,7 +4,7 @@
 
 ##@ Pull requests
 
-pr-state: ## One line per PR: state, draft/ready, head, ci-ok, labels, queue position, commits behind develop, files (N="324 325")
+pr-state: ## One line per PR: state, draft/ready, head, ci-ok, labels, queue position, how far its base lags develop, files (N="324 325")
 	@python3 $(ROOT)/scripts/pr_status.py state "$$N"
 
 pr-gate: ## QA entry check for one PR: pr-state, age of the last develop merge, usecases and ci-ok with run id, each failing use case's first FAIL line (PR=)
