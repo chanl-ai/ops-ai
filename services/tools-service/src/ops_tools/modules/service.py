@@ -2988,7 +2988,8 @@ class ModuleService:
         # transform reads the system's raw answer and is not applied to it. A workbench run trying a drafted sample
         # or transform does apply it, which is what it is for.
         example = not sandbox and answer is None and not {"stub", "response_transform"} & draft.keys()
-        if sandbox and o.get("executor") in ("http", "mcp", "plugin") and self.real_runs is not None:
+        # A code tool's Real run goes through the gateway's sandbox, as an agent's call does; the mock is for Mock runs.
+        if sandbox and o.get("executor") in ("http", "mcp", "plugin", "code") and self.real_runs is not None:
             out.update(
                 await self._real_call(
                     who,
