@@ -143,6 +143,11 @@ async def test_the_test_mark_cannot_be_patched(stack: tuple[AsyncClient, Recorde
     assert ok(await c.get(f"/chat/threads/{chat}", headers=VIEWER))["test"] is False
 
 
+def _filled(usage: dict[str, Any]) -> dict[str, Any]:
+    """Usage with its empty fields left out: a read answers them as null, a trace leaves them off."""
+    return {k: v for k, v in usage.items() if v is not None}
+
+
 async def test_a_test_reply_says_what_it_spent(database_url: str) -> None:
     """Each reply carries its model calls, tokens, cost and seconds, read with the thread (no second request). They
     come from the model gateway's call log, so this app sends its calls through the gateway in process."""
@@ -164,7 +169,7 @@ async def test_a_test_reply_says_what_it_spent(database_url: str) -> None:
     assert isinstance(usage["cost"], str) and isinstance(usage["seconds"], float), usage
     # The trace's cost is the reply's, from the same call log; each model step carries its own tokens.
     # The reply leaves out a field it has no value for (a test turn's model); the trace sends it as null.
-    assert {k: v for k, v in trace["usage"].items() if v is not None} == usage, (trace["usage"], usage)
+    assert _filled(trace["usage"]) == _filled(usage), (trace["usage"], usage)
     model = [s for s in trace["steps"] if s["kind"] == "model"]
     assert model and all(s["usage"]["inputTokens"] > 0 for s in model), model
 

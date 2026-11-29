@@ -487,3 +487,27 @@ queries = 2
 ["GET /widget/v1.js"]
 queries = 0
 status = 410       # listed: the retired loader answers Gone by design
+
+["GET /v1/chat-targets"]
+queries = 1
+
+["GET /v1/chat-targets/connectors"]
+queries = 2
+
+["GET /v1/chat-targets/options"]
+queries = 1
+
+["GET /v1/default-agent"]
+queries = 2
+
+["GET /v1/threads/{thread_id}"]
+# One read finds the thread as a conversation or a graph thread, the second reads it as what it is.
+queries = 3
+transactions = 2
+connections = 2
+
+["GET /v1/threads/{thread_id}/connectors"]
+queries = 2
+
+["GET /v1/threads/{thread_id}/settings"]
+queries = 2

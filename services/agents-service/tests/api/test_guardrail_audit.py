@@ -87,6 +87,9 @@ async def test_a_reader_who_may_not_view_the_audit_never_gets_the_withdrawn_text
     tid, events = await _ask(client, reader)
     reloaded = ok(await client.get(f"/chat/threads/{tid}", headers=reader))
     assert reloaded["messages"][-1]["content"] == RULE["message"]
-    assert ANSWER not in json.dumps(reloaded) and "guardrailAudit" not in json.dumps(reloaded), reloaded
+    # The thread read answers every field, an empty one as null; no message carries an audit record.
+    assert ANSWER not in json.dumps(reloaded), reloaded
+    assert not any(m.get("guardrailAudit") for m in reloaded["messages"]), reloaded
     # The stream never carries the record either: it is written to the journal only.
-    assert not any("guardrailAudit" in json.dumps(e) for e in events)
+    assert ANSWER not in json.dumps([e for e in events if e.get("type") != "text"])
+    assert not any(json.dumps(e).count('"guardrailAudit": [') for e in events), events
