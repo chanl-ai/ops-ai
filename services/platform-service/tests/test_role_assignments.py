@@ -63,7 +63,8 @@ async def test_a_groups_role_in_one_team_grants_nothing_in_another(platform: Pla
 
 async def test_a_groups_role_in_every_team_applies_in_a_team_made_after_it(platform: Platform) -> None:
     ana = await platform.person(roles=("chat_user",))
-    await _give(platform, ana, await _group(platform, ana, ana), "builder", ANY_TEAM)
+    editor = await _custom(platform, ana, [("agents", "edit", "all")])
+    await _give(platform, ana, await _group(platform, ana, ana), editor, ANY_TEAM)
     later = new_id("team")
     async with seed_tx(platform.engine, ana.tenant_id) as c:
         await c.execute(
@@ -83,6 +84,18 @@ async def test_a_group_given_builder_adds_secrets_in_that_team_only(platform: Pl
     await _give(platform, ana, await _group(platform, ana, ana), "builder", team_a)
     assert await _may(platform, ana, team_a, "secrets_egress", "create")
     assert not await _may(platform, ana, team_b, "secrets_egress", "create")
+
+
+async def test_a_group_builder_in_the_security_team_cannot_write_other_teams_secrets(platform: Platform) -> None:
+    """With securityTeamAddsSecrets on, a secret write asks for the cell in the Security team, whatever team it is for;
+    a group's Builder there (or in every team) would let the identity provider write every team's secrets."""
+    ana = await platform.person(roles=("chat_user",))
+    group = await _group(platform, ana, ana)
+    for team in ("team_security", ANY_TEAM):
+        with pytest.raises(PrivilegedForGroupError) as refused:
+            await _give(platform, ana, group, "builder", team)
+        assert "secrets_egress.create" in refused.value.cells
+    assert not await _may(platform, ana, "team_security", "secrets_egress", "create")
 
 
 async def test_a_group_never_carries_a_privileged_cell(platform: Platform) -> None:
@@ -141,12 +154,12 @@ async def test_groups_and_their_roles_read_back_the_same_on_each_database(platfo
     group = await _group(platform, ana, ana)
     until = "2999-01-01T00:00:00.000Z"
     await RoleStore(platform.store).assign(
-        ana.tenant_id, subject_kind="group", subject_id=group, role_id="builder", team_id=ANY_TEAM, by=BY,
+        ana.tenant_id, subject_kind="group", subject_id=group, role_id="chat_user", team_id=ANY_TEAM, by=BY,
         request_id="r", expires_at=until,
     )  # fmt: skip
     held = await RoleStore(platform.store).holdings(ana.tenant_id, ana.user_id)
     rows = sorted((a.role_id, a.team_id, a.via, a.expires_at) for a in held.assignments)
-    assert rows == [("builder", ANY_TEAM, "group", until), ("viewer", team, "person", None)], rows
+    assert rows == [("chat_user", ANY_TEAM, "group", until), ("viewer", team, "person", None)], rows
     assert await GroupStore(platform.store).delete(ana.tenant_id, group, by=BY, request_id="r")
     held = await RoleStore(platform.store).holdings(ana.tenant_id, ana.user_id)
     assert [(a.role_id, a.via) for a in held.assignments] == [("viewer", "person")]

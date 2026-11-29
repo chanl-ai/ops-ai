@@ -266,18 +266,20 @@ FIXED_ROLES = frozenset({ADMIN.id, SECURITY_ADMIN.id, OWNER.id})
 
 # Cells a group's assignment never carries, so editing a group at the identity provider never makes anyone an admin:
 # changing who may do what (every `access` action but reading it, which every member holds), the workspace itself, and
-# what every team may reach (the Security team's actions). A team's own secrets are not here: Builder holds them, and a
-# group is given Builder like any other membership role.
-# `secrets_egress.decide` (a module's security review) counts only where it grants something, in the Security team or
-# every team, so a group may still give Reviewer in an ordinary team.
+# what every team may reach (the Security team's actions).
+# `secrets_egress.decide` (a module's security review) and a secret's create, edit and delete count only where they
+# grant something beyond one team: in the Security team or every team. So a group may still give Reviewer or Builder in
+# an ordinary team, while a group Builder in the Security team could write every team's secrets once
+# `securityTeamAddsSecrets` moves those writes there.
 PRIVILEGED = frozenset(
     {
         *(("access", action) for action in ACTIONS if action != "view"),
         *OWNER_CELLS,
         *SECURITY_TEAM_ACTIONS,
+        *(("secrets_egress", action) for action in ("create", "edit", "delete")),
     }
 )
-_ONLY_IN_SECURITY_TEAM = frozenset({("secrets_egress", "decide")})
+_ONLY_IN_SECURITY_TEAM = frozenset({("secrets_egress", action) for action in ("decide", "create", "edit", "delete")})
 
 
 def privileged_cells(grants: Iterable[Grant], *, team: str, security_team: str | None) -> list[str]:

@@ -87,7 +87,7 @@ attached by rule, never picked: Security admin and Owner.
 | Owner (attached) | (none) | Transfers, closes and restores the workspace (`workspace.manage`). Granted `install.manage` only in the install's own account: it changes the shared default model every account may call. Owners of accounts made by sign-up or the provisioner do not hold it (E59) | The workspace's one owner, moved only by a transfer (E42). One install serves one account, so the owner is the install admin: the install's first admin becomes it. In the dev seed it is the person the seed file names as `owner` (`services/platform-service/seed/people.json`), who signs in with the demo password, rather than the bootstrap's admin |
 
 Privileged cells (`PRIVILEGED`, `privileged_cells` in `catalogue.py`) are never given through a group: every `access`
-cell but `access.view` (which every member holds), `workspace.manage`, `install.manage` and the four Security-team actions. A module's
+cell but `access.view` (which every member holds), `workspace.manage`, `install.manage` and the four Security-team actions; a secret's create, edit and delete count only in the Security team or in every team, so a group may give Builder in an ordinary team but not there. A module's
 security review (`secrets_egress.decide`) counts only where it grants something, in the Security team or in every
 team, so a group may give Reviewer in an ordinary team. Giving a group a role that holds one is refused
 (`PrivilegedForGroupError`, `RoleStore.assign`; 409 `privileged_for_group` on `POST /v1/roles/{id}/holders`); a group's assignment whose role gains one later counts for nothing
