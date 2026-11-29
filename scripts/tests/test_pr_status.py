@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 
 spec = importlib.util.spec_from_file_location("pr_status", Path(__file__).parents[1] / "pr_status.py")
+assert spec is not None
+assert spec.loader is not None
 pr_status = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pr_status)
 
