@@ -97,6 +97,15 @@ export function aliasNameProblem(name: string): string | undefined {
 /** A price the person typed: empty leaves it to the catalog (the dialog sends no price when both are empty), anything else a number of at least 0. */
 /** Where a refused alias save shows: by the error's code, since a message names the alias, and an alias may be called
  * "price-bot" or "named-x". A taken name goes on the name field of a new alias; a price refusal on the price field. */
+/**
+ * What saving the alias dialog does: a new alias, a new version of the account's own alias, or, for an alias only the
+ * install shares (`shared`), the account's own alias of the same name, which then overrides the shared one.
+ */
+export function aliasSaveMode(editing: { shared?: boolean } | null): 'new' | 'version' | 'team-copy' {
+  if (!editing) return 'new';
+  return editing.shared ? 'team-copy' : 'version';
+}
+
 export function aliasSaveErrors(e: { message: string; code?: string }, editing: boolean): { name?: string; inputPerMillion?: string; submit?: string } {
   if (e.code === 'alias_exists' && !editing) return { name: e.message };
   if (e.code === 'price_required' || e.code === 'price_incomplete') return { inputPerMillion: e.message };

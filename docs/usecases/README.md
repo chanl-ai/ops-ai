@@ -415,3 +415,4 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-agents-1 | agents-service | An agent's tools are chosen by app: searched, opened, all of an app's tools added in one save, and listed by app with counts | api, ui | draft |
 | uc-952 | models-service | Every account chats on the install's shared default model | api, ui, sdk | draft |
 | uc-953 | models-service | Only the install's holder changes the shared default model | api | draft |
+| uc-954 | models-service | A key at its spending cap refuses the call that could pass it | api | draft |

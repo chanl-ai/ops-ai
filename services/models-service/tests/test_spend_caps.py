@@ -16,6 +16,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy import event
 
+from ops_models.providers import ScriptedProvider
 from ops_models.recovery import replay_lines
 from ops_models.store import CallLog, ModelKeys
 from ops_models.store.calls import SPEND_SWEEP, KeySpend
@@ -28,22 +29,22 @@ from .conftest import Models, accounts
 
 async def test_a_run_stops_at_its_ceiling_from_its_recorded_spend(models: Models) -> None:
     _, secret = await models.key(budget="5")
-    run = {"X-Run-Id": "run_faq_1", "X-Run-Spend-Cap": "0.00001"}
-    assert (await models.complete(secret, **run)).status_code == 200, "under the ceiling: answered"
-    refused = await models.complete(secret, **run)
+    run = {"X-Run-Id": "run_faq_1", "X-Run-Spend-Cap": "0.00007"}
+    assert (await models.complete_short(secret, **run)).status_code == 200, "under the ceiling: answered"
+    refused = await models.complete_short(secret, **run)
     assert refused.status_code == 429 and refused.json()["error"]["code"] == "run_spend_cap", refused.text
-    other = await models.complete(secret, **{**run, "X-Run-Id": "run_faq_2"})
+    other = await models.complete_short(secret, **{**run, "X-Run-Id": "run_faq_2"})
     assert other.status_code == 200, "another run has its own ceiling"
 
 
 async def test_a_key_stops_at_its_daily_cap(models: Models) -> None:
     key_id, secret = await models.key(budget="5")
-    await ModelKeys(models.engine).set_daily_cap(key_id, Decimal("0.00001"))
-    assert (await models.complete(secret)).status_code == 200
-    refused = await models.complete(secret)
+    await ModelKeys(models.engine).set_daily_cap(key_id, Decimal("0.00007"))
+    assert (await models.complete_short(secret)).status_code == 200
+    refused = await models.complete_short(secret)
     assert refused.status_code == 429 and refused.json()["error"]["code"] == "daily_spend_cap", refused.text
     await ModelKeys(models.engine).set_daily_cap(key_id, None)
-    assert (await models.complete(secret)).status_code == 200
+    assert (await models.complete_short(secret)).status_code == 200
 
 
 async def test_a_keys_caps_count_the_calls_it_made_for_every_tenant(models: Models) -> None:
@@ -51,22 +52,24 @@ async def test_a_keys_caps_count_the_calls_it_made_for_every_tenant(models: Mode
     once another tenant's calls reached them, and its rate limit counts a refused call too."""
     await accounts(models.engine, "t_a", "t_b", "t_c", "t_d")
     key_id, secret = await models.key(budget="5", rateLimitPerMinute=2)
-    run = {"X-Run-Id": "run_shared_1", "X-Run-Spend-Cap": "0.00001"}
-    assert (await models.complete(secret, **run, **{"X-Tenant-Id": "t_a"})).status_code == 200
-    refused = await models.complete(secret, **run, **{"X-Tenant-Id": "t_b"})
+    run = {"X-Run-Id": "run_shared_1", "X-Run-Spend-Cap": "0.00007"}
+    assert (await models.complete_short(secret, **run, **{"X-Tenant-Id": "t_a"})).status_code == 200
+    refused = await models.complete_short(secret, **run, **{"X-Tenant-Id": "t_b"})
     assert (refused.status_code, refused.json()["error"]["code"]) == (429, "run_spend_cap"), refused.text
-    over = await models.complete(secret, **{"X-Tenant-Id": "t_c"})
+    over = await models.complete_short(secret, **{"X-Tenant-Id": "t_c"})
     assert (over.status_code, over.json()["error"]["code"]) == (429, "rate_limited"), over.text
-    await ModelKeys(models.engine).set_daily_cap(key_id, Decimal("0.00001"))
-    daily = await models.complete(secret, **{"X-Tenant-Id": "t_d", "X-Run-Id": "run_shared_2"})
+    await ModelKeys(models.engine).set_daily_cap(key_id, Decimal("0.00004"))
+    daily = await models.complete_short(secret, **{"X-Tenant-Id": "t_d", "X-Run-Id": "run_shared_2"})
     assert (daily.status_code, daily.json()["error"]["code"]) == (429, "daily_spend_cap"), daily.text
 
 
 def _on_spend_write(models: Models, act: Any) -> Any:
     """Calls `act` at the settle's first write to the key's spend, after the provider answered."""
 
-    def hook(_c: object, _cur: object, statement: str, *_: object) -> None:
-        if "model_key_spend" in statement and not statement.lstrip().upper().startswith("SELECT"):
+    def hook(_c: object, _cur: object, statement: str, params: object, *_: object) -> None:
+        # The call's hold on its key's caps is a row of the same table, written before the provider answers.
+        held = "'hold:" in repr(params)
+        if "model_key_spend" in statement and not statement.lstrip().upper().startswith("SELECT") and not held:
             act()
 
     event.listen(models.engine.sync_engine, "before_cursor_execute", hook)
@@ -129,14 +132,22 @@ def _on_key_write(models: Models, act: Any) -> Any:
     return lambda: event.remove(models.engine.sync_engine, "before_cursor_execute", hook)
 
 
-async def test_a_stop_right_after_the_provider_answered_still_records_the_spend(models: Models) -> None:
+async def test_a_stop_right_after_the_provider_answered_still_records_the_spend(
+    models: Models, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The server stops while a settle waits on the database: the stop waits for it, so the spend is recorded before
     the process ends rather than dropped with its unfinished task."""
     key_id, secret = await models.key(budget="5")
     lock = await models.engine.connect()
-    await lock.begin()
-    # Another writer holds the key's row, so the settle's spend write waits after the provider answered.
-    await lock.execute(sa.text("UPDATE model_keys SET status = status WHERE id = :k"), {"k": key_id})
+    answer: Any = ScriptedProvider.complete
+
+    async def locking(self: ScriptedProvider, model_id: str, body: Any) -> Any:
+        # Another writer takes the key's row once the gate has admitted the call, so the settle's spend write waits.
+        await lock.begin()
+        await lock.execute(sa.text("UPDATE model_keys SET status = status WHERE id = :k"), {"k": key_id})
+        return await answer(self, model_id, body)
+
+    monkeypatch.setattr(ScriptedProvider, "complete", locking)
     waiting: list[bool] = []
     remove = _on_key_write(models, lambda: waiting.append(True))
     lifespan = models.app.router.lifespan_context(models.app)
