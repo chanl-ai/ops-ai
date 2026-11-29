@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from ops_service_kit.http import ListResult, Out
 from ops_service_kit.listing import ListParams
 from ops_store import Guarantee, background, isolation
-from ops_store.dialect import insert_ignore, locked
+from ops_store.dialect import insert_ignore
 from ops_store.listing import list_page
 from ops_store.rows import rows
 from ops_store.search import contains
@@ -45,6 +45,9 @@ SPEND_SWEEP = background.register(
 # How long a call's hold on its key's caps is trusted: a hold older than this belongs to a process that died between
 # the gate and the settle, and the next call's admission deletes it. Longer than any provider timeout.
 HOLD_TTL = timedelta(minutes=10)
+
+# The spend row a gate writes to take its key's admission lock (`KeySpend.hold`); it holds no amount.
+HOLD_LOCK = "holdlock"
 
 # The rate limit's window, and how long a second's count is kept past it.
 RATE_WINDOW = timedelta(seconds=60)
@@ -232,14 +235,15 @@ class KeySpend(Store):
         run_cap: Decimal | None,
     ) -> tuple[str, str] | None:
         """Holds the most the call can cost against the key's budget, daily cap and run cap, or returns the refusal
-        (code, message) when spent plus held plus this hold would pass one. The key's row is locked while the sums are
-        read and the hold written, so two calls that each fit alone cannot both be admitted past a cap. Holds older
-        than HOLD_TTL belong to a process that died before settling and are deleted here."""
+        (code, message) when spent plus held plus this hold would pass one. A sentinel row of the key's spend is written
+        first and keeps its lock to the end of the transaction, so two calls that each fit alone cannot both be admitted
+        past a cap, and a writer of the key's own row (a settle, a rotation) is never made to wait on a gate. The holds
+        are read before the key's spent total: a settle that lands between the reads adds its spend and frees its hold
+        in one transaction, so the call is counted twice and refused, never missed. Holds older than HOLD_TTL belong
+        to a process that died before settling and are deleted here."""
         day, run = f"day:{now.date().isoformat()}", f"run:{run_id}" if run_id else None
         async with self.install_tx(KEY_SPEND, tables=(spend, keys_table)) as c:
-            key = (await c.execute(locked(sa.select(keys_table).where(keys_table.c.id == key_id), keys_table))).first()
-            if key is None:
-                return None
+            await _add(c, key_id, HOLD_LOCK, now, Decimal(0), at_s=now.timestamp())
             await c.execute(
                 spend.delete().where(
                     spend.c.key_id == key_id, spend.c.period.like("hold:%"), spend.c.starts_at < now - HOLD_TTL
@@ -254,6 +258,9 @@ class KeySpend(Store):
                 )
             ).all()
             held = {p: Decimal(str(a)) for p, a in rows}
+            key = (await c.execute(sa.select(keys_table).where(keys_table.c.id == key_id))).first()
+            if key is None:
+                return None
             key_held = sum((a for p, a in held.items() if p.startswith("hold:k:")), Decimal(0))
             run_held = sum((a for p, a in held.items() if p.startswith("hold:r:")), Decimal(0))
             if Decimal(str(key.spent)) + key_held + amount > Decimal(str(key.budget)):

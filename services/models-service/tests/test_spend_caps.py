@@ -16,7 +16,6 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy import event
 
-from ops_models.providers import ScriptedProvider
 from ops_models.recovery import replay_lines
 from ops_models.store import CallLog, ModelKeys
 from ops_models.store.calls import SPEND_SWEEP, KeySpend
@@ -67,8 +66,8 @@ def _on_spend_write(models: Models, act: Any) -> Any:
     """Calls `act` at the settle's first write to the key's spend, after the provider answered."""
 
     def hook(_c: object, _cur: object, statement: str, params: object, *_: object) -> None:
-        # The call's hold on its key's caps is a row of the same table, written before the provider answers.
-        held = "'hold:" in repr(params)
+        # The call's hold on its key's caps and its admission lock are rows of the same table, written first.
+        held = "'hold" in repr(params)
         if "model_key_spend" in statement and not statement.lstrip().upper().startswith("SELECT") and not held:
             act()
 
@@ -132,22 +131,14 @@ def _on_key_write(models: Models, act: Any) -> Any:
     return lambda: event.remove(models.engine.sync_engine, "before_cursor_execute", hook)
 
 
-async def test_a_stop_right_after_the_provider_answered_still_records_the_spend(
-    models: Models, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_a_stop_right_after_the_provider_answered_still_records_the_spend(models: Models) -> None:
     """The server stops while a settle waits on the database: the stop waits for it, so the spend is recorded before
     the process ends rather than dropped with its unfinished task."""
     key_id, secret = await models.key(budget="5")
     lock = await models.engine.connect()
-    answer: Any = ScriptedProvider.complete
-
-    async def locking(self: ScriptedProvider, model_id: str, body: Any) -> Any:
-        # Another writer takes the key's row once the gate has admitted the call, so the settle's spend write waits.
-        await lock.begin()
-        await lock.execute(sa.text("UPDATE model_keys SET status = status WHERE id = :k"), {"k": key_id})
-        return await answer(self, model_id, body)
-
-    monkeypatch.setattr(ScriptedProvider, "complete", locking)
+    await lock.begin()
+    # Another writer holds the key's row, so the settle's spend write waits after the provider answered.
+    await lock.execute(sa.text("UPDATE model_keys SET status = status WHERE id = :k"), {"k": key_id})
     waiting: list[bool] = []
     remove = _on_key_write(models, lambda: waiting.append(True))
     lifespan = models.app.router.lifespan_context(models.app)
@@ -307,8 +298,9 @@ async def test_a_settle_racing_the_spend_sweep_counts_once(models: Models) -> No
     )
     waiting: list[bool] = []
 
-    def hook(_c: object, _cur: object, statement: str, *_: object) -> None:
-        if statement.lstrip().upper().startswith("DELETE FROM MODEL_KEY_SPEND"):
+    def hook(_c: object, _cur: object, statement: str, params: object, *_: object) -> None:
+        # Not the gate's delete of stale holds or the release of this call's own: the settle's delete is the signal.
+        if statement.lstrip().upper().startswith("DELETE FROM MODEL_KEY_SPEND") and "'hold" not in repr(params):
             waiting.append(True)
 
     event.listen(models.engine.sync_engine, "before_cursor_execute", hook)
