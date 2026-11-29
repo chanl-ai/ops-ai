@@ -303,7 +303,7 @@ export type TurnHelper = {
 };
 
 /** A hand-over inside the reply: `at` is how many characters of the reply came before it. */
-export type TurnHandoff = { to: string; toName: string; message: string; at: number };
+export type TurnHandoff = { to: string; toName: string; at: number };
 
 /**
  * What the stream said about how the turn worked, kept beside the reply for the session. The service stores none of

@@ -14,6 +14,6 @@ export function applyTurnFrame(blocks: TurnBlocks | undefined, ev: ChatStreamEve
     const known = (b.helpers ?? []).some((h) => h.callId === ev.callId);
     return { ...b, helpers: known ? (b.helpers ?? []).map((h) => (h.callId === ev.callId ? ask : h)) : [...(b.helpers ?? []), ask] };
   }
-  if (ev.type === 'handoff') return { ...b, handoffs: [...(b.handoffs ?? []), { to: ev.to, toName: ev.toName, message: ev.message, at: replyLength }] };
+  if (ev.type === 'handoff') return { ...b, handoffs: [...(b.handoffs ?? []), { to: ev.to, toName: ev.toName, at: replyLength }] };
   return blocks;
 }

@@ -33,12 +33,12 @@ class Citation(ReplyShape):
     superseded_today: bool | None = None
 
 
-class KbRef(WireModel):
+class KbRef(ReplyShape):
     id: str
     name: str
 
 
-class ChatAgent(WireModel):
+class ChatAgent(ReplyShape):
     id: str
     name: str
     role: str
@@ -701,7 +701,7 @@ class ModeStep(ServiceShape):
 ModeEvent = ModeStep
 
 
-class PlanStepOut(WireModel):
+class PlanStepOut(ReplyShape):
     id: str
     text: str
     status: Literal["pending", "doing", "done", "skipped"]
@@ -735,13 +735,13 @@ class AgentAskedEvent(WireModel):
     team_id: str | None = None
 
 
-class TurnPlan(WireModel):
+class TurnPlan(ReplyShape):
     title: str
     steps: list[PlanStepOut]
     revision: int
 
 
-class TurnHelper(WireModel):
+class TurnHelper(ReplyShape):
     """A helper agent the turn asked, as its last `agent_asked` frame said."""
 
     call_id: str
@@ -756,16 +756,16 @@ class TurnHelper(WireModel):
     team_id: str | None = None
 
 
-class TurnHandoff(WireModel):
-    """A hand-over inside the reply: `at` is how many characters of the reply came before it."""
+class TurnHandoff(ReplyShape):
+    """A hand-over inside the reply: `at` is how many characters of the reply came before it. The message handed over
+    is the reply's text after `at`, so it is not repeated here."""
 
     to: str
     to_name: str
-    message: str
     at: int
 
 
-class TurnBlocks(WireModel):
+class TurnBlocks(ReplyShape):
     """How the turn worked, kept on the reply so a reload draws what the stream drew: its first mode, its plan as last
     sent, each helper asked and each hand-over. Rebuilt from the run's events like the rest of the message."""
 
@@ -773,6 +773,10 @@ class TurnBlocks(WireModel):
     plan: TurnPlan | None = None
     helpers: list[TurnHelper] | None = None
     handoffs: list[TurnHandoff] | None = None
+
+
+# A message's `turn` names TurnBlocks before it is defined; resolved here so a reply's type is complete.
+ChatMessage.model_rebuild()
 
 
 class HandoffEvent(ServiceShape):

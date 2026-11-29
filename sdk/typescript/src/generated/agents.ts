@@ -6768,7 +6768,7 @@ export interface components {
             /** Id */
             id: string;
             /** Kbs */
-            kbs?: components["schemas"]["KbRef"][] | null;
+            kbs: components["schemas"]["KbRef"][] | null;
             /** Model */
             model: string;
             /** Name */
@@ -16635,13 +16635,12 @@ export interface components {
         };
         /**
          * TurnHandoff
-         * @description A hand-over inside the reply: `at` is how many characters of the reply came before it.
+         * @description A hand-over inside the reply: `at` is how many characters of the reply came before it. The message handed over
+         *     is the reply's text after `at`, so it is not repeated here.
          */
         TurnHandoff: {
             /** At */
             at: number;
-            /** Message */
-            message: string;
             /** To */
             to: string;
             /** Toname */

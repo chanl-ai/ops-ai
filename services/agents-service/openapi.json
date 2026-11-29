@@ -6968,7 +6968,8 @@
           "version",
           "model",
           "defaultKbIds",
-          "suggestions"
+          "suggestions",
+          "kbs"
         ],
         "title": "ChatAgent",
         "type": "object"
@@ -21737,7 +21738,8 @@
         "required": [
           "id",
           "text",
-          "status"
+          "status",
+          "note"
         ],
         "title": "PlanStepOut",
         "type": "object"
@@ -35221,20 +35223,22 @@
             "default": null
           }
         },
+        "required": [
+          "mode",
+          "plan",
+          "helpers",
+          "handoffs"
+        ],
         "title": "TurnBlocks",
         "type": "object"
       },
       "TurnHandoff": {
         "additionalProperties": false,
-        "description": "A hand-over inside the reply: `at` is how many characters of the reply came before it.",
+        "description": "A hand-over inside the reply: `at` is how many characters of the reply came before it. The message handed over\nis the reply's text after `at`, so it is not repeated here.",
         "properties": {
           "at": {
             "title": "At",
             "type": "integer"
-          },
-          "message": {
-            "title": "Message",
-            "type": "string"
           },
           "to": {
             "title": "To",
@@ -35248,7 +35252,6 @@
         "required": [
           "to",
           "toName",
-          "message",
           "at"
         ],
         "title": "TurnHandoff",
@@ -35348,7 +35351,12 @@
           "agentId",
           "agentName",
           "question",
-          "status"
+          "status",
+          "summary",
+          "threadId",
+          "runId",
+          "stepsHidden",
+          "teamId"
         ],
         "title": "TurnHelper",
         "type": "object"

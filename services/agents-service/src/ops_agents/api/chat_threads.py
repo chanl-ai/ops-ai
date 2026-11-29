@@ -164,9 +164,11 @@ class AssistantBuilder:
     opens: Callable[[str | None], bool] | None = None
 
     def _turn(self) -> TurnBlocks:
-        if self.message.turn is None:
-            self.message.turn = TurnBlocks()
-        return self.message.turn
+        return self.message.turn or TurnBlocks()
+
+    def _set_turn(self, **update: object) -> None:
+        # Turn blocks are frozen reply parts: each change is a copy.
+        self.message.turn = self._turn().model_copy(update=update)
 
     def _asked(self, call: ToolCall, c: Json) -> list[ChatStreamEvent]:
         """A call to a helper agent, as the person reads it: asked (started), then answered (finished)."""
@@ -195,7 +197,7 @@ class AssistantBuilder:
         )
         helper = TurnHelper.model_validate(asked.model_dump(exclude={"type"}))
         turn = self._turn()
-        turn.helpers = [*(h for h in turn.helpers or [] if h.call_id != call.id), helper]
+        self._set_turn(helpers=[*(h for h in turn.helpers or [] if h.call_id != call.id), helper])
         return [asked]
 
     def _call(self, c: Json) -> ToolCall:
@@ -385,8 +387,11 @@ class AssistantBuilder:
                 mode = ModeEvent.model_validate({k: d[k] for k in ("mode", "reason", "fixed", "atStep") if k in d})
                 turn = self._turn()
                 # The first way of working is the one the reply names; the trace lists every one.
-                turn.mode = turn.mode or ModeStep(
-                    mode=mode.mode, reason=mode.reason, fixed=mode.fixed, at_step=int(str(d.get("atStep") or 0))
+                self._set_turn(
+                    mode=turn.mode
+                    or ModeStep(
+                        mode=mode.mode, reason=mode.reason, fixed=mode.fixed, at_step=int(str(d.get("atStep") or 0))
+                    )
                 )
                 return [mode]
             case "handoff":
@@ -394,8 +399,8 @@ class AssistantBuilder:
                 d = json_object(data)
                 handed = HandoffEvent(to=str(d.get("to")), to_name=str(d.get("toName")), message=str(d.get("message")))
                 turn = self._turn()
-                mark = TurnHandoff(to=handed.to, to_name=handed.to_name, message=handed.message, at=len(m.content))
-                turn.handoffs = [*(turn.handoffs or []), mark]
+                mark = TurnHandoff(to=handed.to, to_name=handed.to_name, at=len(m.content))
+                self._set_turn(handoffs=[*(turn.handoffs or []), mark])
                 m.content += "\n\n"
                 return [handed, TextEvent(delta="\n\n")]
             case "plan":
@@ -411,7 +416,7 @@ class AssistantBuilder:
                 ]
                 title = str(d.get("title") or "Plan")
                 plan = PlanEvent(title=title, steps=steps, revision=int(str(d.get("revision") or 0)))
-                self._turn().plan = TurnPlan(title=plan.title, steps=plan.steps, revision=plan.revision)
+                self._set_turn(plan=TurnPlan(title=plan.title, steps=plan.steps, revision=plan.revision))
                 return [plan]
             case "skill_loaded":
                 m.skills = [*(m.skills or []), LoadedSkill.model_validate(json_object(data))]

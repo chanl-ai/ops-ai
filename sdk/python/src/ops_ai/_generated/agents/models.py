@@ -1825,7 +1825,7 @@ class PlanStepData(TypedDict, closed=True):
 
 class PlanStepOut(TypedDict, closed=True):
     id: str
-    note: NotRequired[str | None]
+    note: str | None
     status: Literal["pending", "doing", "done", "skipped"]
     text: str
 
@@ -3255,7 +3255,6 @@ class TryStep(TypedDict, closed=True):
 
 class TurnHandoff(TypedDict, closed=True):
     at: int
-    message: str
     to: str
     toName: str
 
@@ -3265,12 +3264,12 @@ class TurnHelper(TypedDict, closed=True):
     agentName: str
     callId: str
     question: str
-    runId: NotRequired[str | None]
+    runId: str | None
     status: Literal["started", "finished"]
-    stepsHidden: NotRequired[bool | None]
-    summary: NotRequired[str | None]
-    teamId: NotRequired[str | None]
-    threadId: NotRequired[str | None]
+    stepsHidden: bool | None
+    summary: str | None
+    teamId: str | None
+    threadId: str | None
 
 
 class TurnMessage(TypedDict, closed=True):
@@ -4068,7 +4067,7 @@ class ChannelRow(TypedDict, closed=True):
 class ChatAgent(TypedDict, closed=True):
     defaultKbIds: list[str]
     id: str
-    kbs: NotRequired[list[KbRef] | None]
+    kbs: list[KbRef] | None
     model: str
     name: str
     role: str
@@ -5478,10 +5477,10 @@ class TryTargets(TypedDict, closed=True):
 
 
 class TurnBlocks(TypedDict, closed=True):
-    handoffs: NotRequired[list[TurnHandoff] | None]
-    helpers: NotRequired[list[TurnHelper] | None]
-    mode: NotRequired[ModeStep | None]
-    plan: NotRequired[TurnPlan | None]
+    handoffs: list[TurnHandoff] | None
+    helpers: list[TurnHelper] | None
+    mode: ModeStep | None
+    plan: TurnPlan | None
 
 
 class UpdateReview(TypedDict, closed=True):
