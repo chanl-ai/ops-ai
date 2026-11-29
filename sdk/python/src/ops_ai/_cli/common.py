@@ -16,6 +16,7 @@ from urllib.parse import urlparse
 from ops_ai import OpsAI
 from ops_ai._config import Session
 from ops_ai._io import load_data
+from ops_ai._tools import ToolRefused
 from ops_ai.errors import EXIT_CODES, NotFound, OpsError, PublishBlocked, RunFailed
 
 
@@ -250,7 +251,8 @@ def refuse(exc: BaseException, *, refused: int | None = None) -> int:
         where = path[0] if isinstance(path, list) and path else path
         sys.stderr.write(f"{exc.code}: {where}: {exc.message}\n" if where else f"{exc.code}: {exc.message}\n")
         return EXIT_CODES[exc.kind] if refused is None else refused
-    if isinstance(exc, NotImplementedError):
+    if isinstance(exc, (NotImplementedError, ToolRefused)):
+        # A function the sandbox could not run is refused input, as a bad spec file is.
         sys.stderr.write(f"{exc}\n")
         return 2
     sys.stderr.write(f"{exc}\n")

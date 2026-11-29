@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any, cast
 
+from ._tools import publish as publish_function
 from ._transport import every_page as _every
 from ._transport import every_page_async as _every_async
 
@@ -457,6 +458,13 @@ class Tools:
 
     def publish_version(self, module: str, note: str = "") -> dict[str, Any]:
         return cast(dict[str, Any], self._raw.tools.tool_modules_publish_version(module, {"note": note}))
+
+    def publish(
+        self, fn: Callable[..., Any], *, name: str | None = None, note: str = "", **refused: Any
+    ) -> dict[str, Any]:
+        """Uploads a `@tool` function as a code tool and publishes a version (`ops_ai._tools.publish`): answers
+        `moduleId`, `version` and `status` (`published`, or `in_review` when the team reviews new tools)."""
+        return publish_function(self._raw, fn, name=name, note=note, **refused)
 
     def run_module(
         self,

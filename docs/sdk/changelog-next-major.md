@@ -87,6 +87,7 @@ follow each route.
 - `POST /v1/tool-modules/discover`: reply `data` and body. Read the operations from `GET /v1/tool-modules/discoveries/{id}/operations` a page at a time. Follow: the console's picker, `scripts/sample_team.py`, `services/tools-service/scripts/reimport_bank_module.py`, `docs/usecases/lib/usecase_harness.py` and the tools and agents use cases that discover. Old form works: no.
 - `GET /v1/tools/{name}`: who may read it. Nothing for agents-service (its tools client already claims `tools:view`, `services/agents-service/src/ops_agents/api/app.py` `PUBLIC_SCOPES`); a test or script token must claim the scope. No console screen, hand-written SDK method or CLI verb calls it. Old form works: no.
 - `PATCH /v1/tool-modules/{module_id}/operations/{op_id}/mocks/{mock_id}`: reply `data` and body. Send only declared fields. Old form works: partly.
+- `POST /v1/tool-modules` with `function`, `POST /v1/tool-modules/{module_id}/functions`, `PATCH /v1/tool-modules/{module_id}/operations/{operation_id}` with `code` (tools-service): a function's imports are checked. Import the standard library only; retry a 503. Follow (done): `ops.tools.publish(fn)` and `opsai tools publish file.py:fn`. Old form works: yes, unless the source imports a module the sandbox lacks.
 
 ### agents-service
 
