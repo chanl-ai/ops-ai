@@ -71,7 +71,7 @@ from .file_text import ReadingText
 from .memory import MemoryReads
 from .memory_retention import PlatformRetention, expire_forever
 from .metering import CountingModels
-from .model_aliases import HttpModelAliases, StaticModelAliases
+from .model_aliases import HttpModelAliases, ModelAliases, StaticModelAliases
 from .ops_tools import OpsReads, catch_up_assistants, team_created_handlers
 from .people_names import PlatformPeopleNames
 from .platform_policies import PlatformPolicies
@@ -467,8 +467,10 @@ def create_app(
     auth: Auth | None = None,
     kb_client: httpx.AsyncClient | None = None,
     knowledge: Knowledge | None = None,
+    model_aliases: ModelAliases | None = None,
 ) -> FastAPI:
-    """Tests inject a scripted model, an in-memory database, an in-memory checkpointer and fake graph models;
+    """`model_aliases` replaces models-service's alias catalogue (the scripted dev server's model takes the usual
+    knobs). Tests inject a scripted model, an in-memory database, an in-memory checkpointer and fake graph models;
     `completions_client` reaches an in-process models-service; `auth` resolves callers against a stand-in for
     platform-service; `kb_client` reaches a stand-in for kb-service; `knowledge` replaces kb-service outright (tests
     with fixture passages)."""
@@ -487,6 +489,8 @@ def create_app(
             kb_client=kb_client,
             knowledge=knowledge,
         ) as (rt, stack):
+            if model_aliases is not None:
+                rt.model_aliases = model_aliases
             rt.platform_keys = app.state.ops_auth.identity.keys
             db, catalog, ports = rt.db, rt.catalog, rt.ports
             store = rt.graph_store
