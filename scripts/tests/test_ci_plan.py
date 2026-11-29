@@ -317,7 +317,17 @@ def test_a_failing_dependants_command_fails_the_plan(tmp_path: Path) -> None:
     (fake / "uv").chmod(0o755)
     listed = tmp_path / "changed.txt"
     listed.write_text("packages/ops_store/src/ops_store/base.py\n")
-    env = {**CLEAN_MAKE_ENV, "PATH": f"{fake}:{os.environ['PATH']}", "GITHUB_EVENT_NAME": "merge_group"}
+    # The ref and flags are blanked: on a release or hotfix push the runner's own GITHUB_REF makes the plan full without
+    # asking for dependants, so the fake would never be called.
+    env = {
+        **CLEAN_MAKE_ENV,
+        "PATH": f"{fake}:{os.environ['PATH']}",
+        "GITHUB_EVENT_NAME": "merge_group",
+        "GITHUB_REF": "",
+        "CI_FULL": "",
+        "CI_TESTED": "",
+        "CI_TRIVIAL": "",
+    }
     done = subprocess.run(
         ["bash", "scripts/ci-plan.sh", str(listed)], cwd=ROOT, env=env, capture_output=True, text=True, check=False
     )
