@@ -661,9 +661,9 @@ def create_gateway_app(
         """Internal (service token): the approval token for one call its approvers decided. The call is decided again,
         the person it acts for (X-Acting-For) counts as an approver only while the tenant's approval policy lets an
         asker decide (403 own_request), and a step that already sent another write is closed (409
-        interrupt_closed). Only a service holding tools:approve (403 scope_required), and every approver must have a
-        recorded approval of this input (409 approver_not_recorded). The token is never stored. Off the request
-        transaction, as a call."""
+        interrupt_closed). Only a service holding tools:approve (403 scope_required); X-Acting-For is required (403
+        asker_required), and every approver must have a recorded approval of this input (409 approver_not_recorded).
+        The token is never stored. Off the request transaction, as a call."""
         require_approve_scope(caller)
         acting = await resolved_auth.identity.acting_for(x_acting_for, caller) if x_acting_for else None
         minted = await minter.mint(caller, body, acting)

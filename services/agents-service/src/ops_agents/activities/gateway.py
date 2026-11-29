@@ -278,13 +278,17 @@ class GatewayClient:
         """The approval token for one call its approvers decided, minted by the gateway (POST /v1/approvals), which
         holds the only signing key. `ask.asker` is the person the call acts for, sent as the acting-for token the
         gateway verifies, so it can hold the two-person rule; a refusal raises ServiceCallError with its code
-        (own_request, interrupt_closed, approver_not_recorded)."""
+        (own_request, interrupt_closed, asker_required, approver_not_recorded)."""
         headers: dict[str, str] = {}
         # The thread's team when the mint is asked outside its run (a review decision): the acting-for token and the
         # service token both name it, as the gateway requires of a person in a team.
         tenant_id, team_id = self.tools.tenant(), ask.team or self.tools.team()
         if ask.asker is not None and isinstance(self.people, AskerHeaders):
             headers = await self.people.for_person(ask.asker, tenant_id=tenant_id, team_id=team_id)
+        elif ask.asker is None and self.people is not None:
+            # A mint at the call (a renewal, a workflow's approved write) acts for whom the call itself acts for. The
+            # gateway refuses a mint naming no one (asker_required), so a run nobody started gets no token.
+            headers = await self.people.headers(current_run_context(), tenant_id=tenant_id, team_id=team_id)
         owner = {"runId": ask.thread} if ask.run else {"threadId": ask.thread}
         body: Json = {
             "binding": {

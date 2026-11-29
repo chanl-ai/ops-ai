@@ -16787,7 +16787,7 @@
     },
     "/v1/approvals": {
       "post": {
-        "description": "Internal (service token): the approval token for one call its approvers decided. The call is decided again,\nthe person it acts for (X-Acting-For) counts as an approver only while the tenant's approval policy lets an\nasker decide (403 own_request), and a step that already sent another write is closed (409\ninterrupt_closed). Only a service holding tools:approve (403 scope_required), and every approver must have a\nrecorded approval of this input (409 approver_not_recorded). The token is never stored. Off the request\ntransaction, as a call.",
+        "description": "Internal (service token): the approval token for one call its approvers decided. The call is decided again,\nthe person it acts for (X-Acting-For) counts as an approver only while the tenant's approval policy lets an\nasker decide (403 own_request), and a step that already sent another write is closed (409\ninterrupt_closed). Only a service holding tools:approve (403 scope_required); X-Acting-For is required (403\nasker_required), and every approver must have a recorded approval of this input (409 approver_not_recorded).\nThe token is never stored. Off the request transaction, as a call.",
         "operationId": "gateway_approvals",
         "parameters": [
           {

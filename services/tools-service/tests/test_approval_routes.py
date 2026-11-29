@@ -142,6 +142,15 @@ async def test_agents_answering_nothing_gives_no_approval() -> None:
     assert down.value.code == "review_approvals_unavailable"
 
 
+@pytest.mark.usefixtures("two_person_rule_on")
+async def test_a_mint_that_names_no_asker_is_refused(gateway: Gateway) -> None:
+    # Without X-Acting-For the gateway cannot tell the asker from a reviewer: the own-request rule has no one to hold.
+    headers = service_headers(gateway.tenant, scopes=APPROVE)
+    refused = await gateway.client.post("/v1/approvals", json=mint_body(gateway, [REVIEWER]), headers=headers)
+    assert refused.status_code == 403, refused.text
+    assert refused.json()["error"]["code"] == "asker_required", refused.text
+
+
 @pytest.fixture
 def two_person_rule_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPS_DEV_POLICIES", '{"requesterMayDecide": false}')

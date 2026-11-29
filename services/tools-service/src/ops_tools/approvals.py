@@ -164,6 +164,11 @@ class ApprovalMint:
     async def mint(self, caller: Principal, body: ApprovalIn, acting: ActingForPerson | None) -> ApprovalToken:
         b = body.binding
         thread = b.thread_id or b.run_id or ""
+        if acting is None:
+            raise Forbidden(
+                "An approval names the person the call acts for (X-Acting-For), so their own approval can be checked.",
+                code="asker_required",
+            )
         if input_hash(body.input) != b.input_hash:
             raise Unprocessable("The input sent is not the input this approval names.", code="input_hash_mismatch")
         if self.reviews is None:
@@ -201,7 +206,7 @@ class ApprovalMint:
             )
         assert isinstance(decided, Allowed)
         confirms = decided.decided is not None and decided.decided.asker_confirms
-        if acting is not None and not confirms:
+        if not confirms:
             may_decide = await self.calls.asker_may_decide(caller.tenant_id, acting)
             # can()'s own_request refusal, through the team's requesterMayDecide (reviews.decide).
             if (
