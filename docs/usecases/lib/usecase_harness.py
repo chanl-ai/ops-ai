@@ -1296,3 +1296,125 @@ def turn_parts(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def turn_citations(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [c for e in events if e.get("type") == "citations" for c in e.get("citations") or []]
+
+
+# ---- the runner owns the target ------------------------------------------------------------------------------------
+# A migrated use case starts nothing and writes no URL or header: `client(service, role, run)` is the one way to reach
+# the target the runner chose (OPS_ENV), and `scratch()` is the one way to make data on it. `make usecase-test
+# ENV=local` runs against the stack `make up` started; ENV=staging against the staging app, as the role accounts.
+
+_LOCAL_TEAM = "team_ops"
+_USED_MODEL_CALLS = {"count": 0}
+
+
+def target_team() -> str:
+    """The one team a use case writes in: STG_ROLES_TEAM on staging, the sample team locally."""
+    if OPS_ENV == "local":
+        return _LOCAL_TEAM
+    sys.path.insert(0, str(ROOT / "deploy" / "fly"))
+    import role_accounts
+
+    team = role_accounts.read_env(role_accounts.roles_file()).get(role_accounts.TEAM_KEY, "")
+    if not team:
+        raise SystemExit(f"FAIL {role_accounts.TEAM_KEY} is not set in {role_accounts.roles_file()}")
+    return team
+
+
+def _role_headers(role: str, team: str | None) -> dict[str, str]:
+    if team not in (None, target_team()):
+        raise SystemExit(f"FAIL a use case acts only in {target_team()}, not {team}")
+    # The stack `make up` started signs people in through platform-service; locally that is the dev people's password
+    # sign-in, on staging the role accounts' (as_role picks by OPS_ENV).
+    with httpx.Client(base_url=service_url("platform"), timeout=30) as platform_api:
+        return as_role(platform_api, role, None)
+
+
+def service_url(service: str) -> str:
+    """Where `service` answers on the target: the local stack's port, or the staging origin's /api/<service>."""
+    if OPS_ENV == "staging":
+        _deployed_guard()
+        if service not in ROUTED:
+            raise SystemExit(f"FAIL {service} is not routed on the deployed origin (deploy/fly/Caddyfile)")
+        return f"{BASE_URL}/api/{service}"
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from api_as import addresses
+
+    return addresses("local")[service]
+
+
+class Scratch:
+    """The data one run makes: names carry the run's prefix, every create the client sees is recorded as it happens
+    (and written to the evidence folder, so a killed run can still be swept), and `cleanup` deletes them last-first."""
+
+    def __init__(self) -> None:
+        self.prefix = f"uc{os.getpid() % 10000:04d}{os.urandom(2).hex()}"
+        self.made: list[tuple[httpx.Client, str, dict[str, str]]] = []
+        self.ledger = evidence_dir(_case_id(), "scratch") / f"{self.prefix}.txt"
+
+    def name(self, base: str) -> str:
+        return f"{self.prefix}-{base}"
+
+    def track(self, client: httpx.Client, path: str, headers: dict[str, str] | None = None) -> None:
+        self.made.append((client, path, dict(headers or {})))
+        self.ledger.parent.mkdir(parents=True, exist_ok=True)
+        with self.ledger.open("a") as fh:
+            fh.write(f"{client.base_url}{path}\n")
+
+    def cleanup(self, only: httpx.Client | None = None) -> None:
+        left: list[str] = []
+        mine = [m for m in self.made if only is None or m[0] is only]
+        self.made = [m for m in self.made if m not in mine]
+        for client, path, headers in reversed(mine):
+            try:
+                gone = client.delete(path, headers=headers).status_code in (200, 202, 204, 404)
+            except httpx.HTTPError:
+                gone = False
+            if not gone:
+                left.append(path)
+        if mine:
+            check("everything the run made is deleted", not left, left)
+
+
+class _Client(httpx.Client):
+    """A client that signs every call as its role and records what a call creates (201 with an id), for cleanup."""
+
+    run: Scratch | None = None
+
+    def request(self, method: str, url: Any, **kwargs: Any) -> httpx.Response:
+        res = super().request(method, url, **kwargs)
+        if self.run is not None and method in ("POST", "PUT") and res.status_code == 201:
+            try:
+                made = (res.json().get("data") or {}).get("id")
+            except ValueError:
+                made = None
+            path = str(url).split("?")[0].rstrip("/")
+            if made:
+                self.run.track(self, path if method == "PUT" else f"{path}/{made}", dict(kwargs.get("headers") or {}))
+            elif method == "PUT":
+                self.run.track(self, path, dict(kwargs.get("headers") or {}))
+        return res
+
+
+@contextmanager
+def scratch() -> Generator[Scratch]:
+    """The run's own data: deleted on the way out, also when the script fails."""
+    run = Scratch()
+    try:
+        yield run
+    finally:
+        run.cleanup()
+
+
+@contextmanager
+def client(service: str, role: str = "admin", run: Scratch | None = None) -> Generator[httpx.Client]:
+    """A client of `service` on the target, signed in as `role` and acting in the target team. Creates it sees are
+    deleted by `run.cleanup()`."""
+    headers = _role_headers(role, None)
+    with _Client(base_url=service_url(service), headers=headers, timeout=60) as c:
+        c.run = run
+        try:
+            yield c
+        finally:
+            # Deleted while this client is still open, whether the script passed or failed.
+            if run is not None:
+                run.cleanup(only=c)

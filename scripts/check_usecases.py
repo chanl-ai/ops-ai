@@ -353,6 +353,8 @@ def lint(root: Path, ledger: Mapping[str, Mapping[str, object]] | None = None) -
             found.append(Finding("check", rel, "no check that can fail (none, `True`, or only a status 200)"))
         else:
             covered.add(uc)
+        if ext == "py" and _layer == "api" and (why := target_findings(text)):
+            found.append(Finding("target", rel, "; ".join(why)))
     for uc, row in sorted(registry.items()):
         if uc not in covered and not row.get("status", "").startswith(("retired", "deleted", "superseded")):
             found.append(Finding("check", uc, "no script or page names a check that can fail"))
@@ -415,43 +417,46 @@ def load_ledger(path: str | None) -> Mapping[str, Mapping[str, object]] | None:
 
 # ---- the Deployed column ------------------------------------------------------------------------------------------
 
-# Needs something only this machine has (a process, a database, a fake provider, a dev-auth header): never safe on a
-# deployed host, whose services run with OPS_AUTH_MODE=platform and the real model.
-LOCAL_ONLY = re.compile(
-    r"service_headers|subprocess|\bsignal\b|smtplib|socket|sqlalchemy|asyncpg|psycopg|^\s*(?:from|import) ops_|mssql|fake_|ai_steps_stack"
-    r"|apps_walk|several_accounts|shared_default|main_chains|connection_calls|http\.server|threading|engine_worker|proxy\(|signin_stack"
-    r"|core_bank|demo\(|seed_|pg_url|127\.0\.0\.1|localhost|os\.environ|scripted|runner\(|people_stack|sso_|assistant_sign_in"
-    r"|time\.sleep|LOG_DIR|OPS_|dev_user|X-Dev-User|\bTEAM\b|signed_in\(|team_\w+",
-    re.M,
+# What a script does that the runner's target cannot give it: it starts a stack or a fake, reaches the database or a
+# process, or writes a URL or a header itself. `client(service, role, run)` and `scratch()` (usecase_harness) are the only
+# way to reach the target and to make data on it; anything else is a "target" finding.
+STARTS = re.compile(
+    r"(?<![\w.])(?:agents|tools|kb|files|documents|models|platform|people_stack|signin_stack|demo|runner|proxy|engine_worker"
+    r"|fake_openai|fake_idp|core_bank|rig|git_rig|apps_stack|bank_stack|skills_stack|ai_stack|worker|salesforce|fake_bank"
+    r"|several_accounts|apps_walk|connection_calls|main_chains|shared_default|ai_steps_stack)\(|subprocess|\bsignal\b"
+    r"|sqlalchemy|asyncpg|psycopg|^\s*(?:from|import) ops_|mssql|pg_url|http\.server|threading|socket|LOG_DIR|os\.environ"
 )
-# A URL or credential a script builds itself instead of taking from the harness (as_role signs in as the staging role
-# account; the harness picks the service address and attaches the session).
-OWN_URL_OR_AUTH = re.compile(r"https?://|Authorization|X-Api-Key|X-API-Key|X-Team-Id|\bbearer\(|base_url\s*=", re.I)
-# Reaches another team than the role account's own, or a person the staging install does not have.
-OTHER_TEAM = re.compile(r"as_role\([^)]*team\s*=|in_team\(")
-# Can run there but writes shared state, spends a model call or touches a seeded person: left for a person to decide.
-SHARED_STATE = re.compile(
-    r"/settings/|/chat/|/test\b|/messages|/runs|publish|/members|\.(?:post|put|patch|delete)\(", re.M
+OWN_URL_OR_HEADER = re.compile(
+    r"https?://|127\.0\.0\.1|localhost|headers\s*=|Authorization|X-Api-Key|X-Team-Id|X-Dev-User|\bTEAM\b|dev_user"
+    r"|in_team\(|service_headers|\bbearer\(|signed_in\(|as_role\(|base_url\s*="
 )
+WRITES = re.compile(r"\.(?:post|put|patch|delete)\(")
+# Changes the roles team itself (its members, sign-in or settings): never run on staging by a use case.
+SHARED_STATE = re.compile(r"/settings/|/members|/auth/|/sign-in|/teams\b|/api-keys|/invites?\b", re.M)
+
+
+def target_findings(text: str) -> list[str]:
+    """Why a script is not on the runner's target yet: it starts a stack or reaches the database/a process, writes a
+    URL or header itself, or makes data without `scratch()` (a finally that deletes it)."""
+    out = []
+    if m := STARTS.search(text):
+        out.append(f"starts a stack or reaches the machine ({m.group(0).strip()!r})")
+    if m := OWN_URL_OR_HEADER.search(text):
+        out.append(f"writes a URL or header ({m.group(0).strip()!r}); take them from client(service, role, run)")
+    if WRITES.search(text) and "scratch(" not in text:
+        out.append("makes data without scratch() deleting it in a finally")
+    return out
 
 
 def deployed_safe(text: str) -> tuple[str, str] | None:
-    """None when an api script may run on a deployed host: it touches only the team of the role it signs in as, takes
-    its address and credentials only from the harness (as_role) and changes nothing. Otherwise ("local" | "unsure", why)."""
-    bad = LOCAL_ONLY.search(text)
-    if bad:
-        return "local", f"needs {bad.group(0).strip()!r}"
-    own = OWN_URL_OR_AUTH.search(text)
-    if own:
-        return "local", f"builds its own url or credential ({own.group(0).strip()!r}), not through the harness"
-    if "as_role(" not in text:
-        return "local", "does not sign in through the harness (as_role)"
-    other = OTHER_TEAM.search(text)
-    if other:
-        return "unsure", f"names another team ({other.group(0).strip()!r}); a role account holds one team"
-    shared = SHARED_STATE.search(text)
-    if shared:
-        return "unsure", f"calls {shared.group(0)!r}, which writes shared state or spends a model call"
+    """None when an api script may run on a deployed host: it takes its target from the runner (client), makes its data
+    under scratch() and leaves the team's members, sign-in and settings alone. Otherwise ("local" | "unsure", why)."""
+    if found := target_findings(text):
+        return "local", found[0]
+    if "client(" not in text:
+        return "local", "does not take its target from client(service, role, run)"
+    if shared := SHARED_STATE.search(text):
+        return "unsure", f"calls {shared.group(0)!r}, which changes the roles team's members, sign-in or settings"
     return None
 
 
@@ -602,6 +607,9 @@ def self_test() -> int:
             )
         },
         "style:proves": {"page": GOOD_PAGE.replace("Step 1: the draft", "The draft")},
+        "target:stack": {"script": GOOD_SCRIPT + "with agents() as api:\n    pass\n"},
+        "target:header": {"script": GOOD_SCRIPT + 'api.get("/x", headers=TEAM)\n'},
+        "target:cleanup": {"script": GOOD_SCRIPT + 'api.post("/v1/agents", json={})\n'},
         "check:true": {"script": 'from usecase_harness import check, finish\ncheck("1 ok", True)\nfinish()\n'},
         "check:status": {
             "script": 'from usecase_harness import check, finish\ncheck("1 ok", r.status_code == 200, "")\nfinish()\n'
@@ -657,18 +665,22 @@ def self_test() -> int:
             print("FAIL a stale baseline entry passed")
             failed += 1
         # deployed
-        unsafe = 'from usecase_harness import check, finish, dev_user\nwith agents() as api:\n    api.get("/x", headers=dev_user("Maya"))\n'
-        safe = 'from usecase_harness import as_role, check, finish, platform\nme = api.get("/v1/me", headers=as_role(api, "viewer"))\n'
-        own = safe + 'api.get("/v1/me", headers={"Authorization": "Bearer x"})\n'
-        own_url = safe + 'httpx.get("https://staging.example/v1/me")\n'
-        sure = deployed_safe(unsafe)
+        mine = 'from usecase_harness import check, client, scratch\nwith scratch() as run, client("agents", "admin", run) as api:\n    api.get("/v1/me")\n'
         verdicts = {
-            "dev headers are local": sure and sure[0] == "local",
-            "a read through as_role is safe": deployed_safe(safe) is None,
-            "its own Authorization header is local": (deployed_safe(own) or ("",))[0] == "local",
-            "its own url is local": (deployed_safe(own_url) or ("",))[0] == "local",
-            "another team is unsure": (deployed_safe(safe + 'as_role(api, "admin", team="x")') or ("",))[0] == "unsure",
-            "a write is unsure": (deployed_safe(safe + 'api.post("/v1/x", json={})') or ("",))[0] == "unsure",
+            "a script on client() is safe": deployed_safe(mine) is None,
+            "starting a stack is local": (deployed_safe("with agents() as api:\n    api.get('/x')\n") or ("",))[0]
+            == "local",
+            "its own header is local": (deployed_safe(mine + 'api.get("/x", headers=dev_user("Maya"))\n') or ("",))[0]
+            == "local",
+            "its own url is local": (deployed_safe(mine + 'httpx.get("https://x.example/v1/me")\n') or ("",))[0]
+            == "local",
+            "a write without scratch is local": (
+                deployed_safe('with client("agents") as api:\n    api.post("/v1/x")\n') or ("",)
+            )[0]
+            == "local",
+            "a write under scratch is safe": deployed_safe(mine + 'api.post("/v1/agents", json={})\n') is None,
+            "members and settings are unsure": (deployed_safe(mine + 'api.put("/v1/settings/x")\n') or ("",))[0]
+            == "unsure",
         }
         for what, ok in verdicts.items():
             if ok:
