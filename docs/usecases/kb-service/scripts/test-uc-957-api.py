@@ -1,6 +1,6 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
-"""uc-951 open a deck or Word file as pages, api layer: docs/usecases/kb-service/open-a-deck-or-word-file-as-pages.md.
+"""uc-957 open a deck or Word file as pages, api layer: docs/usecases/kb-service/open-a-deck-or-word-file-as-pages.md.
 Own kb-service with its files-service and documents-service, platform-service for the team's pageImages policy, and
 models-service with the fake OpenAI describing page pictures by services/kb-service/tests/fixtures/picture-reading-
 fake-openai; no provider is called. The converter worker is the real one (`make converter-up`)."""
@@ -113,7 +113,7 @@ def main() -> None:
     if not up:
         raise SystemExit(f"FAIL the converter worker is not answering at {worker}: run make converter-up first")
     with (
-        tempfile.TemporaryDirectory(prefix="uc-951-") as tmp,
+        tempfile.TemporaryDirectory(prefix="uc-957-") as tmp,
         platform() as (people, _inner),
         fake_openai(RULES) as fake,
         models({"OPS_MODELS_FAKE_OPENAI_URL": fake}) as models_url,
@@ -128,7 +128,7 @@ def main() -> None:
     ):
         # An alias can only name the account's own connection (the install's shared one is not nameable), and
         # connections and aliases are an account admin's to set.
-        own = {"name": "uc951-fake", "type": "openai-compatible", "baseUrl": fake}
+        own = {"name": "uc957-fake", "type": "openai-compatible", "baseUrl": fake}
         made = model_admin.post("/v1/models/providers", json=own, headers=TEAM)
         if made.status_code != 201:
             raise SystemExit(f"FAIL the fake model was not connected: {made.text[:300]}")

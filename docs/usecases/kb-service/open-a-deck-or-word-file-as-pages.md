@@ -1,6 +1,6 @@
 # Open a deck or Word file as pages
 
-Status: passing. Id: `uc-951`. Service: `kb-service`. Layers: api, cli, ui.
+Status: passing. Id: `uc-957`. Service: `kb-service`. Layers: api, cli, ui.
 
 Short title: Open a deck or Word file as pages
 
@@ -47,7 +47,7 @@ deck still gives its text.
 | kb-service, files-service, documents-service, platform-service, models-service with the fake OpenAI | the harness's `kb()`, `platform()`, `models()`, `fake_openai()` |
 | For the ui layer: a stack started with `make up CONVERTER=1` | the console at `OPS_CONSOLE_URL` |
 
-Run: `make usecase-test UC=uc-951 LAYER=api`.
+Run: `make usecase-test UC=uc-957 LAYER=api`.
 
 ## Steps and expected results
 
@@ -65,9 +65,9 @@ Run: `make usecase-test UC=uc-951 LAYER=api`.
 
 | Layer | Script | State |
 |---|---|---|
-| api | `kb-service/scripts/test-uc-951-api.py` | passing |
-| cli | `kb-service/scripts/test-uc-951-cli.py` | passing |
-| ui | `kb-service/scripts/test-uc-951-ui.mjs` | passing |
+| api | `kb-service/scripts/test-uc-957-api.py` | passing |
+| cli | `kb-service/scripts/test-uc-957-cli.py` | passing |
+| ui | `kb-service/scripts/test-uc-957-ui.mjs` | passing |
 
 ## Non-vacuous check
 

@@ -1,4 +1,4 @@
-// uc-950 open a document beside the text read from it, ui layer: docs/usecases/kb-service/open-a-document-beside-the-text.md, story S6 (steps 7-8).
+// uc-956 open a document beside the text read from it, ui layer: docs/usecases/kb-service/open-a-document-beside-the-text.md, story S6 (steps 7-8).
 // Signed in as James on the demo stack: a pushed two-paragraph PDF opens beside its text; a paragraph lights its lines on the page and a line selects its paragraph.
 import { KB_PORT, PLATFORM_PORT, check, chromium, finish, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
 
@@ -75,7 +75,7 @@ await withUiStack(
       const gone = await page.getByTestId('document-text').getByText('The event queue went live').count();
       check('10 turning to page 2 shows page 2 and only its paragraph', (await page.getByText('Page 2 of 2').count()) === 1 && gone === 0, { url: page.url(), gone });
 
-      await shootBothWidths(page, 'knowledge', 'uc-950-document-view', async () => {
+      await shootBothWidths(page, 'knowledge', 'uc-956-document-view', async () => {
         await page.goto(`${consoleUrl}/data/knowledge/documents/${item.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await paragraphs.first().waitFor({ timeout: 120_000 });
         await page.getByTestId('viewer-page-1').locator('img').waitFor({ timeout: 120_000 });

@@ -1,4 +1,4 @@
-// uc-951 open a deck or Word file as pages, ui layer: docs/usecases/kb-service/open-a-deck-or-word-file-as-pages.md, story S6 (steps 6-7).
+// uc-957 open a deck or Word file as pages, ui layer: docs/usecases/kb-service/open-a-deck-or-word-file-as-pages.md, story S6 (steps 6-7).
 // A pushed three-slide deck opens as its drawn slides beside its text; slide 2, only a picture, is described by a model, and choosing that description lights the whole slide. As an admin and as a viewer, at 1440 and 390.
 // Needs the converter worker (make converter-up); documents-service is pointed at it through OPS_DOCUMENTS_CONVERTER_URL.
 import { execFileSync } from 'node:child_process';
@@ -27,7 +27,7 @@ const tokenFor = async (email) => (await (await fetch(`http://127.0.0.1:${PLATFO
 const here = dirname(fileURLToPath(import.meta.url));
 const deck = execFileSync('uv', ['run', '--quiet', 'python', '-c', `import base64, importlib.util, sys
 s = importlib.util.spec_from_file_location("a", sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
-print(base64.b64encode(m.deck()).decode())`, join(here, 'test-uc-951-api.py')], { cwd: join(here, '../../../../services/documents-service'), env: { ...process.env, PYTHONPATH: join(here, '../../lib') }, maxBuffer: 1 << 24 }).toString().trim();
+print(base64.b64encode(m.deck()).decode())`, join(here, 'test-uc-957-api.py')], { cwd: join(here, '../../../../services/documents-service'), env: { ...process.env, PYTHONPATH: join(here, '../../lib') }, maxBuffer: 1 << 24 }).toString().trim();
 
 async function signIn(page, consoleUrl, email) {
   await page.goto(`${consoleUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
@@ -77,7 +77,7 @@ await withUiStack(
         const box = await lit.first().evaluate((el) => ({ w: el.style.width, h: el.style.height })).catch(() => null);
         const byModel = await page.getByTestId('document-read-by').getByText('A model').count();
         check(`7 as ${role}, slide 2 is described by a model, and choosing the description lights the whole slide`, byModel === 1 && (await described.first().getAttribute('aria-pressed')) === 'true' && (await lit.count()) === 1 && box?.w === '100%' && box?.h === '100%', { key, box, byModel });
-        await shootBothWidths(page, 'knowledge', `uc-951-deck-${role}`, async () => {
+        await shootBothWidths(page, 'knowledge', `uc-957-deck-${role}`, async () => {
           await open();
           await page.getByTestId('document-page-next').click();
           await described.first().waitFor({ timeout: 60_000 });
