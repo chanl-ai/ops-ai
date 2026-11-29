@@ -576,6 +576,7 @@ def create_gateway_app(
         the fence before any write of the new owner, and a stalled old owner cannot write in between. Idempotent;
         a lower generation than the fence is refused with 409 `lease_superseded`, the fence's generation in the
         message."""
+        can(caller, "tools", "view", what="a thread's write fence")
         current = await log.raise_fence(caller.tenant_id, body.thread, body.generation)
         if current > body.generation:
             return as_response(Refused("", 409, "lease_superseded", [f"fence is at generation {current}"]))
@@ -589,6 +590,7 @@ def create_gateway_app(
         `key` (a claim still running past its expiry reads as lost), or, when it has none, the key abandoned so the
         call is refused if it arrives later (it was still in flight). One transaction under the key's lock, so a call
         and its abandon never both win. Idempotent."""
+        can(caller, "tools", "view", what="a call's abandon")
         tenant = caller.tenant_id
         await log.expire_running(tenant_id=tenant, key=body.key)
         found = await log.abandon(tenant_id=tenant, key=body.key, tool=body.tool, thread_id=body.thread, sub=caller.sub)

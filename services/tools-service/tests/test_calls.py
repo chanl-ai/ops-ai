@@ -413,6 +413,13 @@ async def _abandon(gateway: Gateway, key: str) -> httpx.Response:
     return await gateway.client.post("/v1/calls/abandon", json=body, headers=service_headers(gateway.tenant))
 
 
+async def test_a_token_without_tools_view_cannot_abandon_a_call(gateway: Gateway) -> None:
+    body = {"key": f"k_{uuid4().hex[:8]}", "tool": gateway.tool("place_hold"), "thread": gateway.thread}
+    bare = service_headers(gateway.tenant, scopes=[])
+    refused = await gateway.client.post("/v1/calls/abandon", json=body, headers=bare)
+    assert refused.status_code == 403, refused.text
+
+
 async def test_a_write_abandoned_by_its_caller_is_refused_when_it_arrives_late(gateway: Gateway) -> None:
     """A workflow that lost the answer to a write and found no record of it abandons the key before it takes the
     error port; the same call reaching the gateway afterwards (it was still in flight) runs nothing."""
