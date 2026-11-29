@@ -3,11 +3,7 @@
 Status: current.
 
 Your agents and workflows are only as useful as the systems they can reach. A card dispute needs the card ledger, a
-service case needs Salesforce, and a policy question needs the documents in SharePoint or Confluence. If every agent
-holds its own copy of a password for each system, nobody can tell who used which credential, and the first leaked
-key reaches everything. Ops AI brings each system in as an app. A team admin turns the app on, someone signs in once,
-and its tools and knowledge become available to the team's agents. Every call goes through the gateway, which holds the
-sign-in so agents never do.
+service case needs Salesforce, and a policy question needs the documents in SharePoint or Confluence. If every agent holds its own copy of each system's password, nobody can tell who used which credential, and a single leaked key opens every system it belongs to. Ops AI brings each system in as an app. Once a team admin turns the app on and someone signs in, its tools and knowledge become available to the team's agents. Every call goes through the gateway, which holds the sign-in so that agents never have to.
 
 ## The apps that ship with Ops AI
 
@@ -20,18 +16,16 @@ sign-in so agents never do.
 | [Confluence](confluence.md) | Pages of the spaces you pick, kept current in a knowledge base | Key or token, team |
 | [Website](website.md) | Pages of a website, kept current from its sitemaps and links | None |
 
-Two more packs ship with every install and need no sign-in. One holds the case and task types a team starts from, such as
-complaints, account holds, document checks and write approvals. The other holds starter skills for drafting, reviewing,
-planning and research.
+Two more packs ship with every install, and neither needs a sign-in. One holds the case and task types a team starts from, such as complaints, account holds, document checks and write approvals. The other holds starter skills for drafting, reviewing, planning and research.
 
 To try it now, open **Data Gateway › Apps** and turn on Website, which needs no sign-in.
 
-Any other REST API can be an app too. Press **Add custom app** on **Data Gateway › Apps** and [build a
+You can also bring in any other REST API as an app. Press **Add custom app** on **Data Gateway › Apps** and [build a
 tool](../build-your-first-tool.md) on it, or [build a plugin](build-a-plugin.md) to share it across teams.
 
 ## How an app signs in
 
-Each app accepts one or more kinds of sign-in. Pick the page that matches what the system's API asks for.
+Each app accepts one or more kinds of sign-in. Choose the page that matches what the system's API asks for.
 
 <!-- site: decision caption="Which sign-in an app needs, by what the system's API asks for" -->
 - **What does the API ask for?**
@@ -45,9 +39,8 @@ Each app accepts one or more kinds of sign-in. Pick the page that matches what t
   after that team's admin turns it on.
 - Agents and workflows hold no credentials. The gateway adds the account's sign-in to each call, checks that the host is
   allowed, and logs the call with who it ran as.
-- By default, a tool that changes data runs as soon as an agent calls it. A team admin can make those changes wait for a
-  person to approve them, for the whole team, for one app or for one tool. See [Hold a write for approval](../use-cases/approve-a-write.md).
-- A sandbox account answers test runs, and live runs never use it, so a test cannot change real records.
+- By default, a tool that changes data runs as soon as an agent calls it. A team admin can make those changes wait for a person to approve them, either for the whole team, for one app or for one tool. See [Hold a write for approval](../use-cases/approve-a-write.md).
+- Test runs use a sandbox account and live runs never do, so a test cannot change real records.
 
 ## Next
 

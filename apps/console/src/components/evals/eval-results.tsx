@@ -24,8 +24,9 @@ export const versionsLabel = (run: Pick<EvalRun, 'version' | 'liveVersion'>) => 
 /** The run's cost; a lower bound when a model in it has no price. */
 export const costLabel = (run: Pick<EvalRun, 'costUsd' | 'unpriced'>) => (run.unpriced ? `${usd(run.costUsd)}+` : usd(run.costUsd));
 
-/** What failed, in the words of the failing checks; a judge check adds its reason. */
+/** What failed, in the words of the failing checks; a judge check adds its reason. A case with no reply says why. */
 function failure(o: EvalCaseOutcome) {
+  if (o.status === 'no_reply') return o.error ?? undefined;
   const failed = o.checks.filter((c) => c.status === 'fail');
   return failed.length ? failed.map((c) => (c.reason ? `${c.label}: ${c.reason}` : c.label)).join('; ') : undefined;
 }
@@ -56,8 +57,9 @@ export function EvalRunSummary({ run }: { run: EvalRunRow }) {
 /** Per-case results of one run: newest vs live outcome, regression flag and why it failed. Failing cases first. */
 export function EvalResultsTable({ results, liveVersion }: { results: EvalCaseResult[]; liveVersion: number | null }) {
   const [showAll, setShowAll] = React.useState(false);
-  const sorted = [...results].sort((a, b) => Number(b.regression) - Number(a.regression) || Number(b.draft.status === 'fail') - Number(a.draft.status === 'fail'));
-  const failing = sorted.filter((r) => r.draft.status === 'fail' || r.regression);
+  const rank = (r: EvalCaseResult) => (r.regression ? 3 : r.draft.status === 'fail' ? 2 : r.draft.status === 'no_reply' ? 1 : 0);
+  const sorted = [...results].sort((a, b) => rank(b) - rank(a));
+  const failing = sorted.filter((r) => rank(r) > 0);
   const shown = showAll ? sorted : failing;
   return (
     <div className="flex flex-col gap-2" data-testid="eval-results">
@@ -90,6 +92,7 @@ export function EvalResultsTable({ results, liveVersion }: { results: EvalCaseRe
                   </TableCell>
                   <TableCell className="max-w-80 whitespace-normal">
                     <OutcomeText status={r.draft.status} detail={failure(r.draft)} />
+                    {r.draft.reply && r.draft.status !== 'pass' && <p className="mt-1 line-clamp-3 text-xs text-muted-foreground" data-testid="eval-result-reply">{r.draft.reply}</p>}
                   </TableCell>
                   <TableCell className="max-w-64 whitespace-normal">{r.live ? <OutcomeText status={r.live.status} detail={failure(r.live)} /> : <span className="text-xs text-muted-foreground">—</span>}</TableCell>
                   <TableCell className="text-xs tabular-nums text-muted-foreground">{ms(r.draft.latencyMs)}</TableCell>

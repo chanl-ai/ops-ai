@@ -2,24 +2,20 @@
 
 Status: current.
 
-An agent can only use a system after a team admin has turned that system's app on and someone has signed in to it. When
-a card says **Needs sign-in** or **Available**, an agent that depends on the app fails or waits, and a person is left
-asking in a chat why nothing happened. This page is for the team admin. It shows how to turn an app on, how to sign it
-in, how to bring your own OAuth app, and how to turn the app off again. For what apps, tools and accounts are, see [Tools
+An agent can only use a system after a team admin has turned that system's app on and someone has signed in to it. While an app's card shows **Needs sign-in** or **Available**, any agent that depends on it fails or waits, and people are left asking in a chat why nothing happened. This page is for team admins. It shows you how to turn an app on, sign it in, bring your own OAuth app and turn the app off again. To learn what apps, tools and accounts are, see [Tools
 and apps](apps.md).
 
 ## Get an app working for your team
 
 <!-- site: steps -->
 1. **Turn the app on.** Press **Turn on** on its card and answer the questions the window asks.
-2. **Sign in.** Press **Sign in the team login**, or leave each person to sign in from **My apps**.
+2. **Sign in.** Press **Sign in the team login**, or let each person sign in from **My apps**.
 3. **Check the state.** The card reads **Connected** once an account has signed in and its test has passed.
 4. **Fix what the card names.** Every other state has one next action, listed below.
 
 ## An app's state
 
-Every app card, on the **Apps** page and at the top of the app's own page, shows one state. The app's **Settings** tab
-reads the same state, and each state has one next action.
+Every app card shows one state, both on the **Apps** page and at the top of the app's own page. The app's **Settings** tab shows the same state, and each state has one next action.
 
 <!-- site: state caption="An app from installed to connected, and where it can fall back" -->
 - **Available**: Installed and not on for the team
@@ -63,7 +59,7 @@ and opens no sign-in. Connecting is its own button, and the admin who turned the
 |---|---|
 | 1. On **Apps › Team setup**, press **Turn on** on the app's card. The app's page has the same button | An app that asks for something, such as a key or a place to sign in, opens the Turn on window. An app that asks for nothing, such as a template pack like Core or Website, turns on at once with no window, and its card reads Connected |
 | 2. For an app that asks where you sign in, such as Salesforce, pick the place: login.salesforce.com, test.salesforce.com, or your company's address (My Domain) typed as its host | The choice is saved on the app's auth config |
-| 3. Pick who signs in: **Everyone uses the team's login** or **Each person signs in** | Asked once, when the app is first turned on |
+| 3. Pick who signs in: **Everyone uses the team's login** or **Each person signs in** | Ops AI asks this once, when the app is first turned on |
 | 4. Keep **Give the team's assistant this app's read tools** ticked, or untick it | The assistant gets the app's read tools when the app is saved |
 | 5. Press **Turn on** | The team's setting is saved and no sign-in window opens. A message reads, for example, **Saved. Salesforce is on for** and your team's name, with how many read tools were added and where members connect their own accounts |
 | 6. Optional: press **Sign in with my login**, or **Sign in the team login** when everyone uses the team's login | The app's own sign-in page opens. Allow access there, and the window names the account that signed in |
@@ -72,22 +68,16 @@ A template pack, such as Core or Starter skills, is not listed on **Apps**, beca
 its page to turn it on or off. The empty template list on a page such as **Skills** links to it, and **Turn off** there
 opens the same window as for any app.
 
-An app reads Connected only after an account has signed in or a test has passed. Saving settings is not enough. That holds
-wherever you save an app's settings: its **Settings** tab, a new auth config, or the Turn on window. Each one saves your
-changes and starts no sign-in. A sign-in starts only from a button labelled Connect or Sign in. Those are **Connect** on
-the app's page once the app is on, **Sign in** on an account's row, and **Connect** on **My apps**.
+An app reads Connected only after an account has signed in or a test has passed, and saving settings does not count. This holds wherever you save an app's settings, whether that is its **Settings** tab, a new auth config or the Turn on window. Each of them saves your changes without starting a sign-in. A sign-in starts only from a button labelled Connect or Sign in, which means **Connect** on the app's page once the app is on, **Sign in** on an account's row, or **Connect** on **My apps**.
 
-A member who opens an app that the team has not turned on, from **My apps**, reads **Not set up for your team yet** with
-the admins to ask, and stays on **My apps**. Only someone who may turn the app on is offered **Turn on**, which opens the
+If a member opens an app from **My apps** that the team has not turned on, they see **Not set up for your team yet** and the admins to ask, and they stay on **My apps**. Only someone who may turn the app on is offered **Turn on**, which opens the
 app's page.
 
-A team admin turns the app on and then connects the team's accounts. You can press **Add account** even before the app has
-any account, and the first account you add becomes the default.
+After turning the app on, a team admin connects the team's accounts. You can press **Add account** even before the app has any account, and the first account you add becomes the default.
 
 ### The first time a team turns on a plugin's app
 
-An app that a plugin brings ([plugins guide](plugins.md)) needs two things before its card offers Connect. Its first
-Connect window also asks for more than the steps above.
+An app that a plugin brings (see the [plugins guide](plugins.md)) needs two things before its card offers Connect, and its first Connect window asks for more than the steps above.
 
 | Who | What | Where |
 |---|---|---|
@@ -95,13 +85,11 @@ Connect window also asks for more than the steps above.
 | Security admin | Lists hosts that the app's own manifest does not name, such as a website a person adds as a source, and adds a range for a host on a private network | **Settings › Security › Egress**, **Add host** and **Add range** |
 | Team admin | Presses **Turn on** | The window shows the app's settings, such as its API address, who signs in, the OAuth app (Ops AI's, or your own with its client ID, secret and the return address to register) and its sign-in address. **Turn on** saves them and opens no sign-in. **Sign in with my login** or **Sign in the team login** afterwards opens the app's sign-in page |
 
-To find the app's page, open its card on **Data Gateway › Apps**. You only need to connect once, because test runs and live
-runs both sign in with the account you connected, unless the app has a sandbox account, which test runs use.
+To find the app's page, open its card on **Data Gateway › Apps**. You connect only once, because test runs and live runs both sign in with the account you connected. The exception is an app with a sandbox account, which test runs use instead.
 
 ## Auth configs and secrets
 
-An auth config is the saved OAuth app, with its client ID and secret, that an app signs in through. An app's **Auth configs** tab lists them. It is either **Ops AI**, kept by Ops AI, or
-your team's own app. To bring your own app, such as a Salesforce connected app or a GitHub OAuth app, follow these steps.
+An auth config is the saved OAuth app, with its client ID and secret, that an app signs in through. The app's **Auth configs** tab lists them. Each one is either **Ops AI**, which Ops AI keeps, or your team's own app. To bring your own app, such as a Salesforce connected app or a GitHub OAuth app, follow these steps.
 
 | Step | Where |
 |---|---|
@@ -113,10 +101,9 @@ A Salesforce app needs the **Manage user data via APIs (api)** and **Perform req
 offline_access)** scopes. Without the second, people are signed out when the first token ends.
 
 The callback URL is built from the address people open Ops AI at. If your OAuth app rejects it, ask whoever runs Ops AI to
-check that address. Changing the client ID or the permissions makes the accounts on it sign in again.
+check that address. Changing the client ID or the permissions makes everyone with an account on it sign in again.
 
-**Data Gateway › Secrets** lists the values that tools send, such as an API key in a header. A value is encrypted, never
-shown again, and removed from whatever an app answers. A team admin adds, rotates and deletes secrets, or the Security team when your policy says so.
+**Data Gateway › Secrets** lists the values that tools send, such as an API key in a header. Ops AI encrypts each value, never shows it again, and strips it from every response an app returns. A team admin adds, rotates and deletes secrets, or the Security team does when your policy says so.
 
 ## A run waiting for a person
 
@@ -130,9 +117,7 @@ of failing. **Human Tasks** shows a task called **Sign in to <App> to continue**
 
 ## Turn an app off
 
-On the app's **Settings** tab, **Turn off** stops the app's tools for your team. Before anything stops, the window lists
-every agent and workflow that uses the app's tools. The app's accounts and the resources you added stay. The app then reads
-**Available** in its header and its Settings, and **Turn on** there puts it back as it was, with no window and no sign-in.
+On the app's **Settings** tab, **Turn off** stops the app's tools for your team. Before anything stops, a window lists every agent and workflow that uses the app's tools. The app's accounts and the resources you added stay in place. The app then reads **Available** in its header and its Settings, and pressing **Turn on** there restores it as it was, with no window and no sign-in.
 
 ## Next
 

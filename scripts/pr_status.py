@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from urllib.parse import quote
 
 REPO = os.environ.get("PR_REPO", "chanl-ai/ops-ai")
 OWNER, NAME = REPO.split("/")
@@ -209,9 +210,25 @@ def cmd_queue(args: list[str]) -> None:
         "{mergeQueueEntry{position state}}}"
     )
     out = json.loads(run("gh", "api", "graphql", "-f", f"query={mutation}"))
-    run("gh", "pr", "edit", str(n), "-R", REPO, "--add-label", "reviewed")
+    run("gh", "api", "-X", "POST", f"repos/{REPO}/issues/{n}/labels", "-f", "labels[]=reviewed")
     entry = out["data"]["enqueuePullRequest"]["mergeQueueEntry"]
     print(f"queue: #{n} enqueued at {full[:9]} and labelled reviewed: pos {entry['position']} {entry['state']}")
+
+
+def remove_label(n: int, name: str) -> str:
+    """Remove a label through the REST issues API; only gh's `(HTTP 404)` means it was already gone."""
+    r = subprocess.run(
+        ["gh", "api", "-X", "DELETE", f"repos/{REPO}/issues/{n}/labels/{quote(name)}"],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        check=False,
+    )
+    if r.returncode == 0:
+        return f"removed {name}"
+    if "(HTTP 404)" in r.stderr:
+        return f"{name} was already gone (404)"
+    sys.exit(f"relabel: could not remove {name} from #{n}: {(r.stderr or r.stdout).strip()[:200]}")
 
 
 def cmd_relabel(args: list[str]) -> None:
@@ -232,8 +249,8 @@ def cmd_relabel(args: list[str]) -> None:
     labelled = [e["createdAt"] for e in d["timelineItems"]["nodes"] if e["label"]["name"] == "reviewed"]
     pushed = d["commits"]["nodes"][0]["commit"]["committedDate"]
     if labelled and pushed > labelled[-1]:
-        run("gh", "pr", "edit", str(n), "-R", REPO, "--remove-label", "reviewed")
-        print(f"relabel: #{n} head moved after the label ({pushed} > {labelled[-1]}); removed reviewed; head {head}")
+        did = remove_label(n, "reviewed")
+        print(f"relabel: #{n} head moved after the label ({pushed} > {labelled[-1]}); {did}; head {head}")
     else:
         print(f"relabel: #{n} reviewed label is current; head {head}")
 

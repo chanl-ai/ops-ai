@@ -30,12 +30,11 @@ After you authorize, the test passes. It reads the signed-in GitHub user, so a p
 
 ## Check an issue and a comment
 
-The app reads **Connected**. An agent that you grant its tools can list a repository's open issues and read one in full.
+Once the app shows **Connected**, any agent you give its tools to can list a repository's open issues and read one in full.
 When it adds a comment, the comment shows under the name of the person whose login the call used. If you chose **Each
 person signs in**, the audit trail records that person's own login on the call.
 
-Without the app, triage means someone copying issue text into a chat, and a comment posted by hand has no record of which
-agent drafted it.
+Without the app, someone has to copy issue text into a chat to triage it, and a comment posted by hand carries no record of which agent drafted it.
 
 ## What an agent can do in GitHub
 
@@ -51,7 +50,7 @@ agent drafted it.
 |---|---|---|
 | Sign-in address | Where people sign in | https://github.com |
 | API address | Where calls go | https://api.github.com |
-| API version | The GitHub API version that calls ask for | 2022-11-28. The person who runs Ops AI can fix it for every team |
+| API version | The GitHub API version that calls ask for | 2022-11-28. The person who runs Ops AI can set it for every team |
 
 ## What Ops AI asks GitHub for
 
@@ -75,9 +74,8 @@ callback URL is the Callback URL that Ops AI shows on the app's **Auth configs**
 
 ## What the app does not cover
 
-- The app covers issues and comments only. Pull request reviews, code and repository settings are not covered.
-- A person with two GitHub accounts, such as a work one and a personal one, can connect both. When neither is picked as
-  the default, the assistant asks which one to use.
+- The app covers issues and comments only. It does not cover pull request reviews, code or repository settings.
+- A person with two GitHub accounts, such as a work one and a personal one, can connect both. When neither is set as the default, the assistant asks which one to use.
 
 ## Next
 

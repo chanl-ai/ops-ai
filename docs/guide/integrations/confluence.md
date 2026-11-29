@@ -11,8 +11,7 @@ spaces you pick, on Confluence Cloud or Data Center, so an agent answers from th
 <!-- site: steps -->
 1. **Turn on the app.** A team admin opens **Data Gateway › Apps**, finds Confluence and presses **Turn on**. Enter the
    site address, such as `https://yourcompany.atlassian.net/wiki`, or your Data Center's own address.
-2. **Give the team's sign-in.** Use an account that can read the spaces you want. For Confluence Cloud, enter its email as the username and an API token as the password, which you create at
-   id.atlassian.com under Security. For Data Center, enter a
+2. **Enter the team's sign-in details.** Use an account that can read the spaces you want. For Confluence Cloud, enter the account's email as the username and an API token as the password. You create the token at id.atlassian.com under Security. For Data Center, enter a
    personal access token. Press **Run test**.
 3. **Add a source.** In **Knowledge bases**, open a knowledge base, press **Add data source**, choose **From your apps**, pick Confluence and search for the
    spaces to take in. Tick **Attachments** to take in each page's attachments too.
@@ -32,7 +31,7 @@ The **Documents** tab lists the space's pages as indexed, and the knowledge base
 them with the page cited. A later sync fetches only the pages edited since the last one, so the base follows the space
 without anyone exporting it.
 
-Without the app, the agent sees an edit to a runbook only after someone exports and uploads it again.
+Without the app, an agent sees an edit to a runbook only after someone exports and uploads it again.
 
 ## Pages and tools
 
@@ -57,13 +56,13 @@ Without the app, the agent sees an edit to a runbook only after someone exports 
 - **Data Center**: Bearer token
   - **You give**: A personal access token
 
-Both are kept sealed, are never shown again, and serve only your team. See [Sign in with a key or
+Ops AI keeps both sealed, never shows them again, and uses them only for your team. See [Sign in with a key or
 password](sign-in-keys.md).
 
 ## What the app does not cover
 
 - The app is read-only. Ops AI never edits a page.
-- The app has one team login. Pages are read with that login's access, so pick spaces that the whole team may read.
+- The app has one team login, and Ops AI reads pages with that login's access. Pick only spaces that the whole team may read.
 
 ## Next
 

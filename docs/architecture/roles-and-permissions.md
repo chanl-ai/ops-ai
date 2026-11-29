@@ -30,7 +30,7 @@ The rules for both (CLAUDE.md "No hard coding"):
 | Admins can do everything | The built-in Admin role holds every cell in its team (migration `0016_admin_every_cell`). The exceptions are rows E02, E26 and E27 |
 | A refusal behind neither the grid nor a policy is a defect | Unless the [Exceptions register](#exceptions-register) records a decision for it |
 | Definitions are database records | Built-in workflows, roles and task types are seeded and editable through `can()`, never locked in code |
-| Security sits in the step that acts | Separation of duties is a step setting (`notDecidedBy`) and the team's two-person rule (`requesterMayDecide` off), never a lock on a definition |
+| Security sits in the step that acts | Separation of duties is a step setting (`notDecidedBy`) and the team's two-person rule (`requesterMayDecide` off), never a lock on a definition. A review step that names its deciding role (`reviewerRole`) is decided only by who holds that role in the run's team, checked by `can(role=)` as a chat review naming its reviewer is |
 
 Approvals follow the team's roles: the person who asked for, saved or started a decision may take it where their role
 holds the cell, and an Admin of the team always may. The two-person rule (`requesterMayDecide` off) is an advanced

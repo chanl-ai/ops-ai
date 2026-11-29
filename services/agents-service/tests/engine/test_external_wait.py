@@ -284,6 +284,32 @@ async def test_a_sign_in_from_before_the_refusal_delivered_late_leaves_the_run_w
     assert fresh == [run_id] and after["waiting"]["node"] == "review", after
 
 
+class SignedInBetween(SignInFirst):
+    """The person signs in right after the gateway refused, before the step's wait is written: their sign-in's event
+    finds no wait, and the gateway's sign-in check is all that says it happened."""
+
+    async def call(
+        self, operation: str, input: dict[str, Any], key: str, generation: int | None, token: str | None
+    ) -> ToolResult:
+        answer = await super().call(operation, input, key, generation, token)
+        self.granted = True
+        return answer
+
+    async def signed_in(self, key: str, after: str) -> bool:
+        return self.granted and key == "con_sf:usr_priya" and bool(after)
+
+
+async def test_a_sign_in_between_the_refusal_and_the_park_wakes_the_step_at_once(engine: AsyncEngine) -> None:
+    """Failure mode: the sign-in's event arrives before the wait row exists, finds nothing, and the run waits until
+    the person's next sign-in."""
+    tenant = f"t-{uuid4().hex[:8]}"
+    run_id = await start_basic(engine, tenant, {"customerId": "C-1", "amount": 250})
+    await drain(worker(engine, SignedInBetween(), InMemorySaver()))
+    after = await _run(engine, tenant, run_id)
+    paused: dict[str, Any] = after["waiting"] or {}
+    assert (after["status"], paused.get("node")) == ("waiting", "review"), after
+
+
 class Readings:
     """documents-service's shared reading of one file: what a GET answers, in turn, and how often the step asked."""
 

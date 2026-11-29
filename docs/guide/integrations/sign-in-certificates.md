@@ -16,9 +16,9 @@ public certificate registered at the app.
 1. **Open the app's sign-in.** Turn the app on in **Data Gateway › Apps**, or open its **Auth configs** tab.
 2. **Pick the certificate option** in the Connect window (see the table below), and paste the certificate and its private
    key in PEM format. The key must have no password.
-3. **Save.** Ops AI refuses a signing key that does not belong to its signing certificate.
+3. **Save.** Ops AI will not save a signing key that does not match its signing certificate.
 4. **Check the account.** The account's API record carries the certificate's SHA-256 thumbprint, its subject, its expiry and a flag for expiry within
-   30 days. The console does not show these yet, and the key is never shown.
+   30 days. The console does not show these yet, and it never shows the key.
 
 ## The options
 
@@ -55,8 +55,7 @@ put the renewal date in the calendar of whoever owns the certificate.
 ## Keys and renewals
 
 - Keys are RSA (RS256) or P-256 (ES256). Any other key is refused.
-- Ops AI does not renew certificates. Renew at your certificate authority, then paste the new pair. The 30-day warning is
-  the reminder.
+- Ops AI does not renew certificates. Renew yours at your certificate authority, then paste the new pair. The 30-day warning serves as your reminder.
 
 ## Next
 

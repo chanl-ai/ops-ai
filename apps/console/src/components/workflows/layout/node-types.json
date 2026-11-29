@@ -293,7 +293,7 @@
     "extraOutputs": [],
     "fails": "It goes on by the Error path, so the steps you join to it decide what happens next.",
     "group": "action",
-    "how": "By default it answers the original sender and keeps the original subject. It sends once and is not retried, so a person never gets the same message twice. If sending fails, the workflow goes on to the Error path. It sends with no approval: where the team's approval rules hold replies, sending is refused and the workflow takes the Error path, so a reply that needs a person's yes is a send_reply tool step after a review step.",
+    "how": "By default it answers the original sender and keeps the original subject. It sends once and is not retried, so a person never gets the same message twice. If sending fails, the workflow goes on to the Error path. It sends with no approval: where the team's approval rules hold replies, sending is refused and the workflow takes the Error path, so for a reply that needs a person's yes, put a Send reply tool step after a review step.",
     "id": "ops.action.send",
     "inputs": [
       {
@@ -322,7 +322,11 @@
     "parameters": {
       "properties": {
         "body": {
-          "description": "The message body: A value, or a path into the run: `$.input.<field>` or `$.nodes.<node id>.out.<field>`; in a text, paths in braces are filled in: `Levy notice: {$.input.record.name}`"
+          "description": "The message body: A value, or a path into the run: `$.input.<field>` or `$.nodes.<node id>.out.<field>`; in a text, paths in braces are filled in: `Levy notice: {$.input.record.name}`",
+          "not": {
+            "pattern": "\\{\\{[^{}]*\\}\\}"
+          },
+          "x-problem": "holds {{ }} text, which is sent exactly as typed; pick the value with Use a field instead"
         },
         "subject": {
           "description": "Subject; empty uses Re: the inbound subject: A value, or a path into the run: `$.input.<field>` or `$.nodes.<node id>.out.<field>`; in a text, paths in braces are filled in: `Levy notice: {$.input.record.name}`"
@@ -787,7 +791,11 @@
         },
         "prompt": {
           "description": "What the agent is asked to do",
-          "type": "string"
+          "not": {
+            "pattern": "\\{\\{[^{}]*\\}\\}"
+          },
+          "type": "string",
+          "x-problem": "holds {{ }} text, which is sent exactly as typed; pick the value with Use a field instead"
         },
         "timeoutSeconds": {
           "exclusiveMinimum": 0,
@@ -915,7 +923,11 @@
         },
         "instructions": {
           "description": "Anything the model should know or do besides the step's job",
-          "type": "string"
+          "not": {
+            "pattern": "\\{\\{[^{}]*\\}\\}"
+          },
+          "type": "string",
+          "x-problem": "holds {{ }} text, which is sent exactly as typed; pick the value with Use a field instead"
         },
         "minConfidence": {
           "default": 0.6,
@@ -1037,7 +1049,11 @@
       "properties": {
         "instructions": {
           "description": "Anything the model should know or do besides the step's job",
-          "type": "string"
+          "not": {
+            "pattern": "\\{\\{[^{}]*\\}\\}"
+          },
+          "type": "string",
+          "x-problem": "holds {{ }} text, which is sent exactly as typed; pick the value with Use a field instead"
         },
         "model": {
           "description": "A model alias for this step; the workspace's when empty",
@@ -1320,6 +1336,7 @@
           "type": "integer"
         },
         "ocr": {
+          "default": true,
           "type": "boolean"
         },
         "onTimeout": {
@@ -1447,7 +1464,7 @@
           "widget": "number"
         },
         "ocr": {
-          "help": "Off by default; OCR'd fields score lower",
+          "help": "On by default, as chat reads; OCR'd fields score lower",
           "label": "Read scans with OCR",
           "widget": "switch"
         },
@@ -1571,7 +1588,11 @@
         },
         "instructions": {
           "description": "Anything the model should know or do besides the step's job",
-          "type": "string"
+          "not": {
+            "pattern": "\\{\\{[^{}]*\\}\\}"
+          },
+          "type": "string",
+          "x-problem": "holds {{ }} text, which is sent exactly as typed; pick the value with Use a field instead"
         },
         "model": {
           "description": "A model alias for this step; the workspace's when empty",
@@ -1779,7 +1800,11 @@
       "properties": {
         "instructions": {
           "description": "Anything the model should know or do besides the step's job",
-          "type": "string"
+          "not": {
+            "pattern": "\\{\\{[^{}]*\\}\\}"
+          },
+          "type": "string",
+          "x-problem": "holds {{ }} text, which is sent exactly as typed; pick the value with Use a field instead"
         },
         "maxWords": {
           "default": 120,
@@ -2944,7 +2969,11 @@
         },
         "prompt": {
           "description": "What the person is asked",
-          "type": "string"
+          "not": {
+            "pattern": "\\{\\{[^{}]*\\}\\}"
+          },
+          "type": "string",
+          "x-problem": "holds {{ }} text, which is sent exactly as typed; pick the value with Use a field instead"
         },
         "timeoutSeconds": {
           "description": "0 times out without pausing",
@@ -3264,6 +3293,11 @@
         "requestedBy": {
           "description": "Emails who asked for it: A value, or a path into the run: `$.input.<field>` or `$.nodes.<node id>.out.<field>`; in a text, paths in braces are filled in: `Levy notice: {$.input.record.name}`"
         },
+        "reviewerRole": {
+          "maxLength": 64,
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "type": "string"
+        },
         "slaHours": {
           "description": "Hours a person has to decide; the workspace's review deadline when empty",
           "exclusiveMinimum": 0,
@@ -3361,6 +3395,11 @@
           "label": "Requested by",
           "widget": "mapping"
         },
+        "reviewerRole": {
+          "help": "The role that decides it; empty: any reviewer",
+          "label": "Decided by role",
+          "widget": "text"
+        },
         "slaHours": {
           "help": "Empty: the workspace's review deadline",
           "label": "Deadline (hours)",
@@ -3386,6 +3425,7 @@
         "summary",
         "editable",
         "slaHours",
+        "reviewerRole",
         "notDecidedBy",
         "requestedBy",
         "onTimeout",
@@ -4571,7 +4611,7 @@
     "ui": {
       "fields": {
         "inputSchema": {
-          "help": "A scheduled run's input is the time it was due (dueAt). The schema may not require anything else.",
+          "help": "A scheduled run's input is the time it was due. The form may not require anything else.",
           "label": "Input form",
           "widget": "json"
         },

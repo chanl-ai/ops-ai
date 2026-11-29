@@ -22,6 +22,7 @@ from datetime import UTC, datetime
 
 from ops_documents.errors import FileMissingError, FileNotReadyError
 from ops_documents.files import Files, Who
+from ops_documents.models import reading_words
 from ops_documents.pending import Pending
 from ops_documents.store.readings import PENDING, ReadingRow, ReadingsStore
 from ops_files_client import FileInfo
@@ -243,7 +244,7 @@ class Readings:
             digest, READER_VERSION, settings.key, file_id=file.id, team=who.team, actor=who.actor, at=self.clock()
         )
         await self.store.start(row, at=self.clock())
-        await self.store.finish(row, status="failed", at=self.clock(), error_code=e.code, error=str(e))
+        await self._fail(row, e.code, str(e), name=file.name)
         found = await self.store.get(who.team, digest, READER_VERSION, settings.key)
         assert found is not None
         return found
@@ -350,9 +351,9 @@ class Readings:
             stack.close()
 
     async def _fail(self, row: ReadingRow, code: str, error: str, *, name: str | None = None) -> None:
-        """A background reading ended failed: kept with its reason and reported, and logged with its code and the
-        reason, with the file's name and any path in it replaced, so an operator sees why without the file named."""
-        await self.store.finish(row, status="failed", at=self.clock(), error_code=code, error=error)
+        """A reading ended failed: kept with the fixed words for its code, and logged with the reader's own detail,
+        with the file's name and any path in it replaced, so an operator sees why without the file named."""
+        await self.store.finish(row, status="failed", at=self.clock(), error_code=code, error=reading_words(code))
         log.warning("reading_failed", team=row.team, digest=row.digest[:12], code=code, error=_scrubbed(error, name))
 
     @staticmethod

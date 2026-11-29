@@ -113,7 +113,7 @@ async def test_a_reading_still_under_way_parks_on_reading_finished_and_reads_it_
 async def test_a_reading_that_failed_before_the_step_is_asked_again_and_a_second_failure_takes_the_error_port() -> None:
     files = Files({}, reading=_reading("failed") | {"error": {"code": "too_many_tries", "message": "Gave up"}})
     out = await ai_extract(call(files, fields=[], read="text"))
-    assert files.read == [("fil_1", "off", False), ("fil_1", "off", True)], files.read
+    assert files.read == [("fil_1", "auto", False), ("fil_1", "auto", True)], files.read
     assert out.port == "error" and out.out == {"error": "Gave up", "code": "too_many_tries"}, out
 
 

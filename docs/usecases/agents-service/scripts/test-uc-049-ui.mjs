@@ -21,8 +21,9 @@ const call = async (method, url, headers, body) => {
 async function approve(page) {
   const form = page.getByTestId('review-decision-form');
   await form.waitFor({ timeout: 60_000 });
-  // The button counts the approvals so far ("Approve · 1 of 2").
-  const button = form.getByRole('button', { name: /^Approve/ });
+  // The button counts the approvals so far ("Approve · 1 of 2"). In Human Tasks it sits in the task's pinned bar, outside
+  // the decision form, so it is found on the page.
+  const button = page.getByTestId('review-approve');
   if (!(await button.isEnabled().catch(() => false))) return { status: 0, said: (await form.innerText()).replace(/\s+/g, ' ') };
   const sent = page.waitForResponse((r) => r.request().method() === 'POST' && /\/decision$/.test(r.url()), { timeout: 90_000 }).catch(() => undefined);
   await button.click();

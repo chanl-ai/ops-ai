@@ -147,3 +147,45 @@ def test_a_numbered_page_keeps_its_query_and_ends_on_a_short_page(
     assert dict(seen[-1].url.params) == {"state": "all", "page": "1", "per_page": "2"}
     second = call(p, "pages", {"cursor": first["next_cursor"]}, SETTINGS, fake)
     assert second == [{"p": 3}] and dict(seen[-1].url.params) == {"state": "all", "page": "2", "per_page": "2"}
+
+
+GRAPH_AND_CONFLUENCE = """
+  - name: list_messages
+    access: read
+    input: {}
+    request:
+      method: GET
+      path: /messages
+      paging: { rule: link, next: "@odata.nextLink" }
+  - name: list_pages
+    access: read
+    input: {}
+    request:
+      method: GET
+      path: /content
+      paging: { rule: link, next: _links.next }
+"""
+
+
+def listings(request: httpx.Request) -> httpx.Response:
+    path = request.url.path
+    if path == "/api/v1/messages":
+        return httpx.Response(
+            200, json={"value": [1], "@odata.nextLink": "https://alpha.my.desk.test/api/v1/messages2"}
+        )
+    if path == "/api/v1/content":
+        return httpx.Response(200, json={"results": [1], "_links": {"next": "/content2?cursor=c2"}})
+    if path in ("/api/v1/messages2", "/api/v1/content2"):
+        return httpx.Response(200, json={"value": [2]})
+    return httpx.Response(404)
+
+
+@pytest.mark.parametrize("tool", ["list_messages", "list_pages"])
+def test_a_listing_page_two_loads_from_a_graph_or_confluence_next_link(tmp_path: Path, tool: str) -> None:
+    """Graph names the next page under one key that holds a dot, and Confluence by a path with no API prefix."""
+    p = Plugin.beside(str(plugin(tmp_path, with_tools(GRAPH_AND_CONFLUENCE)) / "__init__.py"))
+    fake = Fake(httpx.Client(transport=httpx.MockTransport(listings)), "t")
+    first = call(p, tool, {}, SETTINGS, fake)
+    assert first["next_cursor"], first
+    assert "@odata.nextLink" not in first and "next" not in first.get("_links", {})
+    assert call(p, tool, {"cursor": first["next_cursor"]}, SETTINGS, fake) == {"value": [2]}
