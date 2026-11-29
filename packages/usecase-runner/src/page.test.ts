@@ -153,3 +153,16 @@ test('a use case with a page runs the page for sdk and cli; one without keeps it
   assert.deepEqual(resolveScript(root, paged!, 'sdk'), { kind: 'page', path: P });
   assert.equal(resolveScript(root, scripted!, 'sdk').kind, 'script');
 });
+
+test('a job folder runs its own api.py and ui.mjs beside its page.md', () => {
+  const root = mkdtempSync(join(tmpdir(), 'ucr-'));
+  const job = 'docs/usecases/agents/publish-an-agent';
+  mkdirSync(join(root, job), { recursive: true });
+  mkdirSync(join(root, 'apps/console'), { recursive: true });
+  writeFileSync(join(root, job, 'page.md'), PAGE.replace('uc-900', 'uc-902'));
+  writeFileSync(join(root, job, 'api.py'), '');
+  writeFileSync(join(root, job, 'ui.mjs'), '');
+  const [uc] = parseRegistry(`| Id | Service | Title | Layers | Status |\n|---|---|---|---|---|\n| uc-902 | agents-service | Publish | api, ui | draft |\n`);
+  assert.deepEqual(resolveScript(root, uc!, 'api'), { kind: 'script', path: `${job}/api.py`, runtime: 'python' });
+  assert.deepEqual(resolveScript(root, uc!, 'ui'), { kind: 'script', path: `${job}/ui.mjs`, runtime: 'node' });
+});
