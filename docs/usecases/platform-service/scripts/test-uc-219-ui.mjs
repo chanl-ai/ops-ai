@@ -35,7 +35,7 @@ await withUiStack(
       await page.getByRole('dialog').getByRole('combobox').click();
       await page.getByRole('option', { name: 'Builder' }).click();
       await page.getByRole('button', { name: 'Change role' }).click();
-      const shown = await row.getByText('Builder').waitFor({ timeout: 30_000 }).then(() => true, () => false);
+      const shown = await row.getByText('Builder', { exact: true }).filter({ visible: true }).waitFor({ timeout: 30_000 }).then(() => true, () => false);
       const next = await (await fetch(`${platform}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: PERSON, password: INVITED_PASSWORD }) })).json();
       check('Change role makes them Builder, in the list and in their next token', shown && next.data?.principal?.roles?.team_ops === 'builder', { shown, roles: next.data?.principal?.roles });
       check('no page errors', errors.length === 0, errors);

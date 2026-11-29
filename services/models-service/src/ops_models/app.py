@@ -21,7 +21,7 @@ from typing import Annotated, Any, Literal, TypedDict, cast
 from urllib.parse import urlsplit
 
 import httpx
-from fastapi import Depends, FastAPI, Header, Path, Query
+from fastapi import Depends, FastAPI, Header, Path, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -64,15 +64,18 @@ from ops_service_kit.http import (
     operation_id,
 )
 from ops_service_kit.ids import new_id, now_iso
-from ops_service_kit.listing import ListParams, ListQuery
+from ops_service_kit.listing import ListParams, ListQuery, page_sizes
 from ops_service_kit.logging import get_logger
 from ops_service_kit.narrow import an_object, json_object
 from ops_service_kit.public_address import PublicFetch
-from ops_service_kit.settings import PROVIDER_WAIT_S, Settings
+from ops_service_kit.settings import PROVIDER_WAIT_S, Settings, shared_default_on
+from ops_service_kit.tenancy import SHARED_SCOPE, is_reserved
 from ops_store import isolation
+from ops_store.audit import AUDIT_SCOPE
 from ops_store.background import LOCAL as LOCAL_BEATS
 from ops_store.background import report as background_report
 from ops_store.database import Database
+from ops_store.outbox import run_relay
 
 from .alias_users import AgentsAliasUsers, AliasUsers, NoAliasUsers
 from .catalog import Catalog, CatalogModel
@@ -107,11 +110,15 @@ from .schemas import (
     ProviderKeyOut,
     ProviderOut,
     ProviderTypeOut,
+    SharedAliasOut,
+    SharedDefaultOut,
     ToolCall,
     ToolFunction,
 )
+from .shared_default import SHARED_CONNECTION, install_account
 from .store import SENSITIVITY, Aliases, CallLog, ModelKeys, ProviderKeyStore, Providers, cleared
 from .store.aliases import AliasFields, AliasRow, ServingAlias
+from .store.audit import RELAY_KEY, SharedAudit, outbox_relay
 from .store.calls import CallLogRow
 from .store.keys import KeyRow, NewKey
 from .store.provider_keys import ProviderKeyRow
@@ -347,6 +354,10 @@ def _key_view(r: KeyRow) -> KeyOut:
     )
 
 
+# A shared call whose key is missing: no key name, endpoint or region of the install's is the account's to read.
+SHARED_UNAVAILABLE = "The install's shared model is not set up; ask the person who runs this install."
+
+
 def _alias_view(r: AliasRow) -> AliasOut:
     return AliasOut(
         name=r.name,
@@ -496,6 +507,41 @@ def _key_refusal(key: KeyRow, now: datetime) -> tuple[int, str, str] | None:
     return None
 
 
+async def acting_scope(
+    request: Request,
+    p: CurrentTenantCaller,
+    scope: Annotated[
+        Literal["install"] | None,
+        Query(description="install: act on the install's shared default model, for a holder of install.manage"),
+    ] = None,
+) -> str:
+    """The tenant the route acts in, decided by the app's one rule (`install_scope` in create_models_app). The caller
+    resolves as the route guards resolve it (`CurrentTenantCaller`), so a service token that names no team still
+    reads its account's rows."""
+    decide: Callable[[Principal, str | None], str] = request.app.state.install_scope
+    return decide(p, scope)
+
+
+ActingScope = Annotated[str, Depends(acting_scope)]
+
+
+async def acting_key_scope(
+    request: Request,
+    p: CurrentPrincipal,
+    scope: Annotated[
+        Literal["install"] | None,
+        Query(description="install: act on the install's shared default model, for a holder of install.manage"),
+    ] = None,
+) -> str:
+    """`acting_scope` for the provider key routes, which resolve their caller as `CurrentPrincipal`: the scope is
+    decided from the same principal the route checks."""
+    decide: Callable[[Principal, str | None], str] = request.app.state.install_scope
+    return decide(p, scope)
+
+
+KeyScope = Annotated[str, Depends(acting_key_scope)]
+
+
 def create_models_app(
     db: Database,
     *,
@@ -519,7 +565,6 @@ def create_models_app(
 
     stop = asyncio.Event()
     providers, aliases, key_store, call_log = Providers(db), Aliases(db), ModelKeys(db), CallLog(db)
-    loops = background if background is not None else [lambda: call_log.spend.keep_sweeping(stop)]
 
     async def kept(start: Callable[[], Coroutine[Any, Any, None]]) -> None:
         # Each process reports its own failures on /health/background; one that still escapes is logged here, so it
@@ -556,6 +601,8 @@ def create_models_app(
             await http.aclose()
         if agents_client is not None:
             await agents_client.aclose()
+        if platform_client is not None:
+            await platform_client.aclose()
 
     app = FastAPI(
         title="Ops AI models service",
@@ -580,6 +627,18 @@ def create_models_app(
             )
         alias_users = AgentsAliasUsers(agents_client) if agents_client else NoAliasUsers()
     users: AliasUsers = alias_users
+    platform_client: ServiceClient | None = None
+    if background is None and settings.platform is not None:
+        # platform-service's internal port keeps the install account's audit log (models_outbox's relay).
+        platform_client = ServiceClient.for_settings(
+            settings, service="models", audience="platform", scopes=[AUDIT_SCOPE], endpoint="platform_internal"
+        )
+    relayed = outbox_relay(db, platform_client)
+    loops = (
+        background
+        if background is not None
+        else [lambda: call_log.spend.keep_sweeping(stop), lambda: run_relay(relayed, key=RELAY_KEY, stop=stop)]
+    )
     if settings.cors_origins:
         # The console calls the provider key and connection routes from the browser (Settings > Model providers).
         app.add_middleware(
@@ -596,27 +655,69 @@ def create_models_app(
 
     # The /v1/models/* routes under `guard` take only a calling service's Ed25519 token: a person's token, an API key or
     # none is refused with 401 before the route runs, so no person's permission is decided here. A route a person
-    # calls (provider connections, provider keys) takes the tenant caller and asks can(), as `connections_caller`.
+    # calls (provider connections, provider keys, the call log) takes the tenant caller and asks can(), as
+    # `connections_caller`.
     guard = Depends(current_service)
 
-    async def connections_caller(p: CurrentTenantCaller) -> Principal:
-        """Provider connections are set up by an install's own scripts (a service token) or by an account admin on
-        Settings > Model providers (settings.manage, as for provider keys): one API for both."""
-        if p.kind != "service":
-            access.can(p, "settings", "manage", what="model provider connections", code="admin_only")
+    async def connections_caller(request: Request, p: CurrentTenantCaller) -> Principal:
+        """Provider connections and aliases are an account's, set up by its admin (settings.manage, as for provider
+        keys): the console, or the installer signed in as the first admin. A service token needs settings:view to read
+        them (agents-service's model picker, documents-service's prices) and settings:manage to change one."""
+        read = p.kind == "service" and request.method == "GET"
+        access.can(p, "settings", "view" if read else "manage", what="model provider connections", code="admin_only")
         return p
 
     connections_guard = Depends(connections_caller)
 
     async def alias_writer(p: CurrentTenantCaller) -> Principal:
-        """Aliases are install-wide (one install serves one account): every team's agents run on them, so a person
-        creates or re-points one only with `install.manage`, which Owner holds and a workspace Admin does not. An
-        install's own scripts (a service token) write them as before."""
-        if p.kind != "service":
-            access.can(p, "install", "manage", what="the install's model aliases", code="install_admin_only")
+        """An alias is its account's, and every team's agents in that account run on it, so a person creates or
+        re-points one with the cell the roles matrix gives for the account's model setup (`settings.manage`, as for
+        provider connections and keys), and so does any service token, through its scopes."""
+        access.can(p, "settings", "manage", what="model aliases", code="admin_only")
         return p
 
     alias_write_guard = Depends(alias_writer)
+
+    async def calls_reader(p: CurrentTenantCaller) -> Principal:
+        """An account's call log is its own model spend: its admin reads it with the cell for the account's model
+        setup (settings.manage); a calling service reads the tenant it names, as before."""
+        if p.kind != "service":
+            access.can(p, "settings", "manage", what="the model call log", code="admin_only")
+        return p
+
+    calls_guard = Depends(calls_reader)
+    offers_shared = shared_default_on(settings)
+    shared_audit = SharedAudit(db)
+
+    def install_scope(p: Principal, scope: Literal["install"] | None) -> str:
+        """The tenant a provider, key or alias route acts in, the one place that decides it: the caller's account, or
+        with ?scope=install the install's shared scope, for a holder of install.manage in the install's own account
+        only. Every route that takes `scope` reaches it through `acting_scope`."""
+        if scope is None:
+            return p.tenant_id
+        # Platform-service grants install.manage in the install's own account alone (roles page, E59), so the cell is
+        # the whole rule.
+        access.can(p, "install", "manage", what="the install's shared default model", code="install_only")
+        if not offers_shared:
+            raise refusal(404, "shared_default_off", "This install offers no shared default model.")
+        return SHARED_SCOPE
+
+    app.state.install_scope = install_scope
+
+    async def shared_change(tenant: str, p: Principal, *, action: str, kind: str, target: str, summary: str) -> None:
+        """A holder's change in the shared scope leaves an entry in the install account's audit log, in the change's
+        transaction; a change in an account's own rows leaves none here."""
+        if tenant != SHARED_SCOPE:
+            return
+        await shared_audit.record(
+            account=p.tenant_id,
+            team=p.team_id or settings.security_team_id,
+            actor=p.email or p.sub,
+            action=action,
+            target_kind=kind,
+            target_id=target,
+            summary=summary,
+        )
 
     @app.get("/health", tags=["health"], response_model=Health)
     async def health() -> Health:  # pyright: ignore[reportUnusedFunction]
@@ -637,12 +738,66 @@ def create_models_app(
         response_model=Envelope[ListResult[ProviderOut]],
         responses=connection_errors,
     )
-    async def list_providers(_: Tx, q: ListQuery) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+    async def list_providers(_: Tx, q: ListQuery, tenant: ActingScope) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """The provider connections by name: where their calls go and the name of the key each signs in with, never
         a key. `search` matches the name or the type; `ids` names connections by id."""
-        page = await providers.page(q)
+        with isolation.scope(tenant, None):
+            page = await providers.page(q)
         views = [_provider_view(r) for r in page.data]
         return typed(ListResult[ProviderOut](data=views, pagination=page.pagination, facets=page.facets))
+
+    @app.get(
+        "/v1/models/providers/shared",
+        dependencies=[connections_guard],
+        tags=["providers"],
+        response_model=Envelope[SharedDefaultOut],
+        responses=error_responses(
+            {403: "Not an account admin", 404: "The install offers no shared default model, or none is stored"}
+        ),
+    )
+    async def shared_default(p: CurrentTenantCaller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """The install's shared default model as this account sees it: its type and model, each shared alias with
+        whether an alias of the account's own of that name serves instead and whether it is priced, and `replaced`
+        once the account's own aliases serve every name. Its endpoint, api-version, region and key name only for a
+        holder of install.manage in the install's own account. 404 `shared_default_off` while public sign-up is on,
+        `shared_default_missing` when none is stored."""
+        if not offers_shared:
+            raise refusal(404, "shared_default_off", "This install offers no shared default model.")
+        every = ListParams(page_size=page_sizes()[1])
+        with isolation.scope(SHARED_SCOPE, None):
+            connection = await providers.get(SHARED_CONNECTION)
+            offered = [a for a in (await aliases.page(every)).data if a.provider_id == SHARED_CONNECTION]
+        if connection is None or not offered:
+            raise refusal(404, "shared_default_missing", "The install's shared default model is not set up.")
+        own = {a.name for a in (await aliases.page(ListParams(ids=[a.name for a in offered]))).data}
+        listed = [
+            SharedAliasOut(
+                name=a.name, own_serves=a.name in own, priced=bool(a.input_per_million or a.output_per_million)
+            )
+            for a in offered
+        ]
+        lead = next((a for a in offered if a.name == "default"), offered[0])
+        holder = access.may(p, "install", "manage") and p.tenant_id == install_account(settings)
+        detail = (
+            {
+                "id": connection.id,
+                "base_url": connection.base_url,
+                "api_version": connection.api_version,
+                "region": connection.region,
+                "key_ref": connection.key_ref,
+            }
+            if holder
+            else {}
+        )
+        shared = SharedDefaultOut(
+            type=connection.type,
+            model_id=lead.model_id,
+            aliases=listed,
+            status="replaced" if all(a.own_serves for a in listed) else "in_use",
+            **detail,
+        )
+        # Unset, not null: an account's read carries no endpoint, key name or region field at all.
+        return ok(shared.model_dump(by_alias=True, exclude_unset=True))
 
     @app.post(
         "/v1/models/providers",
@@ -652,7 +807,7 @@ def create_models_app(
         response_model=Envelope[ProviderCreated],
         responses=connection_errors,
     )
-    async def create_provider(body: ProviderIn, p: CurrentTenantCaller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+    async def create_provider(body: ProviderIn, p: CurrentTenantCaller, _: Tx, tenant: ActingScope) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Adds a connection of a registry type; 400 naming the field its type refuses (an Azure OpenAI connection
         needs its endpoint and api-version; a Bedrock one its region). `secrets` are saved as the account's provider
         key `keyRef` names, one value for a type with one secret field, else a JSON object of them."""
@@ -660,6 +815,10 @@ def create_models_app(
         if (why := connection_problem(entry, body.base_url, body.api_version, body.region)) is not None:
             raise ValidationFailed(why)
         assert entry is not None
+        with isolation.scope(tenant, None):
+            return await made_provider(body, entry, p, tenant)
+
+    async def made_provider(body: ProviderIn, entry: ProviderEntry, p: Principal, tenant: str) -> JSONResponse:
         if body.secrets is not None:
             # Saving a key value is an account admin's, whoever calls: the rule PUT /v1/provider-keys/{name} holds to.
             account_admin(p)
@@ -675,8 +834,8 @@ def create_models_app(
             if set(body.secrets) != set(wanted):
                 raise ValidationFailed(f"secrets are {', '.join(wanted) or 'none'} for {entry.label} connections")
             value = body.secrets[wanted[0]] if len(wanted) == 1 else json.dumps(body.secrets, sort_keys=True)
-            await key_vault.save(p.tenant_id, str(body.key_ref), value, by=p.email or p.sub)
-            keys.forget(p.tenant_id, str(body.key_ref))
+            await key_vault.save(tenant, str(body.key_ref), value, by=p.email or p.sub)
+            keys.forget(tenant, str(body.key_ref))
         pid = new_id("prov")
         row: NewProvider = {
             "id": pid,
@@ -690,6 +849,14 @@ def create_models_app(
         }
         if not await providers.create(row):
             raise Conflict(f"A provider connection named {body.name} exists.", code="provider_exists")
+        await shared_change(
+            tenant,
+            p,
+            action="shared_default.connection_added",
+            kind="model_connection",
+            target=pid,
+            summary=f"Added connection {body.name} to the install's shared default model",
+        )
         return typed(ProviderCreated(id=pid, name=body.name, type=body.type), status=201)
 
     def provider_type(type_id: str) -> ProviderEntry:
@@ -718,10 +885,11 @@ def create_models_app(
         response_model=Envelope[list[CatalogModelOut]],
         responses=error_responses({403: "Not an account admin", 404: "No such connection"}),
     )
-    async def list_catalog_models(provider_id: str, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+    async def list_catalog_models(provider_id: str, _: Tx, tenant: ActingScope) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """The catalogued models of the connection's provider type, by id, each with its context, output limit, prices
         and the knobs it takes; empty for a type the catalog does not hold (an OpenAI-compatible URL)."""
-        row = await providers.get(provider_id)
+        with isolation.scope(tenant, None):
+            row = await providers.get(provider_id)
         if row is None:
             raise refusal(404, "provider_not_found", f"No provider connection {provider_id}.")
         entry = registry.get(row.type)
@@ -735,10 +903,16 @@ def create_models_app(
         response_model=Envelope[ProviderOut],
         responses=connection_errors,
     )
-    async def rebind_provider(provider_id: str, body: ProviderRebind, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+    async def rebind_provider(  # pyright: ignore[reportUnusedFunction]
+        provider_id: str, body: ProviderRebind, p: CurrentTenantCaller, _: Tx, tenant: ActingScope
+    ) -> JSONResponse:
         """Points a connection at another endpoint, credential name, api-version and region. Every alias version bound
         to it follows on its next call, which is how one alias moves between a fake and the real provider without a
         new version."""
+        with isolation.scope(tenant, None):
+            return await rebound(provider_id, body, p, tenant)
+
+    async def rebound(provider_id: str, body: ProviderRebind, p: Principal, tenant: str) -> JSONResponse:
         row = await providers.get(provider_id)
         if row is None:
             raise refusal(404, "provider_not_found", f"No provider connection {provider_id}.")
@@ -758,6 +932,14 @@ def create_models_app(
             "region": region,
         }
         await providers.rebind(provider_id, fields)
+        await shared_change(
+            tenant,
+            p,
+            action="shared_default.connection_changed",
+            kind="model_connection",
+            target=provider_id,
+            summary=f"Changed where the install's shared connection {row.name} calls",
+        )
         return typed(_provider_view(row.model_copy(update={**fields, "observed_region": None})))
 
     def account_admin(p: CurrentPrincipal) -> str:
@@ -773,10 +955,11 @@ def create_models_app(
         response_model=Envelope[ListResult[ProviderKeyOut]],
         responses=key_errors,
     )
-    async def list_provider_keys(p: CurrentPrincipal, _: Tx, q: ListQuery) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+    async def list_provider_keys(p: CurrentPrincipal, _: Tx, q: ListQuery, tenant: KeyScope) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """The account's model provider keys by name; a value is never returned. `search` and `ids` match the name."""
         account_admin(p)
-        page = await key_vault.page(p.tenant_id, q)
+        with isolation.scope(tenant, None):
+            page = await key_vault.page(tenant, q)
         views = [_provider_key_view(r) for r in page.data]
         return typed(ListResult[ProviderKeyOut](data=views, pagination=page.pagination, facets=page.facets))
 
@@ -787,13 +970,22 @@ def create_models_app(
         responses=key_errors,
     )
     async def save_provider_key(  # pyright: ignore[reportUnusedFunction]
-        name: Annotated[str, KEY_NAME], body: ProviderKeyIn, p: CurrentPrincipal, _: Tx
+        name: Annotated[str, KEY_NAME], body: ProviderKeyIn, p: CurrentPrincipal, _: Tx, tenant: KeyScope
     ) -> JSONResponse:
         """Saves a key under the name a provider connection's keyRef gives, or replaces its value. The next call
         through a connection naming it uses the new value."""
         by = account_admin(p)
-        saved, _new = await key_vault.save(p.tenant_id, name, body.value, by=by)
-        keys.forget(p.tenant_id, name)
+        with isolation.scope(tenant, None):
+            saved, _new = await key_vault.save(tenant, name, body.value, by=by)
+            await shared_change(
+                tenant,
+                p,
+                action="shared_default.key_saved",
+                kind="provider_key",
+                target=name,
+                summary=f"Saved provider key {name} for the install's shared default model",
+            )
+        keys.forget(tenant, name)
         return typed(_provider_key_view(saved))
 
     async def connection_base(provider: str, key_name: str) -> str | None:
@@ -811,12 +1003,28 @@ def create_models_app(
             None,
         )
 
-    async def saved_key(p: Principal, name: str) -> str:
+    async def key_address(
+        tenant: str, provider: str, name: str, given: tuple[str | None, str | None, str | None]
+    ) -> tuple[str | None, str | None, str | None, str | None]:
+        """Where a key check or model list sends the key: (endpoint, api-version, region, connection base). An
+        account's request names its own; in the shared scope only the shared connection signing in with `name` is
+        asked, at the address it saved, so a holder's request cannot send the install's key elsewhere."""
+        async with isolation.request_transaction():
+            with isolation.scope(tenant, None):
+                if tenant != SHARED_SCOPE:
+                    return (*given, await connection_base(provider, name))
+                named = (await providers.page(ListParams(), key_ref=name)).data
+        saved = next((r for r in named if r.type == provider), None)
+        if saved is None:
+            raise refusal(404, "provider_not_found", f"No shared connection of type {provider} signs in with {name}.")
+        return (saved.base_url, saved.api_version, saved.region, saved.base_url)
+
+    async def saved_key(p: Principal, name: str, tenant: str) -> str:
         """The key's value, read in a transaction of its own that is closed before the key goes to the provider; inside
         a route on `Tx` it is the request's."""
         account_admin(p)
         async with isolation.request_transaction():
-            value = await keys.get(name, p.tenant_id)
+            value = await keys.get(name, tenant)
         if value is None:
             raise NotFound(f"Model provider key {name}")
         return value
@@ -828,22 +1036,24 @@ def create_models_app(
         responses=error_responses({403: "Not an account admin", 404: "No key saved under that name"}),
     )
     async def check_provider_key(  # pyright: ignore[reportUnusedFunction]
-        name: Annotated[str, KEY_NAME], body: KeyCheckIn, p: CurrentPrincipal
+        name: Annotated[str, KEY_NAME], body: KeyCheckIn, p: CurrentPrincipal, tenant: KeyScope
     ) -> JSONResponse:
         """Asks the provider for what the saved key reaches: ok with how many models or deployments, or not ok with
-        the provider's reason. Nothing is called with the key otherwise."""
+        the provider's reason. Nothing is called with the key otherwise. With ?scope=install only the address the
+        shared connection saved is tested, whatever the body names."""
         entry = provider_type(body.provider)
-        value = await saved_key(p, name)
+        where = await key_address(tenant, body.provider, name, (body.endpoint, body.api_version, body.region))
+        value = await saved_key(p, name, tenant)
         try:
             found = await listed_models(
                 http,
                 key_fetch,
                 entry,
                 value,
-                endpoint=body.endpoint,
-                api_version=body.api_version,
-                region=body.region,
-                connection_base=await connection_base(body.provider, name),
+                endpoint=where[0],
+                api_version=where[1],
+                region=where[2],
+                connection_base=where[3],
             )
         except KeyRefused as e:
             return typed(KeyCheckOut(ok=False, reason=str(e)))
@@ -861,25 +1071,28 @@ def create_models_app(
         *,
         name: Annotated[str, KEY_NAME],
         p: CurrentPrincipal,
+        tenant: KeyScope,
         provider: Annotated[str, Query(pattern=r"^[a-z0-9][a-z0-9-]{1,31}$")],
         endpoint: Annotated[str | None, Query(max_length=500)] = None,
         api_version: Annotated[str | None, Query(alias="apiVersion", max_length=40, pattern=r"^[0-9a-z-]+$")] = None,
         region: Annotated[str | None, Query(max_length=64)] = None,
     ) -> JSONResponse:
         """The models (OpenAI, Anthropic, Gemini, Bedrock) or deployments (Azure OpenAI) the saved key reaches, for
-        choosing which one an alias uses; 422 key_refused with the provider's reason."""
+        choosing which one an alias uses; 422 key_refused with the provider's reason. With ?scope=install only the
+        address the shared connection saved is asked."""
         entry = provider_type(provider)
-        value = await saved_key(p, name)
+        where = await key_address(tenant, provider, name, (endpoint, api_version, region))
+        value = await saved_key(p, name, tenant)
         try:
             found = await listed_models(
                 http,
                 key_fetch,
                 entry,
                 value,
-                endpoint=endpoint,
-                api_version=api_version,
-                region=region,
-                connection_base=await connection_base(provider, name),
+                endpoint=where[0],
+                api_version=where[1],
+                region=where[2],
+                connection_base=where[3],
             )
         except KeyRefused as e:
             raise Unprocessable(str(e), code="key_refused") from e
@@ -939,9 +1152,10 @@ def create_models_app(
     async def set_chat_model(body: ChatModelIn, p: CurrentPrincipal, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Points chat (the runtime's `default` alias and the team assistant's) at `model` on the provider the saved key
         belongs to. One connection per provider is kept and moved on a later choice; each alias gets a new version, or
-        version 1 on a fresh install, where no chat alias exists yet. The chat aliases are the install's, so this
-        also needs `install.manage` (403 `install_admin_only`)."""
-        await saved_key(p, body.key_name)
+        version 1 on a fresh install, where no chat alias exists yet. The chat aliases are the account's, written
+        as any alias is (`settings.manage`, 403 `admin_only`)."""
+        # The account's own key and rows only: choosing a chat model never reads or writes the shared scope.
+        await saved_key(p, body.key_name, p.tenant_id)
         await alias_writer(p)
         if body.provider == "azure-openai":
             try:
@@ -1000,8 +1214,11 @@ def create_models_app(
                 "reasoning_effort": None,
                 "images": False,
             }
-            if alias in fresh or await aliases.add_version(alias, fields) is None:
-                await aliases.create(alias, "chat", fields)
+            if (alias in fresh or await aliases.add_version(alias, fields) is None) and not await aliases.create(
+                alias, "chat", fields
+            ):
+                # Another choice made the alias between the two statements; choosing again moves it.
+                raise Conflict(f"Alias {alias} changed while it was set; choose the model again.", code="alias_exists")
         return typed(ChatModelOut(provider_id=pid, model=body.model, aliases=list(chat_aliases)))
 
     @app.delete(
@@ -1011,28 +1228,47 @@ def create_models_app(
         response_class=Response,
         responses=key_errors,
     )
-    async def delete_provider_key(name: Annotated[str, KEY_NAME], p: CurrentPrincipal, _: Tx) -> Response:  # pyright: ignore[reportUnusedFunction]
+    async def delete_provider_key(  # pyright: ignore[reportUnusedFunction]
+        name: Annotated[str, KEY_NAME], p: CurrentPrincipal, _: Tx, tenant: KeyScope
+    ) -> Response:
         """Deletes a key no provider connection names; 409 naming the connection that still does."""
         account_admin(p)
-        using = [r.name for r in (await providers.page(ListParams(), key_ref=name)).data]
-        if using:
-            raise Conflict(f"Provider connection {', '.join(using)} signs in with {name}.", code="key_in_use")
-        if not await key_vault.delete(p.tenant_id, name):
-            raise NotFound(f"Model provider key {name}")
-        keys.forget(p.tenant_id, name)
+        with isolation.scope(tenant, None):
+            using = [r.name for r in (await providers.page(ListParams(), key_ref=name)).data]
+            if using:
+                raise Conflict(f"Provider connection {', '.join(using)} signs in with {name}.", code="key_in_use")
+            if not await key_vault.delete(tenant, name):
+                raise NotFound(f"Model provider key {name}")
+            await shared_change(
+                tenant,
+                p,
+                action="shared_default.key_deleted",
+                kind="provider_key",
+                target=name,
+                summary=f"Deleted provider key {name} of the install's shared default model",
+            )
+        keys.forget(tenant, name)
         return Response(status_code=204)
 
-    async def named(rows: Sequence[AliasRow], caller: Principal) -> list[AliasOut]:
+    async def named(rows: Sequence[AliasRow], caller: Principal, *, shared: bool = False) -> list[AliasOut]:
         """Each alias version with its connection's name, read in one page of connections by id, and for a person how
         many agents name the alias (agents-service, one call per page). A service reads the list to resolve aliases
-        and gets no count, so agents-service's own alias reads never call it back."""
-        ids = sorted({r.provider_id for r in rows})
+        and gets no count, so agents-service's own alias reads never call it back. A shared alias (`shared`, or a
+        row flagged so) shows no connection name: the install's connection is not the account's to read."""
+        flagged = {r.name for r in rows if shared or getattr(r, "shared", False)}
+        ids = sorted({r.provider_id for r in rows if r.name not in flagged})
         held = (await providers.page(ListParams(ids=ids, page_size=len(ids)))).data if ids else []
         names = {c.id: c.name for c in held}
         wanted = sorted({r.name for r in rows}) if caller.kind == "person" else []
         used = await users.counts(caller.tenant_id, wanted) if wanted else {}
         return [
-            _alias_view(r).model_copy(update={"provider_name": names.get(r.provider_id), "used_by": used.get(r.name)})
+            _alias_view(r).model_copy(
+                update={
+                    "provider_name": None if r.name in flagged else names.get(r.provider_id),
+                    "used_by": used.get(r.name),
+                    "shared": r.name in flagged,
+                }
+            )
             for r in rows
         ]
 
@@ -1046,8 +1282,9 @@ def create_models_app(
     async def list_aliases(caller: CurrentTenantCaller, _: Tx, q: ListQuery) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Each alias's serving version, by name. `search` matches the name, the kind or the model; `ids` names
         aliases by name. `usedBy`: how many agents name the alias, for a person; null for a service or when
-        agents-service did not answer."""
-        page = await aliases.page(q)
+        agents-service did not answer. The install's shared aliases no own alias of the same name shadows are listed
+        with `shared` true, while the install offers its shared default."""
+        page = await aliases.page(q, shared=offers_shared)
         views = await named(page.data, caller)
         return typed(ListResult[AliasOut](data=views, pagination=page.pagination, facets=page.facets))
 
@@ -1059,10 +1296,60 @@ def create_models_app(
         response_model=Envelope[AliasRef],
         responses=ERRORS,
     )
-    async def create_alias(body: AliasIn, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        if not await aliases.create(body.name, body.kind, _version_fields(body, await version_price(body))):
-            raise Conflict(f"Alias {body.name} exists; add a version instead.", code="alias_exists")
+    async def create_alias(  # pyright: ignore[reportUnusedFunction]
+        body: AliasIn, p: CurrentTenantCaller, _: Tx, tenant: ActingScope
+    ) -> JSONResponse:
+        """Version 1 of a new alias on one of the account's own connections (404 `provider_not_found` for any other,
+        the install's shared connection included); with ?scope=install, of a shared alias."""
+        with isolation.scope(tenant, None):
+            made = await aliases.create(body.name, body.kind, _version_fields(body, await version_price(body)))
+            if made is None:
+                raise refusal(404, "provider_not_found", f"No provider connection {body.provider_id}.")
+            if not made:
+                raise Conflict(f"Alias {body.name} exists; add a version instead.", code="alias_exists")
+            await shared_change(
+                tenant,
+                p,
+                action="shared_default.alias_added",
+                kind="model_alias",
+                target=body.name,
+                summary=f"Added alias {body.name} to the install's shared default model",
+            )
         return typed(AliasRef(name=body.name, version=1), status=201)
+
+    @app.delete(
+        "/v1/models/aliases/{name}",
+        dependencies=[alias_write_guard],
+        tags=["aliases"],
+        status_code=204,
+        response_class=Response,
+        responses=error_responses(
+            {
+                403: "Not an account admin",
+                404: "The account has no alias of that name",
+                409: "The account's agents name the alias and no shared alias of that name answers",
+            }
+        ),
+    )
+    async def delete_alias(name: str, caller: CurrentTenantCaller, _: Tx) -> Response:  # pyright: ignore[reportUnusedFunction]
+        """Deletes every version of the account's own alias, so its calls go back to the install's shared alias of
+        that name when there is one. Never a shared alias. 409 `alias_in_use` when the account's agents name it and
+        no shared alias would answer them; when agents-service gives no count, the delete is refused the same way."""
+        if await aliases.current(name) is None:
+            raise refusal(404, "alias_not_found", f"No alias {name}.")
+        answered = False
+        if offers_shared:
+            with isolation.scope(SHARED_SCOPE, None):
+                answered = await aliases.current(name) is not None
+        if not answered:
+            count = (await users.counts(caller.tenant_id, [name])).get(name)
+            if count is None or count > 0:
+                raise Conflict(
+                    f"Agents of this account use alias {name}; point them at another alias first.", code="alias_in_use"
+                )
+        if not await aliases.delete(name):
+            raise refusal(404, "alias_not_found", f"No alias {name}.")
+        return Response(status_code=204)
 
     @app.get(
         "/v1/models/aliases/{name}/versions",
@@ -1073,11 +1360,16 @@ def create_models_app(
     )
     async def list_versions(name: str, caller: CurrentTenantCaller, _: Tx, q: ListQuery) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """The alias's versions, oldest first. `search` matches the model or the status; `ids` names versions by
-        number. 404 when there is no such alias."""
+        number; a shared alias's when the account has no alias of that name. 404 when there is no such alias."""
         page = await aliases.version_page(name, q)
+        shared = False
+        if page is None and offers_shared:
+            with isolation.scope(SHARED_SCOPE, None):
+                page = await aliases.version_page(name, q)
+            shared = page is not None
         if page is None:
             raise refusal(404, "alias_not_found", f"No alias {name}.")
-        views = await named(page.data, caller)
+        views = await named(page.data, caller, shared=shared)
         return typed(ListResult[AliasOut](data=views, pagination=page.pagination, facets=page.facets))
 
     @app.get(
@@ -1091,11 +1383,11 @@ def create_models_app(
         """The settings an agent on this alias may set, as a JSON Schema object: only the knobs its model takes, each
         with its range and catalog default. A model the catalog does not hold gets the common knobs with no range;
         404 when there is no such alias."""
-        held = await aliases.current(name)
+        held = await aliases.resolve(name, shared=offers_shared)
         if held is None:
             raise refusal(404, "alias_not_found", f"No alias {name}.")
-        connection = await providers.get(held.provider_id)
-        entry = registry.get(connection.type) if connection else None
+        # The joined connection's type: a shared alias's connection is not readable in the caller's account.
+        entry = registry.get(held.type)
         schema = catalog.knob_schema(entry.catalog if entry else None, held.model_id)
         return typed(
             KnobsOut(
@@ -1115,13 +1407,25 @@ def create_models_app(
         response_model=Envelope[AliasRef],
         responses=ERRORS,
     )
-    async def add_version(name: str, body: AliasVersionIn, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        # Versions are immutable: a change is a new version, which replaces the one serving.
-        if await aliases.current(name) is None:
-            raise refusal(404, "alias_not_found", f"No alias {name}.")
-        version = await aliases.add_version(name, _version_fields(body, await version_price(body)))
-        if version is None:
-            raise refusal(404, "alias_not_found", f"No alias {name}.")
+    async def add_version(  # pyright: ignore[reportUnusedFunction]
+        name: str, body: AliasVersionIn, p: CurrentTenantCaller, _: Tx, tenant: ActingScope
+    ) -> JSONResponse:
+        # Versions are immutable: a change is a new version, which replaces the one serving. Only the account's own
+        # alias (or, with ?scope=install, the shared one) gains one.
+        with isolation.scope(tenant, None):
+            if await aliases.current(name) is None:
+                raise refusal(404, "alias_not_found", f"No alias {name}.")
+            version = await aliases.add_version(name, _version_fields(body, await version_price(body)))
+            if version is None:
+                raise refusal(404, "alias_not_found", f"No alias {name}.")
+            await shared_change(
+                tenant,
+                p,
+                action="shared_default.alias_changed",
+                kind="model_alias",
+                target=name,
+                summary=f"Pointed the install's shared alias {name} at {body.model_id}",
+            )
         return typed(AliasRef(name=name, version=version), status=201)
 
     @app.get(
@@ -1180,7 +1484,11 @@ def create_models_app(
         return typed(KeyRotated(id=key_id, secret=secret, previous_valid_until=until))
 
     @app.get(
-        "/v1/models/calls", dependencies=[guard], tags=["calls"], response_model=Envelope[CallPage], responses=ERRORS
+        "/v1/models/calls",
+        dependencies=[calls_guard],
+        tags=["calls"],
+        response_model=Envelope[CallPage],
+        responses=ERRORS,
     )
     async def list_calls(  # pyright: ignore[reportUnusedFunction]
         _: Tx,
@@ -1212,6 +1520,7 @@ def create_models_app(
                 request_hash=r.request_hash,
                 created_at=_iso(r.created_at),
                 images=r.images,
+                served_by_shared=r.served_by_shared,
             )
             for r in page.data
         ]
@@ -1234,8 +1543,9 @@ def create_models_app(
         if (why := _key_refusal(key, datetime.now(UTC))) is not None:
             raise refusal(*why)
         remaining: Decimal = key.budget - key.spent
-        if body.alias and body.estimated_tokens:
-            alias_row = await aliases.current(body.alias)
+        # An alias is an account's: with no account in scope there is no alias to price the estimate by.
+        if body.alias and body.estimated_tokens and isolation.log_ids()["tenant_id"]:
+            alias_row = await aliases.resolve(body.alias, shared=offers_shared)
             if alias_row is not None:
                 estimate = cost(Usage(input_tokens=body.estimated_tokens), Price(alias_row.input_per_million))
                 if estimate > remaining:
@@ -1310,7 +1620,9 @@ def create_models_app(
             provider = self.provider
             mismatch = provider.region_mismatch if isinstance(provider, AzureOpenAIProvider) else None
             answered = failed.row.copy()
-            answered["outcome"], answered["reason"] = "ok", mismatch[:64] if mismatch else None
+            # Not on a shared call's row: the install's region is not the account's to read.
+            noted = mismatch[:64] if mismatch and not self.serving.shared else None
+            answered["outcome"], answered["reason"] = "ok", noted
             done = failed.model_copy(update={"row": answered})
             try:
                 async with isolation.request_transaction():
@@ -1349,8 +1661,10 @@ def create_models_app(
             provider = self.provider
             seen = provider.observed_region if isinstance(provider, AzureOpenAIProvider) else None
             alias = self.alias_row
-            if seen and alias is not None and seen != alias.observed_region:
-                await providers.observe(alias.provider_id, seen)
+            if seen and alias is not None and self.tenant and seen != alias.observed_region:
+                # Written as the connection's owner: the calling account, or the shared scope for a shared alias.
+                with isolation.scope(SHARED_SCOPE if alias.shared else self.tenant, None):
+                    await providers.observe(alias.provider_id, seen)
 
         async def failed(self, e: Exception) -> JSONResponse:
             """The provider's failure as the caller gets it, its code also the call-log row's reason."""
@@ -1384,6 +1698,12 @@ def create_models_app(
         if key is None:
             return refused(401, "invalid_key", INVALID_KEY)
         row_values = {"key_id": key.id, "alias": alias_name, "sensitivity": sensitivity, "tenant_id": tenant}
+        if tenant and is_reserved(tenant):
+            # A reserved id (the install's shared scope) names no account: the call is refused, its row untenanted.
+            untenanted = Gate(key, {**row_values, "tenant_id": None, **row, "images": images}, None)
+            return await untenanted.refuse(
+                400, "tenant_required", "X-Tenant-Id names no account; send the calling account's id.", versioned=False
+            )
         gate = Gate(key, {**row_values, **row, "images": images}, tenant)
         if (why := _key_refusal(key, now)) is not None:
             return await gate.refuse(*why)
@@ -1418,15 +1738,22 @@ def create_models_app(
                     429, "run_spend_cap", f"Run {row['run_id']} has spent its {cap} on model key {key.id}."
                 )
         recent = totals.recent
-        alias_row = await aliases.current(alias_name)
         if recent >= key.rate_limit_per_minute:
             return await gate.refuse(
                 429, "rate_limited", f"Model key {key.id} is over {key.rate_limit_per_minute} calls a minute."
             )
+        if not tenant:
+            # Every alias and connection is an account's: a call that names no account has none to be served from.
+            return await gate.refuse(400, "tenant_required", f"Alias {alias_name} is an account's; send X-Tenant-Id.")
+        # Read as the calling account, so another account's alias is not found; then the install's shared alias of
+        # that name, while the install offers one.
+        with isolation.scope(tenant, None):
+            alias_row = await aliases.resolve(alias_name, shared=offers_shared)
         if alias_row is None:
             return await gate.refuse(404, "alias_not_found", f"No current version of alias {alias_name}.")
         gate.alias_row = alias_row
         gate.version = {"alias_version": alias_row.version, "provider_model": alias_row.model_id}
+        gate.row["served_by_shared"] = alias_row.shared
         if alias_row.kind != kind:
             return await gate.refuse(
                 400, "alias_kind_mismatch", f"Alias {alias_name} is a {alias_row.kind} alias, not {kind}."
@@ -1442,15 +1769,20 @@ def create_models_app(
                 403, "images_not_cleared", f"Alias {alias_name} is not cleared for images or files."
             )
         gate.price = Price(alias_row.input_per_million, alias_row.output_per_million)
-        ref = alias_row.key_ref
-        if ref and not tenant:
-            # A provider key is an account's own: a call that names no account signs in with none.
+        capped = key.daily_cap is not None or key.tenant_budget is not None or run_cap is not None
+        if alias_row.shared and capped and not (alias_row.input_per_million or alias_row.output_per_million):
+            # A shared call is charged to the calling account; at no price every cap on it would pass.
             return await gate.refuse(
-                400,
-                "tenant_required",
-                f"Alias {alias_name} signs in with an account's model provider key {ref}; send X-Tenant-Id.",
+                422,
+                "no_price",
+                f"Alias {alias_name} has no price on this install, and this call has a spend limit; ask the person "
+                "who runs this install to price it.",
             )
-        provider_key = await keys.get(str(ref), str(tenant)) if ref else None
+        ref = alias_row.key_ref
+        held_by = SHARED_SCOPE if alias_row.shared else tenant
+        provider_key = await keys.get(str(ref), held_by) if ref else None
+        if ref and provider_key is None and alias_row.shared:
+            return await gate.refuse(503, "shared_model_unavailable", SHARED_UNAVAILABLE)
         if ref and provider_key is None:
             # Calling the provider without its key would only come back as its own 401, after a network round trip.
             return await gate.refuse(

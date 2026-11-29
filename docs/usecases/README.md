@@ -415,3 +415,5 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-agents-1 | agents-service | An agent's tools are chosen by app: searched, opened, all of an app's tools added in one save, and listed by app with counts | api, ui | draft |
 | uc-950 | agents-service | A workflow stops on a value that never arrives and a review names its deciding role | api | current |
 | uc-951 | agents-service | A builder adds steps that join the selected one and keys act only on the canvas | ui | current |
+| uc-952 | models-service | Every account chats on the install's shared default model | api, ui, sdk | draft |
+| uc-953 | models-service | Only the install's holder changes the shared default model | api | draft |

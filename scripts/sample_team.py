@@ -42,9 +42,6 @@ from typing import Any, cast
 import httpx
 from dev_egress import HOSTS, host_ip, private_address
 
-from ops_identity import mint_service_token
-from ops_identity.service_keys import dev_service_signer
-
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 SAMPLE = HERE / "sample-team"
@@ -1114,16 +1111,17 @@ def local(admin: Session) -> bool:
     return httpx.URL(admin.urls["platform"]).host in {"127.0.0.1", "localhost"}
 
 
-def ensure_fake_aliases(fakes: dict[str, Any]) -> None:
+def ensure_fake_aliases(fakes: dict[str, Any], admin: Session) -> None:
     """The alias the team's agents name, served by the stack's fake model (its committed rules answer each alias by
-    name), through models-service's own admin routes with a dev service token. The aliases the guardrail checks,
+    name), through models-service's own admin routes as the signed-in admin. The aliases the guardrail checks,
     memory and document reads use join it only when MODEL is `fake` (make sample-team passes make up's DEMO_MODEL), so
     a stack whose reads run on a real model keeps them there."""
     model = os.environ.get("MODEL") or "fake"
     port = os.environ.get("OPS_MODELS_PORT", "8730")
     fake_url = f"http://127.0.0.1:{os.environ.get('OPS_FAKE_OPENAI_PORT', '8746')}/v1"
-    token = mint_service_token(dev_service_signer(), service="agents", audience="models", tenant_id="team_ops")
-    with httpx.Client(base_url=f"http://127.0.0.1:{port}", headers={"Authorization": f"Bearer {token}"}) as m:
+    # As the account's admin, signed in: connections and aliases are each account's, and only its admin changes them.
+    signed = {"Authorization": f"Bearer {admin.token}", **({"X-Team-Id": admin.team} if admin.team else {})}
+    with httpx.Client(base_url=f"http://127.0.0.1:{port}", headers=signed) as m:
         # The connections this needs, by id or by name, rather than one page of them all.
         asked = ({"ids": FAKE_PROVIDER}, {"search": FAKE_PROVIDER}, {"search": "openai-local"})
         providers = [p for q in asked for p in items(data(m.get("/v1/models/providers", params=q)))]
@@ -1148,12 +1146,15 @@ def ensure_fake_aliases(fakes: dict[str, Any]) -> None:
         for alias in aliases:
             versions = m.get(f"/v1/models/aliases/{alias}/versions")
             wanted = {"providerId": provider, "modelId": alias, "clearedSensitivity": "restricted", **FAKE_PRICE}
-            if versions.status_code == 404:
+            # The serving version, which the versions list (oldest first, a page at a time) may not reach. A `shared`
+            # one is the install's default showing through: the account has no alias of that name of its own yet.
+            current = None
+            if versions.status_code != 404:
+                current = items(data(m.get("/v1/models/aliases", params={"ids": alias})))[0]
+            if current is None or current.get("shared"):
                 data(m.post("/v1/models/aliases", json={"name": alias, "kind": "chat", **wanted}))
                 say("MADE", f"model alias {alias}", f"on {FAKE_PROVIDER}")
                 continue
-            # The serving version, which the versions list (oldest first, a page at a time) may not reach.
-            current = items(data(m.get("/v1/models/aliases", params={"ids": alias})))[0]
             if alias != fakes["modelAlias"] and current["providerId"] not in own:
                 # An admin pointed this alias at their own model (the console's model setup): it stays there.
                 say("SKIP", f"model alias {alias}", "left on the model an admin chose")
@@ -1197,7 +1198,7 @@ def ensure_fakes(admin: Session, lead: Session, fakes: dict[str, Any]) -> None:
     if not local(admin):
         say("SKIP", "model aliases and egress", "not a local stack")
         return
-    ensure_fake_aliases(fakes)
+    ensure_fake_aliases(fakes, admin)
     ensure_egress(admin, fakes)
 
 

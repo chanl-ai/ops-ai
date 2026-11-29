@@ -9454,6 +9454,11 @@ export interface components {
             name: string;
             /** Outputpermillion */
             outputPerMillion?: string | null;
+            /**
+             * Shared
+             * @default false
+             */
+            shared: boolean;
         };
         /**
          * ModelAliasKnobs

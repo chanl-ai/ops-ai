@@ -1264,6 +1264,7 @@ class ModelAlias(TypedDict, closed=True):
     kind: Literal["chat"]
     name: str
     outputPerMillion: NotRequired[str | None]
+    shared: NotRequired[bool]
 
 
 class ModelAliasKnobs(TypedDict, closed=True):
