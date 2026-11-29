@@ -541,7 +541,9 @@ async def _conversation_run(
     if body.resume is not None:
         _, graph = await _thread(rt, row.id)
         waiting = _pending(await graph.aget_state(_config(row.id)))
-        if not waiting or json_object(waiting[0]["payload"]).get("kind") != "budget_exhausted":
+        if not waiting:
+            raise Conflict("This conversation is not paused on its budget.", code="not_paused")
+        if json_object(waiting[0]["payload"]).get("kind") != "budget_exhausted":
             raise Conflict(
                 "This step is decided in Reviews: POST /reviews/{threadId}/decision.", code="resume_via_review"
             )

@@ -47,6 +47,7 @@ scripted model and the seeded fraud assistant (`ag_fraud`).
 | 3 | Maya posts `POST /v1/threads/{id}/runs/{runId}/cancel` on the run, which stopped for a review | 409 `run_finished` |
 | 4 | Nadia posts the same cancel | 404: she cannot read Maya's thread |
 | 5 | Maya sends "Hello" in a chat | The `start` frame carries `runId` |
+| 6 | Her reply drops after its second frame; she picks it up from that frame's `seq` | Each later frame arrives once, in order, ending at `done` |
 | Open | A turn held at a tool call is stopped and starts no further call | Covered by `services/agents-service/tests/engine/test_turn_stop.py`: no public route holds a scripted call open |
 
 ## Acceptance layers

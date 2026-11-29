@@ -132,6 +132,9 @@ aliases.
 | `ops.raw.documents.document_types_list_types`, `documents_file_extractions` | same | `opsai documents types`, `opsai documents extractions` | every page; the types reply is `{data, pagination, facets, canCreate}` |
 | `ops.raw.kb.*_list_*` | same | `opsai kb bases`, `documents`, `sources`, `items`, `changes`, and `--kb` names in chat scripts | every page, 50 rows a page |
 | `ops.raw.tools.tool_modules_list_modules` | same | `opsai tools list` | every page |
+| `ops.chat.start`, `get`, `rename`, `say`, `resume`, `threads`, `connectors`, `remove` | `ops.chat.start`, `get`, `rename`, `stream`, `say`, `resume`, `threads`, `connectors`, `remove` | `opsai chat start`, `say`, `transcript` | on the documented `/v1/threads` routes, not `/v1/chat/*`; each frame carries its `seq`, and `resume(thread, run, after)` reads the rest of a dropped reply once |
+| `ops.chat.act(thread, message, card, action_body("approve", for_chat=True))` | `actionBody('approve', {forChat: true})` | `opsai chat approve [--for-chat]`, `opsai chat reject --reason` | decided as the card's task (`POST /reviews/{id}/decision`); `submit` is gone, since no documented route answers a form card |
+| `ops.chat.budget(thread, "continue" or "raise", max_calls, max_cost)` | same | none | a resume on `POST /v1/threads/{id}/runs/stream`; `pause` is gone, and a conversation not paused answers 409 `not_paused` |
 
 ## Routes
 
