@@ -79,7 +79,7 @@ attached by rule, never picked: Security admin and Owner.
 | Role | Stored membership value | Meaning | Who holds it |
 |---|---|---|---|
 | Admin | `admin` | Every cell in the team. Security-team actions still need a role in the Security team | Team admins; Admin in `*` is a workspace admin (an organisation admin) who acts in any team |
-| Builder | `builder` | Every cell in the team except people and access (members, roles, assignments), the team's approval rules, the workspace's settings, the team's own settings (`team`: its default agent), and changes to the team's apps, secrets and auth configs (`connections.manage`, `secrets_egress`), which stay with Admin; builders read the apps (`connections.view`) and a team may tick `connections.manage` on a custom role (`_NOT_BUILDERS` in `catalogue.py`) | Team builders |
+| Builder | `builder` | Every cell in the team except people and access (members, roles, assignments), the team's approval rules, the workspace's settings, the team's own settings (`team`: its default agent), and changes to the team's apps and auth configs (`connections.manage`), which stay with Admin; builders read the apps (`connections.view`) and a team may tick `connections.manage` on a custom role (`_NOT_BUILDERS` in `catalogue.py`); builders add, change and remove their own team's secrets (`secrets_egress` create, edit, delete) unless the workspace turns on `securityTeamAddsSecrets` (`_TEAM_SECRETS`) | Team builders |
 | Reviewer | `approver` (people read Reviewer) | Reads; decides the team's reviews; in the Security team, decides module security reviews | Team reviewers |
 | Viewer | `viewer` | Reads the team's work, chats with its agents | Team viewers; every invite starts here |
 | Chat user | `chat_user` | Chats with the team's published agents and reads only their own threads | A first SSO sign-in; a grant; an invite or a role change (E31) |
@@ -87,7 +87,7 @@ attached by rule, never picked: Security admin and Owner.
 | Owner (attached) | (none) | Transfers, closes and restores the workspace (`workspace.manage`). Granted `install.manage` only in the install's own account: it changes the shared default model every account may call. Owners of accounts made by sign-up or the provisioner do not hold it (E59) | The workspace's one owner, moved only by a transfer (E42). One install serves one account, so the owner is the install admin: the install's first admin becomes it. In the dev seed it is the person the seed file names as `owner` (`services/platform-service/seed/people.json`), who signs in with the demo password, rather than the bootstrap's admin |
 
 Privileged cells (`PRIVILEGED`, `privileged_cells` in `catalogue.py`) are never given through a group: every `access`
-cell but `access.view` (which every member holds), `workspace.manage`, `install.manage`, `secrets_egress` create, edit and delete, and the four Security-team actions. A module's
+cell but `access.view` (which every member holds), `workspace.manage`, `install.manage` and the four Security-team actions. A module's
 security review (`secrets_egress.decide`) counts only where it grants something, in the Security team or in every
 team, so a group may give Reviewer in an ordinary team. Giving a group a role that holds one is refused
 (`PrivilegedForGroupError`, `RoleStore.assign`; 409 `privileged_for_group` on `POST /v1/roles/{id}/holders`); a group's assignment whose role gains one later counts for nothing
@@ -167,10 +167,10 @@ role holds are left out.
 | tools | decide | all | all | all | no | no | no | no |
 | tools | manage | all | all | no | no | no | no | no |
 | secrets_egress | view | all | all | all | all | all | no | no |
-| secrets_egress | create | all | no | no | no | all | no | no |
-| secrets_egress | edit | all | no | no | no | all | no | no |
+| secrets_egress | create | all | all | no | no | all | no | no |
+| secrets_egress | edit | all | all | no | no | all | no | no |
 | secrets_egress | publish | all | no | no | no | no | no | no |
-| secrets_egress | delete | all | no | no | no | all | no | no |
+| secrets_egress | delete | all | all | no | no | all | no | no |
 | secrets_egress | run | all | no | no | no | no | no | no |
 | secrets_egress | decide (Security team) | all | no | all | no | all | no | no |
 | secrets_egress | manage (Security team) | all | no | no | no | all | no | no |
