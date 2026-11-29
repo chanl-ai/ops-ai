@@ -109,6 +109,8 @@ async def defined_turn(
         turn_id=new_id("turn"),
         run_id=new_id("run"),
         settings=settings,
+        # The spec's own loop, as a live turn runs it: under the automatic loop a write waits for a plan.
+        loop=defn.loop_settings(),
         tools=granted,
         transcript=[],
         user_turn=message,

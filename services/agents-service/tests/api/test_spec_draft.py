@@ -74,8 +74,8 @@ def revising(messages: list[Json], tools: list[Json]) -> Answer:
 
 
 def looping(messages: list[Json], tools: list[Json]) -> Answer:
-    if "search_tools" in tool_names(tools):
-        return Reply(tool_calls=[ToolCall("search_tools", {"query": f"loan {len(messages)}"})])
+    if "find_tools" in tool_names(tools):
+        return Reply(tool_calls=[ToolCall("find_tools", {"query": f"loan {len(messages)}"})])
     return "Still looking."
 
 
@@ -187,21 +187,29 @@ async def test_a_drafter_that_keeps_going_stops_at_its_limits(api: AsyncClient) 
     r = await api.post(DRAFT, json={"description": ASK}, headers=BUILDER)
     assert r.status_code == 200, r.text
     usage, reply = r.json()["data"]["usage"], r.json()["data"]["reply"]
-    assert usage["partial"] is True and usage["calls"] <= 3, usage
+    assert usage["partial"] is True and 0 < usage["calls"] <= 3, usage
     assert Decimal(usage["costUsd"]) <= Decimal(str(CAP)) and reply.startswith(PARTIAL), (usage, reply)
 
 
 @pytest.mark.parametrize("script", [acting])
 async def test_a_try_never_sends_a_write_and_keeps_no_thread(api: AsyncClient) -> None:
-    spec = {**DRAFTED_SPEC, "toolIds": ["place_hold"]}
-    before = await _rows(api)
-    r = await api.post(TRY, json={"spec": spec, "say": "Place a hold on ACC-1"}, headers=BUILDER)
-    assert r.status_code == 200, r.text
-    got = r.json()["data"]
-    assert got["wouldPause"]["tool"] == "place_hold", got
-    holds = [e for e in got["events"] if e["type"] == "tool_call" and e["name"] == "place_hold"]
-    assert holds and all(e["status"] != "ok" for e in holds), got["events"]
-    assert await _rows(api) == before
+    # An ungated write: the kernel would send it at once, so only the try's own tool port stands between it and the
+    # system. The catalogue's list is the one the directory and the executor read.
+    tools = rt_of(api).catalog.tools
+    i = next(n for n, t in enumerate(tools) if t.name == "place_hold")
+    gated, tools[i] = tools[i], tools[i].model_copy(update={"requires_approval": False})
+    try:
+        spec = {**DRAFTED_SPEC, "toolIds": ["place_hold"], "loop": {"kind": "single"}}
+        before = await _rows(api)
+        r = await api.post(TRY, json={"spec": spec, "say": "Place a hold on ACC-1"}, headers=BUILDER)
+        assert r.status_code == 200, r.text
+        got = r.json()["data"]
+        assert got["wouldPause"]["tool"] == "place_hold", got
+        holds = [e for e in got["events"] if e["type"] == "tool_call" and e["name"] == "place_hold"]
+        assert holds and all(e["status"] != "ok" for e in holds), got["events"]
+        assert await _rows(api) == before
+    finally:
+        tools[i] = gated
 
 
 @pytest.mark.parametrize("script", [acting])

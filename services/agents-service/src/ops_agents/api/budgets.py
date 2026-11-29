@@ -126,9 +126,12 @@ class GatewayBudgets:
         """The budgets of `budget_ids` the tenant holds, in one read of at most 200 ids; an id with none is left out."""
         return cast(list[Json], await self.models.post("/v1/models/budgets/query", json={"ids": budget_ids}))
 
-    async def spent(self, budget_id: str) -> Decimal:
+    async def spent(self, budget_id: str) -> tuple[Decimal, int]:
+        """What a budget has spent at the gateway: its cost and its model calls."""
         row = await self._row(budget_id)
-        return Decimal(str(row.get("spentCostUsd") or 0)) if row is not None else Decimal(0)
+        if row is None:
+            return Decimal(0), 0
+        return Decimal(str(row.get("spentCostUsd") or 0)), int(str(row.get("spentCalls") or 0))
 
     async def budget(self, thread_id: str) -> Budget | None:
         row = await self._row(thread_budget(thread_id))

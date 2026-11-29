@@ -87,7 +87,7 @@ PARTIAL = "This draft is partial: drafting stopped at its step or cost limit. As
 
 SYSTEM = (
     "You draft an operations agent as an agent spec document (apiVersion ops.ai/v2) from the builder's description. "
-    "Search for the tools, knowledge bases, skills, guardrails and helper agents it should use with the search tools, "
+    "Search for the tools, knowledge bases, skills, guardrails and helper agents it should use with the find_* tools, "
     "and name only ids a search returned. Answer with JSON: reply (what you drafted, in two or three plain sentences), "
     "spec (the document), and why (one sentence per part you set, keyed by part name: basics, instructions, tools, "
     "knowledge, skills, helpers, guardrails, output, limits, tests, loop). Write at least four eval cases under "
@@ -105,12 +105,14 @@ SCHEMA: Json = {
         "why": {"type": "object", "additionalProperties": {"type": "string"}},
     },
 }
+# Named find_*, not search_*: the kernel offers its own `search_tools` on every turn with tools, and a grant of the same
+# name is replaced by it.
 SEARCHES: dict[str, str] = {
-    "search_tools": "tools",
-    "search_knowledge": "knowledge",
-    "search_skills": "skills",
-    "search_guardrails": "guardrails",
-    "search_agents": "helpers",
+    "find_tools": "tools",
+    "find_knowledge": "knowledge",
+    "find_skills": "skills",
+    "find_guardrails": "guardrails",
+    "find_agents": "helpers",
 }
 SEARCH_SERVER = "builder"
 

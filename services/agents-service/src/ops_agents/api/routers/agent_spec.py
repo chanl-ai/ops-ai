@@ -573,13 +573,14 @@ async def draft_spec(rt: Rt, me: Cl, body: SpecDraftIn) -> JSONResponse:
         )
     said = str(answer.get("reply") or "")
     reply = f"{drafts.PARTIAL} {said}".strip() if partial else said
-    spent = await rt.usage.spent(budget_id)
+    # The gateway meters the drafter's calls; the turn's own count is empty when they run there.
+    spent, calls = await rt.usage.spent(budget_id)
     out: Json = {
         "spec": spec,
         "sections": cast(JsonValue, sections),
         "reply": reply[: drafts.REPLY_CHARS],
         "usage": {
-            "calls": result.usage.requests,
+            "calls": calls or result.usage.requests,
             "costUsd": str(spent),
             "partial": partial,
             "stopReason": result.stop_reason,

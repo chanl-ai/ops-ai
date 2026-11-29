@@ -177,6 +177,7 @@ _VECTOR: TypeAdapter[list[float]] = TypeAdapter(list[float])
 
 
 _CALL = re.compile(r"\bcall (\w+)")
+_ANSWER = re.compile(r"\banswer (?=\{)")
 # The first passage of the knowledge block the agent kernel writes into a user turn (ops_agent_kernel/context.py).
 _PASSAGE = re.compile(r"<knowledge>\n\[(\d+)\]")
 
@@ -199,7 +200,9 @@ class ScriptedProvider:
     """Replies with a fixed sentence; token counts are word counts, so tests can predict cost. When the request offers
     tools and the last message is a user turn saying `call <tool>`, it calls that tool instead: with the JSON object
     written right after the name (`call github_list_issues {"owner": "acme"}`), else with no arguments. A `{` or `[`
-    after the name that is not one JSON object is answered as text naming the problem, not called with nothing."""
+    after the name that is not one JSON object is answered as text naming the problem, not called with nothing.
+    A request with a `response_format` whose last user turn says `answer {...}` gets that JSON object back as its text,
+    so a use case can script a typed answer."""
 
     def _answer(self, model_id: str, body: Json) -> Completion:
         messages = json_list(body.get("messages"))
@@ -210,6 +213,11 @@ class ScriptedProvider:
         last = json_object(messages[-1]) if messages else {}
         said = str(last.get("content") or "")
         wanted = _CALL.search(said) if last.get("role") == "user" else None
+        content = _text(last.get("content"))
+        asked = _ANSWER.search(content) if last.get("role") == "user" and body.get("response_format") else None
+        if asked and (answer := _call_arguments(content[asked.end() :])):
+            text = json.dumps(answer)
+            return Completion(text, prompt_tokens, len(text.split()))
         if wanted and wanted.group(1) in offered:
             arguments = _call_arguments(said[wanted.end() :])
             if arguments is None:
