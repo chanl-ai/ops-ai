@@ -9,11 +9,11 @@
 VERIFY_FAILED = $(eval VERIFY_FAILED := $(shell mktemp -t ops-verify.XXXXXX))$(VERIFY_FAILED)
 KEEP = $(ROOT)/scripts/keep_going.sh $(VERIFY_FAILED)
 
-python-install: ## uv sync for packages/ and services/; from UV_DEFAULT_INDEX instead when it is set (behind a mirror)
+python-install: ## uv sync for packages/ and services/ (UV_SYNC_FLAGS adds flags, as the shared lane venv's --no-install-workspace); from UV_DEFAULT_INDEX instead when it is set (behind a mirror)
 ifdef UV_DEFAULT_INDEX
 	bash $(ROOT)/scripts/install_via_mirror.sh
 else
-	uv sync --frozen
+	uv sync --frozen $(UV_SYNC_FLAGS)
 endif
 
 # Tests never run on the stack's database: each make run makes its own throwaway one (OPS_TEST_DATABASE_URL, make/env.mk)
