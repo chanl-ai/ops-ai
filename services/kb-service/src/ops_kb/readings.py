@@ -20,12 +20,16 @@ __all__ = ["READING_PENDING", "DocumentsReadings", "ReadingAnswer", "Readings", 
 
 
 class Readings(Protocol):
-    async def reading(self, tenant: str, team: str, file_id: str, *, ocr: str) -> dict[str, JsonValue]:
+    async def reading(
+        self, tenant: str, team: str, file_id: str, *, ocr: str, pictures: str | None = None
+    ) -> dict[str, JsonValue]:
         """documents-service's answer for the file's reading: done with its pages, queued or reading, or failed. A
         failed reading asked for again is read afresh."""
         ...
 
-    async def reading_now(self, tenant: str, team: str, file_id: str, *, ocr: str) -> dict[str, JsonValue]:
+    async def reading_now(
+        self, tenant: str, team: str, file_id: str, *, ocr: str, pictures: str | None = None
+    ) -> dict[str, JsonValue]:
         """The file's reading as it is, never asked for: `none` when nobody asked, and a failed one stays failed."""
         ...
 
@@ -34,11 +38,15 @@ class DocumentsReadings:
     def __init__(self, documents: DocumentsClient) -> None:
         self.documents = documents
 
-    async def reading(self, tenant: str, team: str, file_id: str, *, ocr: str) -> dict[str, JsonValue]:
-        return await self.documents.reading(tenant, team, file_id, ocr=ocr)
+    async def reading(
+        self, tenant: str, team: str, file_id: str, *, ocr: str, pictures: str | None = None
+    ) -> dict[str, JsonValue]:
+        return await self.documents.reading(tenant, team, file_id, ocr=ocr, pictures=pictures)
 
-    async def reading_now(self, tenant: str, team: str, file_id: str, *, ocr: str) -> dict[str, JsonValue]:
-        return await self.documents.reading_now(tenant, team, file_id, ocr=ocr)
+    async def reading_now(
+        self, tenant: str, team: str, file_id: str, *, ocr: str, pictures: str | None = None
+    ) -> dict[str, JsonValue]:
+        return await self.documents.reading_now(tenant, team, file_id, ocr=ocr, pictures=pictures)
 
 
 class ReadingFailure(BaseModel):
@@ -56,6 +64,8 @@ class ReadingAnswer(BaseModel):
     settings: ReadingSettings | None = None
     facts: FileFacts | None = None
     pages: list[Page] = []
+    # The PDF a Word file or deck was drawn into, scanned clean; None when the file is not drawn.
+    renditionId: str | None = None  # noqa: N815 - the wire name
 
 
 def read_with(answer: ReadingAnswer) -> str:
