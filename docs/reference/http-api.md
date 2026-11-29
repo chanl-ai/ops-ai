@@ -1,42 +1,63 @@
 # HTTP API
 
-Status: current. The route pages in this tab are generated from each area's published API description, so they match
-the release you run.
+Status: current.
 
-Use the HTTP API when you call Ops AI from a language the SDKs do not cover, or from a system that only speaks HTTP.
-Every console screen, SDK call and `opsai` command uses these same routes, under the same permissions.
+A claims system written in Java, or a scheduler that can only send HTTP requests, still needs to start a workflow and
+read what happened. The HTTP API is the one every console screen, SDK call and `opsai` command already uses, so
+anything you can do in the product you can do from any language, under the same permissions.
 
-## Try it
+## Call it from any language
 
-A team admin creates an API key in the console under Settings › API keys. List the team's agents with it:
+<!-- site: steps -->
+1. **Create a key.** A team admin creates an API key in the console under Settings › Team › API keys and gives it the scopes it needs.
+2. **Send it.** Put the key in `X-Api-Key` and the team in `X-Team-Id` on each request.
+3. **Read the reply.** A list's rows are in `data.data`, because the reply's own `data` holds the page. Follow `pagination.hasNext` when a list has more rows.
 
-```bash
+List the team's agents with a key. `ops.example.com` is a placeholder for your install's address, and `team_claims` for
+your team's id. You get a page of agents, with the paging fields beside it.
+
+<!-- site: exchange caption="Listing two agents with a key: the rows sit one level down, beside the paging fields" -->
+```bash title="List the team's agents"
+export OPS_API_KEY=ok_...
+export OPS_TEAM=team_claims
 curl "https://ops.example.com/api/agents/v1/agents?pageSize=2" \
   -H "X-Api-Key: $OPS_API_KEY" \
-  -H "X-Team-Id: team_claims"
+  -H "X-Team-Id: $OPS_TEAM"
 ```
 
-```json
+```json status="200 OK"
 {"success": true, "data": {"data": [{"id": "agt_...", "name": "Dispute intake"}, {"id": "agt_...", "name": "Fee refunds"}],
   "pagination": {"page": 1, "pageSize": 2, "total": 5, "totalPages": 3, "hasNext": true, "hasPrev": false},
   "facets": {}}}
 ```
 
-## How it works
+If the reply is a 401, the key is missing or unknown. If it is a 403 with `team_forbidden`, the key's team is not the
+team in `X-Team-Id`.
+
+## Read every page and send only declared fields
+
+A script that assumes one big page of results misses rows without an error, because a list answers at most 50 rows. A
+script that sends an extra field is refused with a 400. A script that retries a write without an idempotency key can run
+it twice. The table below says how to avoid each.
+
+## How a call is shaped
 
 | Part | Behaviour |
 |---|---|
-| Address | One address per install. Each area sits under its own prefix: `/api/platform`, `/api/agents`, `/api/tools`, `/api/kb`, `/api/files`, `/api/documents` |
-| Sign-in | An API key in `X-Api-Key`, or a person's session token in `Authorization: Bearer`. A key belongs to one team, is shown once and stored only as a hash; its scopes decide whether it may only read or also write |
-| Team | `X-Team-Id` names the team the call acts in; the caller must belong to it |
+| Address | One address per install. Each area sits under its own prefix: `/api/platform`, `/api/agents`, `/api/tools`, `/api/kb`, `/api/files`, `/api/documents`. A route written `/v1/x` in an area's reference is served under that prefix, so `/v1/agents` is `/api/agents/v1/agents`. Model settings routes sit under `/api/models` |
+| Sign-in | An API key in `X-Api-Key`, or a person's session token in `Authorization: Bearer`. The platform also accepts a key as `Authorization: Bearer ok_...`, which is how MCP clients send it. A key belongs to one team. It is shown once and stored only as a hash. |
+| Key scopes | `read` lets a key look things up, and `write` lets it start runs and change records. A key without `write` can only send read methods |
+| Narrow keys | A key can also be made for one target: one agent, one workflow or one MCP link. A key for an agent or a workflow needs the `write` scope, and a key for an MCP link reads only |
+| Team | `X-Team-Id` names the team the call acts in; the caller must belong to it. A caller in exactly one team may leave it out |
 | Replies | Every success answers `{"success": true, "data": ...}` |
-| Lists | `data` holds a page: `data`, `pagination` (`page`, `pageSize`, `total`, `hasNext`, ...) and `facets` (counts per filter value). 20 rows by default, at most 50; follow `pagination.hasNext` for the rest |
+| Lists | `data` holds a page: `data`, `pagination` (`page`, `pageSize`, `total`, `totalPages`, `hasNext`, `hasPrev`) and `facets` (counts per filter value). 20 rows by default, at most 50; follow `pagination.hasNext` for the rest |
 | List query | `page`, `pageSize`, `search`, `sortBy`, `sortOrder` (`asc` or `desc`), `ids` (repeated, at most 1000) and the list's own filters, each repeated once per value |
-| Errors | Every refusal answers `{"success": false, "error": {"code", "message", "status", "requestId", "details"}}` with the HTTP status of `error.status`. Branch on `code`; quote `requestId` to support |
+| Errors | Every refusal answers `{"success": false, "error": {"code", "message", "status", "requestId", "kind", "retryable", "details"}}` with the HTTP status of `error.status`. Branch on `code`; `kind` is `input`, `refused`, `upstream`, `timeout` or `internal`; quote `requestId` to support |
 | Bodies | Request bodies are closed: a field a route does not declare answers 400 `validation_failed` |
 | Retries | Reads can be retried. A write is safe to send again only when its route takes an `Idempotency-Key` header and the call sends one |
+| Starting a run | `POST /v1/runs` starts a live run unless the body says `"mode": "test"`. A `runKey` of up to 200 characters makes a second start with the same key for the same workflow the same run |
 
-## The routes
+## Where each area's routes live
 
 <!-- site: cards -->
 | Area | What it covers |
@@ -48,9 +69,11 @@ curl "https://ops.example.com/api/agents/v1/agents?pageSize=2" \
 | [Files](https://opsai.chanl.ai/docs/services/files-service/api/files/files_list_files) | Uploads, downloads, storage settings, retention and legal holds |
 | [Documents](https://opsai.chanl.ai/docs/services/documents-service/api/document-types/document_types_list_types) | Document types, readings and extractions |
 
+Each page is generated from the area's published API description, so it matches the release you run.
+
 ## Limits
 
-- Model aliases and keys are managed by an account admin in the console or with `opsai models`; the AI gateway's own
+- Model aliases and keys are managed by an account admin in the console or with `opsai models`. The AI gateway's own
   routes are internal.
 
 ## Next
