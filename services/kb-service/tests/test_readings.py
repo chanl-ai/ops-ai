@@ -25,8 +25,10 @@ from ops_kb.agents import StaticAgents
 from ops_kb.files import KnowledgeFiles
 from ops_kb.schedule import finish_readings
 from ops_kb.search import HybridRetriever
-from ops_kb.service import KnowledgeService
+from ops_kb.service import KnowledgeService, Who
 from ops_kb.store import KnowledgeStore
+from ops_kb.store.knowledge import ItemRow
+from ops_store import isolation
 
 from .conftest import kb_client
 from .pdfs import RATES, scanned_pdf
@@ -214,3 +216,57 @@ async def test_a_filled_forms_typed_value_is_searchable(client: httpx.AsyncClien
     data(await client.post(f"/v1/sources/{src['id']}/sync"))
     answer = await ask(client, kb["id"], "policy_number PL-90385217")
     assert answer["citations"] and "PL-90385217" in answer["citations"][0]["snippet"], answer
+
+
+async def test_a_reading_two_workers_settle_at_once_is_indexed_once(
+    engine: AsyncEngine, tenant: str, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    intake = KnowledgeFiles(tmp_path)
+    readings = LocalReadings(intake)
+    async with kb_client(engine, tenant, files=intake, readings=readings) as client:
+        src, _ = await base_with(client, ("rates.pdf", RATES))
+        fid = next(iter(data(await client.get(f"/v1/sources/{src['id']}"))["config"]["fileIds"]))
+        readings.pending[fid] = 1
+        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    store = KnowledgeStore(engine)
+    service = KnowledgeService(store, intake, HybridRetriever(engine), StaticAgents(), readings=readings)
+    listed: list[ItemRow] = []
+    real = store.reading_items
+
+    async def as_first_listed(tenant_id: str, *, file_id: str | None = None) -> list[ItemRow]:
+        # The second worker listed the item while it still waited, before the first one settled it.
+        if not listed:
+            listed.extend(await real(tenant_id, file_id=file_id))
+        return list(listed)
+
+    monkeypatch.setattr(store, "reading_items", as_first_listed)
+    who = Who(tenant, "knowledge schedule", DEV_TEAM)
+    with isolation.scope(tenant, DEV_TEAM):
+        settled = [await service.finish_reading(who, fid), await service.finish_reading(who, fid)]
+        item = (await store.items(tenant, source_ids=[src["id"]]))[0]
+    assert settled == [1, 0] and (item.status, item.version) == ("indexed", 1), (settled, item.status, item.version)
+
+
+async def test_a_failed_reading_shows_fixed_words_never_the_readers_path(
+    engine: AsyncEngine, tenant: str, tmp_path: Any
+) -> None:
+    intake = KnowledgeFiles(tmp_path)
+    readings = LocalReadings(intake)
+    async with kb_client(engine, tenant, files=intake, readings=readings) as client:
+        src, _ = await base_with(client, ("rates.pdf", RATES))
+        fid = next(iter(data(await client.get(f"/v1/sources/{src['id']}"))["config"]["fileIds"]))
+        readings.pending[fid] = 1
+        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        readings.fail_in_background(fid, "file_unavailable", "/srv/blobs/team_ops/q3-loan-notes.pdf: no such file")
+        event = {
+            "name": "reading.failed",
+            "key": f"reading.failed:{fid}",
+            "teamId": DEV_TEAM,
+            "payload": {"fileId": fid},
+        }
+        await client.post("/v1/events", json=event, headers=documents(tenant))
+        item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
+        viewed = data(await client.get(f"/v1/items/{item['id']}"))
+    shown = f"{item.get('error')} {viewed}"
+    assert item["status"] == "failed" and "could not be fetched from storage" in str(item.get("error")), item
+    assert "/srv/blobs" not in shown and "q3-loan-notes" not in shown, shown

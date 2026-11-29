@@ -112,6 +112,7 @@ from .store.knowledge import (
     ItemChanges,
     ItemFetched,
     ItemRow,
+    ItemSettled,
     ItemWrite,
     NewBase,
     NewSource,
@@ -351,12 +352,24 @@ def _no_text(error: str) -> tuple[str, str]:
     return "parse", f"no_text_layer: {error}"
 
 
+# What the item shows for each reason documents-service gives. The reader's own message can name the file or a path
+# on its disk, so it is never shown.
+READING_FAILED = {
+    "unreadable_file": "The file is damaged or is not the kind of file it says it is, so it could not be read.",
+    "too_large": "The file is larger than the reader takes. Split it or send a smaller copy.",
+    "too_many_pages": "The file has more pages than the reader takes. Split it into smaller files.",
+    "file_unavailable": "The file could not be fetched from storage to read it. Sync the source again.",
+    "too_many_tries": "Reading the file stopped after several tries. Sync the source again.",
+}
+READING_FAILED_OTHERWISE = "The file could not be read."
+
+
 def _reading_failed(answer: ReadingAnswer) -> tuple[str, str]:
-    """Why documents-service could not read the file, as the item shows it."""
-    failure = answer.error
-    if failure is not None and failure.code == "ocr_unavailable":
+    """Why documents-service could not read the file, as the item shows it: fixed words per reason."""
+    code = answer.error.code if answer.error is not None else None
+    if code == "ocr_unavailable":
         return _no_text("Pages with no text layer need OCR, and OCR is not installed on this server.")
-    return "parse", (failure.message if failure else None) or "the file could not be read"
+    return "parse", READING_FAILED.get(code or "", READING_FAILED_OTHERWISE)
 
 
 def _used_by(using: dict[str, Usage] | None, kb_id: str) -> UsedBy:
@@ -2057,7 +2070,9 @@ class KnowledgeService:
             values: ItemChanges = {"status": "failed", "error_class": error[0], "error": error[1],
                                    "digest": found.digest, "file_id": found.file_id,
                                    "processed_at": datetime.now(UTC)}  # fmt: skip
-            await self.store.update_item(who.tenant_id, existing.id, values)
+            waiting = "reading" if existing.status == "reading" else None
+            if not await self.store.update_item(who.tenant_id, existing.id, values, only_if=waiting):
+                return settled_row(existing, {}, unchanged=True)
             return settled_row(existing, values)
         item = self._placeholder(who, s, name, found, origin or Origin(name))
         item["status"] = "failed"
@@ -2202,7 +2217,16 @@ class KnowledgeService:
             and (await self.sync_rules(who.tenant_id, str(s.id)))["changes"] == "review"
         ):
             return await self._hold(who, existing, item, version_row, chunks, change)
-        await self.store.index_version(who.tenant_id, item, version_row, chunks, new=existing is None, change=change)
+        # An item waiting on its reading is written only while it still waits: of two workers settling one reading,
+        # the second writes nothing.
+        waiting = "reading" if existing is not None and existing.status == "reading" else None
+        try:
+            await self.store.index_version(
+                who.tenant_id, item, version_row, chunks, new=existing is None, change=change, only_if=waiting
+            )
+        except ItemSettled:
+            assert existing is not None
+            return settled_row(existing, {}, unchanged=True)
         await self._settle_drafts(who, s, item_id, chunks, result)
         return await self._duplicates(who, s, settled_new(item))
 
