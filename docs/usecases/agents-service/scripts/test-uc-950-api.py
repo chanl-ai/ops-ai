@@ -2,7 +2,7 @@
 
 A prompt holding `{{ }}` text is flagged on save and cannot be published; an If that reads a field the run's input
 lacks fails the run instead of taking the false way past the approval; a review that names its deciding role is
-refused to the team's Admin and decided by the approver. No model is called."""
+refused to a reviewer without that role and decided by one with it. No model is called."""
 
 from __future__ import annotations
 
@@ -10,11 +10,9 @@ import secrets
 from contextlib import ExitStack
 from typing import Any
 
-from usecase_harness import TEAM, agents, check, data, engine_worker, finish, until
+from usecase_harness import as_role, check, data, engine_worker, finish, people_stack, until
 
 TAG = secrets.token_hex(3)
-ADMIN = {**TEAM, "X-Dev-User": "p.shah@harborpine.example"}
-MAYA = {**TEAM, "X-Dev-User": "m.okafor@harborpine.example"}
 REQUEST = {"id": "start", "type": "ops.trigger.request", "typeVersion": 1, "name": "Invoice in"}
 
 
@@ -26,12 +24,18 @@ def templated() -> dict[str, Any]:
         "name": "Check invoice",
         "parameters": {"agent": "ag_ap", "prompt": "Look up invoice {{ $.input.invoiceId }}."},
     }
+    done = {"id": "done", "type": "ops.flow.end", "typeVersion": 1, "name": "Done", "parameters": {"outcome": "ok"}}
+    failed = {"id": "failed", "type": "ops.flow.end", "typeVersion": 1, "name": "Failed", "parameters": {"outcome": "error"}}
     return {
         "schemaVersion": 2,
         "id": f"uc950_prompt_{TAG}",
         "name": f"Invoice prompt {TAG}",
-        "nodes": [REQUEST, agent],
-        "connections": [{"from": {"node": "start", "port": "payload"}, "to": {"node": "agent", "port": "in"}}],
+        "nodes": [REQUEST, agent, done, failed],
+        "connections": [
+            {"from": {"node": "start", "port": "payload"}, "to": {"node": "agent", "port": "in"}},
+            {"from": {"node": "agent", "port": "ok"}, "to": {"node": "done", "port": "in"}},
+            {"from": {"node": "agent", "port": "error"}, "to": {"node": "failed", "port": "in"}},
+        ],
     }
 
 
@@ -60,7 +64,9 @@ def approval() -> dict[str, Any]:
 
 
 with ExitStack() as stack:
-    api = stack.enter_context(agents())
+    # Signed-in people with their seeded roles: a dev-header caller holds no role and passes every role rule.
+    accounts, api = stack.enter_context(people_stack())
+    TEAM, PRIYA, MAYA = (as_role(accounts, r, "team_ops") for r in ("builder", "admin", "approver"))
 
     def run_of(run_id: str) -> dict[str, Any]:
         return data(api.get(f"/v1/runs/{run_id}", headers=TEAM)) or {}
@@ -69,13 +75,21 @@ with ExitStack() as stack:
         return str((data(api.post("/v1/runs", json={"workflowId": wf, "input": payload}, headers=TEAM)) or {}).get("runId"))
 
     prompt = templated()
-    saved = api.post("/v1/workflows/definitions", json={"definition": prompt}, headers=TEAM)
-    flagged = [c for c in (data(saved) or {}).get("checks") or [] if c.get("node") == "agent" and c.get("field") == "prompt"]
-    live = api.post(f"/v1/workflows/definitions/{prompt['id']}/publish-requests", json={}, headers=TEAM)
+    plain = templated()
+    plain["nodes"][1]["parameters"]["prompt"] = "Look up the invoice."
+    made = api.post("/v1/workflows/definitions", json={"definition": plain}, headers=TEAM)
+    base = (data(api.get(f"/v1/workflows/definitions/{prompt['id']}", headers=TEAM)) or {}).get("saveBase") or {}
+    body = {"definition": prompt, "baseVersion": base.get("version"), "baseDigest": base.get("digest")}
+    saved = api.put(f"/v1/workflows/definitions/{prompt['id']}/working-copy", json=body, headers=TEAM)
+    copy = (data(saved) or {}).get("workingCopy") or {}
+    flagged = [c for c in copy.get("checks") or [] if c.get("node") == "agent" and "Use a field" in str(c.get("message"))]
+    after = (data(saved) or {}).get("saveBase") or {}
+    ask = {"baseVersion": after.get("version"), "baseDigest": after.get("digest"), "note": "publish"}
+    live = api.post(f"/v1/workflows/definitions/{prompt['id']}/publish-requests", json=ask, headers=TEAM)
     check(
         "1 a prompt holding {{ }} text is flagged on save, pointing at Use a field, and is not published",
-        saved.status_code == 201 and bool(flagged) and "Use a field" in str(flagged[0].get("message")) and live.status_code >= 400,
-        {"saved": saved.status_code, "flagged": flagged, "publish": live.status_code, "body": live.text[:300]},
+        made.status_code == 201 and saved.status_code == 200 and bool(flagged) and live.status_code >= 400,
+        {"made": [made.status_code, made.text[:300]], "saved": saved.status_code, "checks": copy.get("checks"), "publish": [live.status_code, live.text[:300]]},
     )
 
     wf = approval()
@@ -92,7 +106,8 @@ with ExitStack() as stack:
 
     asked = start(wf["id"], {"invoiceId": "INV-2208", "needsApproval": True})
     waiting = until(lambda: run_of(asked).get("status") == "waiting", 60)
-    refused = api.post(f"/reviews/{asked}/decision", json={"decision": "approved"}, headers=ADMIN)
+    # Priya is the team's Admin, so she may decide reviews, but she does not hold the approver role the step names.
+    refused = api.post(f"/reviews/{asked}/decision", json={"decision": "approved"}, headers=PRIYA)
     decided = api.post(f"/reviews/{asked}/decision", json={"decision": "approved"}, headers=MAYA)
     done = until(lambda: (r := run_of(asked)).get("status") in ("succeeded", "failed") and r, 60) or {}
     check(

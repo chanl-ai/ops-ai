@@ -38,6 +38,7 @@ from .catalogue import (
     ANY_TEAM,
     AREAS,
     BUILTIN_ROLES,
+    MEMBER_ROLE_TO_BUILTIN,
     SECURITY_TEAM_ACTIONS,
     BuiltinRole,
     Grant,
@@ -241,6 +242,8 @@ class Access:
                 details={"teamId": held_in, "area": area, "action": action, "scope": "own"},
             )
         if role is not None:
+            # A step may name the membership (`approver`) as the console's role list shows it, or the role id.
+            role = MEMBER_ROLE_TO_BUILTIN.get(role, role)
             held = self.roles_in(p, held_in)
             if role not in held and ADMIN_ROLE not in (p.access or {}).get(ANY_TEAM, ()):
                 named = BUILTIN_NAMES.get(role, role)

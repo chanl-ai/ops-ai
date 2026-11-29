@@ -28,7 +28,7 @@ In this example James types `{{ $.input.invoiceId }}` into an agent prompt, then
 |---|---|---|---|---|
 | S1 | A prompt holding `{{ }}` text is flagged on save, pointing at Use a field, and cannot be published | api | 1 | 1 |
 | S2 | An If reading a field the run lacks fails the run and names the field | api | 2 | 2 |
-| S3 | A review naming its role is refused to the team Admin and decided by the approver | api | 3 | 3 |
+| S3 | A review naming its role is refused to a reviewer without it and decided by one with it | api | 3 | 3 |
 
 ## Preconditions
 
@@ -40,9 +40,9 @@ In this example James types `{{ $.input.invoiceId }}` into an agent prompt, then
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | Save an agent step whose prompt reads `Look up invoice {{ $.input.invoiceId }}.`, then publish | The save lists a problem on the prompt naming Use a field; publish is refused |
+| 1 | Save an agent step whose prompt reads `Look up invoice {{ $.input.invoiceId }}.` in the editor's copy, then publish | The save lists a problem on the prompt naming Use a field; publish is refused |
 | 2 | Run the approval with `{"invoiceId": "INV-2207"}` | The run fails, saying Needs approval could not decide because `needsApproval` is missing |
-| 3 | Run it with `needsApproval: true`; Priya, then Maya, approve | Priya gets 403 `role_required`; Maya's decision ends the run succeeded |
+| 3 | Run it with `needsApproval: true` and the review naming `approver`; Priya, then Maya, approve | Priya gets 403 `role_required`; Maya's decision ends the run succeeded |
 
 ## Acceptance layers
 
