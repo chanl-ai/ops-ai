@@ -222,7 +222,8 @@ export const filesOperations = {
     "query": [
       "name",
       "purpose",
-      "uploadedBy"
+      "uploadedBy",
+      "sensitivity"
     ],
     "stream": false
   },
