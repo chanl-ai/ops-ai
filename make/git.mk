@@ -85,10 +85,33 @@ review: ## Check BRANCH out from origin into the review worktree and run the sta
 	@$(MAKE) -C "$(REVIEW_DIR)" up
 	@echo "review: $(BRANCH) at $$(git -C "$(REVIEW_DIR)" rev-parse --short HEAD) on http://localhost:$(OPS_CONSOLE_PORT), run from $(REVIEW_DIR)"
 
-builder-watch: ## Every worktree under ops-ai-worktrees: last commit age, uncommitted files, a process in it; stalled = 30 min, changes, no process (WATCH=<seconds> prints only changes; exit 1 on a stalled one)
+builder-watch: ## Every worktree under ops-ai-worktrees: last commit age, uncommitted files, a process in it, MERGING when a merge is open (AGENT=<id> adds its transcript age); stalled = 30 min, changes, no process (WATCH=<seconds> prints only changes; exit 1 on a stalled one)
 	@bash $(ROOT)/scripts/builder-watch.sh $(if $(WATCH),--watch $(WATCH))
 
 .PHONY: lane
-lane: ## A worktree for BRANCH off origin/develop under ops-ai-worktrees, with the main checkout's .venv and node_modules linked in and the lane written to .git/lanes.tsv
+lane: ## A worktree for BRANCH off origin/develop under ops-ai-worktrees with its own node_modules and the shared lane venv (its own .venv when uv.lock differs); the lane is written to .git/lanes.tsv
 	@test -n "$(BRANCH)" || { echo "usage: make lane BRANCH=<type>/<scope>-<what-changed>"; exit 2; }
 	@bash $(ROOT)/scripts/lane.sh "$(BRANCH)"
+
+.PHONY: card-brief lane-start lane-overlap lane-save session-waiters preview-move
+
+card-brief: ## A card in plain text: title, description, acceptance, plan revision, scope, files and the last 5 notes: make card-brief CARD=c-1
+	@[ -n "$(CARD)" ] || { echo "usage: make card-brief CARD=c-1"; exit 2; }
+	@python3 $(ROOT)/scripts/lane_tools.py brief "$(CARD)"
+
+lane-start: ## A builder's first step: refuses under 15% free memory, claims CARD (stops without a plan), preflight, worktree with its own dependencies, preview stack: make lane-start CARD=c-1 BRANCH=feat/x
+	@[ -n "$(CARD)" ] && [ -n "$(BRANCH)" ] || { echo "usage: make lane-start CARD=c-1 BRANCH=<type>/<scope>-<what-changed>"; exit 2; }
+	@bash $(ROOT)/scripts/lane-start.sh "$(CARD)" "$(BRANCH)"
+
+lane-overlap: ## Files (HUNKS=1: line ranges too) two branches both change against origin/develop; no BRANCHES means every open PR and every worktree branch ahead of develop: make lane-overlap [BRANCHES="a b"] [HUNKS=1]
+	@python3 $(ROOT)/scripts/lane_tools.py overlap $(if $(HUNKS),--hunks) $(BRANCHES)
+
+lane-save: ## Push each worktree's unpushed commits (no force; skips a merge or rebase in progress), list what is uncommitted and older than an hour: make lane-save [WT="a b"]
+	@python3 $(ROOT)/scripts/lane_tools.py save $(WT)
+
+session-waiters: ## A Claude process's child shells that only wait (sleep, until, while with pgrep or kill -0) with their age; KILL=1 ends only those: make session-waiters [PID=<claude pid>] [KILL=1]
+	@python3 $(ROOT)/scripts/lane_tools.py waiters $(if $(PID),--pid $(PID)) $(if $(KILL),--kill)
+
+preview-move: ## Move the preview worktree of OFFSET to SHA and restart its agents service and worker (DRY_RUN=1 prints the steps): make preview-move OFFSET=400 SHA=<sha>
+	@[ -n "$(OFFSET)" ] && [ -n "$(SHA)" ] || { echo "usage: make preview-move OFFSET=400 SHA=<sha>"; exit 2; }
+	@python3 $(ROOT)/scripts/lane_tools.py move "$(OFFSET)" "$(SHA)" $(if $(DRY_RUN),--dry-run)

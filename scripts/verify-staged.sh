@@ -13,13 +13,18 @@ fi
 root="$(git rev-parse --show-toplevel)"
 git_dir="$(git -C "$root" rev-parse --absolute-git-dir)"
 # A fresh worktree has no .venv; every Python check below would then fail with a missing-interpreter error that the
-# scrub check's own message would hide. The main checkout's environments are linked in (scripts/lane.sh, as `make lane`
-# does); only a main checkout that has none itself is refused.
-if [ ! -x "$root/.venv/bin/python" ]; then
-  bash "$root/scripts/lane.sh" --link "$root" || true
+# scrub check's own message would hide. The worktree installs its own (scripts/lane.sh --install, as `make lane` does);
+# it never links the main checkout's.
+# The lane's python environment is its own .venv or the shared one lane-env.sh picks.
+venv="$root/.venv"
+shared=$(bash "$root/scripts/lane-env.sh" --print-env "$root" 2>/dev/null | sed -n 's/^UV_PROJECT_ENVIRONMENT=//p') || true
+if [ ! -x "$venv/bin/python" ] && [ -n "$shared" ] && [ -x "$shared/bin/python" ]; then venv="$shared"; fi
+if [ ! -x "$venv/bin/python" ]; then
+  bash "$root/scripts/lane.sh" --install "$root" || true
+  if [ -n "$shared" ] && [ -x "$shared/bin/python" ]; then venv="$shared"; fi
 fi
-if [ ! -x "$root/.venv/bin/python" ]; then
-  echo "verify-staged: no .venv here or in the main checkout; run pnpm install (and uv sync) in $root, then commit again"
+if [ ! -x "$venv/bin/python" ]; then
+  echo "verify-staged: no .venv here and no shared lane venv; run uv sync (and pnpm install) in $root, then commit again"
   exit 1
 fi
 index="${GIT_INDEX_FILE:-$git_dir/index}"
@@ -50,11 +55,11 @@ else tmp="$run/tree"; list="$run/tree.list"; tsc_state="$run/tsc"; fi
 # configured, so nothing runs there.
 mapfile -t fixable < <(GIT_INDEX_FILE="$index" git -C "$root" diff --cached --name-only --diff-filter=ACMR -- '*.py' || true)
 fix_skipped=()
-if [ "${#fixable[@]}" -gt 0 ] && [ -x "$root/.venv/bin/ruff" ]; then
+if [ "${#fixable[@]}" -gt 0 ] && [ -x "$venv/bin/ruff" ]; then
   for f in "${fixable[@]}"; do
     if ! GIT_INDEX_FILE="$index" git -C "$root" diff --quiet -- "$f"; then fix_skipped+=("$f"); continue; fi
     before="$(git -C "$root" hash-object -- "$f")"
-    (cd "$root" && "$root/.venv/bin/ruff" check --fix --quiet -- "$f" >/dev/null 2>&1 || true; "$root/.venv/bin/ruff" format --quiet -- "$f" >/dev/null 2>&1 || true)
+    (cd "$root" && "$venv/bin/ruff" check --fix --quiet -- "$f" >/dev/null 2>&1 || true; "$venv/bin/ruff" format --quiet -- "$f" >/dev/null 2>&1 || true)
     if [ "$(git -C "$root" hash-object -- "$f")" != "$before" ]; then
       GIT_INDEX_FILE="$index" git -C "$root" add -- "$f"
       echo "verify-staged: fixed $f (ruff safe fixes and format), staged again"
@@ -133,7 +138,7 @@ GIT_DIR="$git_dir" GIT_WORK_TREE="$tmp" GIT_INDEX_FILE="$index" node scripts/che
 if touches '^scripts/check-public-paths\.mjs$'; then node scripts/check-public-paths.mjs --self-test; fi
 if [ "${#present[@]}" -gt 0 ]; then node scripts/check-public-paths.mjs "${present[@]}"; fi
 if [ "${#present[@]}" -gt 0 ]; then
-  "$root/.venv/bin/python" "$root/scripts/scrub_board_paths.py" --root "$PWD" --check "${present[@]}" \
+  "$venv/bin/python" "$root/scripts/scrub_board_paths.py" --root "$PWD" --check "${present[@]}" \
     || { echo "verify-staged: a staged file names a home path or the machine login; run uv run python scripts/scrub_board_paths.py --apply"; exit 1; }
 fi
 # Every check a commit can break is a name on the one list (make/checks.mk): the migration downgrades, test token
@@ -153,8 +158,8 @@ real_uv="$(command -v uv || echo uv)"
 mkdir -p "$run/.bin"
 printf '#!/bin/sh\nif [ "$1" = run ]; then shift; exec "$@"; fi\nexec "%s" "$@"\n' "$real_uv" > "$run/.bin/uv"
 chmod +x "$run/.bin/uv"
-if [ -n "${OPS_FULL_HOOK:-}" ] && ! PATH="$run/.bin:$root/.venv/bin:$PATH" GIT_DIR="$git_dir" PYTHONPATH="$export_path" make -s -C "$tmp" checks STAGED=1 STAGED_FILES="$run/.staged" \
-  PY="$root/.venv/bin/python" PYRIGHT="$root/.venv/bin/pyright" LINT_IMPORTS="$root/.venv/bin/lint-imports --no-logo" >"$run/.checks.log" 2>&1; then
+if [ -n "${OPS_FULL_HOOK:-}" ] && ! PATH="$run/.bin:$venv/bin:$PATH" GIT_DIR="$git_dir" PYTHONPATH="$export_path" make -s -C "$tmp" checks STAGED=1 STAGED_FILES="$run/.staged" \
+  PY="$venv/bin/python" PYRIGHT="$venv/bin/pyright" LINT_IMPORTS="$venv/bin/lint-imports --no-logo" >"$run/.checks.log" 2>&1; then
   tail -60 "$run/.checks.log"; echo "verify-staged: make checks failed (above); fix what it names"; exit 1
 fi
 # Python files in the commit are linted and format-checked; a second each.
@@ -170,20 +175,20 @@ fi
 if [ "${#py[@]}" -gt 0 ]; then
   fixhint="verify-staged: ruff refused the files above; run uv run ruff check --fix <file> and uv run ruff format <file>, stage the file, commit again"
   if [ "${#fix_skipped[@]}" -gt 0 ]; then fixhint="$fixhint (not fixed here because the working copy differs from the staged copy: ${fix_skipped[*]})"; fi
-  "$root/.venv/bin/ruff" check "${py[@]}" || { echo "$fixhint"; exit 1; }
-  "$root/.venv/bin/ruff" format --check "${py[@]}" || { echo "$fixhint"; exit 1; }
+  "$venv/bin/ruff" check "${py[@]}" || { echo "$fixhint"; exit 1; }
+  "$venv/bin/ruff" format --check "${py[@]}" || { echo "$fixhint"; exit 1; }
   # Types on the staged Python files only (the project config decides strictness), from the checkout's environment.
   # Only files under the root config's `include` or an execution environment's root: pyright given any other file
   # checks it with no project settings, so a staging script or the SDK (its own project) fails on rules not its own.
-  mapfile -t typed < <(cd "$root" && "$root/.venv/bin/python" -c 'import sys, tomllib; c = tomllib.load(open("pyproject.toml", "rb"))["tool"]["pyright"]; inc = c["include"] + [e["root"] for e in c.get("executionEnvironments", [])]; [print(f) for f in sys.argv[1:] if any(f == i or f.startswith(i.rstrip("/") + "/") for i in inc)]' "${py[@]}")
+  mapfile -t typed < <(cd "$root" && "$venv/bin/python" -c 'import sys, tomllib; c = tomllib.load(open("pyproject.toml", "rb"))["tool"]["pyright"]; inc = c["include"] + [e["root"] for e in c.get("executionEnvironments", [])]; [print(f) for f in sys.argv[1:] if any(f == i or f.startswith(i.rstrip("/") + "/") for i in inc)]' "${py[@]}")
   if [ "${#typed[@]}" -eq 0 ]; then :
-  elif [ -x "$root/.venv/bin/pyright" ]; then
+  elif [ -x "$venv/bin/pyright" ]; then
     # In the export, so the staged content is what is checked (a file staged in a private index is not in the checkout);
     # imports resolve through the checkout's interpreter.
     # The venv's editable installs name the checkout's sources, so an absolute `import ops_agents...` would read the
     # checkout while a relative import reads the export, and one class then reads as two types. A project file for this
     # run puts the export's own source folders first in every environment (extraPaths come before site-packages).
-    "$root/.venv/bin/python" - "$tmp" "$root" "$run/pyrightconfig.json" <<'PY'
+    "$venv/bin/python" - "$tmp" "$root" "$run/pyrightconfig.json" <<'PY'
 import json, sys, tomllib
 from pathlib import Path
 
@@ -206,7 +211,7 @@ cfg["extraPaths"] = [absolute(x) for x in cfg.get("extraPaths", [])] + src
 cfg["venvPath"] = str(root)
 out.write_text(json.dumps(cfg))
 PY
-    (cd "$tmp" && "$root/.venv/bin/pyright" --project "$run/pyrightconfig.json" --venvpath "$root" "${typed[@]}") || { echo "verify-staged: pyright refused the staged files above"; exit 1; }
+    (cd "$tmp" && "$venv/bin/pyright" --project "$run/pyrightconfig.json" --venvpath "$root" "${typed[@]}") || { echo "verify-staged: pyright refused the staged files above"; exit 1; }
   else
     echo "verify-staged: WARNING pyright is not installed in $root/.venv, so the staged Python was not type-checked; run uv sync"
   fi

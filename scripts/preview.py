@@ -213,6 +213,14 @@ def clean_env() -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if k == "OPS_INFRA" or not k.startswith(drop)}
 
 
+def lane_env(home: Path, wt: Path) -> dict[str, str]:
+    """UV_PROJECT_ENVIRONMENT when the worktree uses the shared lane venv (scripts/lane-env.sh decides); else empty."""
+    out = subprocess.run(
+        ["bash", str(home / "scripts/lane-env.sh"), "--print-env", str(wt)], capture_output=True, text=True, check=False
+    ).stdout
+    return dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+
+
 def run(*cmd: str, cwd: Path | None = None, check: bool = True) -> subprocess.CompletedProcess:
     print("+", " ".join(cmd), flush=True)
     return subprocess.run(cmd, cwd=cwd, check=check)
@@ -337,8 +345,8 @@ def start(p: Previews, a: argparse.Namespace) -> int:
                 (wt / f).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(home / f, wt / f)
         # pnpm and uv keep one content-addressed store per user; a worktree links from it instead of downloading.
-        env = {**clean_env(), "npm_config_prefer_offline": "true"}
-        subprocess.run(["make", "-s", "-C", str(wt), "install"], check=True, env=env)
+        env = {**clean_env(), "npm_config_prefer_offline": "true", **lane_env(home, wt)}
+        subprocess.run(["bash", str(home / "scripts/lane-env.sh"), str(wt)], check=True, env=env)
         subprocess.run(
             [
                 "make",
@@ -350,7 +358,7 @@ def start(p: Previews, a: argparse.Namespace) -> int:
                 f"DEMO_MODEL={os.environ.get('DEMO_MODEL', 'fake')}",
             ],
             check=True,
-            env=clean_env(),
+            env={**clean_env(), **lane_env(home, wt)},
         )
     except (subprocess.CalledProcessError, OSError) as e:
         # Containers a half-finished up created would hold the offset's ports; their data volume stays.

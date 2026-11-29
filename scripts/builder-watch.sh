@@ -8,6 +8,8 @@
 #   scripts/builder-watch.sh --self-test  plants a stalled, a busy and a clean worktree and checks each is told apart
 #
 # WORKTREES=<dir> names another folder of worktrees (default: ops-ai-worktrees beside the main checkout).
+# AGENT=<id> also prints the age of that subagent's transcript (subagents/agent-<id>.jsonl under ~/.claude/projects).
+# A worktree with a merge in progress shows MERGING after its branch.
 # Exit 1 when any worktree is stalled, so a loop can act on it.
 set -euo pipefail
 # Run from a git hook these point at the committing checkout; every git call below names its own folder.
@@ -45,6 +47,8 @@ snapshot() {
     [ -e "$wt/.git" ] || continue
     name=$(basename "$wt")
     branch=$(git -C "$wt" symbolic-ref --short -q HEAD || echo "(detached)")
+    # A merge in progress rides on the branch cell so the state column and the --watch change test stay as they were.
+    [ ! -e "$(git -C "$wt" rev-parse --path-format=absolute --git-path MERGE_HEAD)" ] || branch="$branch MERGING"
     last=$(git -C "$wt" log -1 --format=%ct 2>/dev/null || echo "$now")
     age=$(( (now - last) / 60 ))
     dirty=$(git -C "$wt" status --porcelain 2>/dev/null | wc -l | tr -d ' ')
@@ -99,6 +103,14 @@ case "${1:-}" in
   "")
     now=$(snapshot) || exit 2
     printf '%s\n' "$now" | show
+    if [ -n "${AGENT:-}" ]; then
+      tr_file=$(find "${CLAUDE_PROJECTS:-$HOME/.claude/projects}" -path "*/subagents/agent-${AGENT#agent-}.jsonl" -print 2>/dev/null | head -1)
+      if [ -n "$tr_file" ]; then
+        echo "transcript agent-${AGENT#agent-}: last written $(( ($(date +%s) - $(stat -f %m "$tr_file" 2>/dev/null || stat -c %Y "$tr_file")) / 60 )) min ago ($tr_file)"
+      else
+        echo "transcript agent-${AGENT#agent-}: not found"
+      fi
+    fi
     ! printf '%s\n' "$now" | grep -q $'\tstalled$'
     ;;
   *) echo "usage: builder-watch.sh [--watch <seconds> | --self-test]"; exit 2 ;;
