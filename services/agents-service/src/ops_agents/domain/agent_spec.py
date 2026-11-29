@@ -702,7 +702,8 @@ def _stored_limits(spec: AgentSpec) -> Json:
         low = lim.temperature.min if lim.temperature.min is not None else 0.0
         high = lim.temperature.max if lim.temperature.max is not None else 2.0
         set_to = (spec.model_settings or {}).get("temperature")
-        default = min(max(float(set_to), low), high) if isinstance(set_to, int | float) else low
+        # Kept as set, so check_limits refuses a default outside the range instead of the save moving it.
+        default = float(set_to) if isinstance(set_to, int | float) else low
         out["temperature"] = {"min": low, "max": high, "default": default}
     return out
 
