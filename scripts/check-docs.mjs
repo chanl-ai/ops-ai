@@ -61,6 +61,17 @@ for (const file of files) {
       if (top(file) === 'guide' && (h1.split(/\s+/).length > 6 || /[:,]/.test(h1))) {
         fail(file, `title "${h1}" is over 6 words or has a colon or comma; name the page in plain words and move the rest to the first sentence`);
       }
+      // Section headings are plain labels named for the task or thing; sentences and questions read as drama.
+      if (top(file) === 'guide') {
+        let fenced = false;
+        for (const line of readFileSync(file, 'utf8').split('\n')) {
+          if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+          const h = !fenced && /^#{2,3} (.+?)\s*$/.exec(line)?.[1];
+          if (h && (h.split(/\s+/).length > 6 || /[:?]/.test(h) || h.endsWith('.'))) {
+            fail(file, `heading "${h}" is over 6 words or has a colon, question mark or trailing period; use a plain label for the task or thing`);
+          }
+        }
+      }
       const rel = file.slice('docs/'.length);
       if (file !== 'docs/README.md' && !docsIndex.includes(rel)) fail(file, 'not listed in docs/README.md');
     }
