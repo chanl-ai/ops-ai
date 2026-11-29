@@ -1926,17 +1926,6 @@ class PublishBlocker(Out):
     details: EvalGateDetails | None = None
 
 
-class BriefDraft(Out):
-    """A proposed text per brief heading, drafted from a description. Nothing is saved: each heading is accepted or
-    skipped in the console, and an accepted one saves as an ordinary edit of the brief."""
-
-    job: str
-    how_to_answer: str
-    hand_off: list[str]
-    examples: str
-    never: list[str]
-
-
 class AgentPrompt(Out):
     """The prompt one version of an agent gives the model, read only: its instructions, then the never rules last."""
 

@@ -121,6 +121,7 @@ async def through_gateway(
             models_url="http://models",
             models_key=SecretStr(m.secret),
             model_alias=ALIAS,
+            agents_builder_alias=ALIAS,
         )
         app = create_app(
             settings,
@@ -141,7 +142,7 @@ async def through_gateway(
 
 
 @asynccontextmanager
-async def platform_through_gateway(database_url: str) -> AsyncGenerator[AsyncClient]:
+async def platform_through_gateway(database_url: str, script: Script = scripted) -> AsyncGenerator[AsyncClient]:
     """`test_write_approval_policy.dev_platform` (platform-signed people, the scripted model, team names) with its
     model calls through the gateway on the PostgreSQL test database, for the tests about a conversation's budget."""
     settings = Settings(database_url=database_url, seed_dir=SEED)
@@ -149,6 +150,6 @@ async def platform_through_gateway(database_url: str) -> AsyncGenerator[AsyncCli
         Identity(audience="agents", jwks=jwks, introspect=introspect, key_cache_s=0),
         ServiceAuth(audience="agents", verifiers=service_verifiers(settings, "agents")),
     )
-    async with empty_engine(database_url) as engine, through_gateway(engine, FakeGraphModels(), auth=auth) as g:
+    async with empty_engine(database_url) as engine, through_gateway(engine, FakeGraphModels(), script, auth=auth) as g:
         g.runtime.team_names = _Names()
         yield g.client

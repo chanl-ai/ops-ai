@@ -46,6 +46,8 @@ KB_TENANT_BUDGET = Decimal(10)
 OPENAI_ALIASES: dict[str, tuple[str, str, str, str, str]] = {
     "default": ("chat", "default", "confidential", "1.25", "10"),
     "assistant": ("chat", "assistant", "confidential", "1.25", "10"),
+    # The chat builder's drafter (agents-service OPS_AGENTS_BUILDER_ALIAS).
+    "builder": ("chat", "builder", "confidential", "1.25", "10"),
 }
 
 

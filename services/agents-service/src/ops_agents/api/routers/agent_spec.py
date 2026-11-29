@@ -9,33 +9,67 @@ body is looked at. A save asks tools-service, kb-service and models-service with
 
 from __future__ import annotations
 
+import hashlib
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Annotated, Literal, TypeAlias, cast
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 
+from ops_access import can
 from ops_agent_kernel import loop_kinds
+from ops_agent_kernel.events import TurnFinished
+from ops_agent_kernel.kernel import run_turn
 from ops_agent_kernel.layout import required_tools
+from ops_agent_kernel.ports import ToolExecutor, ToolOutcome
+from ops_agent_kernel.types import AgentSettings, PromptFragment, TurnRequest, TurnResult
 from ops_agents.activities.agent_limits import check_limits, limits_of
 from ops_agents.activities.knowledge import KnowledgeUnavailable
 from ops_agents.activities.tool_directory import ToolsUnavailable
 from ops_agents.app import agent_spec as checks
 from ops_agents.app import instruction_sections
+from ops_agents.app import spec_drafts as drafts
 from ops_agents.app.agent_spec import HelperFacts, Versions
 from ops_agents.app.instruction_sections import SectionList, headings
 from ops_agents.domain import agent_spec as doc
+from ops_agents.graphs.metering import step_calls
 from ops_contracts.loops import LoopKindOut, Requirement
 from ops_identity.fastapi import Tx
-from ops_service_kit.errors import Conflict, ServiceUnavailable, Unprocessable, ValidationFailed
-from ops_service_kit.http import Envelope, Json, JsonList
-from ops_service_kit.ids import now_iso
+from ops_metering import Budget
+from ops_service_kit.errors import (
+    ApiError,
+    Conflict,
+    Forbidden,
+    ServiceUnavailable,
+    TooManyRequests,
+    Unprocessable,
+    ValidationFailed,
+)
+from ops_service_kit.http import Envelope, Json, JsonList, JsonValue
+from ops_service_kit.ids import new_id, now_iso
 
 from ...store.agent_registry import AgentRow, digest_of, refuse_stale
 from ...store.instruction_sections import InstructionSections
 from ..agent_registry import AgentSpec as StoredSpec
-from ..agent_registry import registry
-from ..agent_spec_schemas import HelperView, SpecCheck, SpecDiff, SpecDiffIn, SpecIn, SpecSave, SpecView
-from ..auth import Principal, caller, caller_in, reader_of
+from ..agent_registry import definition_of, registry
+from ..agent_spec_schemas import (
+    HelperView,
+    SpecCheck,
+    SpecDiff,
+    SpecDiffIn,
+    SpecDraft,
+    SpecDraftIn,
+    SpecIn,
+    SpecSave,
+    SpecTryIn,
+    SpecTryOut,
+    SpecView,
+)
+from ..agent_test import defined_turn
+from ..auth import Principal, caller, caller_in, caller_of, reader_of, require_builder
+from ..budgets import spending_from
 from ..chat_threads import may_open_helper
 from ..deps import Runtime, runtime
 from ..envelope import ok
@@ -338,3 +372,286 @@ async def diff_spec(rt: Rt, _: Reader, agent_id: str, body: SpecDiffIn) -> JSONR
     current = doc.exported((await reg.version(agent_id, n)).spec, agent_id)
     proposed = {"apiVersion": doc.API_VERSION, "id": agent_id, **doc.written(body.spec)}
     return ok({"against": against, "version": n, "changes": doc.diff(current, proposed)})
+
+
+def _holds(me: Principal, area: str, action: str, team: str | None) -> bool:
+    try:
+        can(caller_of(me), area, action, team=team, what=area)
+    except Forbidden:
+        return False
+    return True
+
+
+async def _drafting_team(rt: Runtime, me: Principal, agent_id: str | None) -> str:
+    """The team a draft or try acts for: an agent the caller may edit, or a new agent of the acting team, which needs
+    agents.create there."""
+    if agent_id is not None:
+        return (await changeable(rt, me, agent_id, "edit")).team_id
+    if not me.team_id:
+        raise ValidationFailed(
+            "Choose a team with the X-Team-Id header; an agent belongs to one team.", code="team_required"
+        )
+    require_builder(me, area="agents", team_id=me.team_id, action="create", what="an agent")
+    return me.team_id
+
+
+def _no_model(rt: Runtime) -> ServiceUnavailable:
+    return ServiceUnavailable(
+        rt.model_error or "Drafting is unavailable: no model gateway answers. Start from a blank agent.",
+        code="model_unavailable",
+    )
+
+
+def _person_key(me: Principal) -> str:
+    person = me.sub or me.email or me.name
+    return hashlib.sha256(f"{me.tenant_id}:{person}".encode()).hexdigest()[:16]
+
+
+async def _draft_budget(rt: Runtime, me: Principal, team: str) -> str:
+    """A `draft` budget for this request at the model gateway, capped at the builder budget. The person's drafts this
+    hour are the budgets of ids `draft:<person>:<hour>:<n>` that exist, so the limit counts per person, whoever their
+    team, with no table here; past it, 429 `drafts_limit` with the time drafting returns."""
+    assert rt.usage is not None
+    limit = rt.settings.agents_drafts_per_hour
+    hour = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+    slot = f"draft:{_person_key(me)}:{hour.strftime('%Y%m%d%H')}"
+    ids = [f"{slot}:{n}" for n in range(1, limit + 1)]
+    try:
+        held = {str(r.get("id")) for r in await rt.usage.found(ids)}
+    except Exception as exc:
+        raise _no_model(rt) from exc
+    free = [i for i in ids if i not in held]
+    if not free:
+        back = hour + timedelta(hours=1)
+        raise TooManyRequests(
+            f"You have drafted {limit} times this hour; drafting returns at {back.strftime('%H:%M')} UTC.",
+            code="drafts_limit",
+            retry_after_s=max(1, int((back - datetime.now(UTC)).total_seconds())),
+            details={"retryAt": back.isoformat().replace("+00:00", "Z"), "limit": limit},
+        )
+    cap = Budget(None, None, Decimal(str(rt.settings.agents_builder_budget_usd)))
+    await rt.usage.put(free[0], "draft", team, cap)
+    return free[0]
+
+
+async def _offers(rt: Runtime, me: Principal, team: str, agent_id: str | None) -> drafts.Offers:
+    """What the person may name in a draft, read once per draft: each kind only where they hold its view cell, and
+    helpers only those they may chat with (the check a hand-over makes)."""
+    tools: list[drafts.Offer] = []
+    if _holds(me, "tools", "view", team):
+        try:
+            rows = await known_tools(rt)
+        except ToolsUnavailable:
+            rows = []
+        tools = [
+            drafts.Offer(
+                str(t["id"]),
+                str(t.get("name") or t["id"]),
+                str(t.get("description") or ""),
+                str(t.get("access") or "read"),
+            )
+            for t in rows
+            if not str(t["id"]).startswith("agent:")
+        ]
+    knowledge: list[drafts.Offer] = []
+    if _holds(me, "knowledge", "view", team):
+        try:
+            knowledge = [drafts.Offer(k.id, k.name) for k in await rt.kbs().bases()]
+        except KnowledgeUnavailable:
+            knowledge = []
+    skill_offers: list[drafts.Offer] = []
+    if _holds(me, "skills", "view", team):
+        for row, version in await skills(rt).published_in(team):
+            content = version.content or {}
+            skill_offers.append(
+                drafts.Offer(row.id, str(content.get("name") or row.slug), str(content.get("description") or ""))
+            )
+    rules: list[drafts.Offer] = []
+    if _holds(me, "guardrails", "view", team):
+        rules = [drafts.Offer(g.id, g.name, g.kind) for g in await guardrails(rt).pinnable("", 0, 100)]
+    reg = registry(rt)
+    found = await reg.search_published(None, "", 0, 50, skip=agent_id)
+    owners = await reg.tenant_owners({i for i, _, _ in found})
+    helpers = [
+        drafts.Offer(i, name, role)
+        for i, name, role in found
+        if i in owners and (not owners[i] or _holds(me, "chat", "run", owners[i]))
+    ]
+    return drafts.Offers(tools, knowledge, skill_offers, rules, helpers)
+
+
+async def _drafter_turn(rt: Runtime, offers: drafts.Offers, message: str, budget_id: str) -> TurnResult:
+    assert rt.ports is not None
+    settings = AgentSettings(
+        agent_id="builder",
+        version=1,
+        instructions=[PromptFragment(drafts.SYSTEM)],
+        model_alias=rt.settings.agents_builder_alias,
+        max_tool_calls=None,
+        max_steps=rt.settings.agents_builder_max_steps,
+        max_builtin_calls=0,
+        redact_pii=False,
+    )
+    req = TurnRequest(
+        turn_id=new_id("turn"),
+        run_id=new_id("run"),
+        settings=settings,
+        tools=drafts.search_grants(),
+        user_turn=message,
+        output_schema=drafts.SCHEMA,
+    )
+    ports = replace(rt.ports, tools=drafts.DrafterTools(offers))
+    result: TurnResult | None = None
+    # The draft's calls name its own budget and replay key, so the gateway stops it at the builder's cap.
+    with step_calls(f"{budget_id}:drafter:{req.turn_id}"), spending_from(budget_id):
+        async for event in run_turn(req, ports):
+            if isinstance(event, TurnFinished):
+                result = event.result
+    assert result is not None, "run_turn always ends with TurnFinished"
+    return result
+
+
+PARTIAL_STOPS = ("max_steps", "max_tool_calls", "budget_reached", "deadline", "no_output", "schema_error")
+
+
+@router.post("/spec/draft", response_model=Envelope[SpecDraft])
+async def draft_spec(rt: Rt, me: Cl, body: SpecDraftIn) -> JSONResponse:
+    """A draft spec from a description, or a revise of `draft`: every part in `accepted` comes back as given, every
+    part in `skipped` stays empty, and only records the caller may use are named. Nothing is saved. 403 without
+    agents.create (agents.edit with `agentId`), 429 `drafts_limit` past the hourly drafts of one person, 503
+    `model_unavailable` when the drafting model cannot answer."""
+    team = await _drafting_team(rt, me, body.agent_id)
+    if rt.ports is None or rt.usage is None:
+        raise _no_model(rt)
+    budget_id = await _draft_budget(rt, me, team)
+    offers = await _offers(rt, me, team, body.agent_id)
+    base: Json = body.draft or {}
+    message = drafts.drafter_message(
+        body.description, body.message, body.draft, list(body.accepted), list(body.skipped)
+    )
+    result = await _drafter_turn(rt, offers, message, budget_id)
+    if result.error_status is not None and result.error_code != "budget_reached":
+        raise _no_model(rt)
+    if result.status == "failed" and result.stop_reason == "error":
+        raise _no_model(rt)
+    output: object = result.output
+    answer = cast(Json, output) if isinstance(output, dict) else {}
+    proposed = cast(Json, answer.get("spec")) if isinstance(answer.get("spec"), dict) else {}
+    why = (
+        {str(k): str(v) for k, v in cast(Json, answer.get("why") or {}).items()}
+        if isinstance(answer.get("why"), dict)
+        else {}
+    )
+    if not proposed.get("name") and not base.get("name"):
+        proposed = {**proposed, "name": "New agent", "role": body.description[:400]}
+    spec, parts = drafts.apply_rules(
+        proposed,
+        base=base,
+        accepted=body.accepted,
+        skipped=body.skipped,
+        offers=offers,
+        agent_id=body.agent_id,
+        asked=f"{body.description}\n{body.message or ''}",
+        why=why,
+    )
+    found = await checks.check(spec, RouteRecords(rt), team_id=team, agent_id=body.agent_id)
+    partial = result.stop_reason in PARTIAL_STOPS or not answer
+    sections: list[Json] = []
+    for part in parts:
+        problems = [p.wire() for p in found.problems if drafts.problem_part(p.path) == part.name]
+        status = "needs_change" if problems and part.status == "proposed" else part.status
+        sections.append(
+            {
+                "name": part.name,
+                "title": drafts.TITLES[part.name],
+                "status": status,
+                "why": " ".join(part.notes),
+                "patch": cast(JsonValue, part.patch),
+                "items": cast(JsonValue, part.items),
+                "problems": cast(JsonValue, problems),
+            }
+        )
+    said = str(answer.get("reply") or "")
+    reply = f"{drafts.PARTIAL} {said}".strip() if partial else said
+    spent = await rt.usage.spent(budget_id)
+    out: Json = {
+        "spec": spec,
+        "sections": cast(JsonValue, sections),
+        "reply": reply[: drafts.REPLY_CHARS],
+        "usage": {
+            "calls": result.usage.requests,
+            "costUsd": str(spent),
+            "partial": partial,
+            "stopReason": result.stop_reason,
+        },
+    }
+    return ok(out)
+
+
+class _TryTools:
+    """A try's tool port: reads go to the tool gateway as the Test panel's do; a write is never sent, and pauses the
+    turn where a live one would wait for a person."""
+
+    def __init__(self, inner: ToolExecutor, writes: frozenset[str]) -> None:
+        self.inner = inner
+        self.writes = writes
+
+    async def execute(self, tool: str, arguments: Json, *, key: str, approval_token: str | None) -> ToolOutcome:
+        if tool in self.writes:
+            return ToolOutcome(
+                False, None, needs_review="A try never sends a write; a live turn waits for approval here."
+            )
+        return await self.inner.execute(tool, arguments, key=key, approval_token=approval_token)
+
+
+@router.post("/spec/try", response_model=Envelope[SpecTryOut])
+async def try_spec(rt: Rt, me: Cl, body: SpecTryIn) -> JSONResponse:
+    """One test turn of an unsaved spec, with no thread kept: writes are never sent, and a hand-over is reported with
+    its target and message while the target runs no turn. 422 `spec_invalid` for a spec the save would refuse, 403
+    without agents.create, 503 `model_unavailable` when the model cannot answer."""
+    team = await _drafting_team(rt, me, None)
+    if rt.ports is None or rt.usage is None:
+        raise _no_model(rt)
+    found = await checks.check(body.spec, RouteRecords(rt), team_id=team, agent_id=None)
+    if found.problems or found.spec is None:
+        raise _refuse(found.problems)
+    stored = await _stored_from(rt, me, found.spec, body.spec, {})
+    defn = definition_of(found.spec.id or "ag_try", 1, stored)
+    names = {i: a.name for i in defn.handoffs if (a := rt.catalog.agent(i)) is not None}
+    owners = await registry(rt).tenant_owners(set(names))
+    targets = {
+        i: n for i, n in names.items() if i in owners and (not owners[i] or _holds(me, "chat", "run", owners[i]))
+    }
+    rows = {str(t["id"]): str(t.get("access") or "read") for t in await known_tools(rt)}
+    writes = frozenset(t for t in defn.tools if rows.get(t, "read") not in ("read", "workflow"))
+    assert rt.ports is not None
+    budget_id = f"draft-try:{_person_key(me)}:{new_id('try')}"
+    await rt.usage.put(
+        budget_id, "draft", team, Budget(None, None, Decimal(str(rt.settings.agents_builder_budget_usd)))
+    )
+    try:
+        with step_calls(f"{budget_id}:try"), spending_from(budget_id):
+            turn = await defined_turn(rt, defn, body.say, targets=targets, tools=_TryTools(rt.ports.tools, writes))
+    except ApiError as exc:
+        if exc.status in (403, 404) or exc.status >= 500:
+            raise _no_model(rt) from exc
+        raise
+    events: list[Json] = [
+        {"type": "tool_call", "name": c["name"], "status": c["status"], "access": c["access"]}
+        for c in cast(list[Json], turn.get("toolCalls") or [])
+    ]
+    paused = cast(Json | None, turn.get("wouldPause"))
+    handoff = cast(Json | None, turn.get("handoff"))
+    if paused is not None:
+        events.append({"type": "would_pause", **paused})
+    if handoff is not None:
+        events.append({"type": "handoff", **handoff})
+    events.append({"type": "reply", "text": turn.get("reply")})
+    out: Json = {
+        "events": cast(JsonValue, events),
+        "reply": turn.get("reply"),
+        "modes": turn.get("modes") or [],
+        "wouldPause": paused,
+        "handoff": handoff,
+    }
+    return ok(out)

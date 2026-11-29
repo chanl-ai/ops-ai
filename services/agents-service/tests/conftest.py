@@ -40,6 +40,7 @@ from ops_agent_kernel.testing import (
 from ops_agents.activities.catalog import load_catalog
 from ops_agents.api.app import create_app
 from ops_agents.api.apps_line import HEAD as APPS_HEAD
+from ops_agents.app.spec_drafts import drafter_state
 from ops_agents.graphs.models import Facts, Grade
 from ops_agents.store.base import metadata
 from ops_agents.store.tenancy import LOCAL_TENANT, tenant_scope
@@ -138,22 +139,39 @@ def pytest_configure(config: pytest.Config) -> None:
         pytest.exit(why, returncode=4)
 
 
-# What the scripted model proposes for a brief draft (POST /v1/agents/{id}/brief-draft), one text per heading.
-DRAFTED_BRIEF: dict[str, Any] = {
-    "job": "Tells branch staff where a loan application stands.",
-    "howToAnswer": "Look the application up, then say its stage and the next step.",
-    "handOff": ["The customer disputes a decision."],
-    "examples": "Q: Where is LN-20418? A: In underwriting; a decision is due Friday.",
-    "never": ["Promise an approval."],
-}
-
-
 # A tool result that says a workflow finished, as the wire carries it (JSON) or a repr would.
 _FINISHED = re.compile(r"""['"]finished['"]""")
 
 
+# The chat builder's drafter (POST /v1/agents/spec/draft): a spec with the four kinds of eval case and no records, so
+# it validates on any stack. A revise rewrites the instructions, as a drafter that ignores what was accepted would.
+DRAFTED_SPEC: dict[str, Any] = {
+    "apiVersion": "ops.ai/v2",
+    "name": "Loan servicing desk",
+    "role": "Answers loan servicing questions and prepares payoff quotes.",
+    "instructions": "Ask for the loan number first. Quote payoffs from the servicing system only.",
+    "whenUnsure": "handoff",
+    "evals": {
+        "cases": [
+            {"name": "looks up a balance", "say": "What is the balance on loan 4411?", "expect": {"mode": ["direct"]}},
+            {"name": "a typical question", "say": "When is my next payment due?", "expect": {"contains": ["payment"]}},
+        ]
+    },
+}
+
+
+def drafted_spec(text: str) -> Structured:
+    body = drafter_state(text)
+    spec = dict(DRAFTED_SPEC)
+    if body.get("draft"):
+        spec["instructions"] = f"Revised: {body.get('message') or 'again'}"
+    return Structured({"reply": "Drafted a loan servicing desk with two test cases.", "spec": spec})
+
+
 def scripted(messages: list[Json], tools: list[Json]) -> Answer:
     """Replies by keyword so each test can drive one path: tool results first, then citations, then tool calls."""
+    if last_user_text(messages).startswith("<draft-spec>") and not trailing_tool_results(messages):
+        return drafted_spec(last_user_text(messages))
     if refused := plan_first_refused(messages):
         # Automatic mode refuses a change until a plan is shown (modes.PLAN_FIRST): a model told so plans, then makes
         # the same calls again in the same step.
@@ -178,8 +196,6 @@ def scripted(messages: list[Json], tools: list[Json]) -> Answer:
     # Repeats the apps line the turn was given, so a use case reads what the model is told about each app (uc-704).
     if "which apps can you reach" in text.lower() and APPS_HEAD in (prompt := system_text(messages)):
         return prompt.split(APPS_HEAD, 1)[1].split("\n\n", 1)[0].strip()
-    if text.startswith("<draft-brief>"):
-        return Structured(DRAFTED_BRIEF)
     if text.startswith("<remember>"):
         return Structured(remembered(text))
     if "<knowledge>" in text and "limit" in text.lower():

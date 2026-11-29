@@ -3659,63 +3659,6 @@
         "title": "BranchOut",
         "type": "object"
       },
-      "BriefDraft": {
-        "additionalProperties": false,
-        "description": "A proposed text per brief heading, drafted from a description. Nothing is saved: each heading is accepted or\nskipped in the console, and an accepted one saves as an ordinary edit of the brief.",
-        "properties": {
-          "examples": {
-            "title": "Examples",
-            "type": "string"
-          },
-          "handOff": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Handoff",
-            "type": "array"
-          },
-          "howToAnswer": {
-            "title": "Howtoanswer",
-            "type": "string"
-          },
-          "job": {
-            "title": "Job",
-            "type": "string"
-          },
-          "never": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Never",
-            "type": "array"
-          }
-        },
-        "required": [
-          "job",
-          "howToAnswer",
-          "handOff",
-          "examples",
-          "never"
-        ],
-        "title": "BriefDraft",
-        "type": "object"
-      },
-      "BriefDraftInput": {
-        "additionalProperties": false,
-        "properties": {
-          "description": {
-            "maxLength": 8000,
-            "minLength": 1,
-            "title": "Description",
-            "type": "string"
-          }
-        },
-        "required": [
-          "description"
-        ],
-        "title": "BriefDraftInput",
-        "type": "object"
-      },
       "BriefSectionView": {
         "additionalProperties": false,
         "description": "A section added to a brief, as replied: `kind` is the id of a menu section in the workspace's list (the tag\nevals read) or `custom`; `name` is the heading it was saved under.",
@@ -7726,6 +7669,149 @@
         "title": "DocumentRead",
         "type": "object"
       },
+      "DraftItem": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Access"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "title": "DraftItem",
+        "type": "object"
+      },
+      "DraftSection": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DraftItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "name": {
+            "enum": [
+              "basics",
+              "instructions",
+              "tools",
+              "knowledge",
+              "skills",
+              "helpers",
+              "guardrails",
+              "output",
+              "limits",
+              "tests",
+              "loop",
+              "sandbox",
+              "hooks"
+            ],
+            "title": "Name",
+            "type": "string"
+          },
+          "patch": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Patch",
+            "type": "object"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/SpecProblem"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "proposed",
+              "unchanged",
+              "empty",
+              "needs_change"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "status",
+          "why",
+          "patch",
+          "items",
+          "problems"
+        ],
+        "title": "DraftSection",
+        "type": "object"
+      },
+      "DraftUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "costUsd": {
+            "title": "Costusd",
+            "type": "string"
+          },
+          "partial": {
+            "title": "Partial",
+            "type": "boolean"
+          },
+          "stopReason": {
+            "title": "Stopreason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "calls",
+          "costUsd",
+          "partial",
+          "stopReason"
+        ],
+        "title": "DraftUsage",
+        "type": "object"
+      },
       "DraftedAction": {
         "additionalProperties": false,
         "properties": {
@@ -8361,25 +8447,6 @@
           "data"
         ],
         "title": "Envelope[BatchView]",
-        "type": "object"
-      },
-      "Envelope_BriefDraft_": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/BriefDraft"
-          },
-          "success": {
-            "const": true,
-            "title": "Success",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "success",
-          "data"
-        ],
-        "title": "Envelope[BriefDraft]",
         "type": "object"
       },
       "Envelope_BulkResult_": {
@@ -10091,6 +10158,44 @@
           "data"
         ],
         "title": "Envelope[SpecDiff]",
+        "type": "object"
+      },
+      "Envelope_SpecDraft_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SpecDraft"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[SpecDraft]",
+        "type": "object"
+      },
+      "Envelope_SpecTryOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SpecTryOut"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[SpecTryOut]",
         "type": "object"
       },
       "Envelope_SpecView_": {
@@ -25859,6 +25964,139 @@
         "title": "SpecDiffIn",
         "type": "object"
       },
+      "SpecDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "reply": {
+            "maxLength": 600,
+            "title": "Reply",
+            "type": "string"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/DraftSection"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "spec": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Spec",
+            "type": "object"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/DraftUsage"
+          }
+        },
+        "required": [
+          "spec",
+          "sections",
+          "reply",
+          "usage"
+        ],
+        "title": "SpecDraft",
+        "type": "object"
+      },
+      "SpecDraftIn": {
+        "additionalProperties": false,
+        "properties": {
+          "accepted": {
+            "items": {
+              "enum": [
+                "basics",
+                "instructions",
+                "tools",
+                "knowledge",
+                "skills",
+                "helpers",
+                "guardrails",
+                "output",
+                "limits",
+                "tests",
+                "loop",
+                "sandbox",
+                "hooks"
+              ],
+              "type": "string"
+            },
+            "title": "Accepted",
+            "type": "array"
+          },
+          "agentId": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agentid"
+          },
+          "description": {
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Description",
+            "type": "string"
+          },
+          "draft": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "skipped": {
+            "items": {
+              "enum": [
+                "basics",
+                "instructions",
+                "tools",
+                "knowledge",
+                "skills",
+                "helpers",
+                "guardrails",
+                "output",
+                "limits",
+                "tests",
+                "loop",
+                "sandbox",
+                "hooks"
+              ],
+              "type": "string"
+            },
+            "title": "Skipped",
+            "type": "array"
+          }
+        },
+        "required": [
+          "description"
+        ],
+        "title": "SpecDraftIn",
+        "type": "object"
+      },
       "SpecIn": {
         "additionalProperties": false,
         "properties": {
@@ -25978,6 +26216,92 @@
           "evalCases"
         ],
         "title": "SpecSummary",
+        "type": "object"
+      },
+      "SpecTryIn": {
+        "additionalProperties": false,
+        "properties": {
+          "say": {
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Say",
+            "type": "string"
+          },
+          "spec": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Spec",
+            "type": "object"
+          }
+        },
+        "required": [
+          "spec",
+          "say"
+        ],
+        "title": "SpecTryIn",
+        "type": "object"
+      },
+      "SpecTryOut": {
+        "additionalProperties": false,
+        "description": "One test turn of an unsaved spec. No thread is kept: `events` is the turn as it ran, ending with the reply.",
+        "properties": {
+          "events": {
+            "items": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/JsonValue"
+              },
+              "type": "object"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "handoff": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handoff"
+          },
+          "modes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Modes",
+            "type": "array"
+          },
+          "reply": {
+            "title": "Reply",
+            "type": "string"
+          },
+          "wouldPause": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wouldpause"
+          }
+        },
+        "required": [
+          "events",
+          "reply",
+          "modes"
+        ],
+        "title": "SpecTryOut",
         "type": "object"
       },
       "SpecView": {
@@ -36455,6 +36779,384 @@
         "x-ops-public": "sdk"
       }
     },
+    "/v1/agents/spec/draft": {
+      "post": {
+        "description": "A draft spec from a description, or a revise of `draft`: every part in `accepted` comes back as given, every\npart in `skipped` stays empty, and only records the caller may use are named. Nothing is saved. 403 without\nagents.create (agents.edit with `agentId`), 429 `drafts_limit` past the hourly drafts of one person, 503\n`model_unavailable` when the drafting model cannot answer.",
+        "operationId": "agents_draft_spec",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpecDraftIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_SpecDraft_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Degraded: no model, or the graph runtime did not start"
+          }
+        },
+        "summary": "Draft Spec",
+        "tags": [
+          "agents"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/agents/spec/try": {
+      "post": {
+        "description": "One test turn of an unsaved spec, with no thread kept: writes are never sent, and a hand-over is reported with\nits target and message while the target runs no turn. 422 `spec_invalid` for a spec the save would refuse, 403\nwithout agents.create, 503 `model_unavailable` when the model cannot answer.",
+        "operationId": "agents_try_spec",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpecTryIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_SpecTryOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Degraded: no model, or the graph runtime did not start"
+          }
+        },
+        "summary": "Try Spec",
+        "tags": [
+          "agents"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
     "/v1/agents/spec/validate": {
       "post": {
         "description": "Every rule a save checks, with nothing saved: `ok` and each problem with its JSON pointer. The team is the one\nthe request acts in.",
@@ -37200,204 +37902,6 @@
           }
         },
         "summary": "Update",
-        "tags": [
-          "agents"
-        ],
-        "x-ops-public": "sdk"
-      }
-    },
-    "/v1/agents/{agent_id}/brief-draft": {
-      "post": {
-        "description": "A proposed text per brief heading from a description, written by the deployment's model and naming only the\ntools and knowledge the newest version holds. Nothing is saved; 503 `model_unavailable` with no model.",
-        "operationId": "agents_draft_brief",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "agent_id",
-            "required": true,
-            "schema": {
-              "title": "Agent Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-api-key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-team-id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Team-Id"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-dev-user",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dev-User"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BriefDraftInput"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope_BriefDraft_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Invalid request"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Not signed in"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Not allowed"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Not found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Conflicts with the current state"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Refused by a rule"
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Over a budget or rate limit"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Server error"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Degraded: no model, or the graph runtime did not start"
-          }
-        },
-        "summary": "Draft Brief",
         "tags": [
           "agents"
         ],

@@ -122,6 +122,14 @@ class GatewayBudgets:
         await self.models.request("PUT", f"/v1/models/budgets/{budget_id}", json=body)
         self.known.add(budget_id)
 
+    async def found(self, budget_ids: list[str]) -> list[Json]:
+        """The budgets of `budget_ids` the tenant holds, in one read of at most 200 ids; an id with none is left out."""
+        return cast(list[Json], await self.models.post("/v1/models/budgets/query", json={"ids": budget_ids}))
+
+    async def spent(self, budget_id: str) -> Decimal:
+        row = await self._row(budget_id)
+        return Decimal(str(row.get("spentCostUsd") or 0)) if row is not None else Decimal(0)
+
     async def budget(self, thread_id: str) -> Budget | None:
         row = await self._row(thread_budget(thread_id))
         return _budget_of(row) if row is not None else None

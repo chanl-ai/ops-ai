@@ -23,12 +23,11 @@ from ops_access import can, require_provisioner
 from ops_agents.activities.agent_limits import limits_of
 from ops_agents.activities.tool_directory import ToolsUnavailable
 from ops_agents.app import agent_brief
-from ops_agents.app.brief_draft import draft_brief
 from ops_agents.app.evals import parse_cases, run_eval
 from ops_agents.domain.evals import TRIGGER_CLI, TRIGGER_MANUAL
 from ops_identity.fastapi import Tx
 from ops_service_kit import narrow
-from ops_service_kit.errors import Conflict, NotFound, ServiceUnavailable, Unprocessable, ValidationFailed
+from ops_service_kit.errors import Conflict, NotFound, Unprocessable, ValidationFailed
 from ops_service_kit.http import Envelope, In, Json, JsonList, JsonValue, ListResult, Out
 from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.listing import ListQuery
@@ -61,7 +60,6 @@ from ..agent_test import one_test_turn
 from ..auth import Principal, caller, caller_in, caller_of, maker, principal, reader_of, require_builder
 from ..child_runs import engine_workflows, refusal, team_workflows
 from ..deps import Runtime, runtime
-from ..engine_agents import KernelModels
 from ..envelope import ok
 from ..eval_runs import judge_for, prices_of, run_saved, version_turn
 from ..model_aliases import chat_aliases
@@ -77,7 +75,6 @@ from ..schemas import (
     AgentRun,
     AgentTestTurn,
     AgentVersion,
-    BriefDraft,
     EvalRunRecord,
     PublishDecisionFields,
     PublishReview,
@@ -197,11 +194,6 @@ class PublishRequestInput(In):
 
 class PausedInput(In):
     paused: bool
-
-
-class BriefDraftInput(In):
-    # What the agent is for, in the builder's words, or a procedure pasted in.
-    description: str = Field(min_length=1, max_length=8000)
 
 
 class TestInput(In):
@@ -710,25 +702,6 @@ async def publish_preview(rt: Rt, me: Me, agent_id: str, version: Annotated[int,
         require_newest_draft(row, version)
         decision = await _publish_decision(rt, agent_id, row, version, document)
     return ok(decision.record())
-
-
-@router.post("/{agent_id}/brief-draft", name="draft_brief", tags=["agents"], response_model=Envelope[BriefDraft])
-async def draft_agent_brief(rt: Rt, me: Me, agent_id: str, body: BriefDraftInput) -> JSONResponse:
-    """A proposed text per brief heading from a description, written by the deployment's model and naming only the
-    tools and knowledge the newest version holds. Nothing is saved; 503 `model_unavailable` with no model."""
-    row = await changeable(rt, me, agent_id, "edit")
-    if rt.ports is None:
-        raise ServiceUnavailable(rt.model_error or "No model is configured.", code="model_unavailable")
-    spec = (await registry(rt).version(agent_id, row.version)).spec
-    proposal = await draft_brief(
-        KernelModels(rt.ports, rt.settings.model_alias),
-        body.description,
-        name=str(spec.get("name") or row.slug),
-        tools=[str(t) for t in cast(list[object], spec.get("toolIds") or [])],
-        knowledge=[str(k) for k in cast(list[object], spec.get("collections") or [])],
-        key=f"brief-draft:{agent_id}:{new_id('draft')}",
-    )
-    return ok(proposal)
 
 
 # The one eval problem that holds a publish request for a reviewer instead of refusing it.

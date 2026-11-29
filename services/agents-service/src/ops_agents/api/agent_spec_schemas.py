@@ -79,6 +79,86 @@ class SpecDiff(Out):
     changes: list[SpecChange]
 
 
+SectionName = Literal[
+    "basics",
+    "instructions",
+    "tools",
+    "knowledge",
+    "skills",
+    "helpers",
+    "guardrails",
+    "output",
+    "limits",
+    "tests",
+    "loop",
+    "sandbox",
+    "hooks",
+]
+
+
+class SpecDraftIn(In):
+    description: str = Field(min_length=1, max_length=8000)
+    # The current draft, when revising: the parts in `accepted` come back from it unchanged.
+    draft: Document | None = None
+    accepted: list[SectionName] = Field(default_factory=list[SectionName])
+    # Parts the person skipped: returned empty in this and every later draft that names them.
+    skipped: list[SectionName] = Field(default_factory=list[SectionName])
+    message: str | None = Field(default=None, max_length=4000)
+    # Set when drafting changes to an existing agent: the caller must be able to edit it.
+    agent_id: str | None = Field(default=None, max_length=80)
+
+
+class DraftItem(Out):
+    id: str
+    name: str
+    description: str = ""
+    kind: str
+    access: str | None = None
+
+
+class DraftSection(Out):
+    name: SectionName
+    title: str
+    status: Literal["proposed", "unchanged", "empty", "needs_change"]
+    # One or two sentences shown under the part: why it was drafted, and any note on what was left out.
+    why: str
+    patch: Document
+    items: list[DraftItem]
+    problems: list[SpecProblem]
+
+
+class DraftUsage(Out):
+    calls: int
+    cost_usd: str
+    # The drafter stopped at its step or cost limit, so some parts may be missing.
+    partial: bool
+    stop_reason: str
+
+
+class SpecDraft(Out):
+    spec: Document
+    sections: list[DraftSection]
+    reply: str = Field(max_length=600)
+    usage: DraftUsage
+
+
+class SpecTryIn(In):
+    spec: Document
+    say: str = Field(min_length=1, max_length=8000)
+
+
+class SpecTryOut(Out):
+    """One test turn of an unsaved spec. No thread is kept: `events` is the turn as it ran, ending with the reply."""
+
+    events: list[Document]
+    reply: str
+    modes: list[str]
+    # Where a live turn would wait for a person: the gate, its reviewers and the tool.
+    would_pause: Document | None = None
+    # The agent the turn handed the conversation to, and the message; the target runs no turn here.
+    handoff: Document | None = None
+
+
 class HelperView(Out):
     """One agent this agent may ask (`tool`) or hand the conversation to (`handoff`), from the spec's agents part.
     A helper in a team where the caller lacks View on Agents is `hidden`: its team is named so the console can say
