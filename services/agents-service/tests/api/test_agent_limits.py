@@ -130,6 +130,8 @@ async def test_a_limit_that_disagrees_with_itself_or_its_version_is_refused_nami
     good = {**LIMITS, "allowedModels": [model, "bank-mini"], "defaultModel": model}
     cases: list[tuple[dict[str, Any], str]] = [
         ({"temperature": {"min": 0.8, "max": 0.2, "default": 0.5}}, "limits.temperature"),
+        # The default is the agent's model setting; one outside the callers' range is refused, never clamped into it.
+        ({"temperature": {"min": 0, "max": 0.7, "default": 0.9}}, "limits.temperature.default"),
         ({"budget": {"ceilingUsd": 2, "defaultUsd": 3}}, "limits.budget.defaultUsd"),
         ({"switchableToolIds": ["issue_provisional_credit"]}, "limits.switchableToolIds"),
     ]
