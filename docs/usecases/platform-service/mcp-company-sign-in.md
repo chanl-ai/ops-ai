@@ -1,6 +1,6 @@
 # A person connects an assistant to a team's MCP address with their company sign-in
 
-Status: draft. Id: `uc-733`. Service: `platform-service`. Layers: api, ui.
+Status: passing. Id: `uc-733`. Service: `platform-service`. Layers: api, ui.
 
 A person pastes a team's MCP address (`<OPS_TOOLS_PUBLIC_URL>/mcp/<team>`) into Claude, Cursor, VS Code or ChatGPT. The assistant
 finds platform-service as the authorization server from the 401, registers itself, and sends the person to the console's
@@ -52,8 +52,8 @@ column `client_id`; table `oauth_clients` (`id`, `created_at`); registration lim
 
 | Layer | Script | State |
 |---|---|---|
-| api | `platform-service/scripts/test-uc-733-api.py` | failing |
-| ui | `platform-service/scripts/test-uc-733-ui.mjs` | failing |
+| api | `platform-service/scripts/test-uc-733-api.py` | passing |
+| ui | `platform-service/scripts/test-uc-733-ui.mjs` | passing |
 
 Steps that wait: a SAML group giving the team (`uc-mcp-2` with SAML) and a company that requires its sign-in showing no
 password form (`uc-mcp-16`) need the company-sign-in change that is not merged yet.

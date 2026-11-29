@@ -2,10 +2,13 @@
 
 Status: current.
 
-Your agents and workflows are only as useful as the systems they can reach. A card dispute needs the card ledger, a
-service case needs Salesforce, and a policy question needs the documents in SharePoint or Confluence. If every agent holds its own copy of each system's password, nobody can tell who used which credential, and a single leaked key opens every system it belongs to. Ops AI brings each system in as an app. Once a team admin turns the app on and someone signs in, its tools and knowledge become available to the team's agents. Every call goes through the gateway, which holds the sign-in so that agents never have to.
+If your agents and workflows need other systems, such as a card ledger for a card dispute, Salesforce for a service case
+or SharePoint and Confluence for a policy question, Ops AI brings each system in as an app. Once a team admin turns the
+app on and someone signs in, its tools and knowledge become available to the team's agents. Every call goes through the
+gateway, which holds the sign-in so that agents never have to, so nobody can lose track of who used which credential and
+a single leaked key does not open every system.
 
-## The apps that ship with Ops AI
+## Apps that ship
 
 <!-- site: cards -->
 | App | What it brings | Sign-in |
@@ -23,7 +26,7 @@ To try it now, open **Data Gateway › Apps** and turn on Website, which needs n
 You can also bring in any other REST API as an app. Press **Add custom app** on **Data Gateway › Apps** and [build a
 tool](../build-your-first-tool.md) on it, or [build a plugin](build-a-plugin.md) to share it across teams.
 
-## How an app signs in
+## App sign-in
 
 Each app accepts one or more kinds of sign-in. Choose the page that matches what the system's API asks for.
 
@@ -33,7 +36,7 @@ Each app accepts one or more kinds of sign-in. Choose the page that matches what
   - **A static secret: an API key, a username and password, or a bearer token**: [Sign in with a key or password](sign-in-keys.md).
   - **Your policy forbids shared secrets, or the API requires mutual TLS**: [Sign in with a certificate](sign-in-certificates.md).
 
-## What holds for every app
+## Rules for every app
 
 - A team admin turns an app on for each team. Installing an app offers it to every team, but it works for a team only
   after that team's admin turns it on.
@@ -46,5 +49,5 @@ Each app accepts one or more kinds of sign-in. Choose the page that matches what
 
 <!-- site: cards -->
 - [Connect an app and use it in an agent](../use-cases/connect-an-app.md)
-- [Apps](../apps.md): states, accounts and auth configs in the console.
+- [Apps](../apps.md): States, accounts and auth configs in the console.
 - [Build a plugin](build-a-plugin.md)

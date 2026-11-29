@@ -1414,6 +1414,15 @@ def create_models_app(
         # alias (or, with ?scope=install, the shared one) gains one.
         with isolation.scope(tenant, None):
             if await aliases.current(name) is None:
+                if offers_shared and tenant != SHARED_SCOPE:
+                    with isolation.scope(SHARED_SCOPE, None):
+                        shared = await aliases.current(name) is not None
+                    if shared:
+                        raise Conflict(
+                            f"Alias {name} is the install's shared model, and this account has none of its own. "
+                            "Make an alias of the same name for this account to override it, then change that one.",
+                            code="alias_shared",
+                        )
                 raise refusal(404, "alias_not_found", f"No alias {name}.")
             version = await aliases.add_version(name, _version_fields(body, await version_price(body)))
             if version is None:
@@ -1565,6 +1574,9 @@ def create_models_app(
             self.alias_row: ServingAlias | None = None
             self.price = Price(Decimal(0))
             self.provider: Any = None
+            # The call's hold on its key's caps while the provider works: (hold id, run id, tenant id) once taken.
+            self.holding: tuple[str, str | None, str | None] | None = None
+            self.run_limit: Decimal | None = None
 
         def row_of(self, outcome: str, reason: str | None = None, **values: Any) -> CallLogRow:
             """The call's one row as it is written: a fresh id unless `values` names the settle's."""
@@ -1595,6 +1607,44 @@ def create_models_app(
         async def refuse(self, status: int, code: str, message: str, *, versioned: bool = True) -> JSONResponse:
             await self.log("error" if status >= 500 else "denied", code, **(self.version if versioned else {}))
             return refused(status, code, message)
+
+        async def hold(self, ceiling: tuple[int, int]) -> JSONResponse | None:
+            """Holds the most the call can cost, `ceiling` being (input tokens, output tokens), against every cap the
+            key has until the call settles; the refusal when the call could pass one. Taken just before the provider
+            is called, once the request is fitted to the model, so the ceiling is what the provider is sent."""
+            most = cost(Usage(input_tokens=ceiling[0], output_tokens=ceiling[1]), self.price)
+            if most <= 0:
+                return None
+            key, tenant = self.key, self.tenant
+            hold_id = new_id("hold")
+            per_tenant = tenant if key.tenant_budget is not None else None
+            run_id = str(r) if (r := self.row.get("run_id")) else None
+            refusal = await call_log.spend.hold(
+                key.id, hold_id, most, datetime.now(UTC), run_id=run_id, tenant_id=per_tenant, run_cap=self.run_limit
+            )
+            if refusal is not None:
+                return await self.refuse(429, *refusal)
+            self.holding = (hold_id, run_id, per_tenant)
+            if per_tenant:
+                # The tenant's share is read as that tenant, apart from the key's locked row: the hold is already
+                # in, so a concurrent call sees it, and both are refused rather than both passed when one fits.
+                with isolation.scope(per_tenant, None):
+                    share = await key_store.tenant_share(key.id, per_tenant, key.tenant_budget or Decimal(0))
+                if share.spent + await call_log.spend.held_for_tenant(key.id, per_tenant) > share.budget:
+                    await self.release_hold()
+                    self.holding = None
+                    return await self.refuse(
+                        429,
+                        "tenant_budget_exhausted",
+                        f"Tenant {per_tenant} could pass its budget of {share.budget} on key {key.id} with this call.",
+                    )
+            return None
+
+        async def release_hold(self) -> None:
+            """Frees the call's hold on its key's caps: with the spend when the call settles, alone when it broke."""
+            if self.holding is not None:
+                hold_id, run_id, tenant_id = self.holding
+                await call_log.spend.release(self.key.id, hold_id, run_id=run_id, tenant_id=tenant_id)
 
         # After the provider answers, everything the call writes (the region it answered from, the spend, its row) is
         # one transaction of its own: none is open while the provider works, and the gate's committed before it.
@@ -1628,6 +1678,7 @@ def create_models_app(
                 async with isolation.request_transaction():
                     await self.observed()
                     await charge(key_store, call_log, done)
+                    await self.release_hold()
             except Exception:
                 row = failed.row
                 log.exception(
@@ -1646,6 +1697,7 @@ def create_models_app(
                 try:
                     async with isolation.request_transaction():
                         await charge(key_store, call_log, failed)
+                        await self.release_hold()
                 except Exception:
                     log.exception("model_call_row_lost", **failed.logged())
                 raise
@@ -1655,6 +1707,7 @@ def create_models_app(
             async with isolation.request_transaction():
                 await self.observed()
                 await self.log("error", reason, **self.version)
+                await self.release_hold()
 
         async def observed(self) -> None:
             """Records the region an Azure resource answered from on its connection, when it changed."""
@@ -1694,6 +1747,7 @@ def create_models_app(
         key, its budget and the tenant's share, the rate limit, the alias and its kind, the data's sensitivity, images,
         and the account's provider key."""
         now = datetime.now(UTC)
+        run_limit: Decimal | None = None
         key = await key_store.by_secret(secret_hash(presented), now)
         if key is None:
             return refused(401, "invalid_key", INVALID_KEY)
@@ -1733,6 +1787,7 @@ def create_models_app(
                 cap = Decimal(run_cap)
             except InvalidOperation:
                 return await gate.refuse(400, "invalid_spend_cap", "X-Run-Spend-Cap is an amount, such as 5.00.")
+            run_limit = cap
             if totals.run >= cap:
                 return await gate.refuse(
                     429, "run_spend_cap", f"Run {row['run_id']} has spent its {cap} on model key {key.id}."
@@ -1797,6 +1852,7 @@ def create_models_app(
         except ProviderError as e:
             await gate.log("error", e.code)
             return provider_refused(e)
+        gate.run_limit = run_limit
         return gate
 
     async def completions(
@@ -1828,14 +1884,21 @@ def create_models_app(
                 thread_id=x_thread_id,
                 request_hash=x_request_hash,
             )
-        if isinstance(gate, JSONResponse):
-            return gate
-        alias_row, provider = gate.serving, gate.provider
+            if isinstance(gate, JSONResponse):
+                return gate
+            alias_row = gate.serving
+            if alias_row.reasoning_effort and "reasoning_effort" not in body:
+                body["reasoning_effort"] = alias_row.reasoning_effort
+            served_type = registry.get(alias_row.type)
+            body = catalog.fit(body, served_type.catalog if served_type else None, alias_row.model_id)
+            # The hold is part of the gate's transaction, taken once the request is fitted: the ceiling is what the
+            # provider is sent.
+            asked = body.get("max_completion_tokens") or body.get("max_tokens")
+            reply = asked if isinstance(asked, int) else REPLY_CEILING_TOKENS
+            if (held := await gate.hold((len(json.dumps(request.messages)) // CHARS_PER_TOKEN + 1, reply))) is not None:
+                return held
+        provider = gate.provider
         settle, broke, failed = gate.settle, gate.broke, gate.failed
-        if alias_row.reasoning_effort and "reasoning_effort" not in body:
-            body["reasoning_effort"] = alias_row.reasoning_effort
-        served_type = registry.get(alias_row.type)
-        body = catalog.fit(body, served_type.catalog if served_type else None, alias_row.model_id)
         call_id = new_id("chatcmpl")
         created = int(time.time())
 
@@ -1944,6 +2007,9 @@ def create_models_app(
                 gate = await gate.refuse(
                     400, "invalid_input", f"Send 1 to {MAX_EMBED_INPUTS} texts to embed, not {len(inputs)}."
                 )
+            elif isinstance(gate, Gate):
+                held = await gate.hold((sum(len(text) for text in inputs) // CHARS_PER_TOKEN + 1, 0))
+                gate = held if held is not None else gate
         if isinstance(gate, JSONResponse):
             return gate
         try:
@@ -1981,6 +2047,12 @@ def _version_fields(body: AliasVersionIn, price: tuple[Decimal, Decimal]) -> Ali
         "images": body.images,
     }
 
+
+# What a call is held at before the provider answers: its prompt at this many characters to a token (a count that errs
+# high, so a cap is not passed by a long prompt), and its reply at the caller's token limit, or this many when none is
+# sent. A reply that runs longer than the ceiling is still charged in full; only the admission reads it.
+CHARS_PER_TOKEN = 3
+REPLY_CEILING_TOKENS = 4096
 
 # The content part types that carry only text. Every other part (an image, a file, audio, or a kind no provider has
 # named yet) counts as carrying the page, so a new part type is refused by an alias not cleared rather than let through.

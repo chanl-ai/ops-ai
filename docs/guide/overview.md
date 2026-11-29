@@ -2,18 +2,7 @@
 
 Status: current.
 
-## Routine work fills your team's day
-
-An operations team spends its day on work that follows a pattern. A court notice arrives and someone opens a case, a
-complaint email needs triage, an account needs a hold, or a colleague asks what the procedure says. Software could do
-the reading and drafting. In a regulated business, though, software cannot change a customer's account unless a person
-decides, and every step has to leave a record that an auditor can read.
-
-## Why one-off automations fall short
-
-Without a platform that carries those controls, each automation is a one-off script, or a pilot that your risk function
-has to review from scratch. Your team keeps retyping the same request across systems, and someone rebuilds the audit
-answer by hand each time it is asked for.
+If your team does routine back-office work, such as opening a case for a court notice, triaging a complaint email, placing a hold on an account or looking up a procedure, Ops AI hands that work to software, with a person deciding before any change to a customer's account and a record of every step that an auditor can read. This page explains what Ops AI does, its parts and who uses it.
 
 ## What Ops AI does
 
@@ -21,7 +10,7 @@ Ops AI is an operational AI platform that hands routine back-office work to soft
 its other systems wait for a person, such as anything that moves money, and every step leaves a record. It runs on your
 own infrastructure, against a database your DBA controls and a model endpoint you choose. Nothing calls home.
 
-## In three parts
+## Main parts
 
 <!-- site: cards -->
 - **Agents**: a configured model with instructions, tools, knowledge, skills and guardrails. It decides its own next step inside the limits it was given. People reach it through chat, other systems through the API.
@@ -39,7 +28,7 @@ own infrastructure, against a database your DBA controls and a model endpoint yo
 | Security admin | Controls which hosts the platform may call, the stored credentials, storage and sign-in |
 | Operator | Installs, upgrades, backs up and watches the platform |
 
-## The platform in one picture
+## Platform diagram
 
 Read it from the top: where work comes in, what runs it, and the one way out to your systems.
 
@@ -64,7 +53,7 @@ Read it from the top: where work comes in, what runs it, and the one way out to 
   - **Your systems**: Over REST, MCP and mail
   - **Your model endpoint**: The provider you choose
 
-## Principles behind the design
+## Design principles
 
 | Idea | What it means for you |
 |---|---|
@@ -75,7 +64,7 @@ Read it from the top: where work comes in, what runs it, and the one way out to 
 | A team is the data boundary | Agents, workflows, knowledge and the work they produce belong to a team. Roles decide what a person may do inside the teams they belong to |
 | Every change is versioned and reviewed | Agents, workflows, skills, guardrails, task types and tool modules are published as immutable versions through a review by a second person. A running case keeps the version it started on |
 
-## Words used in this guide
+## Terms
 
 | Word | Meaning |
 |---|---|
@@ -90,7 +79,7 @@ Read it from the top: where work comes in, what runs it, and the one way out to 
 | Tool | One operation on one of your systems, such as "get account" or "place hold", with its access class (read or write) and approval policy |
 | Alias | A name such as `default` that points at a provider's model; changing the alias changes the model without changing an agent |
 
-## What success looks like
+## Expected result
 
 A builder configures a new process by writing its agents and workflows and publishing them through a second person's
 review, and the team can start using them the same day. When the risk team asks about a change, the answer is already on
@@ -99,6 +88,6 @@ the record: who approved it, which version ran and what it could reach.
 ## Next
 
 <!-- site: cards -->
-- **[Quickstart](quickstart.md)**: run Ops AI on one machine.
-- **[How work flows](how-work-flows.md)**: follow a chat turn, a workflow run and an email that becomes a case, step by step.
+- **[Quickstart](quickstart.md)**: Run Ops AI on one machine.
+- **[How work flows](how-work-flows.md)**: Follow a chat turn, a workflow run and an email that becomes a case, step by step.
 - **[Agents](agents.md)** and **[Workflows](workflows.md)**: learn the two ways to run work.

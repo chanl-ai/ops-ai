@@ -208,6 +208,9 @@ kb_items = sa.Table(
     sa.Column("read_with", sa.String(120)),
     # The digest of the cleaning, splitting and metadata settings its pieces were built under (index_key).
     sa.Column("indexed_with", sa.String(32)),
+    # The PDF documents-service drew a Word file or deck into; the item holds a Files reference on it as its source,
+    # released with the file (KnowledgeService._let_go_unused).
+    sa.Column("rendition_id", sa.String(64)),
     # The digest of its text after cleaning, and the newer item in a base it reads into that holds the same text:
     # search leaves an item out while it names one.
     sa.Column("content_digest", sa.String(80)),
@@ -429,6 +432,10 @@ def outbox_relay(engine: AsyncEngine, targets: Mapping[str, Poster]) -> Relay:
         team_in_token=frozenset({"platform"}),
         path_by_target={"platform": AUDIT_ROUTE},
     )
+
+
+class ItemSettled(Exception):
+    """The item left the status a write was guarded on: another worker settled it first."""
 
 
 class UnitWrite(TypedDict):
@@ -758,6 +765,7 @@ class ItemRow(Out):
     url: str | None
     read_with: str | None
     indexed_with: str | None
+    rendition_id: str | None = None
     content_digest: str | None
     duplicate_of: str | None
     folder: str | None
@@ -1007,6 +1015,7 @@ class ItemChanges(ItemFetched, total=False):
     processed_at: datetime | None
     read_with: str | None
     indexed_with: str | None
+    rendition_id: str | None
     content_digest: str | None
     duplicate_of: str | None
 
@@ -1465,10 +1474,12 @@ class KnowledgeStore(Store):
         *,
         new: bool,
         change: ChangeWrite | None = None,
+        only_if: str | None = None,
     ) -> int | None:
         """Writes one version of an item with its chunks, and withdraws the previous version's chunks, in one
         transaction: a reader sees the old version or the new one, never both, and the change row lands with the
-        version it records. Returns the version it replaced."""
+        version it records. Returns the version it replaced. With `only_if`, an existing item is written only while it
+        still has that status; otherwise ItemSettled is raised and nothing is written."""
         async with self.tx() as c:
             # The document, its version, chunks and change take its source's team.
             team = await self._team_of(c, kb_sources, tenant, str(item["source_id"]))
@@ -1481,7 +1492,10 @@ class KnowledgeStore(Store):
                 replaced = (
                     await c.execute(sa.select(kb_items.c.version).where(*key, team_visible(kb_items)))
                 ).scalar_one()
-                await c.execute(sa.update(kb_items).where(*key).values(**item, team_id=team))
+                guard = () if only_if is None else (kb_items.c.status == only_if,)
+                written = await c.execute(sa.update(kb_items).where(*key, *guard).values(**item, team_id=team))
+                if written.rowcount == 0:
+                    raise ItemSettled(str(item["id"]))
                 await c.execute(
                     sa.update(kb_item_versions)
                     .where(kb_item_versions.c.tenant_id == tenant, kb_item_versions.c.item_id == item["id"])
@@ -1655,21 +1669,26 @@ class KnowledgeStore(Store):
             team = await self._team_of(c, kb_sources, tenant, str(item["source_id"]))
             await c.execute(sa.insert(kb_items).values(**item, team_id=team))
 
-    async def reading_items(self, tenant: str, *, file_id: str | None = None) -> list[ItemRow]:
-        """The visible items waiting for their file's reading, one file's or all of them."""
+    async def reading_items(
+        self, tenant: str, *, file_id: str | None = None, statuses: tuple[str, ...] = ("reading",)
+    ) -> list[ItemRow]:
+        """The visible items waiting for their file's reading (or in `statuses`), one file's or all of them."""
         q = sa.select(*ITEM_COLUMNS).where(
-            kb_items.c.tenant_id == tenant, kb_items.c.status == "reading", team_visible(kb_items)
+            kb_items.c.tenant_id == tenant, kb_items.c.status.in_(statuses), team_visible(kb_items)
         )
         if file_id is not None:
             q = q.where(kb_items.c.file_id == file_id)
         async with self.tx() as c:
             return await rows(c, q.order_by(kb_items.c.created_at, kb_items.c.id), ItemRow)
 
-    async def update_item(self, tenant: str, item_id: str, values: ItemChanges) -> None:
+    async def update_item(self, tenant: str, item_id: str, values: ItemChanges, *, only_if: str | None = None) -> bool:
+        """With `only_if`, written only while the item still has that status, so of two workers settling one reading
+        the second writes nothing; whether a row was written."""
+        q = sa.update(kb_items).where(kb_items.c.tenant_id == tenant, kb_items.c.id == item_id)
+        if only_if is not None:
+            q = q.where(kb_items.c.status == only_if)
         async with self.tx() as c:
-            await c.execute(
-                sa.update(kb_items).where(kb_items.c.tenant_id == tenant, kb_items.c.id == item_id).values(**values)
-            )
+            return (await c.execute(q.values(**values))).rowcount > 0
 
     async def update_source(
         self, tenant: str, source_id: str, values: SourceChanges, *, audit: AuditEntry | None = None

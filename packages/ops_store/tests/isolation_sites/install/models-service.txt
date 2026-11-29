@@ -1,5 +1,8 @@
 # models-service: install-wide blocks by reason and declared tables, and blocks that declare none
 # (packages/ops_store/tests/test_isolation_sites.py). A row may only fall.
-2 KEY_SPEND model_key_spend
+# The three that hold a call against its key's caps (KeySpend.hold, held_for_tenant, release) sit beside the spend they
+# are compared with: a key's caps are summed over every tenant it spends for, and model_key_spend has no tenant column.
+4 KEY_SPEND model_key_spend
+1 KEY_SPEND model_key_spend,model_keys
 1 KEY_SPEND model_calls_untenanted,model_key_spend
 9 MODEL_KEYS model_keys

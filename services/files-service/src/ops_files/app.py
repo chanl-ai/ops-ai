@@ -32,6 +32,7 @@ from ops_files.models import (
     FileList,
     FilePurpose,
     FileReferenceType,
+    FileSensitivity,
     ReadRequest,
     ReadRequestIn,
     UploadLimits,
@@ -506,13 +507,21 @@ def create_files_app(
         content_type: Annotated[str, Header()],
         content_length: Annotated[int, Header(gt=0)],
         uploaded_by: Annotated[str | None, Query(alias="uploadedBy")] = None,
+        sensitivity: FileSensitivity | None = None,
         idempotency_key: IdempotencyKey = None,
     ) -> JSONResponse:
         """A file written in one request, the bytes as the body, with the same checks as a browser upload (files F19).
-        A service names the person it writes for in `uploadedBy`; a person is always the uploader."""
+        A service names the person it writes for in `uploadedBy`; a person is always the uploader. A file made from
+        another one (a drawn page set) passes that file's `sensitivity`; left out, the purpose's level applies."""
         if uploaded_by and who.actor.startswith("service:"):
             who = Who(tenant_id=who.tenant_id, team=who.team, actor=uploaded_by)
-        upload = UploadRequest(name=name, size=content_length, mime=content_type.split(";")[0].strip(), purpose=purpose)
+        mime = content_type.split(";")[0].strip()
+        # Set only when given: left out, the purpose's own level applies (create_upload reads the fields set).
+        upload = (
+            UploadRequest(name=name, size=content_length, mime=mime, purpose=purpose)
+            if sensitivity is None
+            else UploadRequest(name=name, size=content_length, mime=mime, purpose=purpose, sensitivity=sensitivity)
+        )
         done = await files.write(who, upload, request.stream(), idempotency_key=idempotency_key)
         return ok(done.model_dump(mode="json", by_alias=True), 201)
 

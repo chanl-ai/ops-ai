@@ -107,7 +107,7 @@ await withUiStack(
         let reason = false;
         for (let tries = 0; tries < 6 && !reason; tries++) {
           await page.goto(`${consoleUrl}/data/knowledge/${kbId}?tab=documents`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-          reason = await page.getByRole('row', { name: /scanned-notice/ }).getByText(/no text/i).first().waitFor({ timeout: 10_000 }).then(() => true, () => false);
+          reason = await page.getByRole('row', { name: /scanned-notice/ }).getByText(/no text/i).filter({ visible: true }).first().waitFor({ timeout: 10_000 }).then(() => true, () => false);
         }
         await shootBothWidths(page, 'knowledge', 'uc-096-documents', async () => page.waitForTimeout(600));
         await page.setViewportSize({ width: 1440, height: 900 });

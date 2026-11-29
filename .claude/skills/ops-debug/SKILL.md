@@ -4,7 +4,7 @@ description: Diagnose a failing Ops AI service: which one is down, its log, its 
 allowed-tools: Bash(make *) Bash(uv run *) Bash(python3 *) Read Grep Glob
 ---
 
-# ops-debug: find why a service fails
+# ops-debug
 
 <!-- Generated from `docs/guide/skills/ops-debug.md` by `scripts/agent_skills.py`; change the page, not this file. -->
 

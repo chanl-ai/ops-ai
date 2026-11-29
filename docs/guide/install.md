@@ -5,7 +5,7 @@ Status: current.
 <!-- The steps below are included from docs/deploy/install.md, the install script's guide, when the page and
 INSTALL.md are built; edit them there. -->
 
-Before you run the first command, you need six things ready: a machine, a DNS name, a database, a model, a first admin
+If you are installing Ops AI for a team, have six things ready before you run the first command: a machine, a DNS name, a database, a model, a first admin
 and your sign-in details. This page lists what to have in hand, then points to the way that fits your setup. On
 one machine, the install script does every step and checks the result. On a cluster, or when you run each step
 yourself, the same images start from Compose or Kubernetes files. Version 1.2.0 is the current release, and its images
