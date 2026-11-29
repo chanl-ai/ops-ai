@@ -62,7 +62,7 @@ def without(data: Any, path: str) -> Any:
         return cast(Any, data)
     head = found[0]
     rest = path[len(head) :].lstrip(".")
-    answer: dict[str, Any] = dict(cast(dict[str, Any], data))
+    answer = dict(cast(dict[str, JsonValue], data))
     if head not in answer:
         return answer
     if len(found) > 1:
