@@ -2,7 +2,8 @@
 
 import * as React from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Bot, ExternalLink, Pause, Play, Plus, Star, Trash2 } from 'lucide-react';
+import { Bot, ExternalLink, Pause, Play, Plus, Sparkles, Star, Trash2 } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 
@@ -177,8 +178,14 @@ export default function AgentsPage() {
         canBuild && (
           <>
             <TemplatesGallery kind="agent" href="/build/agents" />
-            <Button onClick={newAgent} data-testid="create-agent-button">
+            <Button variant="outline" onClick={newAgent} data-testid="create-agent-button">
               <Plus className="size-4" /> New agent
+            </Button>
+            {/* The guided way in: a chat drafts the whole agent for review (the chat builder). */}
+            <Button asChild data-testid="draft-agent-button">
+              <Link href="/build/agents/describe">
+                <Sparkles className="size-4" /> Draft agent
+              </Link>
             </Button>
           </>
         )
