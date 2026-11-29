@@ -1148,21 +1148,15 @@ class GuardrailsOutput(TypedDict, closed=True):
     whenUnsure: Literal["handoff", "ask", "decline"]
 
 
-class HandoffData(TypedDict, closed=True):
-    message: str
-    to: str
-    toName: str
-
-
 class HandoffEvent(TypedDict, closed=True):
     message: str
     to: str
     toName: str
-    type: NotRequired[Literal["handoff"]]
+    type: Literal["handoff"]
 
 
 class HandoffFrame(TypedDict, closed=True):
-    data: HandoffData
+    data: HandoffEvent
     event: Literal["handoff"]
     node: NotRequired[str | None]
     runId: str
@@ -1190,41 +1184,27 @@ class HeldTool(TypedDict, closed=True):
 
 
 class Hold(TypedDict, closed=True):
-    denied: bool
+    denied: NotRequired[bool]
     name: str
     skillId: str
     slug: str
     step: str
-    tools: list[str]
+    tools: NotRequired[list[str]]
     version: int
 
 
 class IfNot(TypedDict, closed=True):
-    action: Literal["retry", "goto", "exit"]
-    exit: str | None
-    retries: int
-    step: int | None
-
-
-class IfNotInput(TypedDict, closed=True):
     action: NotRequired[Literal["retry", "goto", "exit"]]
     exit: NotRequired[str | None]
     retries: NotRequired[int]
     step: NotRequired[int | None]
 
 
-class IfNotOutput(TypedDict, closed=True):
-    action: Literal["retry", "goto", "exit"]
-    exit: str | None
-    retries: int
-    step: int | None
-
-
 class IfNotOut(TypedDict, closed=True):
-    action: Literal["retry", "goto", "exit"]
-    exit: str | None
-    retries: int
-    step: int | None
+    action: NotRequired[Literal["retry", "goto", "exit"]]
+    exit: NotRequired[str | None]
+    retries: NotRequired[int]
+    step: NotRequired[int | None]
 
 
 class InboxInput(TypedDict, closed=True):
@@ -1293,23 +1273,13 @@ JsonValue: TypeAlias = Any
 
 
 class Jump(TypedDict, closed=True):
-    exit: str | None
-    step: int | None
-
-
-class JumpInput(TypedDict, closed=True):
     exit: NotRequired[str | None]
     step: NotRequired[int | None]
 
 
-class JumpOutput(TypedDict, closed=True):
-    exit: str | None
-    step: int | None
-
-
 class JumpOut(TypedDict, closed=True):
-    exit: str | None
-    step: int | None
+    exit: NotRequired[str | None]
+    step: NotRequired[int | None]
 
 
 class KindRow(TypedDict, closed=True):
@@ -1514,18 +1484,12 @@ class Migrated(TypedDict, closed=True):
     waitingAt: list[str]
 
 
-class ModeEvent(TypedDict, closed=True):
-    fixed: bool
-    mode: Literal["direct", "plan", "helpers", "sandbox"]
-    reason: str
-    type: NotRequired[Literal["mode"]]
-
-
 class ModeStep(TypedDict, closed=True):
     atStep: int
     fixed: bool
     mode: Literal["direct", "plan", "helpers", "sandbox"]
     reason: str
+    type: Literal["mode"]
 
 
 class ModelAlias(TypedDict, closed=True):
@@ -1984,30 +1948,16 @@ class RetryView(TypedDict, closed=True):
 
 
 class ReturnField(TypedDict, closed=True):
-    description: str
-    name: str
-    required: bool
-    type: Literal["text", "number", "yes_no"]
-
-
-class ReturnFieldInput(TypedDict, closed=True):
     description: NotRequired[str]
     name: str
     required: NotRequired[bool]
     type: Literal["text", "number", "yes_no"]
 
 
-class ReturnFieldOutput(TypedDict, closed=True):
-    description: str
-    name: str
-    required: bool
-    type: Literal["text", "number", "yes_no"]
-
-
 class ReturnFieldOut(TypedDict, closed=True):
-    description: str
+    description: NotRequired[str]
     name: str
-    required: bool
+    required: NotRequired[bool]
     type: Literal["text", "number", "yes_no"]
 
 
@@ -2623,22 +2573,12 @@ class StepAttempt(TypedDict, closed=True):
 
 
 class StepCheck(TypedDict, closed=True):
-    by: Literal["rule", "model"] | None
-    text: str
-
-
-class StepCheckInput(TypedDict, closed=True):
     by: NotRequired[Literal["rule", "model"] | None]
     text: str
 
 
-class StepCheckOutput(TypedDict, closed=True):
-    by: Literal["rule", "model"] | None
-    text: str
-
-
 class StepCheckOut(TypedDict, closed=True):
-    by: Literal["rule", "model"] | None
+    by: NotRequired[Literal["rule", "model"] | None]
     text: str
 
 
@@ -2649,11 +2589,11 @@ class StepRefView(TypedDict, closed=True):
 
 
 class StepResult(TypedDict, closed=True):
-    judgedBy: Literal["rule", "judge"] | None
-    passed: bool | None
-    reason: str | None
-    truncated: bool
-    value: JsonValue | None
+    judgedBy: NotRequired[Literal["rule", "judge"] | None]
+    passed: NotRequired[bool | None]
+    reason: NotRequired[str | None]
+    truncated: NotRequired[bool]
+    value: NotRequired[JsonValue | None]
 
 
 class StepUpInput(TypedDict, closed=True):
@@ -3666,16 +3606,6 @@ class Branch(TypedDict, closed=True):
     test: StepCheck
 
 
-class BranchInput(TypedDict, closed=True):
-    otherwise: JumpInput
-    test: StepCheckInput
-
-
-class BranchOutput(TypedDict, closed=True):
-    otherwise: JumpOutput
-    test: StepCheckOutput
-
-
 class BranchOut(TypedDict, closed=True):
     otherwise: JumpOut
     test: StepCheckOut
@@ -3937,16 +3867,16 @@ class EffectiveSettings(TypedDict, closed=True):
 
 class EndedSkill(TypedDict, closed=True):
     atStep: int
-    check: str | None
+    check: NotRequired[str | None]
     ended: str
-    inReply: bool
-    meaning: str | None
+    inReply: NotRequired[bool]
+    meaning: NotRequired[str | None]
     name: str
-    returns: dict[str, JsonValue]
+    returns: NotRequired[dict[str, JsonValue]]
     skillId: str
-    tools: list[str]
+    tools: NotRequired[list[str]]
     version: int
-    why: Literal["check", "denied", "error", "held", "exit", "stop"] | None
+    why: NotRequired[Literal["check", "denied", "error", "held", "exit", "stop"] | None]
 
 
 class EngineRunStep(TypedDict, closed=True):
@@ -4905,33 +4835,33 @@ class SkillPublishInfo(TypedDict, closed=True):
 
 
 class SkillStep(TypedDict, closed=True):
-    branch: Branch | None
-    check: StepCheck | None
+    branch: NotRequired[Branch | None]
+    check: NotRequired[StepCheck | None]
     do: str
-    ifNot: IfNot | None
-    locked: bool | None
-    next: Jump | None
-    use: Ref | None
+    ifNot: NotRequired[IfNot | None]
+    locked: NotRequired[bool | None]
+    next: NotRequired[Jump | None]
+    use: NotRequired[Ref | None]
 
 
 class SkillStepInput(TypedDict, closed=True):
-    branch: NotRequired[BranchInput | None]
-    check: NotRequired[StepCheckInput | None]
+    branch: NotRequired[Branch | None]
+    check: NotRequired[StepCheck | None]
     do: str
-    ifNot: NotRequired[IfNotInput | None]
+    ifNot: NotRequired[IfNot | None]
     locked: NotRequired[bool | None]
-    next: NotRequired[JumpInput | None]
+    next: NotRequired[Jump | None]
     use: NotRequired[RefInput | None]
 
 
 class SkillStepOutput(TypedDict, closed=True):
-    branch: BranchOutput | None
-    check: StepCheckOutput | None
+    branch: NotRequired[Branch | None]
+    check: NotRequired[StepCheck | None]
     do: str
-    ifNot: IfNotOutput | None
-    locked: bool | None
-    next: JumpOutput | None
-    use: OpsContractsSkillRunRef | None
+    ifNot: NotRequired[IfNot | None]
+    locked: NotRequired[bool | None]
+    next: NotRequired[Jump | None]
+    use: NotRequired[OpsContractsSkillRunRef | None]
 
 
 class SkillStepOut(TypedDict, closed=True):
@@ -5869,7 +5799,7 @@ class SkillCreateInput(TypedDict, closed=True):
     parts: NotRequired[list[SkillPartInput]]
     refusal: NotRequired[str]
     requestReview: NotRequired[bool]
-    returns: NotRequired[list[ReturnFieldInput]]
+    returns: NotRequired[list[ReturnField]]
     reviewNote: NotRequired[str]
     slug: NotRequired[str | None]
     source: NotRequired[str | None]
@@ -5893,7 +5823,7 @@ class SkillDraftPatch(TypedDict, closed=True):
     note: NotRequired[str]
     parts: NotRequired[list[SkillPartInput] | None]
     refusal: NotRequired[str | None]
-    returns: NotRequired[list[ReturnFieldInput] | None]
+    returns: NotRequired[list[ReturnField] | None]
     source: NotRequired[str | None]
     steps: NotRequired[list[SkillStepInput] | None]
     success: NotRequired[list[Succes] | None]
@@ -5902,11 +5832,11 @@ class SkillDraftPatch(TypedDict, closed=True):
 
 
 class SkillProgram(TypedDict, closed=True):
-    exit: dict[str, str]
-    notWhen: str
-    returns: list[ReturnField]
-    steps: list[SkillStep]
-    success: list[Succes]
+    exit: NotRequired[dict[str, str]]
+    notWhen: NotRequired[str]
+    returns: NotRequired[list[ReturnField]]
+    steps: NotRequired[list[SkillStep]]
+    success: NotRequired[list[Succes]]
 
 
 class SkillVersion(TypedDict, closed=True):
@@ -5934,20 +5864,20 @@ class StoryRead(TypedDict, closed=True):
 
 
 class SubRun(TypedDict, closed=True):
-    attempts: dict[str, int]
-    inputs: dict[str, str]
-    maskedInputs: list[str]
+    attempts: NotRequired[dict[str, int]]
+    inputs: NotRequired[dict[str, str]]
+    maskedInputs: NotRequired[list[str]]
     name: str
     owing: NotRequired[bool | None]
     program: SkillProgram
-    results: dict[str, StepResult]
+    results: NotRequired[dict[str, StepResult]]
     returnTo: int
-    rules: str
+    rules: NotRequired[str]
     skillId: str
     slug: str
     step: int
-    stepText: str
-    stepsTotal: int
+    stepText: NotRequired[str]
+    stepsTotal: NotRequired[int]
     version: int
 
 
@@ -6104,21 +6034,21 @@ class RunStory(TypedDict, closed=True):
 
 
 class RunningSkill(TypedDict, closed=True):
-    attempts: dict[str, int]
-    inputs: dict[str, str]
-    maskedInputs: list[str]
+    attempts: NotRequired[dict[str, int]]
+    inputs: NotRequired[dict[str, str]]
+    maskedInputs: NotRequired[list[str]]
     name: str
     owing: NotRequired[bool | None]
     program: SkillProgram
-    results: dict[str, StepResult]
-    rules: str
+    results: NotRequired[dict[str, StepResult]]
+    rules: NotRequired[str]
     skillId: str
     slug: str
     startedBy: Literal["menu", "model"]
     step: int
     stepText: str
     stepsTotal: int
-    sub: SubRun | None
+    sub: NotRequired[SubRun | None]
     version: int
 
 
@@ -6162,9 +6092,9 @@ class SkillDetail(TypedDict, closed=True):
 
 
 class SkillRunState(TypedDict, closed=True):
-    history: list[EndedSkill]
-    holds: list[Hold]
-    running: RunningSkill | None
+    history: NotRequired[list[EndedSkill]]
+    holds: NotRequired[list[Hold]]
+    running: NotRequired[RunningSkill | None]
 
 
 class ToolList(TypedDict, closed=True):
@@ -6351,7 +6281,7 @@ class ChatFrame(TypedDict, closed=True):
         | TextEvent
         | ReplaceEvent
         | CitationsEvent
-        | ModeEvent
+        | ModeStep
         | PlanEvent
         | AgentAskedEvent
         | HandoffEvent

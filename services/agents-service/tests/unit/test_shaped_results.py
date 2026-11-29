@@ -82,7 +82,10 @@ def test_the_builder_keeps_a_shaped_part_on_the_message_and_streams_it() -> None
     }
     events = builder.apply("tool_call", {**call, "view": {"part": part}})
     streamed = [e for e in events if e.type == "part"]
-    assert [p.wire() for p in builder.message.parts or []] == [{**part, "id": "wp_c1"}]
+    # A part sends every field, an unset one as null.
+    assert [{k: v for k, v in p.wire().items() if v is not None} for p in builder.message.parts or []] == [
+        {**part, "id": "wp_c1"}
+    ]
     assert len(streamed) == 1 and json_object(streamed[0].wire()["part"])["id"] == "wp_c1"
     assert not builder.message.widgets, "no legacy widget for a shaped part"
 
@@ -92,7 +95,8 @@ def test_a_part_with_a_schema_is_accepted_and_sent_back_as_schema() -> None:
     would refuse the first form part."""
     schema = {"type": "object", "properties": {"amount": {"type": "number"}}}
     sent = {"type": "widget", "id": "wp_1", "shape": "form", "data": {}, "schema": schema}
-    assert WidgetPart.model_validate(sent).wire() == sent
+    back = WidgetPart.model_validate(sent).wire()
+    assert {k: v for k, v in back.items() if v is not None} == sent and set(back) >= set(sent)
 
 
 def test_a_card_the_agent_presents_takes_the_place_of_the_tables_its_reads_drew() -> None:

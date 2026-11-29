@@ -27,13 +27,14 @@ class ServiceShape(WireModel):
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
 
-class ReplyShape(ServiceShape):
+class ReplyShape(WireModel):
     """A shape a public route answers, whole or nested: frozen like the kit's `Out`, and every field sent, so the
     document lists each one as required and a reply never leaves one out. `wire()` therefore keeps a None as null."""
 
     # Frozen in its config, not as a class keyword: pyright would then refuse the thread read's unfrozen draft of a
     # message (agents-service api/chat_threads.py, MessageDraft), and pydantic refuses an assignment either way.
-    model_config = ConfigDict(frozen=True)
+    # A WireModel, not a ServiceShape: a reply goes to a client, so the shared-shape scan between services skips it.
+    model_config = ConfigDict(frozen=True, json_schema_serialization_defaults_required=True)
 
     def wire(self) -> dict[str, JsonValue]:
         return cast(dict[str, JsonValue], self.model_dump(mode="json", by_alias=True))

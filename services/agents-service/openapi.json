@@ -3682,42 +3682,6 @@
         "title": "Branch",
         "type": "object"
       },
-      "Branch-Input": {
-        "additionalProperties": false,
-        "description": "A path, written `if <test>:` in a skill's text. Once the step is done its test decides: when it holds the\nskill goes on (to the step's `next`, or the step after it); when it does not, to `otherwise`. A test that does\nnot hold is a path the author wrote, not a failed check: it counts no attempt and takes no hold, unless\n`otherwise` ends the skill with an exit other than done, which is how a guard is written\n(`if not ...: stop \"...\"`). A stop that a rule test's path reaches takes the hold on either side\n(`if found: stop \"...\"` as much as `else: stop \"...\"`); one a sentence test's path reaches takes none, since the\nmodel decided it. A rule test runs in code on the step's result; a sentence is decided by the model,\nwhich says which way it went (`step_done` with `holds`).",
-        "properties": {
-          "otherwise": {
-            "$ref": "#/components/schemas/Jump-Input"
-          },
-          "test": {
-            "$ref": "#/components/schemas/StepCheck-Input"
-          }
-        },
-        "required": [
-          "test",
-          "otherwise"
-        ],
-        "title": "Branch",
-        "type": "object"
-      },
-      "Branch-Output": {
-        "additionalProperties": false,
-        "description": "A path, written `if <test>:` in a skill's text. Once the step is done its test decides: when it holds the\nskill goes on (to the step's `next`, or the step after it); when it does not, to `otherwise`. A test that does\nnot hold is a path the author wrote, not a failed check: it counts no attempt and takes no hold, unless\n`otherwise` ends the skill with an exit other than done, which is how a guard is written\n(`if not ...: stop \"...\"`). A stop that a rule test's path reaches takes the hold on either side\n(`if found: stop \"...\"` as much as `else: stop \"...\"`); one a sentence test's path reaches takes none, since the\nmodel decided it. A rule test runs in code on the step's result; a sentence is decided by the model,\nwhich says which way it went (`step_done` with `holds`).",
-        "properties": {
-          "otherwise": {
-            "$ref": "#/components/schemas/Jump-Output"
-          },
-          "test": {
-            "$ref": "#/components/schemas/StepCheck-Output"
-          }
-        },
-        "required": [
-          "test",
-          "otherwise"
-        ],
-        "title": "Branch",
-        "type": "object"
-      },
       "BranchOut": {
         "additionalProperties": false,
         "description": "A path written `if <test>:`: when the test does not hold, the skill goes to `otherwise`.",
@@ -6938,7 +6902,7 @@
                 "done": "#/components/schemas/DoneEvent",
                 "error": "#/components/schemas/ErrorEvent",
                 "handoff": "#/components/schemas/HandoffEvent",
-                "mode": "#/components/schemas/ModeEvent",
+                "mode": "#/components/schemas/ModeStep",
                 "part": "#/components/schemas/PartEvent",
                 "plan": "#/components/schemas/PlanEvent",
                 "replace": "#/components/schemas/ReplaceEvent",
@@ -6980,7 +6944,7 @@
                 "$ref": "#/components/schemas/CitationsEvent"
               },
               {
-                "$ref": "#/components/schemas/ModeEvent"
+                "$ref": "#/components/schemas/ModeStep"
               },
               {
                 "$ref": "#/components/schemas/PlanEvent"
@@ -10051,13 +10015,7 @@
           "version",
           "name",
           "ended",
-          "atStep",
-          "tools",
-          "returns",
-          "inReply",
-          "why",
-          "check",
-          "meaning"
+          "atStep"
         ],
         "title": "EndedSkill",
         "type": "object"
@@ -15746,34 +15704,9 @@
         "title": "Guardrails",
         "type": "object"
       },
-      "HandoffData": {
-        "additionalProperties": false,
-        "description": "The conversation went to another agent, with the message it starts from.",
-        "properties": {
-          "message": {
-            "title": "Message",
-            "type": "string"
-          },
-          "to": {
-            "title": "To",
-            "type": "string"
-          },
-          "toName": {
-            "title": "Toname",
-            "type": "string"
-          }
-        },
-        "required": [
-          "to",
-          "toName",
-          "message"
-        ],
-        "title": "HandoffData",
-        "type": "object"
-      },
       "HandoffEvent": {
         "additionalProperties": false,
-        "description": "The conversation was handed to another agent, with the message it starts from.",
+        "description": "The conversation was handed to another agent, with the message it starts from: the chat's `handoff` event and\nthe thread stream's handoff frame.",
         "properties": {
           "message": {
             "title": "Message",
@@ -15795,6 +15728,7 @@
           }
         },
         "required": [
+          "type",
           "to",
           "toName",
           "message"
@@ -15806,7 +15740,7 @@
         "additionalProperties": false,
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/HandoffData"
+            "$ref": "#/components/schemas/HandoffEvent"
           },
           "event": {
             "const": "handoff",
@@ -15992,9 +15926,7 @@
           "version",
           "slug",
           "name",
-          "step",
-          "denied",
-          "tools"
+          "step"
         ],
         "title": "Hold",
         "type": "object"
@@ -16048,118 +15980,6 @@
             "title": "Step"
           }
         },
-        "required": [
-          "action",
-          "step",
-          "exit",
-          "retries"
-        ],
-        "title": "IfNot",
-        "type": "object"
-      },
-      "IfNot-Input": {
-        "additionalProperties": false,
-        "description": "What happens when a step's check fails: ask again, go to another step, or end the skill with an exit.",
-        "properties": {
-          "action": {
-            "default": "retry",
-            "enum": [
-              "retry",
-              "goto",
-              "exit"
-            ],
-            "title": "Action",
-            "type": "string"
-          },
-          "exit": {
-            "anyOf": [
-              {
-                "pattern": "^[a-z][a-z0-9_]{0,31}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Exit"
-          },
-          "retries": {
-            "default": 1,
-            "maximum": 3.0,
-            "minimum": 0.0,
-            "title": "Retries",
-            "type": "integer"
-          },
-          "step": {
-            "anyOf": [
-              {
-                "maximum": 30.0,
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Step"
-          }
-        },
-        "title": "IfNot",
-        "type": "object"
-      },
-      "IfNot-Output": {
-        "additionalProperties": false,
-        "description": "What happens when a step's check fails: ask again, go to another step, or end the skill with an exit.",
-        "properties": {
-          "action": {
-            "default": "retry",
-            "enum": [
-              "retry",
-              "goto",
-              "exit"
-            ],
-            "title": "Action",
-            "type": "string"
-          },
-          "exit": {
-            "anyOf": [
-              {
-                "pattern": "^[a-z][a-z0-9_]{0,31}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Exit"
-          },
-          "retries": {
-            "default": 1,
-            "maximum": 3.0,
-            "minimum": 0.0,
-            "title": "Retries",
-            "type": "integer"
-          },
-          "step": {
-            "anyOf": [
-              {
-                "maximum": 30.0,
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Step"
-          }
-        },
-        "required": [
-          "action",
-          "step",
-          "exit",
-          "retries"
-        ],
         "title": "IfNot",
         "type": "object"
       },
@@ -16209,12 +16029,6 @@
             "title": "Step"
           }
         },
-        "required": [
-          "action",
-          "step",
-          "exit",
-          "retries"
-        ],
         "title": "IfNotOut",
         "type": "object"
       },
@@ -16592,80 +16406,6 @@
             "title": "Step"
           }
         },
-        "required": [
-          "step",
-          "exit"
-        ],
-        "title": "Jump",
-        "type": "object"
-      },
-      "Jump-Input": {
-        "additionalProperties": false,
-        "description": "Where a skill goes from a step: a step further on, or an exit that ends it. Exactly one of the two.",
-        "properties": {
-          "exit": {
-            "anyOf": [
-              {
-                "pattern": "^[a-z][a-z0-9_]{0,31}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Exit"
-          },
-          "step": {
-            "anyOf": [
-              {
-                "maximum": 30.0,
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Step"
-          }
-        },
-        "title": "Jump",
-        "type": "object"
-      },
-      "Jump-Output": {
-        "additionalProperties": false,
-        "description": "Where a skill goes from a step: a step further on, or an exit that ends it. Exactly one of the two.",
-        "properties": {
-          "exit": {
-            "anyOf": [
-              {
-                "pattern": "^[a-z][a-z0-9_]{0,31}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Exit"
-          },
-          "step": {
-            "anyOf": [
-              {
-                "maximum": 30.0,
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Step"
-          }
-        },
-        "required": [
-          "step",
-          "exit"
-        ],
         "title": "Jump",
         "type": "object"
       },
@@ -16698,10 +16438,6 @@
             "title": "Step"
           }
         },
-        "required": [
-          "step",
-          "exit"
-        ],
         "title": "JumpOut",
         "type": "object"
       },
@@ -18734,43 +18470,6 @@
         "title": "Migrated",
         "type": "object"
       },
-      "ModeEvent": {
-        "additionalProperties": false,
-        "description": "The turn used a way of working for the first time: answered directly, planned, asked a helper or opened the\nworkspace. `fixed` when the builder set the loop kind.",
-        "properties": {
-          "fixed": {
-            "title": "Fixed",
-            "type": "boolean"
-          },
-          "mode": {
-            "enum": [
-              "direct",
-              "plan",
-              "helpers",
-              "sandbox"
-            ],
-            "title": "Mode",
-            "type": "string"
-          },
-          "reason": {
-            "title": "Reason",
-            "type": "string"
-          },
-          "type": {
-            "const": "mode",
-            "default": "mode",
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "mode",
-          "reason",
-          "fixed"
-        ],
-        "title": "ModeEvent",
-        "type": "object"
-      },
       "ModeFrame": {
         "additionalProperties": false,
         "description": "A way of working the turn used for the first time, at the step it started.",
@@ -18815,7 +18514,7 @@
       },
       "ModeStep": {
         "additionalProperties": false,
-        "description": "One way of working a turn used, named at its first use (docs/design/agents-v2/automatic-mode-and-loop-kinds.md).\n`fixed` when the builder set the loop kind.",
+        "description": "One way of working a turn used, named at its first use (docs/design/agents-v2/automatic-mode-and-loop-kinds.md).\n`fixed` when the builder set the loop kind. The same shape is the chat's `mode` event, the thread stream's mode\nframe and a trace's mode step, so it is declared once.",
         "properties": {
           "atStep": {
             "default": 0,
@@ -18839,9 +18538,16 @@
           "reason": {
             "title": "Reason",
             "type": "string"
+          },
+          "type": {
+            "const": "mode",
+            "default": "mode",
+            "title": "Type",
+            "type": "string"
           }
         },
         "required": [
+          "type",
           "mode",
           "reason",
           "fixed",
@@ -22405,85 +22111,7 @@
         },
         "required": [
           "name",
-          "type",
-          "description",
-          "required"
-        ],
-        "title": "ReturnField",
-        "type": "object"
-      },
-      "ReturnField-Input": {
-        "additionalProperties": false,
-        "description": "One value a skill hands back when it ends.",
-        "properties": {
-          "description": {
-            "default": "",
-            "maxLength": 300,
-            "title": "Description",
-            "type": "string"
-          },
-          "name": {
-            "pattern": "^[a-z][a-z0-9_]{0,63}$",
-            "title": "Name",
-            "type": "string"
-          },
-          "required": {
-            "default": true,
-            "title": "Required",
-            "type": "boolean"
-          },
-          "type": {
-            "enum": [
-              "text",
-              "number",
-              "yes_no"
-            ],
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
           "type"
-        ],
-        "title": "ReturnField",
-        "type": "object"
-      },
-      "ReturnField-Output": {
-        "additionalProperties": false,
-        "description": "One value a skill hands back when it ends.",
-        "properties": {
-          "description": {
-            "default": "",
-            "maxLength": 300,
-            "title": "Description",
-            "type": "string"
-          },
-          "name": {
-            "pattern": "^[a-z][a-z0-9_]{0,63}$",
-            "title": "Name",
-            "type": "string"
-          },
-          "required": {
-            "default": true,
-            "title": "Required",
-            "type": "boolean"
-          },
-          "type": {
-            "enum": [
-              "text",
-              "number",
-              "yes_no"
-            ],
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "type",
-          "description",
-          "required"
         ],
         "title": "ReturnField",
         "type": "object"
@@ -22519,9 +22147,7 @@
         },
         "required": [
           "name",
-          "type",
-          "description",
-          "required"
+          "type"
         ],
         "title": "ReturnFieldOut",
         "type": "object"
@@ -24474,13 +24100,7 @@
           "stepsTotal",
           "stepText",
           "startedBy",
-          "inputs",
-          "maskedInputs",
-          "results",
-          "attempts",
-          "sub",
-          "program",
-          "rules"
+          "program"
         ],
         "title": "RunningSkill",
         "type": "object"
@@ -25955,7 +25575,7 @@
           },
           "returns": {
             "items": {
-              "$ref": "#/components/schemas/ReturnField-Input"
+              "$ref": "#/components/schemas/ReturnField"
             },
             "maxItems": 12,
             "title": "Returns",
@@ -26451,7 +26071,7 @@
             "anyOf": [
               {
                 "items": {
-                  "$ref": "#/components/schemas/ReturnField-Input"
+                  "$ref": "#/components/schemas/ReturnField"
                 },
                 "maxItems": 12,
                 "type": "array"
@@ -26993,13 +26613,6 @@
             "type": "array"
           }
         },
-        "required": [
-          "notWhen",
-          "steps",
-          "exit",
-          "returns",
-          "success"
-        ],
         "title": "SkillProgram",
         "type": "object"
       },
@@ -27469,11 +27082,6 @@
             "default": null
           }
         },
-        "required": [
-          "running",
-          "history",
-          "holds"
-        ],
         "title": "SkillRunState",
         "type": "object"
       },
@@ -27555,13 +27163,7 @@
           }
         },
         "required": [
-          "do",
-          "use",
-          "check",
-          "ifNot",
-          "branch",
-          "next",
-          "locked"
+          "do"
         ],
         "title": "SkillStep",
         "type": "object"
@@ -27572,7 +27174,7 @@
           "branch": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Branch-Input"
+                "$ref": "#/components/schemas/Branch"
               },
               {
                 "type": "null"
@@ -27582,7 +27184,7 @@
           "check": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/StepCheck-Input"
+                "$ref": "#/components/schemas/StepCheck"
               },
               {
                 "type": "null"
@@ -27598,7 +27200,7 @@
           "ifNot": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/IfNot-Input"
+                "$ref": "#/components/schemas/IfNot"
               },
               {
                 "type": "null"
@@ -27619,7 +27221,7 @@
           "next": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Jump-Input"
+                "$ref": "#/components/schemas/Jump"
               },
               {
                 "type": "null"
@@ -27649,7 +27251,7 @@
           "branch": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Branch-Output"
+                "$ref": "#/components/schemas/Branch"
               },
               {
                 "type": "null"
@@ -27659,7 +27261,7 @@
           "check": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/StepCheck-Output"
+                "$ref": "#/components/schemas/StepCheck"
               },
               {
                 "type": "null"
@@ -27675,7 +27277,7 @@
           "ifNot": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/IfNot-Output"
+                "$ref": "#/components/schemas/IfNot"
               },
               {
                 "type": "null"
@@ -27696,7 +27298,7 @@
           "next": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Jump-Output"
+                "$ref": "#/components/schemas/Jump"
               },
               {
                 "type": "null"
@@ -27715,13 +27317,7 @@
           }
         },
         "required": [
-          "do",
-          "use",
-          "check",
-          "ifNot",
-          "branch",
-          "next",
-          "locked"
+          "do"
         ],
         "title": "SkillStep",
         "type": "object"
@@ -29147,73 +28743,7 @@
           }
         },
         "required": [
-          "text",
-          "by"
-        ],
-        "title": "StepCheck",
-        "type": "object"
-      },
-      "StepCheck-Input": {
-        "additionalProperties": false,
-        "description": "What must hold before a step is done. `by` is set when the skill is saved: a rule is run on the step's result\nin code, a sentence is decided by the judge model (`ops_agent_kernel.judge`).",
-        "properties": {
-          "by": {
-            "anyOf": [
-              {
-                "enum": [
-                  "rule",
-                  "model"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "By"
-          },
-          "text": {
-            "maxLength": 300,
-            "minLength": 1,
-            "title": "Text",
-            "type": "string"
-          }
-        },
-        "required": [
           "text"
-        ],
-        "title": "StepCheck",
-        "type": "object"
-      },
-      "StepCheck-Output": {
-        "additionalProperties": false,
-        "description": "What must hold before a step is done. `by` is set when the skill is saved: a rule is run on the step's result\nin code, a sentence is decided by the judge model (`ops_agent_kernel.judge`).",
-        "properties": {
-          "by": {
-            "anyOf": [
-              {
-                "enum": [
-                  "rule",
-                  "model"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "By"
-          },
-          "text": {
-            "maxLength": 300,
-            "minLength": 1,
-            "title": "Text",
-            "type": "string"
-          }
-        },
-        "required": [
-          "text",
-          "by"
         ],
         "title": "StepCheck",
         "type": "object"
@@ -29244,8 +28774,7 @@
           }
         },
         "required": [
-          "text",
-          "by"
+          "text"
         ],
         "title": "StepCheckOut",
         "type": "object"
@@ -29335,13 +28864,6 @@
             "default": null
           }
         },
-        "required": [
-          "passed",
-          "value",
-          "truncated",
-          "judgedBy",
-          "reason"
-        ],
         "title": "StepResult",
         "type": "object"
       },
@@ -29985,15 +29507,8 @@
           "slug",
           "name",
           "step",
-          "stepsTotal",
-          "stepText",
-          "inputs",
-          "maskedInputs",
-          "results",
-          "attempts",
           "returnTo",
-          "program",
-          "rules"
+          "program"
         ],
         "title": "SubRun",
         "type": "object"

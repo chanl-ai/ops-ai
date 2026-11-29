@@ -682,22 +682,18 @@ ModeName = Literal["direct", "plan", "helpers", "sandbox"]
 
 class ModeStep(ServiceShape):
     """One way of working a turn used, named at its first use (docs/design/agents-v2/automatic-mode-and-loop-kinds.md).
-    `fixed` when the builder set the loop kind."""
+    `fixed` when the builder set the loop kind. The same shape is the chat's `mode` event, the thread stream's mode
+    frame and a trace's mode step, so it is declared once."""
 
+    type: Literal["mode"] = "mode"
     mode: ModeName
     reason: str
     fixed: bool
     at_step: int = 0
 
 
-class ModeEvent(WireModel):
-    """The turn used a way of working for the first time: answered directly, planned, asked a helper or opened the
-    workspace. `fixed` when the builder set the loop kind."""
-
-    type: Literal["mode"] = "mode"
-    mode: ModeName
-    reason: str
-    fixed: bool
+# The turn used a way of working for the first time: answered directly, planned, asked a helper or opened the workspace.
+ModeEvent = ModeStep
 
 
 class PlanStepOut(WireModel):
@@ -728,8 +724,9 @@ class AgentAskedEvent(WireModel):
     call_id: str
 
 
-class HandoffEvent(WireModel):
-    """The conversation was handed to another agent, with the message it starts from."""
+class HandoffEvent(ServiceShape):
+    """The conversation was handed to another agent, with the message it starts from: the chat's `handoff` event and
+    the thread stream's handoff frame."""
 
     type: Literal["handoff"] = "handoff"
     to: str

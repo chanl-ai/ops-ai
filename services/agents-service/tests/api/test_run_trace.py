@@ -22,7 +22,8 @@ async def test_the_traces_mode_steps_equal_the_mode_events_of_the_same_run(stack
     c, _ = stack
     thread, run = await chat_with_a_run(c)
     log = await c.get(f"/v1/threads/{thread}/runs/{run}/events?follow=false", headers=VIEWER)
-    sent: list[dict[str, Any]] = [e["data"] for e in sse_events(log.text) if e["type"] == "mode"]
+    # A conversation's log reads back as its chat frames, so the mode steps are its chat.mode envelopes.
+    sent: list[dict[str, Any]] = [e["data"] for e in sse_events(log.text) if e.get("event") == "chat.mode"]
     trace = await c.get(f"/v1/threads/{thread}/runs/{run}/trace", headers=VIEWER)
     assert trace.status_code == 200, trace.text
     shown = trace.json()["data"]["modes"]

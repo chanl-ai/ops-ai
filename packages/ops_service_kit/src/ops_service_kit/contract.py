@@ -36,7 +36,8 @@ from jsonschema import Draft202012Validator
 from pydantic import BaseModel
 from pydantic import JsonValue as PydanticJsonValue
 
-from ops_contracts.wire import ServiceShape
+from ops_contracts.skill_run import RunModel
+from ops_contracts.wire import ReplyShape, ServiceShape
 
 from .http import In, JsonValue, Out, Passthrough
 
@@ -150,7 +151,8 @@ _SCALARS: tuple[type, ...] = (
 def _out(t: Any, seen: frozenset[type] = frozenset()) -> bool:
     """Whether a reply type is an `Out` all the way down: an Out whose generic arguments (Envelope[T], ListResult[T])
     and whose field types are Outs or scalars, or a list, tuple, set, union, Literal or `dict[str, X]` of those, or a
-    `JsonValue`. `Any`, `object` and a bare or `Any`-valued dict are not typed. A `ServiceShape` counts as an Out: it
+    `JsonValue`. `Any`, `object` and a bare or `Any`-valued dict are not typed.
+    A `ServiceShape`, `ReplyShape` or skill `RunModel` counts as an Out: it
     refuses unknown fields the same way, and ops_contracts sits below this package, so it cannot subclass `Out`; for
     the same reason a shared shape names pydantic's JsonValue, the type the kit's `JsonValue` aliases."""
     if t is JsonValue or t is PydanticJsonValue or get_origin(t) is Literal:
@@ -161,7 +163,7 @@ def _out(t: Any, seen: frozenset[type] = frozenset()) -> bool:
     if isinstance(t, type) and issubclass(t, _SCALARS):
         return True
     if isinstance(t, type) and issubclass(t, BaseModel):
-        if not issubclass(t, (Out, ServiceShape)):
+        if not issubclass(t, (Out, ServiceShape, ReplyShape, RunModel)):
             return False
         if t in seen:
             return True

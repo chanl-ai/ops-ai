@@ -333,7 +333,7 @@ class AssistantBuilder:
                 return []
             case "mode":
                 d = json_object(data)
-                return [ModeEvent.model_validate({k: d[k] for k in ("mode", "reason", "fixed")})]
+                return [ModeEvent.model_validate({k: d[k] for k in ("mode", "reason", "fixed", "atStep") if k in d})]
             case "handoff":
                 # The next agent's answer follows the previous one's line in the same message.
                 d = json_object(data)

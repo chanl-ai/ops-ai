@@ -11,8 +11,8 @@ from typing import Annotated, Literal
 
 from pydantic import Field, JsonValue, model_validator
 
-from .chat import ChatStreamEvent, ModeStep
-from .wire import ServiceShape, WireModel
+from .chat import ChatStreamEvent, HandoffEvent, ModeStep
+from .wire import WireModel
 
 
 class PlanStepData(WireModel):
@@ -29,12 +29,7 @@ class PlanData(WireModel):
     revision: int
 
 
-class HandoffData(ServiceShape):
-    """The conversation went to another agent, with the message it starts from."""
-
-    to: str
-    to_name: str
-    message: str
+HandoffData = HandoffEvent
 
 
 class _Envelope(WireModel):

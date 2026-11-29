@@ -5721,36 +5721,6 @@ export interface components {
             test: components["schemas"]["StepCheck"];
         };
         /**
-         * Branch
-         * @description A path, written `if <test>:` in a skill's text. Once the step is done its test decides: when it holds the
-         *     skill goes on (to the step's `next`, or the step after it); when it does not, to `otherwise`. A test that does
-         *     not hold is a path the author wrote, not a failed check: it counts no attempt and takes no hold, unless
-         *     `otherwise` ends the skill with an exit other than done, which is how a guard is written
-         *     (`if not ...: stop "..."`). A stop that a rule test's path reaches takes the hold on either side
-         *     (`if found: stop "..."` as much as `else: stop "..."`); one a sentence test's path reaches takes none, since the
-         *     model decided it. A rule test runs in code on the step's result; a sentence is decided by the model,
-         *     which says which way it went (`step_done` with `holds`).
-         */
-        "Branch-Input": {
-            otherwise: components["schemas"]["Jump-Input"];
-            test: components["schemas"]["StepCheck-Input"];
-        };
-        /**
-         * Branch
-         * @description A path, written `if <test>:` in a skill's text. Once the step is done its test decides: when it holds the
-         *     skill goes on (to the step's `next`, or the step after it); when it does not, to `otherwise`. A test that does
-         *     not hold is a path the author wrote, not a failed check: it counts no attempt and takes no hold, unless
-         *     `otherwise` ends the skill with an exit other than done, which is how a guard is written
-         *     (`if not ...: stop "..."`). A stop that a rule test's path reaches takes the hold on either side
-         *     (`if found: stop "..."` as much as `else: stop "..."`); one a sentence test's path reaches takes none, since the
-         *     model decided it. A rule test runs in code on the step's result; a sentence is decided by the model,
-         *     which says which way it went (`step_done` with `holds`).
-         */
-        "Branch-Output": {
-            otherwise: components["schemas"]["Jump-Output"];
-            test: components["schemas"]["StepCheck-Output"];
-        };
-        /**
          * BranchOut
          * @description A path written `if <test>:`: when the test does not hold, the skill goes to `otherwise`.
          */
@@ -6759,7 +6729,7 @@ export interface components {
          */
         ChatFrame: {
             /** Data */
-            data: components["schemas"]["StartEvent"] | components["schemas"]["StatusEvent"] | components["schemas"]["ToolStartEvent"] | components["schemas"]["ToolEndEvent"] | components["schemas"]["WidgetEvent"] | components["schemas"]["PartEvent"] | components["schemas"]["TextEvent"] | components["schemas"]["ReplaceEvent"] | components["schemas"]["CitationsEvent"] | components["schemas"]["ModeEvent"] | components["schemas"]["PlanEvent"] | components["schemas"]["AgentAskedEvent"] | components["schemas"]["HandoffEvent"] | components["schemas"]["DoneEvent"] | components["schemas"]["ErrorEvent"];
+            data: components["schemas"]["StartEvent"] | components["schemas"]["StatusEvent"] | components["schemas"]["ToolStartEvent"] | components["schemas"]["ToolEndEvent"] | components["schemas"]["WidgetEvent"] | components["schemas"]["PartEvent"] | components["schemas"]["TextEvent"] | components["schemas"]["ReplaceEvent"] | components["schemas"]["CitationsEvent"] | components["schemas"]["ModeStep"] | components["schemas"]["PlanEvent"] | components["schemas"]["AgentAskedEvent"] | components["schemas"]["HandoffEvent"] | components["schemas"]["DoneEvent"] | components["schemas"]["ErrorEvent"];
             /**
              * Event
              * @enum {string}
@@ -7729,13 +7699,13 @@ export interface components {
             /** Name */
             name: string;
             /** Returns */
-            returns: {
+            returns?: {
                 [key: string]: components["schemas"]["JsonValue"];
             };
             /** Skillid */
             skillId: string;
             /** Tools */
-            tools: string[];
+            tools?: string[];
             /** Version */
             version: number;
             /**
@@ -10131,20 +10101,9 @@ export interface components {
             whenUnsure: "handoff" | "ask" | "decline";
         };
         /**
-         * HandoffData
-         * @description The conversation went to another agent, with the message it starts from.
-         */
-        HandoffData: {
-            /** Message */
-            message: string;
-            /** To */
-            to: string;
-            /** Toname */
-            toName: string;
-        };
-        /**
          * HandoffEvent
-         * @description The conversation was handed to another agent, with the message it starts from.
+         * @description The conversation was handed to another agent, with the message it starts from: the chat's `handoff` event and
+         *     the thread stream's handoff frame.
          */
         HandoffEvent: {
             /** Message */
@@ -10161,7 +10120,7 @@ export interface components {
         };
         /** HandoffFrame */
         HandoffFrame: {
-            data: components["schemas"]["HandoffData"];
+            data: components["schemas"]["HandoffEvent"];
             /**
              * Event
              * @constant
@@ -10235,7 +10194,7 @@ export interface components {
             /** Step */
             step: string;
             /** Tools */
-            tools: string[];
+            tools?: string[];
             /** Version */
             version: number;
         };
@@ -10266,11 +10225,8 @@ export interface components {
              */
             step: number | null;
         };
-        /**
-         * IfNot
-         * @description What happens when a step's check fails: ask again, go to another step, or end the skill with an exit.
-         */
-        "IfNot-Input": {
+        /** IfNotOut */
+        IfNotOut: {
             /**
              * Action
              * @default retry
@@ -10286,45 +10242,6 @@ export interface components {
             retries: number;
             /** Step */
             step?: number | null;
-        };
-        /**
-         * IfNot
-         * @description What happens when a step's check fails: ask again, go to another step, or end the skill with an exit.
-         */
-        "IfNot-Output": {
-            /**
-             * Action
-             * @default retry
-             * @enum {string}
-             */
-            action: "retry" | "goto" | "exit";
-            /** Exit */
-            exit: string | null;
-            /**
-             * Retries
-             * @default 1
-             */
-            retries: number;
-            /** Step */
-            step: number | null;
-        };
-        /** IfNotOut */
-        IfNotOut: {
-            /**
-             * Action
-             * @default retry
-             * @enum {string}
-             */
-            action: "retry" | "goto" | "exit";
-            /** Exit */
-            exit: string | null;
-            /**
-             * Retries
-             * @default 1
-             */
-            retries: number;
-            /** Step */
-            step: number | null;
         };
         /** InboxInput */
         InboxInput: {
@@ -10463,32 +10380,12 @@ export interface components {
              */
             step: number | null;
         };
-        /**
-         * Jump
-         * @description Where a skill goes from a step: a step further on, or an exit that ends it. Exactly one of the two.
-         */
-        "Jump-Input": {
+        /** JumpOut */
+        JumpOut: {
             /** Exit */
             exit?: string | null;
             /** Step */
             step?: number | null;
-        };
-        /**
-         * Jump
-         * @description Where a skill goes from a step: a step further on, or an exit that ends it. Exactly one of the two.
-         */
-        "Jump-Output": {
-            /** Exit */
-            exit: string | null;
-            /** Step */
-            step: number | null;
-        };
-        /** JumpOut */
-        JumpOut: {
-            /** Exit */
-            exit: string | null;
-            /** Step */
-            step: number | null;
         };
         /** KindRow */
         KindRow: {
@@ -11131,27 +11028,6 @@ export interface components {
             waitingAt: string[];
         };
         /**
-         * ModeEvent
-         * @description The turn used a way of working for the first time: answered directly, planned, asked a helper or opened the
-         *     workspace. `fixed` when the builder set the loop kind.
-         */
-        ModeEvent: {
-            /** Fixed */
-            fixed: boolean;
-            /**
-             * Mode
-             * @enum {string}
-             */
-            mode: "direct" | "plan" | "helpers" | "sandbox";
-            /** Reason */
-            reason: string;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "mode";
-        };
-        /**
          * ModeFrame
          * @description A way of working the turn used for the first time, at the step it started.
          */
@@ -11175,7 +11051,8 @@ export interface components {
         /**
          * ModeStep
          * @description One way of working a turn used, named at its first use (docs/design/agents-v2/automatic-mode-and-loop-kinds.md).
-         *     `fixed` when the builder set the loop kind.
+         *     `fixed` when the builder set the loop kind. The same shape is the chat's `mode` event, the thread stream's mode
+         *     frame and a trace's mode step, so it is declared once.
          */
         ModeStep: {
             /**
@@ -11192,6 +11069,11 @@ export interface components {
             mode: "direct" | "plan" | "helpers" | "sandbox";
             /** Reason */
             reason: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "mode";
         };
         /**
          * ModelAlias
@@ -12428,52 +12310,6 @@ export interface components {
              */
             type: "text" | "number" | "yes_no";
         };
-        /**
-         * ReturnField
-         * @description One value a skill hands back when it ends.
-         */
-        "ReturnField-Input": {
-            /**
-             * Description
-             * @default
-             */
-            description: string;
-            /** Name */
-            name: string;
-            /**
-             * Required
-             * @default true
-             */
-            required: boolean;
-            /**
-             * Type
-             * @enum {string}
-             */
-            type: "text" | "number" | "yes_no";
-        };
-        /**
-         * ReturnField
-         * @description One value a skill hands back when it ends.
-         */
-        "ReturnField-Output": {
-            /**
-             * Description
-             * @default
-             */
-            description: string;
-            /** Name */
-            name: string;
-            /**
-             * Required
-             * @default true
-             */
-            required: boolean;
-            /**
-             * Type
-             * @enum {string}
-             */
-            type: "text" | "number" | "yes_no";
-        };
         /** ReturnFieldOut */
         ReturnFieldOut: {
             /**
@@ -13058,15 +12894,15 @@ export interface components {
         /** RunningSkill */
         RunningSkill: {
             /** Attempts */
-            attempts: {
+            attempts?: {
                 [key: string]: number;
             };
             /** Inputs */
-            inputs: {
+            inputs?: {
                 [key: string]: string;
             };
             /** Maskedinputs */
-            maskedInputs: string[];
+            maskedInputs?: string[];
             /** Name */
             name: string;
             /**
@@ -13076,7 +12912,7 @@ export interface components {
             owing: boolean | null;
             program: components["schemas"]["SkillProgram"];
             /** Results */
-            results: {
+            results?: {
                 [key: string]: components["schemas"]["StepResult"];
             };
             /**
@@ -13632,7 +13468,7 @@ export interface components {
              */
             requestReview: boolean;
             /** Returns */
-            returns?: components["schemas"]["ReturnField-Input"][];
+            returns?: components["schemas"]["ReturnField"][];
             /**
              * Reviewnote
              * @default
@@ -13767,7 +13603,7 @@ export interface components {
             /** Refusal */
             refusal?: string | null;
             /** Returns */
-            returns?: components["schemas"]["ReturnField-Input"][] | null;
+            returns?: components["schemas"]["ReturnField"][] | null;
             /** Source */
             source?: string | null;
             /** Steps */
@@ -13964,7 +13800,7 @@ export interface components {
          */
         SkillProgram: {
             /** Exit */
-            exit: {
+            exit?: {
                 [key: string]: string;
             };
             /**
@@ -13973,11 +13809,11 @@ export interface components {
              */
             notWhen: string;
             /** Returns */
-            returns: components["schemas"]["ReturnField"][];
+            returns?: components["schemas"]["ReturnField"][];
             /** Steps */
-            steps: components["schemas"]["SkillStep"][];
+            steps?: components["schemas"]["SkillStep"][];
             /** Success */
-            success: string[];
+            success?: string[];
         };
         /** SkillProvenance */
         SkillProvenance: {
@@ -14124,9 +13960,9 @@ export interface components {
          */
         SkillRunState: {
             /** History */
-            history: components["schemas"]["EndedSkill"][];
+            history?: components["schemas"]["EndedSkill"][];
             /** Holds */
-            holds: components["schemas"]["Hold"][];
+            holds?: components["schemas"]["Hold"][];
             /** @default null */
             running: components["schemas"]["RunningSkill"] | null;
         };
@@ -14152,27 +13988,27 @@ export interface components {
         };
         /** SkillStep */
         "SkillStep-Input": {
-            branch?: components["schemas"]["Branch-Input"] | null;
-            check?: components["schemas"]["StepCheck-Input"] | null;
+            branch?: components["schemas"]["Branch"] | null;
+            check?: components["schemas"]["StepCheck"] | null;
             /** Do */
             do: string;
-            ifNot?: components["schemas"]["IfNot-Input"] | null;
+            ifNot?: components["schemas"]["IfNot"] | null;
             /** Locked */
             locked?: boolean | null;
-            next?: components["schemas"]["Jump-Input"] | null;
+            next?: components["schemas"]["Jump"] | null;
             use?: components["schemas"]["Ref-Input"] | null;
         };
         /** SkillStep */
         "SkillStep-Output": {
-            branch: components["schemas"]["Branch-Output"] | null;
-            check: components["schemas"]["StepCheck-Output"] | null;
+            branch?: components["schemas"]["Branch"] | null;
+            check?: components["schemas"]["StepCheck"] | null;
             /** Do */
             do: string;
-            ifNot: components["schemas"]["IfNot-Output"] | null;
+            ifNot?: components["schemas"]["IfNot"] | null;
             /** Locked */
-            locked: boolean | null;
-            next: components["schemas"]["Jump-Output"] | null;
-            use: components["schemas"]["ops_contracts__skill_run__Ref"] | null;
+            locked?: boolean | null;
+            next?: components["schemas"]["Jump"] | null;
+            use?: components["schemas"]["ops_contracts__skill_run__Ref"] | null;
         };
         /**
          * SkillStepOut
@@ -14679,32 +14515,10 @@ export interface components {
             /** Text */
             text: string;
         };
-        /**
-         * StepCheck
-         * @description What must hold before a step is done. `by` is set when the skill is saved: a rule is run on the step's result
-         *     in code, a sentence is decided by the judge model (`ops_agent_kernel.judge`).
-         */
-        "StepCheck-Input": {
-            /** By */
-            by?: ("rule" | "model") | null;
-            /** Text */
-            text: string;
-        };
-        /**
-         * StepCheck
-         * @description What must hold before a step is done. `by` is set when the skill is saved: a rule is run on the step's result
-         *     in code, a sentence is decided by the judge model (`ops_agent_kernel.judge`).
-         */
-        "StepCheck-Output": {
-            /** By */
-            by: ("rule" | "model") | null;
-            /** Text */
-            text: string;
-        };
         /** StepCheckOut */
         StepCheckOut: {
             /** By */
-            by: ("rule" | "model") | null;
+            by?: ("rule" | "model") | null;
             /** Text */
             text: string;
         };
@@ -14938,15 +14752,15 @@ export interface components {
          */
         SubRun: {
             /** Attempts */
-            attempts: {
+            attempts?: {
                 [key: string]: number;
             };
             /** Inputs */
-            inputs: {
+            inputs?: {
                 [key: string]: string;
             };
             /** Maskedinputs */
-            maskedInputs: string[];
+            maskedInputs?: string[];
             /** Name */
             name: string;
             /**
@@ -14956,7 +14770,7 @@ export interface components {
             owing: boolean | null;
             program: components["schemas"]["SkillProgram"];
             /** Results */
-            results: {
+            results?: {
                 [key: string]: components["schemas"]["StepResult"];
             };
             /** Returnto */

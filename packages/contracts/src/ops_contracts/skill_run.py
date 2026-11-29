@@ -12,10 +12,8 @@ from __future__ import annotations
 import re
 from typing import Annotated, Literal, Self
 
-from pydantic import ConfigDict, Field, JsonValue, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
 from pydantic.alias_generators import to_camel
-
-from .wire import ServiceShape
 
 RefKind = Literal["tool", "knowledge", "skill", "agent", "workflow"]
 # An id ends in a letter, digit or underscore, so the full stop after "with @tool:open_dispute." is text.
@@ -34,9 +32,8 @@ HISTORY_MAX = 5
 Line = Annotated[str, Field(min_length=1, max_length=300)]
 
 
-class RunModel(ServiceShape):
-    """camelCase where it is stored and sent, snake_case in Python; a key it does not name is refused. A run's state,
-    which the kernel changes in place as the skill steps, so it is not frozen; every field is sent."""
+class RunModel(BaseModel):
+    """camelCase where it is stored and sent, snake_case in Python; a key it does not name is refused."""
 
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
 

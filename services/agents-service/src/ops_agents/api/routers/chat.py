@@ -659,7 +659,9 @@ async def bulk_delete(rt: Rt, me: Me, body: BulkDeleteInput, _: Tx) -> JSONRespo
 
 
 def _frame(event: ChatStreamEvent) -> dict[str, str]:
-    return {"data": json.dumps(event.wire(), ensure_ascii=False)}
+    # Every field, a None as null, as the logged chat.* envelope and the thread read send it, so a reload equals the
+    # stream (`wire()` would drop the nulls the read keeps).
+    return {"data": json.dumps(event.model_dump(mode="json", by_alias=True), ensure_ascii=False)}
 
 
 async def _start_run(
@@ -934,8 +936,16 @@ async def chat_turn(
                         async for item in chat_frames.logged(rt, me, row, run_id, reply(extraction)):
                             frames.put_nowait(item)
                     else:
-                        async for frame in reply(extraction):
-                            frames.put_nowait(_frame(await chat_frames.seen(rt, me, row, frame)))
+                        # Sent as they come and logged once the reply ends or fails, so a reattach to this run reads
+                        # the same chat.* rows a thread-stream turn leaves, up to where it stopped.
+                        sent: list[ChatStreamEvent] = []
+                        try:
+                            async for frame in reply(extraction):
+                                sent.append(frame)
+                                frames.put_nowait(_frame(await chat_frames.seen(rt, me, row, frame)))
+                        finally:
+                            for frame in sent:
+                                await chat_frames.log_frame(rt, row, run_id, frame)
                 finally:
                     renewing.cancel()
                     if child is not None:

@@ -300,7 +300,9 @@ async def test_a_start_card_is_drawn_only_where_the_person_may_run_the_workflows
         message = MessageDraft(id="m1", role="assistant", content="", at="2026-11-18T00:00:00Z", tool_calls=[call])
         with scope(TENANT, team):
             await ops_tools.fill_cards(rt, jane_in(team), [message])
-        return cast(dict[str, Any], cast(dict[str, Any], call.output)["cards"][0])
+        # fill_cards puts a filled copy of each call on the message; the call built here is left as sent.
+        (filled,) = message.tool_calls or []
+        return cast(dict[str, Any], cast(dict[str, Any], filled.output)["cards"][0])
 
     assert "view" in await drawn("team_ops", "wf_ops_start"), "a builder of the owning team gets the form"
     assert (await drawn("team_ops", "wf_fraud_start")).get("missing"), "another team's workflow is never drawn"
