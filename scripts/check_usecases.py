@@ -33,6 +33,7 @@ import os
 import re
 import sys
 import tempfile
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -207,7 +208,7 @@ def page_paths(root: Path) -> list[Path]:
     return out
 
 
-def lint(root: Path, ledger: dict[str, dict[str, object]] | None = None) -> tuple[list[Finding], dict[str, int]]:
+def lint(root: Path, ledger: Mapping[str, Mapping[str, object]] | None = None) -> tuple[list[Finding], dict[str, int]]:
     found: list[Finding] = []
     stats = {"pages": 0, "legacy_pages": 0, "scripts": 0}
     readme = root / USECASES / "README.md"
@@ -378,7 +379,7 @@ def read_baseline(root: Path) -> dict[str, str]:
     return out
 
 
-def run(root: Path, ledger: dict[str, dict[str, object]] | None) -> tuple[list[str], str]:
+def run(root: Path, ledger: Mapping[str, Mapping[str, object]] | None) -> tuple[list[str], str]:
     found, stats = lint(root, ledger)
     base = read_baseline(root)
     errors = [f"{f}" for f in found if f.key() not in base]
@@ -403,7 +404,7 @@ def run(root: Path, ledger: dict[str, dict[str, object]] | None) -> tuple[list[s
     return errors, head
 
 
-def load_ledger(path: str | None) -> dict[str, dict[str, object]] | None:
+def load_ledger(path: str | None) -> Mapping[str, Mapping[str, object]] | None:
     path = path or os.environ.get("OPS_USECASE_LEDGER")
     if not path or not Path(path).exists():
         return None
@@ -649,7 +650,8 @@ def self_test() -> int:
             sure
             and sure[0] == "local"
             and deployed_safe(safe) is None
-            and deployed_safe(safe + "/v1/settings/members")[0] == "unsure"
+            and (shared := deployed_safe(safe + "/v1/settings/members")) is not None
+            and shared[0] == "unsure"
         ):
             print(
                 "PASS the Deployed classifier refuses dev headers, leaves shared writes unsure and accepts a public sign-in read"
