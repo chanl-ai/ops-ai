@@ -343,8 +343,9 @@ class Readings:
             )
         except Exception as e:
             if tries >= MAX_TRIES:
+                log.warning("reading stopped", extra={"digest": row.digest, "error": str(e)})
                 await self.store.finish(
-                    row, status="failed", at=self.clock(), error_code="too_many_tries", error=f"{TOO_MANY_TRIES}: {e}"
+                    row, status="failed", at=self.clock(), error_code="too_many_tries", error=TOO_MANY_TRIES
                 )
             else:
                 again = await self.store.get(row.team, row.digest, row.version, row.key)

@@ -90,6 +90,9 @@ REFUSALS = {
     "models_timeout": ("model_late", LATE),
     "provider_timeout": ("model_late", LATE),
 }
+# Stored for a read that failed on something other than the file: the exception's text can hold a host, a path or a
+# library's wording, so it goes to the log.
+FAILED_WORDS = "The read did not finish. Try it again."
 READS = ("fields", "propose")
 PROPOSE_PAGES = 5
 
@@ -602,7 +605,8 @@ class Extractor:
     async def _cut_off(self, extraction_id: str, cause: BaseException) -> None:
         """Settles a still-pending extraction as failed. Shielded, so a second cancel cannot leave it half settled,
         and a failure to settle is logged rather than raised over the cause."""
-        error = str(cause) or f"the read was cut off ({type(cause).__name__})"
+        log.info("extraction cut off", extra={"extraction": extraction_id, "cause": f"{type(cause).__name__}: {cause}"})
+        error = FAILED_WORDS
 
         async def settle() -> None:
             row = await self.store.get(extraction_id)
@@ -874,7 +878,7 @@ class Extractor:
             await self._unreadable(row, e)
         except Exception as e:
             log.warning("extraction failed", extra={"extraction": row.id, "error": str(e)})
-            await self.store.finish(row.id, status="failed", at=self.clock(), error_code="failed", error=str(e))
+            await self.store.finish(row.id, status="failed", at=self.clock(), error_code="failed", error=FAILED_WORDS)
 
     async def _unreadable(self, row: ExtractionRow, e: ReadingError) -> ExtractionRow:
         """A file no reader can open (a broken PDF) settled as unreadable with the reader's reason, so the step takes
