@@ -66,7 +66,8 @@ await withUiStack(async (consoleUrl) => {
     // Grant lookup_account from the runtime's catalogue: the picker lists GET /v1/tools and nothing else.
     const catalogue = (await (await fetch(`${agents}/v1/tools?pageSize=200`, { headers: TEAM })).json()).data.data.map((t) => t.id).sort();
     // Add tools lists the apps the agent may be granted tools from; a search names the matching tools under their app.
-    const appsRead = armed(page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname === `/v1/agents/${agent?.id}/tool-apps` && !new URL(r.url()).searchParams.get('search'), { timeout: 60_000 }));
+    const appsRead = armed(page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname === `/v1/agents/${agent?.id}/tool-apps` && !new URL(r.url()).searchParams.get('search') && !new URL(r.url()).searchParams.has('granted'), { timeout: 60_000 }));
+    // The Tools tab lists the agent's own apps (granted=true) as it opens; the picker's read is the unfiltered one.
     // Start blank opens Instructions; tools are granted on the agent's Tools tab.
     await page.goto(`${consoleUrl}/build/agents/${agent?.id}/tools`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
     await openToolsPicker(page);
@@ -87,7 +88,7 @@ await withUiStack(async (consoleUrl) => {
     const saved = patchRes ? (await patchRes.json()).data : undefined;
     const status = await page.locator('[data-testid="save-state"][data-state="saved"]').first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
     const dialogs = await page.getByRole('dialog').count();
-    check('the grant autosaves into the one draft, v1, with no save dialog', patchRes?.status() === 200 && saved?.version === 1 && JSON.stringify(saved?.toolIds) === '["lookup_account"]' && status && dialogs === 0, { status: patchRes?.status(), version: saved?.version, toolIds: saved?.toolIds, shown: status, dialogs });
+    check('the grant autosaves into the one draft, v1, with no save dialog', patchRes?.status() === 200 && saved?.version === 1 && JSON.stringify(saved?.spec?.toolIds) === '["lookup_account"]' && status && dialogs === 0, { status: patchRes?.status(), version: saved?.version, toolIds: saved?.spec?.toolIds, shown: status, dialogs });
 
     await page.getByTestId('request-agent-publish').click();
     const publish = page.getByRole('dialog', { name: /^(Request publish of|Publish) v/ });
@@ -106,7 +107,7 @@ await withUiStack(async (consoleUrl) => {
     await page.getByTestId('page-title-input').fill(`${NAME} (checks new payees twice)`);
     const after = reopened ? (await (await reopened)?.json())?.data : undefined;
     const history = (await (await fetch(`${agents}/v1/agents/${agent?.id}/versions`, { headers: TEAM })).json()).data ?? [];
-    check('an edit after publish opens draft v2 and history lists v2 and v1', after?.version === 2 && after?.publishedVersion === 1 && JSON.stringify(history.map((v) => [v.version, v.state])) === '[[2,"draft"],[1,"published"]]', { version: after?.version, history: history.map((v) => [v.version, v.state]) });
+    check('an edit after publish opens draft v2 and history lists v2 and v1', after?.version === 2 && after?.status === 'draft' && JSON.stringify(history.map((v) => [v.version, v.state])) === '[[2,"draft"],[1,"published"]]', { version: after?.version, status: after?.status, history: history.map((v) => [v.version, v.state]) });
     const graphs = (await (await fetch(`${agents}/v1/graphs`, { headers: TEAM })).json()).data.map((g) => g.name);
     check('its wrapper graph is listed by the runtime', graphs.includes(`agent:${agent?.id}`), graphs);
 
