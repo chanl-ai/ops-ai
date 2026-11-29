@@ -62,6 +62,23 @@ def overreaching(messages: list[Json], tools: list[Json]) -> Answer:
     return scripted(messages, tools)
 
 
+MISSHAPEN: dict[str, Any] = {
+    **{k: v for k, v in DRAFTED_SPEC.items() if k != "role"},
+    "instructions": {"overview": "Answer loan questions."},
+    "output": {"channels": ["chat"], "format": "text"},
+}
+
+
+def misshapen(messages: list[Json], tools: list[Json]) -> Answer:
+    """A drafter that guesses the spec's shape on its first answer, as a small real model did, and keeps to the
+    schema once the turn's answer check names what is wrong."""
+    if _drafted(messages) is not None:
+        return Structured({"reply": "Drafted.", "spec": MISSHAPEN})
+    if last_user_text(messages).endswith("Answer again, matching the schema."):
+        return Structured({"reply": "Drafted.", "spec": OVERREACH})
+    return scripted(messages, tools)
+
+
 def revising(messages: list[Json], tools: list[Json]) -> Answer:
     """A drafter that rewrites every part on a revise, the accepted and skipped ones included."""
     body = _drafted(messages)
@@ -138,7 +155,7 @@ async def test_an_accepted_part_comes_back_unchanged_and_a_skipped_one_stays_emp
         body["draft"] = got["spec"]
 
 
-@pytest.mark.parametrize("script", [overreaching])
+@pytest.mark.parametrize("script", [overreaching, misshapen])
 async def test_a_draft_names_only_what_the_person_may_use_and_validates(api: AsyncClient) -> None:
     await move(rt_of(api), "ag_dispute", "team_fraud")
     r = await api.post(DRAFT, json={"description": ASK}, headers=BUILDER)

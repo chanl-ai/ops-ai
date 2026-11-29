@@ -17,6 +17,8 @@ from ops_agent_kernel.ports import ToolOutcome
 from ops_agent_kernel.types import ToolGrant
 from ops_service_kit.http import Json, JsonValue
 
+from ..domain.agent_spec import AgentSpec
+
 SectionName = Literal[
     "basics",
     "instructions",
@@ -96,14 +98,18 @@ SYSTEM = (
     "request. Leave out hooks, the sandbox's hosts and secrets, the budget, and the loop unless the description asks "
     "for a fixed way of working. Keep every part the builder accepted exactly as given."
 )
+# The spec's own schema, so a model guessing the shape is asked again by the kernel's answer check instead of handing
+# back a draft whose every part needs a fix. Its $defs move to the root, where its "#/$defs/..." references resolve.
+_SPEC_SCHEMA: Json = AgentSpec.model_json_schema(by_alias=True)
 SCHEMA: Json = {
     "type": "object",
     "required": ["reply", "spec"],
     "properties": {
         "reply": {"type": "string"},
-        "spec": {"type": "object"},
+        "spec": {k: v for k, v in _SPEC_SCHEMA.items() if k != "$defs"},
         "why": {"type": "object", "additionalProperties": {"type": "string"}},
     },
+    "$defs": _SPEC_SCHEMA.get("$defs", {}),
 }
 # Named find_*, not search_*: the kernel offers its own `search_tools` on every turn with tools, and a grant of the same
 # name is replaced by it.
