@@ -163,7 +163,8 @@ async def test_a_test_reply_says_what_it_spent(database_url: str) -> None:
     assert usage["calls"] >= 1 and usage["inputTokens"] > 0 and usage["outputTokens"] > 0, usage
     assert isinstance(usage["cost"], str) and isinstance(usage["seconds"], float), usage
     # The trace's cost is the reply's, from the same call log; each model step carries its own tokens.
-    assert trace["usage"] == usage, (trace["usage"], usage)
+    # The reply leaves out a field it has no value for (a test turn's model); the trace sends it as null.
+    assert {k: v for k, v in trace["usage"].items() if v is not None} == usage, (trace["usage"], usage)
     model = [s for s in trace["steps"] if s["kind"] == "model"]
     assert model and all(s["usage"]["inputTokens"] > 0 for s in model), model
 
