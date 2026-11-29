@@ -105,6 +105,22 @@ def main() -> int:
     to_fake = model == "fake"
     # As the install's first admin, who owns the account's connection and the aliases this moves.
     with httpx.Client(base_url=MODELS, headers=admin_headers(), timeout=20) as m:
+        found = m.get(f"/v1/models/aliases/{alias}/versions")
+        # CREATE=1 makes a missing alias on the fake too, so a stack whose runtime alias is not `default`
+        # (OPS_MODEL_ALIAS=thinking) can run on the fake before it is ever bound to a real model.
+        created = found.status_code == 404 and (not to_fake or os.environ.get("CREATE") == "1")
+        if found.status_code == 404 and not created:
+            # A job's own alias (guardrail-check, memory-extract) falls back to the turn's model when it does not
+            # exist, and the turn's model is on the fake; there is nothing to point.
+            print(f"alias {alias}: none on this stack, nothing to point at the fake")
+            return 0
+        if to_fake and found.status_code == 200:
+            serving = data(m.get("/v1/models/aliases", params={"ids": alias}))["data"][0]
+            if serving.get("shared"):
+                # The install's shared default (default, assistant) is written on the fake by models-service start-up
+                # and the account owns no connection to rebind; it is already what this asks for.
+                print(f"alias {alias}: the install's shared default, served on the fake by models-service start-up")
+                return 0
         # PROVIDER is a connection's id or its name: `ids` finds the one, `search` the other.
         listed = data(m.get("/v1/models/providers", params={"ids": PROVIDER}))["data"]
         listed += data(m.get("/v1/models/providers", params={"search": PROVIDER}))["data"]
@@ -115,7 +131,10 @@ def main() -> int:
             print(f"provider {PROVIDER}: created on the fake as {made['id']}")
             before = data(m.get("/v1/models/providers", params={"ids": made["id"]}))["data"][0]
         if before is None:
-            raise SystemExit(f"demo-model: models-service at {MODELS} has no provider connection {PROVIDER}")
+            raise SystemExit(
+                f"demo-model: models-service at {MODELS} has no provider connection {PROVIDER} in this account; "
+                "CREATE=1 makes it"
+            )
         provider = str(before["id"])
         # OPENAI_API_TYPE or OPENAI_API_BASE (OPENAI_BASE_URL) set: the dev seed points the connection at that endpoint
         # on every start, so it is left as it is and only the alias moves (onto a deployment, on Azure).
@@ -131,20 +150,13 @@ def main() -> int:
             base_url, key_ref, model_id = (FAKE, None, alias) if to_fake else (OPENAI, KEY_REF, model)
             if not to_fake:
                 usable(model)
-        found = m.get(f"/v1/models/aliases/{alias}/versions")
-        # CREATE=1 makes a missing alias on the fake too, so a stack whose runtime alias is not `default`
-        # (OPS_MODEL_ALIAS=thinking) can run on the fake before it is ever bound to a real model.
-        created = found.status_code == 404 and (not to_fake or os.environ.get("CREATE") == "1")
-        if found.status_code == 404 and not created:
-            # A fresh database has only the seeded aliases; one that does not exist serves nothing to move.
-            print(f"alias {alias}: none on this stack, nothing to point at the fake")
-            return 0
         if created:
             # A new alias (guardrail-check, for the guardrail checks) starts on the runtime alias's clearance; `default`
             # is the one every dev seed has.
             chat = data(m.get("/v1/models/aliases", params={"ids": "default"}))["data"][0]
-            # A model this table does not price takes the catalog's; models-service refuses one neither prices.
-            price = PRICES.get(model_id)
+            # A fake model takes the default alias's prices; a real model this table does not price is left unpriced and
+            # models-service refuses it (price_required).
+            price = PRICES.get(model_id) or ((chat["inputPerMillion"], chat["outputPerMillion"]) if to_fake else None)
             body = {"name": alias, "kind": "chat", "providerId": provider, "modelId": model_id}
             body |= {"clearedSensitivity": chat["clearedSensitivity"]}
             if price:
