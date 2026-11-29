@@ -1330,6 +1330,11 @@ class JumpOut(TypedDict, closed=True):
     step: NotRequired[int | None]
 
 
+class KbRef(TypedDict, closed=True):
+    id: str
+    name: str
+
+
 class KindRow(TypedDict, closed=True):
     active: int
     attention: int
@@ -4060,6 +4065,17 @@ class ChannelRow(TypedDict, closed=True):
     type: Literal["email", "chat", "api"]
 
 
+class ChatAgent(TypedDict, closed=True):
+    defaultKbIds: list[str]
+    id: str
+    kbs: NotRequired[list[KbRef] | None]
+    model: str
+    name: str
+    role: str
+    suggestions: list[str]
+    version: int
+
+
 class ChatOverrides(TypedDict, closed=True):
     accounts: dict[str, str] | None
     budgetUsd: float | None
@@ -4495,6 +4511,11 @@ class EnvelopeWorkflowTestRun(TypedDict, closed=True):
 
 class EnvelopeDictStrListToolUser(TypedDict, closed=True):
     data: dict[str, list[ToolUser]]
+    success: Literal[True]
+
+
+class EnvelopeListChatAgent(TypedDict, closed=True):
+    data: list[ChatAgent]
     success: Literal[True]
 
 

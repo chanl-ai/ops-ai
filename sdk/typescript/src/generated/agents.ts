@@ -1498,6 +1498,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/chat-targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Chat Targets
+         * @description The agents New chat offers the caller: the team's live agents with their bases and starter prompts. A person
+         *     needs chat.run in the team; an API key holds no chat cell and is refused.
+         */
+        get: operations["agents_chat_targets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/chat-targets/connectors": {
         parameters: {
             query?: never;
@@ -6740,6 +6761,25 @@ export interface components {
              */
             own: boolean;
         };
+        /** ChatAgent */
+        ChatAgent: {
+            /** Defaultkbids */
+            defaultKbIds: string[];
+            /** Id */
+            id: string;
+            /** Kbs */
+            kbs?: components["schemas"]["KbRef"][] | null;
+            /** Model */
+            model: string;
+            /** Name */
+            name: string;
+            /** Role */
+            role: string;
+            /** Suggestions */
+            suggestions: string[];
+            /** Version */
+            version: number;
+        };
         /** ChatAttachment */
         ChatAttachment: {
             /** Fileid */
@@ -9207,6 +9247,16 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[list[ChatAgent]] */
+        Envelope_list_ChatAgent__: {
+            /** Data */
+            data: components["schemas"]["ChatAgent"][];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[list[GraphInfo]] */
         Envelope_list_GraphInfo__: {
             /** Data */
@@ -10644,6 +10694,13 @@ export interface components {
             exit?: string | null;
             /** Step */
             step?: number | null;
+        };
+        /** KbRef */
+        KbRef: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
         };
         /** KindRow */
         KindRow: {
@@ -26452,6 +26509,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_Retired_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    agents_chat_targets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_list_ChatAgent__"];
                 };
             };
             /** @description Invalid request */

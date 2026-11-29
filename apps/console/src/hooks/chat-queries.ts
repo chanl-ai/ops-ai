@@ -22,13 +22,13 @@ export const ck = {
 
 export const useChatAgents = () => useTeamQuery({ queryKey: ck.agents, queryFn: async () => (await api.chat.agents()) ?? [], staleTime: 60_000 });
 export const useChatThreads = (p: ListParams<ChatFilters>) => usePagedQuery({ queryKey: ck.threads(p), queryFn: () => api.chat.threads.list(p) });
-/** The rail: the first page, then one more page per `fetchNextPage`, each after the last row's cursor. */
-export const useChatThreadPages = (p: Omit<ChatThreadListParams, 'page' | 'cursor'>) =>
+/** The rail: the first page, then the next page of the shared list contract per `fetchNextPage`. */
+export const useChatThreadPages = (p: Omit<ChatThreadListParams, 'page'>) =>
   useTeamInfiniteQuery({
     queryKey: ck.rail(p),
-    queryFn: ({ pageParam }) => api.chat.threads.list({ ...p, page: 1, cursor: pageParam }),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (last) => last.nextCursor,
+    queryFn: ({ pageParam }) => api.chat.threads.list({ ...p, page: pageParam }),
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.pagination.hasNext ? last.pagination.page + 1 : undefined),
     placeholderData: keepPreviousData,
   });
 export const useChatThread = (id: string | undefined) => useTeamQuery({ queryKey: ck.thread(id ?? ''), queryFn: () => api.chat.threads.get(id!), enabled: !!id });

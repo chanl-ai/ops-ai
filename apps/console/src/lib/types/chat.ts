@@ -359,17 +359,13 @@ export type ChatThreadState = 'active' | 'pinned' | 'archived';
 /** Chat lists hold the caller's own chats only, so there is no owner filter. */
 export type ChatFilters = { agentId?: string[]; kbIds?: string[]; state?: string[] };
 
-/** `cursor` reads the rows after the one it names, in the list's order; the conversations table pages by `page`. */
+/** The conversations of the shared list contract (`GET /v1/threads?conversation=true`), paged by `page`. */
 export type ChatThreadListParams = ListParams<ChatFilters> & {
-  cursor?: string;
-  /** The sidebar's slice: the pinned chats (up to `pageSize`), then this many of the newest others, in one response with no `nextCursor`. */
+  /** The sidebar's slice: the pinned chats (up to `pageSize`), then this many of the newest others, in one response. */
   recent?: number;
 };
 
-export interface ChatThreadList extends ListResult<ChatThreadRow> {
-  /** Set while more rows follow; pass it back as `cursor`. */
-  nextCursor?: string;
-}
+export type ChatThreadList = ListResult<ChatThreadRow>;
 
 /**
  * What a banker asks for on a thread or one message, within the agent's limits. The server's resolver checks each
@@ -433,7 +429,7 @@ export interface ThreadLimits {
 }
 
 /**
- * One connector a chat may use, for the composer's picker (GET /v1/chat/threads/{id}/connectors): an app the agent
+ * One connector a chat may use, for the composer's picker (GET /v1/threads/{id}/connectors): an app the agent
  * holds tools of, with its app state for the person, or an app the team has off, which grants no tool.
  */
 export interface ChatConnector {

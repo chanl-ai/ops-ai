@@ -64,7 +64,7 @@ export const teamOptions = (allowed?: string[], reason = 'You can’t do this in
     };
   },
 });
-/** The agents the person may hand a chat to, as GET /chat/agents lists them: the composer's `@` list. */
+/** The agents the person may hand a chat to, as GET /v1/chat-targets/options lists them: the composer's `@` list. */
 export const chatAgentOptions: OptionSource = { key: 'chat-agent-options', fetch: (p) => api.chat.agentOptions(p) };
 /** The agents an embed can serve: published ones. */
 export const publishedAgentOptions = agentsWhere('published-agent-options', { availability: ['published'] });

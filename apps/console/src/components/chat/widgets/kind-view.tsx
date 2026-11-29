@@ -543,7 +543,7 @@ function ReceiptKind({ node }: { node: Extract<KindNode, { type: 'receipt' }> })
               <TableRow key={i}>
                 <TableCell className="whitespace-normal">
                   {l.label}
-                  {l.unitPrice !== undefined && <span className="block text-xs text-muted-foreground">{amount(l.unitPrice, node.currency)} each</span>}
+                  {l.unitPrice != null && <span className="block text-xs text-muted-foreground">{amount(l.unitPrice, node.currency)} each</span>}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">{l.quantity ?? ''}</TableCell>
                 <TableCell className="text-right tabular-nums">{amount(l.amount, node.currency)}</TableCell>
@@ -552,13 +552,13 @@ function ReceiptKind({ node }: { node: Extract<KindNode, { type: 'receipt' }> })
           </TableBody>
         </Table>
         <dl className="mt-3 ml-auto grid w-full max-w-64 grid-cols-2 gap-y-1 text-sm tabular-nums">
-          {node.subtotal !== undefined && (
+          {node.subtotal != null && (
             <>
               <dt className="text-muted-foreground">Subtotal</dt>
               <dd className="text-right">{amount(node.subtotal, node.currency)}</dd>
             </>
           )}
-          {node.tax !== undefined && (
+          {node.tax != null && (
             <>
               <dt className="text-muted-foreground">Tax</dt>
               <dd className="text-right">{amount(node.tax, node.currency)}</dd>
@@ -628,7 +628,7 @@ function DocumentKind({ node, onOpenFile }: { node: Extract<KindNode, { type: 'd
 }
 
 function QuoteKind({ node, onOpenFile }: { node: Extract<KindNode, { type: 'quote' }>; onOpenFile?: (fileId: string, page?: number) => void }) {
-  const pct = node.confidence !== undefined ? Math.round(node.confidence * 100) : undefined;
+  const pct = node.confidence != null ? Math.round(node.confidence * 100) : undefined;
   return (
     <Card className={ENTER} data-kind="quote">
       <CardHeader>

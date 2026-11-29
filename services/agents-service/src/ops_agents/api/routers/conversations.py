@@ -13,6 +13,7 @@ from ops_contracts.chat import (
     BulkDeleteInput,
     BulkResult,
     BulkUpdateInput,
+    ChatAgent,
     ChatOverrides,
     ChatThread,
     ChatThreadPatch,
@@ -80,6 +81,13 @@ class OverridesIn(In, ChatOverrides):
 
 
 # ── the chat's pickers ──
+
+
+@targets_router.get("/chat-targets", name="chat_targets", tags=["agents"], response_model=Envelope[list[ChatAgent]])
+async def chat_targets(rt: Rt, me: Me) -> JSONResponse:
+    """The agents New chat offers the caller: the team's live agents with their bases and starter prompts. A person
+    needs chat.run in the team; an API key holds no chat cell and is refused."""
+    return await chat.agents(rt, me)
 
 
 @targets_router.get("/chat-targets/options", name="chat_options", tags=["agents"], response_model=Envelope[OptionsPage])

@@ -18,21 +18,20 @@ await withUiStack(async (consoleUrl) => {
     await page.addInitScript(() => sessionStorage.setItem('ops-team', 'team_ops'));
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
+    // The console chats on the documented thread routes only; a call to a private /chat path is a regression.
+    const privateChat = [];
+    page.on('request', (r) => {
+      const u = new URL(r.url());
+      if (u.port === String(AGENTS_PORT) && /^(\/v1)?\/chat(\/|$)/.test(u.pathname)) privateChat.push(`${r.method()} ${u.pathname}`);
+    });
 
-    // New agent opens the chat builder; the blank one-screen create it links is `?create=1`.
-    await page.goto(`${consoleUrl}/agents?create=1`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-    const dialog = page.getByRole('dialog', { name: 'New agent' });
-    await dialog.getByLabel('Name').fill(NAME);
-    await dialog.getByLabel('Role').fill('Checks new payees');
-    // The Model list is the set publish accepts, so the default alias passes the publish check below (422 otherwise).
-    const aliases = (await (await fetch(`${agents}/v1/model-aliases`, { headers: TEAM })).json()).data?.map((a) => a.name) ?? [];
-    await dialog.getByRole('combobox', { name: 'Model' }).click();
-    const offeredModels = await page.getByRole('option').allInnerTexts();
-    await page.keyboard.press('Escape');
-    check('the Model list offers exactly the aliases publish accepts', aliases.length > 0 && JSON.stringify(offeredModels) === JSON.stringify(aliases), { offeredModels, aliases });
-    const stated = await dialog.getByText(/^Starts as a draft owned by/).innerText();
+    // New agent opens the chat builder; Start blank creates a draft from a name and a role.
+    await page.goto(`${consoleUrl}/build/agents/describe`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+    await page.getByTestId('builder-blank').click({ timeout: 120_000 });
+    await page.getByLabel('Name').fill(NAME);
+    await page.getByLabel('Role').fill('Checks new payees');
     const created = page.waitForResponse((r) => r.request().method() === 'POST' && r.url() === `${agents}/v1/agents`, { timeout: 60_000 });
-    await dialog.getByTestId('new-agent-submit').click();
+    await page.getByTestId('blank-create').click();
     const createRes = await created;
     const agent = (await createRes.json()).data;
     // A new agent belongs to the team the person works as: the server takes it from the caller's token and team,
@@ -40,8 +39,8 @@ await withUiStack(async (consoleUrl) => {
     const ownTeam = (await page.getByRole('button', { name: /^Team: .+\. Switch team$/ }).first().getAttribute('aria-label'))?.replace(/^Team: (.+)\. Switch team$/, '$1');
     const sent = JSON.parse(createRes.request().postData() ?? '{}');
     const actingTeam = createRes.request().headers()['x-team-id'];
-    check('the new agent is owned by the current team, and the request names no owner', !!ownTeam && !('owner' in sent) && !!actingTeam && agent?.teamId === actingTeam && stated.includes(`owned by ${ownTeam}`), { teamId: agent?.teamId, actingTeam, sent, ownTeam, stated });
-    check('New agent creates a draft in the registry (201, not published)', createRes.status() === 201 && agent?.availability === 'not_published', { status: createRes.status(), availability: agent?.availability });
+    check('the new agent is owned by the current team, and the request names no owner', !!ownTeam && !('owner' in sent) && !!actingTeam && agent?.teamId === actingTeam, { teamId: agent?.teamId, actingTeam, sent, ownTeam });
+    check('Start blank creates a draft in the registry (201, not published)', createRes.status() === 201 && agent?.availability === 'not_published', { status: createRes.status(), availability: agent?.availability });
     const opened = await page.waitForURL(new RegExp(`/agents/${agent?.id}(/[a-z-]+)?([?#]|$)`), { timeout: 60_000 }).then(() => true, () => false);
     const header = await page.getByText(/ · used in \d+ workflow/).first().innerText({ timeout: 30_000 }).catch(() => '');
     check('the agent page names its team from the teams list', !!ownTeam && header.startsWith(`${ownTeam} · used in`), { header, ownTeam });
@@ -68,6 +67,8 @@ await withUiStack(async (consoleUrl) => {
     const catalogue = (await (await fetch(`${agents}/v1/tools?pageSize=200`, { headers: TEAM })).json()).data.data.map((t) => t.id).sort();
     // Add tools lists the apps the agent may be granted tools from; a search names the matching tools under their app.
     const appsRead = armed(page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname === `/v1/agents/${agent?.id}/tool-apps` && !new URL(r.url()).searchParams.get('search'), { timeout: 60_000 }));
+    // Start blank opens Instructions; tools are granted on the agent's Tools tab.
+    await page.goto(`${consoleUrl}/build/agents/${agent?.id}/tools`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
     await openToolsPicker(page);
     const served = (await (await appsRead)?.json())?.data?.data ?? [];
     await page.getByTestId('tools-picker-search').waitFor({ timeout: 30_000 });
@@ -114,7 +115,7 @@ await withUiStack(async (consoleUrl) => {
     const box = page.getByLabel('Message');
     await box.waitFor({ timeout: 120_000 });
     await box.fill('Look up account CHQ-2219');
-    const messaged = page.waitForResponse((r) => r.request().method() === 'POST' && /\/chat\/threads\/[^/]+\/messages$/.test(r.url()), { timeout: 120_000 });
+    const messaged = page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 });
     await page.getByRole('button', { name: 'Send' }).click();
     const chatRes = await messaged;
     check('the message reaches a conversation with the published agent', chatRes.status() < 300, chatRes.status());
@@ -122,6 +123,30 @@ await withUiStack(async (consoleUrl) => {
     // "I could not find that.", so the reply on the page shows the granted tool ran.
     const answered = await page.getByText('Here is what I found.').first().waitFor({ timeout: 120_000 }).then(() => true, () => false);
     check('the agent read the account with its granted tool and answered in the conversation', answered && (await page.getByText('I could not find that.').count()) === 0);
+
+    // Rename, pin and rate the conversation; each survives a reload because the server stored it.
+    const threadId = new URL(page.url()).pathname.split('/').at(-1);
+    const RENAMED = `Payee check ${Math.random().toString(36).slice(2, 6)}`;
+    await page.locator('button[title="Rename"]').first().click();
+    const titleBox = page.getByLabel('Chat title');
+    await titleBox.fill(RENAMED);
+    const renamed = armed(page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url() === `${agents}/v1/threads/${threadId}`, { timeout: 30_000 }));
+    await titleBox.press('Enter');
+    const pinned = armed(page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url() === `${agents}/v1/threads/${threadId}`, { timeout: 30_000 }));
+    await (await renamed);
+    await page.getByRole('button', { name: 'Chat actions' }).click();
+    await page.getByRole('menuitem', { name: 'Pin' }).click();
+    const pinRes = await pinned;
+    const rated = armed(page.waitForResponse((r) => r.request().method() === 'PATCH' && new URL(r.url()).pathname.startsWith(`/v1/threads/${threadId}/messages/`), { timeout: 30_000 }));
+    await page.getByRole('button', { name: 'Good answer' }).last().click();
+    const rateRes = await rated;
+    check('rename, pin and rate each write the thread routes', pinRes?.status() === 200 && rateRes?.status() === 204, { pin: pinRes?.status(), rate: rateRes?.status() });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    const shownTitle = await page.locator('button[title="Rename"]').first().innerText({ timeout: 60_000 }).catch(() => '');
+    const stored = (await (await fetch(`${agents}/v1/threads/${threadId}`, { headers: TEAM })).json()).data ?? {};
+    const rating = (stored.messages ?? []).filter((m) => m.role === 'assistant').at(-1)?.feedback?.rating;
+    check('after a reload the conversation keeps its new title, its pin and its rating', shownTitle === RENAMED && stored.title === RENAMED && stored.pinned === true && rating === 'up', { shownTitle, title: stored.title, pinned: stored.pinned, rating });
+    check('the console called no private /chat route', privateChat.length === 0, privateChat);
     check('no page errors', errors.length === 0, errors);
   } finally {
     await browser.close();
