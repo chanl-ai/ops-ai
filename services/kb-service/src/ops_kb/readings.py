@@ -43,8 +43,10 @@ class DocumentsReadings:
     ) -> dict[str, JsonValue]:
         return await self.documents.reading(tenant, team, file_id, ocr=ocr, pictures=pictures)
 
-    async def reading_now(self, tenant: str, team: str, file_id: str, *, ocr: str) -> dict[str, JsonValue]:
-        return await self.documents.reading_now(tenant, team, file_id, ocr=ocr)
+    async def reading_now(
+        self, tenant: str, team: str, file_id: str, *, ocr: str, pictures: str | None = None
+    ) -> dict[str, JsonValue]:
+        return await self.documents.reading_now(tenant, team, file_id, ocr=ocr, pictures=pictures)
 
 
 class ReadingFailure(BaseModel):

@@ -8,6 +8,7 @@ real documents-service gives."""
 
 from __future__ import annotations
 
+import inspect
 import io
 import shutil
 from typing import Any
@@ -23,6 +24,7 @@ from ops_identity.fastapi import DEV_TEAM
 from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_kb.agents import StaticAgents
 from ops_kb.files import KnowledgeFiles
+from ops_kb.readings import DocumentsReadings
 from ops_kb.schedule import finish_readings
 from ops_kb.search import HybridRetriever
 from ops_kb.service import KnowledgeService, Who
@@ -270,3 +272,10 @@ async def test_a_failed_reading_shows_fixed_words_never_the_readers_path(
     shown = f"{item.get('error')} {viewed}"
     assert item["status"] == "failed" and "could not be fetched from storage" in str(item.get("error")), item
     assert "/srv/blobs" not in shown and "q3-loan-notes" not in shown, shown
+
+
+@pytest.mark.parametrize("method", ["reading", "reading_now"])
+def test_the_fake_readings_take_the_arguments_the_real_client_takes(method: str) -> None:
+    """The service passes the same arguments to either; a fake that took fewer would hide a TypeError in production."""
+    real = inspect.signature(getattr(DocumentsReadings, method)).parameters
+    assert list(inspect.signature(getattr(LocalReadings, method)).parameters) == list(real)
