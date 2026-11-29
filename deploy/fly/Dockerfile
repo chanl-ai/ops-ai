@@ -193,13 +193,16 @@ CMD ["python", "-m", "ops_runner"]
 
 # The converter worker: draws Word files and decks as PDF with LibreOffice (MPL-2.0) for documents-service. It opens
 # untrusted files, so it carries no service code or keys and runs with no network out (docs/deploy/converter.md).
-# Carlito and Caladea are metric-compatible with Calibri and Cambria, so a Word file keeps its line breaks and pages.
+# Packages are pinned to what the base image's digest resolves; raise them together with the digest, since Debian
+# drops a superseded security version from its mirror. Carlito and Caladea are metric-compatible with Calibri and
+# Cambria, so a Word file keeps its line breaks and pages.
 FROM ${IMAGE_REGISTRY}python:3.12-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df AS converter
 ARG APT_MIRROR=
 RUN if [ -n "$APT_MIRROR" ]; then sed -i "s|http://deb.debian.org|$APT_MIRROR|g; s|http://security.debian.org|$APT_MIRROR|g" /etc/apt/sources.list.d/debian.sources; fi \
  && apt-get update \
- && apt-get install -y --no-install-recommends libreoffice-writer libreoffice-impress \
-      fonts-liberation fonts-dejavu-core fonts-crosextra-carlito fonts-crosextra-caladea fonts-noto-core \
+ && apt-get install -y --no-install-recommends libreoffice-writer=4:7.4.7-1+deb12u14 \
+      libreoffice-impress=4:7.4.7-1+deb12u14 fonts-liberation=1:1.07.4-11 fonts-dejavu-core=2.37-6 \
+      fonts-crosextra-carlito=20220224-1 fonts-crosextra-caladea=20200211-1 fonts-noto-core=20201225-1 \
  && apt-get clean && find /var/lib/apt/lists -type f -delete
 RUN useradd --system --uid 10001 --home-dir /home/ops --create-home ops
 COPY deploy/images/converter/server.py deploy/images/converter/relay.py /app/

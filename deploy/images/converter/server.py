@@ -23,6 +23,9 @@ MAX_BYTES = 50 * 1024 * 1024
 # A drawing past this is refused: a small file can expand into a huge PDF, and documents-service stores what it gets.
 MAX_OUT_BYTES = 200 * 1024 * 1024
 TIMEOUT_S = int(os.environ.get("OPS_CONVERTER_TIMEOUT_S", "90"))
+# A client that stops sending its body is dropped after this long: the handler thread is the only one holding the
+# upload, and an open socket with no bytes would otherwise sit there for ever.
+READ_TIMEOUT_S = float(os.environ.get("OPS_CONVERTER_READ_TIMEOUT_S", "30"))
 SUFFIXES = (".docx", ".pptx")
 # Hidden slides are exported too, so slide N of a deck is page N of the PDF (JSON filter options, LibreOffice 7.4+).
 DECK_FILTER = 'pdf:impress_pdf_Export:{"ExportHiddenSlides":{"type":"boolean","value":"true"}}'
@@ -69,6 +72,7 @@ def convert(data: bytes, suffix: str) -> tuple[int, bytes | str]:
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "converter"
+    timeout = READ_TIMEOUT_S  # the socket timeout StreamRequestHandler sets for the request line, headers and body
 
     def _send(self, code: int, body: bytes, content_type: str) -> None:
         self.send_response(code)
@@ -100,7 +104,11 @@ class Handler(BaseHTTPRequestHandler):
         length = int(raw_length)
         if length > MAX_BYTES:
             return self._text(413, "the file is over 50 MB")
-        data = self.rfile.read(length)
+        try:
+            data = self.rfile.read(length)
+        except TimeoutError:
+            self.close_connection = True
+            return self._text(408, "the file was not sent in time")
         if not data.startswith(b"PK\x03\x04"):  # both formats are zip files; anything else would be read as plain text
             return self._text(422, "the file could not be converted")
         with _lock:
