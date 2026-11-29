@@ -20,11 +20,10 @@ from docx import Document
 from PIL import Image, ImageDraw
 from pptx import Presentation
 from pptx.util import Inches
-from usecase_harness import ROOT, bearer, check, data, fake_openai, finish, kb, models, platform, service_headers, signed_in
+from usecase_harness import ROOT, TEAM, bearer, check, data, fake_openai, finish, kb, models, platform, signed_in
 
 OWNER = "maya@harborpine.example"
 RULES = ROOT / "services/kb-service/tests/fixtures/picture-reading-fake-openai"
-MODELS_ADMIN = service_headers("models")
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 WHOLE = {"x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0}
@@ -127,8 +126,17 @@ def main() -> None:
         httpx.Client(base_url=models_url, timeout=30) as model_admin,
         httpx.Client(base_url=k.documents_url, headers={"X-Team-Id": "team_ops"}, timeout=60) as reader,
     ):
-        alias = {"name": "extract", "providerId": "openai-local", "modelId": "default", "images": True}
-        model_admin.post("/v1/models/aliases", json={**alias, "clearedSensitivity": "confidential"}, headers=MODELS_ADMIN)
+        # An alias can only name the account's own connection (the install's shared one is not nameable), and
+        # connections and aliases are an account admin's to set.
+        own = {"name": "uc951-fake", "type": "openai-compatible", "baseUrl": fake}
+        made = model_admin.post("/v1/models/providers", json=own, headers=TEAM)
+        if made.status_code != 201:
+            raise SystemExit(f"FAIL the fake model was not connected: {made.text[:300]}")
+        alias = {"name": "extract", "providerId": made.json()["data"]["id"], "modelId": "default", "images": True}
+        alias |= {"inputPerMillion": "1.25", "outputPerMillion": "10"}
+        cleared = model_admin.post("/v1/models/aliases", json={**alias, "clearedSensitivity": "confidential"}, headers=TEAM)
+        if cleared.status_code != 201:
+            raise SystemExit(f"FAIL the extract alias was not made: {cleared.text[:300]}")
         session = signed_in(people, "w.kamau@harborpine.example")
         allowed = people.put("/v1/policies/pageImages", json={"value": True}, headers=bearer(session, "team_ops"))
         if allowed.status_code != 200:

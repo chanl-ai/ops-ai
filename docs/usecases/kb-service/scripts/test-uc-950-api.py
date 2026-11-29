@@ -20,11 +20,10 @@ from PIL import Image, ImageDraw
 from reportlab.lib.pagesizes import LETTER
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
-from usecase_harness import ROOT, bearer, check, data, fake_openai, finish, kb, models, platform, service_headers, signed_in
+from usecase_harness import ROOT, TEAM, bearer, check, data, fake_openai, finish, kb, models, platform, signed_in
 
 OWNER = "maya@harborpine.example"
 RULES = ROOT / "services/kb-service/tests/fixtures/picture-reading-fake-openai"
-MODELS_ADMIN = service_headers("models")
 LIMIT = 20  # documents-service's PICTURE_PAGES_PER_FILE
 
 
@@ -110,8 +109,17 @@ def main() -> None:
         kb(Path(tmp) / "files", models_url=models_url, platform_url=str(people.base_url).rstrip("/")) as k,
         httpx.Client(base_url=models_url, timeout=30) as model_admin,
     ):
-        alias = {"name": "extract", "providerId": "openai-local", "modelId": "default", "images": True}
-        model_admin.post("/v1/models/aliases", json={**alias, "clearedSensitivity": "confidential"}, headers=MODELS_ADMIN)
+        # An alias can only name the account's own connection (the install's shared one is not nameable), and
+        # connections and aliases are an account admin's to set.
+        own = {"name": "uc950-fake", "type": "openai-compatible", "baseUrl": fake}
+        made = model_admin.post("/v1/models/providers", json=own, headers=TEAM)
+        if made.status_code != 201:
+            raise SystemExit(f"FAIL the fake model was not connected: {made.text[:300]}")
+        alias = {"name": "extract", "providerId": made.json()["data"]["id"], "modelId": "default", "images": True}
+        alias |= {"inputPerMillion": "1.25", "outputPerMillion": "10"}
+        cleared = model_admin.post("/v1/models/aliases", json={**alias, "clearedSensitivity": "confidential"}, headers=TEAM)
+        if cleared.status_code != 201:
+            raise SystemExit(f"FAIL the extract alias was not made: {cleared.text[:300]}")
         session = signed_in(people, "w.kamau@harborpine.example")
         allowed = people.put("/v1/policies/pageImages", json={"value": True}, headers=bearer(session, "team_ops"))
         if allowed.status_code != 200:
