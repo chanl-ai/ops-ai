@@ -95,7 +95,6 @@ target docs/usecases/agents-service/scripts/test-uc-701-api.py: not on the runne
 target docs/usecases/agents-service/scripts/test-uc-704-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-707-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-708-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
-target docs/usecases/agents-service/scripts/test-uc-731-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-743-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-744-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-745-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
@@ -111,7 +110,6 @@ target docs/usecases/agents-service/scripts/test-uc-757-api.py: not on the runne
 target docs/usecases/agents-service/scripts/test-uc-762-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-763-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-782-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
-target docs/usecases/agents-service/scripts/test-uc-948-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-950-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-workflows-1-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-workflows-2-api.py: not on the runner's target yet (client and scratch); moves in its section's batch

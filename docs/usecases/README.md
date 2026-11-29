@@ -367,7 +367,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-720 | models-service | A refused model call in chat says what went wrong with the provider and what to do, worded for an admin or a member | ui | passing |
 | uc-721 | tools-service | A connected app writes at once: every tool on and writes run without asking until a team admin turns asking on, per team or per app; a turned-off tool says how to turn it on | api, sdk | passing |
 | uc-730 | console | A team admin decides whether agents ask before changing an app with one switch on Approvals, who answers once it is on, and a test-account checkbox under Advanced | ui | current |
-| uc-731 | agents-service | A team that makes a second guardrail of the same name is refused with name_taken, and the first keeps the plain slug | api | draft |
+| uc-731 | agents-service | A team that makes a second guardrail of the same name is refused with name_taken, and the first keeps the plain slug | api | draft | safe |
 | uc-733 | platform-service | A person connects an assistant to a team's MCP address with their company sign-in; a console token, another address and a person who left the team are refused | api, ui | failing |
 | uc-740 | agents-service | Start a skill from a template | sdk, cli | page |
 | uc-741 | agents-service | List and install templates from an assistant | mcp | page |
@@ -392,7 +392,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-755 | tools-service | A team holding only a workflow grant on another team's tool module uses it through the workflow and cannot edit, publish, run, revoke or delete it | api, ui | works |
 | uc-756 | agents-service | A shared form filled in signed out starts a workflow with knowledge and a tool, a person approves a step, and the run finishes with a record | api, ui | works |
 | uc-757 | agents-service | A builder writes a skill with steps and an agent brief, and a chat follows the steps | api, sdk, cli, ui | draft |
-| uc-948 | agents-service | A builder edits an agent's brief and what it uses on one page; a viewer and a member read it | api, sdk, cli, ui | current |
+| uc-948 | agents-service | A builder edits an agent's brief and what it uses on one page; a viewer and a member read it | api, sdk, cli, ui | current | safe |
 | uc-949 | platform-service | A new workspace chats and writes with no extra setup; the first admin connects a model key | api, sdk, ui | current |
 | uc-761 | console | A builder edits a workflow that saves itself, publishes it past its problems and compares its versions | sdk, cli, ui | current |
 | uc-762 | agents-service | A builder tries one path of a skill: reads run, a write is planned and sent once only when confirmed, and nothing is stored | api, ui | current |
