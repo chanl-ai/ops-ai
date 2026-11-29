@@ -31,6 +31,7 @@ const SUGGESTIONS = [
 ];
 /** Parts the chat names as text; any other part is changed as its JSON fields. */
 const TEXT_PARTS = new Set<PartName>(['instructions']);
+const NOTHING = 'Nothing proposed.';
 
 type Decision = 'accepted' | 'skipped';
 type Said = { from: 'user' | 'assistant'; text: string };
@@ -96,8 +97,9 @@ export function ChatBuilder() {
     }
   }
 
-  // A part the drafter left empty with nothing to say is not shown: thirteen rows would bury the five that matter.
-  const parts = (draft?.sections ?? []).filter((s) => s.status !== 'empty' || s.why || decided[s.name]);
+  // Only parts with something to decide are listed: thirteen rows, most reading "Nothing proposed", would bury the
+  // five that matter. A part with nothing drafted is left to the agent's tabs after Create.
+  const parts = (draft?.sections ?? []).filter((s) => summary(s, spec) !== NOTHING || s.problems.length > 0 || decided[s.name]);
   const accepted = named('accepted').length;
   const blocking = parts.filter((p) => p.problems.length > 0 && decided[p.name] !== 'skipped' && decided[p.name] !== 'accepted');
   // Skipped parts are left out of what is tried and created.
@@ -107,7 +109,9 @@ export function ChatBuilder() {
     return out;
   }, [spec, parts, decided]);
   const name = typeof spec.name === 'string' && spec.name ? spec.name : 'New agent';
-  const canCreate = !!draft && !drafting && blocking.length === 0 && !create.isPending;
+  // Create waits until every listed part is accepted, changed or skipped, so nothing is saved that was not looked at.
+  const undecided = parts.length - named('accepted').length - named('skipped').length;
+  const canCreate = !!draft && !drafting && blocking.length === 0 && undecided <= 0 && !create.isPending;
 
   async function createAgent() {
     setCreateProblems([]);
@@ -242,7 +246,7 @@ export function ChatBuilder() {
         <div className="min-w-0">
           <Section
             title="Draft"
-            description={drafting ? 'Drafting the parts…' : draft ? `${accepted} of ${parts.length} parts accepted · not saved yet` : 'Nothing drafted'}
+            description={drafting ? 'Drafting the parts…' : draft ? `${accepted} of ${parts.length} parts accepted · not saved yet${undecided > 0 ? ' · accept, change or skip each part to create the agent' : ''}` : 'Nothing drafted'}
             actions={
               draft && !drafting ? (
                 <Button variant="outline" size="sm" onClick={() => setTrying(true)} data-testid="builder-try">
@@ -339,8 +343,8 @@ export function ChatBuilder() {
 function summary(p: DraftSection, spec: Spec): string {
   if (p.items.length) return p.items.map((i) => i.name).join(', ');
   const values = Object.keys(p.patch).map((k) => spec[k] ?? p.patch[k]);
-  const text = values.map((v) => (typeof v === 'string' ? v : Array.isArray(v) ? `${v.length} ${v.length === 1 ? 'entry' : 'entries'}` : v && typeof v === 'object' ? Object.keys(v).join(', ') : '')).filter(Boolean).join(' · ');
-  return text || 'Nothing proposed.';
+  const text = values.map((v) => (typeof v === 'string' ? v : Array.isArray(v) ? `${v.length} ${v.length === 1 ? 'entry' : 'entries'}` : v && typeof v === 'object' ? Object.entries(v).map(([k, x]) => (Array.isArray(x) ? `${x.length} ${k}` : k)).join(', ') : '')).filter(Boolean).join(' · ');
+  return text || NOTHING;
 }
 
 function ChangePart({ part, spec, onClose, onSave }: { part: DraftSection; spec: Spec; onClose: () => void; onSave: (patch: Spec) => void }) {
