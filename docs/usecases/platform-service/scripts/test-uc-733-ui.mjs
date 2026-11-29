@@ -6,13 +6,16 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { PLATFORM_PORT, check, chromium, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { PLATFORM_PORT, check, chromium, evidenceDir, expectSampleData, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 
 const platform = `http://127.0.0.1:${PLATFORM_PORT}`;
 // tools-service's public base, which a proxy serves on another path than platform-service's.
 const MCP_BASE = 'http://127.0.0.1:8890/api/tools';
 const REDIRECT = 'https://claude.example/callback';
 const SHOTS = evidenceDir('733');
+// My security still draws the person's profile and sessions from the console's sample data (no service answers them yet);
+// this use case proves only its Connected assistants list, which is real.
+expectSampleData('/settings/account/security');
 
 async function call(method, path, body, token) {
   const headers = { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
