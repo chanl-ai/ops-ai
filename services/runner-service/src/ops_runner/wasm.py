@@ -19,7 +19,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, TypedDict, cast
 
 from wasmtime import Config, Engine, ExitTrap, Linker, Module, Store, Trap, WasiConfig
 
@@ -28,11 +28,34 @@ from ops_service_kit.settings import RunnerWaits
 
 from .domain import CallAnswer, CallReply, Failure, Limits, RunResult, failure
 
+
+def _no_calls(_tool: str, _args: dict[str, JsonValue]) -> CallReply:
+    return {"ok": False, "error": failure("calls_unavailable", "This run cannot call tools.")}
+
+
 LOG_CAP = 8192
 OUTPUT_CAP = 1 << 20
 
 # What the guest runs first: reads the request, gives the function `ops`, and writes one result line (guest.py).
 PRELUDE = (Path(__file__).parent / "guest.py").read_text()
+
+
+# Run once in the guest: the standard-library modules this build imports. A module the WASI build leaves out, or one
+# that cannot load there, is dropped. The skipped ones open windows or print when imported.
+IMPORTS_PROBE = """
+def main(_):
+    import importlib, sys
+    found = []
+    for name in sorted(sys.stdlib_module_names):
+        if name.startswith("_") or name in ("antigravity", "this", "idlelib", "tkinter", "turtle", "turtledemo"):
+            continue
+        try:
+            importlib.import_module(name)
+        except BaseException:
+            continue
+        found.append(name)
+    return found
+"""
 
 
 def sha256_of(path: Path) -> str:
@@ -66,6 +89,8 @@ class WasmPython:
         self.engine = Engine(cfg)
         self.module: Module = Module.from_file(self.engine, str(wasm))  # pyright: ignore[reportUnknownMemberType]
         self._stop = threading.Event()
+        self._imports: list[str] | None = None
+        self._imports_lock = threading.Lock()
         threading.Thread(target=self._tick, daemon=True, name="wasm-epoch").start()
 
     def _tick(self) -> None:
@@ -74,6 +99,16 @@ class WasmPython:
 
     def close(self) -> None:
         self._stop.set()
+
+    def importable(self) -> list[str]:
+        """The top-level modules a function may import, read from the guest once and kept for the process."""
+        with self._imports_lock:
+            if self._imports is None:
+                result = self.run(IMPORTS_PROBE, "main", None, Limits(memory_mb=256, time_s=30, calls=0), _no_calls)
+                if not result.ok or not isinstance(result.output, list):
+                    raise RuntimeError(f"the imports probe failed: {result.error}")
+                self._imports = [str(m) for m in cast(list[Any], result.output)]
+            return self._imports
 
     def run(self, source: str, entry: str, input: Any, limits: Limits, answer: CallAnswer) -> RunResult:
         """Runs `entry(input)` from `source`. Each `ops.call` is handed to `answer` on this thread, which blocks the

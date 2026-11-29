@@ -16,7 +16,7 @@ from pydantic import BaseModel, JsonValue
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from ops_service_kit.listing import ListParams
-from ops_store.dialect import json_text
+from ops_store.dialect import json_array_length, json_text
 from ops_store.listing import ListPage, list_page
 from ops_store.team_scope import team_visible
 
@@ -59,7 +59,8 @@ def _no_int() -> sa.ColumnElement[int]:
 
 def assets() -> sa.Subquery:
     """The agents, skills and workflows the acting team sees, one row each: kind, id, team, the name the page shows
-    (the current version's, else the slug), the published version and whether it is live (1 or 0)."""
+    (the current version's, else the slug), the published version, whether it is live (1 or 0), and `spec_cases`: the
+    eval cases an agent's current spec holds (domain/agent_spec.eval_set), NULL when its spec names none."""
     a, av, s, sv, w = (
         registry_agents,
         registry_agent_versions,
@@ -78,6 +79,7 @@ def assets() -> sa.Subquery:
             sa.func.coalesce(json_text(av.c.spec, "name"), a.c.slug).label("name"),
             a.c.published_version.label("published_version"),
             sa.case((a.c.published_version.is_not(None), 1), else_=0).label("live"),
+            json_array_length(av.c.spec, "specDocument", "written", "evals", "cases").label("spec_cases"),
         )
         .select_from(a.outerjoin(av, agent_version))
         .where(mine(a), team_visible(a))
@@ -93,6 +95,7 @@ def assets() -> sa.Subquery:
             sa.func.coalesce(json_text(sv.c.content, "name"), s.c.slug),
             s.c.published_version,
             sa.case((s.c.published_version.is_not(None), 1), else_=0),
+            _no_int(),
         )
         .select_from(s.outerjoin(sv, skill_version))
         .where(mine(s), team_visible(s))
@@ -104,6 +107,7 @@ def assets() -> sa.Subquery:
         w.c.name,
         w.c.published_version,
         sa.case((w.c.status == "live", 1), else_=0),
+        _no_int(),
     ).where(mine(w), team_visible(w), w.c.status != "deleted")
     return sa.union_all(agents, skills, workflows).subquery("assets")
 
@@ -257,7 +261,8 @@ def suites(tier: str) -> sa.Subquery:
             run.c.live_passed.label("live_passed"),
             run.c.regressions.label("regressions"),
             run.c.ran_at.label("ran_at"),
-            sa.func.coalesce(counts.c.active, 0).label("cases"),
+            # A spec that holds its cases is counted from the spec, as the publish gate counts it.
+            sa.func.coalesce(u.c.spec_cases, counts.c.active, 0).label("cases"),
             sa.func.coalesce(counts.c.drafts, 0).label("draft_cases"),
             _result(run.c.id, run.c.passed, run.c.total).label("result"),
         )
@@ -266,7 +271,10 @@ def suites(tier: str) -> sa.Subquery:
                 counts, sa.and_(counts.c.kind == u.c.kind, counts.c.asset_id == u.c.asset_id)
             )
         )
-        .where(u.c.kind != ASSET_WORKFLOW, sa.or_(run.c.id.is_not(None), counts.c.kind.is_not(None)))
+        .where(
+            u.c.kind != ASSET_WORKFLOW,
+            sa.or_(run.c.id.is_not(None), counts.c.kind.is_not(None), u.c.spec_cases > 0),
+        )
     )
     w, val = registry_workflows, _latest_validation("latest_validation")
     validated = (
@@ -347,6 +355,20 @@ def gates(checks: Checks) -> sa.Subquery:
     val = _latest_validation("gate_validation")
     active = _active_cases("gate_cases")
     is_workflow = p.c.kind == ASSET_WORKFLOW
+    # The cases the requested version's own spec holds, which may differ from the agent's current one.
+    av = registry_agent_versions
+    spec_cases = (
+        sa.select(json_array_length(av.c.spec, "specDocument", "written", "evals", "cases"))
+        .where(
+            p.c.kind == ASSET_AGENT,
+            av.c.tenant_id == p.c.tenant_id,
+            av.c.agent_id == p.c.subject_id,
+            av.c.version == p.c.version,
+            team_visible(av),
+        )
+        .correlate(p)
+        .scalar_subquery()
+    )
     joined = (
         p.join(u, sa.and_(u.c.kind == p.c.kind, u.c.asset_id == p.c.subject_id))
         .outerjoin(active, sa.and_(active.c.kind == p.c.kind, active.c.asset_id == p.c.subject_id))
@@ -362,7 +384,7 @@ def gates(checks: Checks) -> sa.Subquery:
     passed = sa.func.coalesce(val.c.passed, run.c.passed, 0)
     total = sa.func.coalesce(val.c.total, run.c.total, 0)
     regressions = sa.func.coalesce(val.c.regressions, run.c.regressions, 0)
-    case_count = sa.func.coalesce(active.c.active, 0)
+    case_count = sa.func.coalesce(spec_cases, active.c.active, 0)
     ran_before = _ran_before(p.c.kind, p.c.subject_id, p.c.version)
     steps = _eval_steps(
         summary_id, passed, total, regressions, checks, ran_before=ran_before, cases=case_count, gated=~is_workflow
@@ -469,12 +491,15 @@ class VersionGate(BaseModel):
     blocked: bool
 
 
-async def version_gate(conn: AsyncConnection, kind: str, asset_id: str, version: int, checks: Checks) -> VersionGate:
+async def version_gate(
+    conn: AsyncConnection, kind: str, asset_id: str, version: int, checks: Checks, *, cases: int | None = None
+) -> VersionGate:
     """The rule `gates` shows on the Evals page, for one version with no publish request: the newest run of exactly
     that version, on its content as it reads now, in the acting team; a pass on an older version, or on an earlier copy
     of this draft, never counts. Runs are written only once `run_eval`
     has finished (`api/eval_runs.run_saved`), so every row read here is a complete run. The tier's blocking steps
-    decide which steps block once a run exists; `checks.required` only adds the no-cases and not-run blocks."""
+    decide which steps block once a run exists; `checks.required` only adds the no-cases and not-run blocks. `cases`
+    is the version's own case count when its spec holds the cases; left out, the active saved cases are counted."""
     r = eval_runs
     newest = (
         sa.select(r.c.id, r.c.passed, r.c.total, r.c.regressions)
@@ -497,7 +522,7 @@ async def version_gate(conn: AsyncConnection, kind: str, asset_id: str, version:
     )
     passed, total = sa.func.coalesce(newest.c.passed, 0), sa.func.coalesce(newest.c.total, 0)
     regressions = sa.func.coalesce(newest.c.regressions, 0)
-    case_count = sa.func.coalesce(active.c.active, 0)
+    case_count = sa.literal(cases) if cases is not None else sa.func.coalesce(active.c.active, 0)
     ran_before = _ran_before(kind, asset_id, version)
     steps = _eval_steps(newest.c.id, passed, total, regressions, checks, ran_before=ran_before, cases=case_count)
     q = sa.select(

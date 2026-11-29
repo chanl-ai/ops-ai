@@ -1,12 +1,13 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
 """uc-agents-2 an agent is applied from a spec file, cli layer:
-docs/usecases/agents-service/an-agent-is-applied-from-a-spec-file.md, steps 12 to 15.
+docs/usecases/agents-service/an-agent-is-applied-from-a-spec-file.md, steps 12 to 17.
 
 platform-service sign-in and agents-service on its fixture tools. A builder keeps an agent as a YAML file and runs
 `opsai agents` signed in as their dev role: apply makes the agent, a second apply changes nothing, export writes the
-file back, validate exits 1 on a file that breaks a rule, and apply of that file exits 2 and saves nothing. No model
-is called."""
+file back, validate exits 1 on a file that breaks a rule, and apply of that file exits 2 and saves nothing. Then the
+file's own eval case gates publish: eval exits 1 naming it, publish exits 3 with eval_failed, and with the case fixed
+publish goes through (this team's policy publishes without review). Turns run on the scripted model, which answers "I could not find that"."""
 
 from __future__ import annotations
 
@@ -26,7 +27,12 @@ spec = {
     "role": "Sorts IT desk tickets by urgency and asks for the device name.",
     "whenUnsure": "handoff",
 }
+case = {"name": "asks for the device", "say": "My laptop will not start.", "expect": {"contains": ["device name"]}}
+gated = {**spec, "name": f"{name} gated", "evals": {"cases": [case]}}
+fixed = {**gated, "evals": {"cases": [{**case, "expect": {"contains": ["could not find"]}}]}}
 good, bad = folder / "agent.yaml", folder / "broken.yaml"
+(folder / "gated.yaml").write_text(yaml.safe_dump(gated))
+(folder / "fixed.yaml").write_text(yaml.safe_dump(fixed))
 good.write_text(yaml.safe_dump(spec))
 bad.write_text(yaml.safe_dump({**spec, "name": f"{name} 2", "loop": {"kind": "auto", "maxStepz": 3}}))
 
@@ -56,5 +62,25 @@ with platform(), agents(env=AUTH):
         and applied_code == 2
         and listed == [],
         {"validate": (checked_code, checked), "apply": (applied_code, applied), "listed": listed},
+    )
+    _, made = ops_cli("builder", "agents", "apply", "-f", str(folder / "gated.yaml"))
+    gid = str(made.get("agentId") if isinstance(made, dict) else "")
+    ran_code, ran = ops_cli("builder", "agents", "eval", gid)
+    results = ran.get("results", []) if isinstance(ran, dict) else []
+    pub_code, pub = ops_cli("builder", "agents", "publish", gid)
+    check(
+        "16 eval runs the file's case and exits 1 naming it; publish exits 3 with eval_failed",
+        ran_code == 1
+        and [(r["caseName"], r["draft"]["status"]) for r in results] == [("asks for the device", "fail")]
+        and pub_code == 3
+        and "eval_failed" in str(pub),
+        {"eval": (ran_code, ran), "publish": (pub_code, pub)},
+    )
+    ops_cli("builder", "agents", "apply", "-f", str(folder / "fixed.yaml"))
+    pub_code, req = ops_cli("builder", "agents", "publish", gid)
+    check(
+        "17 with the case fixed, publish runs it and the request passes the gate",
+        pub_code == 0 and isinstance(req, dict) and req.get("status") == "approved" and str(req.get("id", "")),
+        (pub_code, req),
     )
 finish()

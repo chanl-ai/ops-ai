@@ -1,6 +1,6 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
-"""uc-951 a chat answer from a code tool draws and reloads, api layer:
+"""uc-952 a chat answer from a code tool draws and reloads, api layer:
 docs/usecases/agents-service/a-chat-answer-from-a-code.md.
 
 tools-service with the runner and agents-service on the scripted model. A builder publishes a Python function that
@@ -16,7 +16,7 @@ import httpx
 from usecase_harness import TEAM, TOOLS_PORT, agents, approve_tool_review, check, data, finish, runner, sse, tools
 
 SECURITY = {"X-Dev-User": "Nadia Petrov", "X-Team-Id": "team_security"}
-FUNCTION = "uc951_invoice_total"
+FUNCTION = "uc952_invoice_total"
 SOURCE = """
 def main(input):
     lines = [{"item": "Freight", "amount": 1200}, {"item": "Handling", "amount": 300}]
@@ -28,7 +28,7 @@ with (
     runner() as runner_url,
     tools(settings={"OPS_RUNNER_URL": runner_url}) as gw,
 ):
-    for m in data(gw.get("/v1/tool-modules", params={"search": "uc951", "pageSize": 50}))["data"]:
+    for m in data(gw.get("/v1/tool-modules", params={"search": "uc952", "pageSize": 50}))["data"]:
         gw.delete(f"/v1/tool-modules/{m['id']}")
     function = {
         "name": FUNCTION,
@@ -40,12 +40,12 @@ with (
     module = data(
         gw.post(
             "/v1/tool-modules",
-            json={"name": f"uc951-{secrets.token_hex(2)}", "displayName": "uc951 Invoices", "system": "Invoices",
+            json={"name": f"uc952-{secrets.token_hex(2)}", "displayName": "uc952 Invoices", "system": "Invoices",
                   "type": "code", "endpoint": "", "function": function},
             headers=TEAM,
         )
     )  # fmt: skip
-    data(gw.post(f"/v1/tool-modules/{module['id']}/reviews", json={"note": "uc-951"}, headers=TEAM))
+    data(gw.post(f"/v1/tool-modules/{module['id']}/reviews", json={"note": "uc-952"}, headers=TEAM))
     approve_tool_review(gw, module["id"], SECURITY)
 
     made = api.post("/v1/agents", json={"name": f"Invoice desk {secrets.token_hex(2)}", "role": "Drafted"}, headers=TEAM)
@@ -55,7 +55,7 @@ with (
     spec = {**view["spec"], "toolIds": [FUNCTION]}
     saved = api.put(path, json={"spec": spec, "baseVersion": view["version"], "baseDigest": view["digest"]}, headers=TEAM)
     published = api.post(
-        f"/v1/agents/{agent}/publish-requests", json={"version": (data(saved) or {}).get("version"), "note": "uc-951"},
+        f"/v1/agents/{agent}/publish-requests", json={"version": (data(saved) or {}).get("version"), "note": "uc-952"},
         headers=TEAM,
     )  # fmt: skip
     check(

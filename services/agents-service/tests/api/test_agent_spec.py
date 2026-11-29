@@ -280,6 +280,18 @@ async def test_every_field_the_agent_page_saves_survives_a_spec_round_trip(datab
         assert {k: after.get(k) for k in keys} == {k: before.get(k) for k in keys}, json.dumps(
             [{k: (before.get(k), after.get(k)) for k in keys if before.get(k) != after.get(k)}, read["spec"]]
         )
+        # The patterns have their place in the document, and a save there is what the runtime reads.
+        assert read["spec"]["modelSettings"].get("thinking") == "high", read["spec"]
+        assert read["spec"]["loop"].get("parallelReads") is False, read["spec"]
+        moved = _ok(await client.get(f"/v1/agents/{aid}/spec", headers=who))
+        spec = {**moved["spec"], "modelSettings": {"thinking": "low"}, "loop": {"kind": "auto"}}
+        _ok(await _apply(client, who, moved, spec))
+        saved = _ok(await client.get(f"/v1/agents/{aid}", headers=who))
+        assert saved["patterns"] == {"thinking": "low", "parallelReads": True}, saved["patterns"]
+        assert "thinking" not in saved["modelSettings"], saved["modelSettings"]
+        bad = {**spec, "modelSettings": {"thinking": "hardest"}}
+        checked = _ok(await client.post("/v1/agents/spec/validate", json={"spec": bad}, headers=who))
+        assert [p["path"] for p in checked["problems"]] == ["/modelSettings/thinking"], checked
 
 
 async def test_create_from_a_spec_makes_the_agent_in_one_call_or_nothing(database_url: str) -> None:
@@ -350,3 +362,42 @@ async def test_every_seeded_agents_spec_saves_back_as_read(tmp_path: Path) -> No
             if r.status_code != 200:
                 refused[aid] = r.json()["error"].get("details", {}).get("problems") or r.text[:200]
     assert "ag_policy" in seeded and not refused, refused
+
+
+async def test_a_spec_s_eval_cases_are_what_a_kept_run_scores_and_the_publish_gate_reads(database_url: str) -> None:
+    a, _ = tenants()
+    async with started(database_url) as (client, rt):
+        rt.model_aliases = StaticModelAliases({"chat-default"})
+        who = person(a)
+        case = {"name": "finds the loan", "say": "Where is my loan?", "expect": {"contains": ["payoff is 1,200"]}}
+        spec = {
+            "apiVersion": "ops.ai/v2",
+            "name": "Loan desk",
+            "role": "Answers loan questions.",
+            "model": "chat-default",
+            "evals": {"gate": {"passRate": 1}, "cases": [case]},
+        }
+        aid = _ok(await client.post("/v1/agents", json={"spec": spec}, headers=who), 201)["id"]
+        # The Evals page lists the agent by its spec's cases before any run, as the gate counts them.
+        listed = _ok(await client.get("/v1/assurance/suites", headers=who))["data"]
+        assert [(s["asset"]["id"], s["cases"]) for s in listed] == [(aid, 1)], listed
+        run = _ok(await client.post(f"/v1/agents/{aid}/eval-runs", json={"trigger": "cli"}, headers=who))
+        assert [(r["caseName"], r["draft"]["status"]) for r in run["results"]] == [("finds the loan", "fail")], run
+        assert run["gate"]["blocked"] is True, run["gate"]
+        refused = await client.post(f"/v1/agents/{aid}/publish-requests", json={"version": 1}, headers=who)
+        assert refused.status_code == 422, refused.text
+        problems = refused.json()["error"]["details"]["problems"]
+        assert [p["kind"] for p in problems] == ["eval_failed"], problems
+        # The scripted model answers that it could not find the record; a case that expects that passes.
+        read = _ok(await client.get(f"/v1/agents/{aid}/spec", headers=who))
+        fixed = {**case, "expect": {"contains": ["could not find"], "notCalls": ["place_wire_hold"]}}
+        saved = _ok(
+            await _apply(client, who, read, {**spec, "toolIds": ["place_wire_hold"], "evals": {"cases": [fixed]}})
+        )
+        run = _ok(await client.post(f"/v1/agents/{aid}/eval-runs", json={}, headers=who))
+        assert [r["draft"]["status"] for r in run["results"]] == ["pass"], run["results"]
+        assert len(run["results"][0]["draft"]["checks"]) == 2
+        published = await client.post(
+            f"/v1/agents/{aid}/publish-requests", json={"version": saved["version"]}, headers=who
+        )
+        assert published.status_code == 201, published.text

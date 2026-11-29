@@ -1,6 +1,6 @@
 # A chat answer from a code tool draws and reloads
 
-Status: draft. Id: `uc-951`. Service: `agents-service`. Layers: api.
+Status: draft. Id: `uc-952`. Service: `agents-service`. Layers: api.
 
 Short title: A chat answer from a code tool draws and reloads
 
@@ -40,15 +40,15 @@ output.
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | James publishes a code module with `uc951_invoice_total` (Nadia approves it) and saves an agent's spec with that tool, then publishes the agent | 200 on the spec save; the publish request is approved |
-| 2 | James asks "What is the total of invoice INV-2?" in a chat with the agent | The reply calls `uc951_invoice_total` and the stream ends with `done`, not a dropped connection |
+| 1 | James publishes a code module with `uc952_invoice_total` (Nadia approves it) and saves an agent's spec with that tool, then publishes the agent | 200 on the spec save; the publish request is approved |
+| 2 | James asks "What is the total of invoice INV-2?" in a chat with the agent | The reply calls `uc952_invoice_total` and the stream ends with `done`, not a dropped connection |
 | 3 | James reopens the conversation | 200; the reply holds the call with status `success`, its output drawn as one widget part, and no record card made from the run trace |
 
 ## Acceptance layers
 
 | Layer | Script | State |
 |---|---|---|
-| api | `agents-service/scripts/test-uc-951-api.py` | passing |
+| api | `agents-service/scripts/test-uc-952-api.py` | passing |
 
 ## Non-vacuous check
 

@@ -51,6 +51,7 @@ from ..store.engine import AsyncEngine, EngineTransactions
 from ..store.events import EventLog
 from ..store.leases import LeaseHeldError, Leases
 from ..store.reviews import ReviewStore
+from .acting_for import thread_person
 from .engine_agents import KernelAgents
 from .event_workflows import EVENT_WORKFLOWS, handlers
 from .platform_policies import PolicySource
@@ -94,6 +95,7 @@ class ApprovalMinter:
             cast(Json, call["input"]),
             digest,
             tuple(approvers),
+            asker=await thread_person(self.db, None, run_id),
             run=True,
             workflow=workflow,
             system=system,

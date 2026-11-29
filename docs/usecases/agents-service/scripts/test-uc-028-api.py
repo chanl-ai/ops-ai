@@ -8,7 +8,7 @@ from __future__ import annotations
 import secrets
 
 import httpx
-from usecase_harness import TEAM, agents, check, data, every_page, finish, models, new_thread, run, service_headers
+from usecase_harness import TEAM, agents, check, data, every_page, finish, models, new_thread, run, service_headers, new_agent
 
 SERVICE = service_headers("models")
 # Two turns spend the key's minute; the third is over its limit.
@@ -30,7 +30,7 @@ with models() as models_url, httpx.Client(base_url=models_url, timeout=30) as ad
     with agents(models_url=models_url, models_key=secret, model_alias="bank-standard") as api:
         name = f"Reasoning Desk {secrets.token_hex(2)}"
         agent = data(
-            api.post("/v1/agents", json={"name": name, "role": "Answers", "model": "bank-reasoning"}, headers=TEAM)
+            api.post("/v1/agents", json=new_agent(name, "Answers", model="bank-reasoning"), headers=TEAM)
         )
         aid = agent["id"]
         published = api.post(f"/v1/agents/{aid}/publish-requests", json={"version": 1, "note": "go"}, headers=TEAM)

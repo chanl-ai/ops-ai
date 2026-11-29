@@ -28,7 +28,7 @@ from brief_steps import (
     with_compliance,
 )
 from main_chains import ACCOUNT, bank_stack, holds, publish_bank_module
-from usecase_harness import agents, as_role, bearer, check, data, finish, save_agent, signed_in, sse
+from usecase_harness import agents, as_role, bearer, check, data, finish, save_agent, signed_in, sse, new_agent
 
 RUN = int(time.time())
 STREAM = {"Accept": "text/event-stream"}
@@ -60,7 +60,7 @@ with bank_stack() as s:
     time.sleep(31)  # agents-service keeps each tenant's tool list for 30 seconds
 
     # 1. An agent saved before the brief keeps its prompt when something else is saved.
-    old = data(s.api.post("/v1/agents", json={"name": f"Old desk {RUN}", "role": "Answers the team"}, headers=me))
+    old = data(s.api.post("/v1/agents", json=new_agent(f"Old desk {RUN}", "Answers the team"), headers=me))
     saved = data(save_agent(s.api, old["id"], {"toolIds": [read]}, headers=me))
     check(
         "1 an agent saved before the brief keeps its instructions and gets no brief",
@@ -69,7 +69,7 @@ with bank_stack() as s:
     )
 
     # 2. A brief writes the prompt, a rename rewrites it, and the instructions cannot be edited beside it.
-    agent = data(s.api.post("/v1/agents", json={"name": f"Freeze desk {RUN}", "role": "Freezes accounts"}, headers=me))
+    agent = data(s.api.post("/v1/agents", json=new_agent(f"Freeze desk {RUN}", "Freezes accounts"), headers=me))
     aid = agent["id"]
     patterns = {"thinking": "low", "parallelReads": False}
     # The spec's homes of the patterns: thinking is a model setting, parallel reads a loop setting.
@@ -114,7 +114,7 @@ with bank_stack() as s:
 
     # 24. A builder adds Tone and one section of his own. Each is replied with its kind and title, and View prompt
     # shows them in their places with the never rules last, whatever order they were saved in.
-    desk = data(s.api.post("/v1/agents", json={"name": f"Sections desk {RUN}", "role": "Freezes accounts"}, headers=me))
+    desk = data(s.api.post("/v1/agents", json=new_agent(f"Sections desk {RUN}", "Freezes accounts"), headers=me))
     with_sections = data(save_agent(s.api, desk["id"], {"brief": sections_brief(SECTIONS)}, headers=me)) or {}
     replied = (with_sections.get("brief") or {}).get("sections")
     shown = data(s.api.get(f"/v1/agents/{desk['id']}/prompt", headers=me))["text"]
@@ -137,7 +137,7 @@ with bank_stack() as s:
         (code_of(taken), said, after_refusal),
     )
     # 25. A brief saved without sections, as every brief before them: no heading is added and it replies none.
-    plain = data(s.api.post("/v1/agents", json={"name": f"Plain desk {RUN}", "role": "Freezes accounts"}, headers=me))
+    plain = data(s.api.post("/v1/agents", json=new_agent(f"Plain desk {RUN}", "Freezes accounts"), headers=me))
     unchanged = data(save_agent(s.api, plain["id"], {"brief": sections_brief()}, headers=me)) or {}
     plain_prompt = data(s.api.get(f"/v1/agents/{plain['id']}/prompt", headers=me))["text"]
     check(
@@ -162,7 +162,7 @@ with bank_stack() as s:
         (changed.status_code, changed.text[:200], read_by, not_theirs),
     )
     check("29 the list first read offers a Warm preset on Tone, with an id, an icon and a sentence", warm_preset(listing))
-    noted = data(s.api.post("/v1/agents", json={"name": f"Compliance desk {RUN}", "role": "Freezes accounts"}, headers=me))
+    noted = data(s.api.post("/v1/agents", json=new_agent(f"Compliance desk {RUN}", "Freezes accounts"), headers=me))
     saved = save_agent(s.api, noted["id"], {"brief": sections_brief(compliance_sections(read_by["builder"]))}, headers=me)
     names = [(x.get("name"), x.get("text")) for x in ((data(saved) or {}).get("brief") or {}).get("sections") or []]
     noted_prompt = (data(s.api.get(f"/v1/agents/{noted['id']}/prompt", headers=me)) or {}).get("text", "")

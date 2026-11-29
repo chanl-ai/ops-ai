@@ -53,12 +53,18 @@ twin in Python (`AsyncOps`) and returns a promise in TypeScript.
 | `ops.agents.try_spec(spec_or_path, say, *, thread_id=None)` | `POST /v1/agents/spec/try` | `SpecTryOut` | |
 | `ops.agents.loops()` | `GET /v1/agents/loops` | `list[LoopKind]` | |
 | `ops.agents.eval(id, *, cases=None, repeat=1, wait=True)` | `POST /v1/agents/{id}/eval-runs`, then the events stream | `EvalRun` | With `wait=False` returns the run reference. Raises `EvalGateFailed` only from `publish` |
-| `ops.agents.eval_events(run_id)` | `GET /v1/eval-runs/{id}/events` | An iterator of events | |
-| `ops.agents.publish(id, *, note="")` | As today | | Raises `EvalGateFailed` on `eval_gate` |
+| `ops.agents.publish(id, *, note="")` | As today | | 422 `cannot_publish` raises `EvalGateFailed` when a problem's kind is `eval_not_run`, `eval_no_cases` or `eval_failed`, else `PublishBlocked`; both carry `problems` |
 | `ops.agents.update(id, fields)` | `PATCH /v1/agents/{id}` | | Name, description, owner team, archive only. A behaviour field raises `UseSpec` before any request |
 
 Removed: the definition-dictionary forms of `create`, `apply` and `validate`, `grant_tools`, `add_reference`, and the
 update key list. A spec file replaces each.
+
+### Code tools (1.4.0)
+
+| Method | Calls | Returns | Notes |
+|---|---|---|---|
+| `@ops_ai.tool` / `@tool(access="write")` | none | The function, marked | The plugin SDK re-exports the same decorator |
+| `ops.tools.publish(fn, *, name=None, note="")` | `POST /v1/tool-modules` and a review request, or `PATCH …/operations/{id}` and `POST …/versions` | `{moduleId, version, status}` | Uploads the function, the imports it reads and an adapter that spreads the input into its named parameters. Raises `ToolRefused` before any request for a name defined beside it, an untyped parameter, `*args`, or a `secrets` argument; the service answers 422 `import_not_available` for an import the sandbox lacks. `opsai tools publish file.py:fn` calls it. Python only; `AsyncTools` has no `publish` yet |
 
 ### Chat (1.4.0)
 
@@ -119,7 +125,8 @@ Errors, each a subclass of the SDK's base error carrying `code`, `status`, `requ
 | `SpecInvalid` | `spec_invalid` | `problems: list[SpecProblem]` |
 | `StaleBase` | `stale_base` | `current_version` |
 | `UseSpec` | `use_spec` | `fields` |
-| `EvalGateFailed` | `eval_gate` | `pass_rate`, `required`, `run_id` |
+| `PublishBlocked` | `cannot_publish` (422) | `problems`, each with `kind` and `message` |
+| `EvalGateFailed` | `cannot_publish` (422) with an eval problem | `problems` (subclass of `PublishBlocked`) |
 | `BudgetReached` | `budget_reached` | `budget_id`, `limit`, `spent` |
 | `NoSandbox` | `no_sandbox` | |
 | `SandboxUnavailable` | `sandbox_unavailable` | `retryable = True` |
@@ -171,7 +178,7 @@ sequenceDiagram
     A-->>S: 422 spec_invalid {problems}
     S-->>D: raises SpecInvalid, problems[0].path = "/toolIds/2"
     D->>S: ops.agents.publish(id)
-    A-->>S: 409 eval_gate
+    A-->>S: 422 cannot_publish (eval blocker)
     S-->>D: raises EvalGateFailed(pass_rate=0.8, required=0.95)
     D->>S: for frame in ops.chat.say(...)
     Note over S,A: the connection drops mid-stream

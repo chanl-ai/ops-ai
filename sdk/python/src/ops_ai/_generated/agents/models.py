@@ -1805,6 +1805,11 @@ class ReturnFieldOut(TypedDict, closed=True):
     type: Literal["text", "number", "yes_no"]
 
 
+class ReviewApprovers(TypedDict, closed=True):
+    approvers: list[str]
+    askedBy: str | None
+
+
 class ReviewDecisionInput(TypedDict, closed=True):
     actingAsId: NotRequired[str | None]
     addTestCase: NotRequired[bool | None]
@@ -3785,6 +3790,11 @@ class EnvelopeRetired(TypedDict, closed=True):
 
 class EnvelopeRetried(TypedDict, closed=True):
     data: Retried
+    success: Literal[True]
+
+
+class EnvelopeReviewApprovers(TypedDict, closed=True):
+    data: ReviewApprovers
     success: Literal[True]
 
 

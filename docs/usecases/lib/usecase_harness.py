@@ -1036,6 +1036,9 @@ def _with_prompt(spec: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]
         out.pop("instructions", None)
         out["promptMode"] = fields.get("promptMode", "brief")
     return out
+def new_agent(name: str, role: str, **more: Any) -> dict[str, Any]:
+    """The `POST /v1/agents` body for the smallest spec with `name` and `role`; `more` adds spec keys such as model."""
+    return {"spec": {"apiVersion": "ops.ai/v2", "name": name, "role": role, **more}}
 
 
 def save_agent(

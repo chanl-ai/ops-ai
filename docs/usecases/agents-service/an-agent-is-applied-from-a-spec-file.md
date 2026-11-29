@@ -19,10 +19,11 @@ same saved version.
 | S4 | A copy made from an older version is refused | api | 7 | 7 |
 | S5 | The SDK makes the agent from a new file in one call, saves a changed one, and raises StaleBase on an older copy | sdk | 8-11 | 11 |
 | S6 | `opsai agents` applies, exports and validates a file, with an exit code per outcome | cli | 12-15 | 15 |
-| S7 | A builder picks the loop on the agent page, saved through the spec | ui | 16-17 | 17 |
-| S8 | A builder adds a helper agent, saved through the spec | ui | 18 | 18 |
-| S9 | A save from a replaced copy shows the newer copy and keeps theirs | ui | 19 | 19 |
-| S10 | A viewer cannot change the loop or the helpers | ui | 20 | 20 |
+| S7 | The SDK's publish raises EvalGateFailed while the file's eval case fails, and goes through once it passes | sdk | 18-19 | 19 |
+| S8 | A builder picks the loop on the agent page, saved through the spec | ui | 20-21 | 21 |
+| S9 | A builder adds a helper agent, saved through the spec | ui | 22 | 22 |
+| S10 | A save from a replaced copy shows the newer copy and keeps theirs | ui | 23 | 23 |
+| S11 | A viewer cannot change the loop or the helpers | ui | 24 | 24 |
 
 ## Preconditions
 
@@ -54,17 +55,21 @@ needs making. No model is called.
 | 13 | The same command again | exit 0, `action` unchanged |
 | 14 | `opsai agents export <id>` | exit 0; the file's fields read back as written |
 | 15 | `opsai agents validate -f broken.yaml` (an unknown loop field), then `apply -f` it | validate exits 1 naming `/loop/maxStepz`; apply exits 2 and no agent of that name exists |
-| 16 | Signed in as the builder, open the agent's Loop tab | One card per kind `GET /v1/agents/loops` lists; a kind with `available` false is disabled and shows its reason |
-| 17 | Choose an available kind and Save | One `PUT /spec` with the version and digest read, the rest of the document unchanged; `GET /spec` names the kind; no `PATCH` is sent |
-| 18 | Open Helpers, then add another agent from Add helper | The empty state first; then one `PUT /spec` whose `agents` holds that agent as a tool, shown as a row |
-| 19 | Someone else saves the spec, then the builder saves the loop from the copy they read | 409 `stale_base`; the newer-copy notice shows and their version stands |
-| 20 | Signed in as a viewer, open Loop and Helpers, then `PUT /spec` as them | Every control is disabled with the read-only notice, no Save or Add helper; the `PUT` answers 403 |
+| 16 | Apply a file whose one eval case expects text the reply lacks, then `opsai agents eval <id>` and `opsai agents publish <id>` | eval exits 1 and names the case as failed; publish exits 3 and names `eval_failed` |
+| 17 | Apply the file with the case fixed, then `opsai agents publish <id>` | exit 0; the request is `approved` with its id (this team's policy publishes without review) |
+| 18 | Through the SDK, apply a file whose one eval case expects text the reply lacks, `ops.agents.eval`, then `ops.agents.publish` | the run's case fails; publish raises EvalGateFailed with `problems` kind `eval_failed` |
+| 19 | Apply it with the case fixed, `ops.agents.eval`, then `ops.agents.publish` | the publish request is made with no blockers (approved or waiting for a reviewer, by the team's policy) |
+| 20 | Signed in as the builder, open the agent's Loop tab | One card per kind `GET /v1/agents/loops` lists; a kind with `available` false is disabled and shows its reason |
+| 21 | Choose an available kind and Save | One `PUT /spec` with the version and digest read, the rest of the document unchanged; `GET /spec` names the kind; no `PATCH` is sent |
+| 22 | Open Helpers, then add another agent from Add helper | The empty state first; then one `PUT /spec` whose `agents` holds that agent as a tool, shown as a row |
+| 23 | Someone else saves the spec, then the builder saves the loop from the copy they read | 409 `stale_base`; the newer-copy notice shows and their version stands |
+| 24 | Signed in as a viewer, open Loop and Helpers, then `PUT /spec` as them | Every control is disabled with the read-only notice, no Save or Add helper; the `PUT` answers 403 |
 
 ## Acceptance layers
 
 | Layer | Script | State |
 |---|---|---|
-| api | `agents-service/scripts/test-uc-agents-2-api.py` | Written, not yet run on a stack |
-| sdk | `agents-service/scripts/test-uc-agents-2-sdk.py` | Passes locally (steps 8 to 11) |
-| cli | `agents-service/scripts/test-uc-agents-2-cli.py` | Steps 12 to 15 |
-| ui | `agents-service/scripts/test-uc-agents-2-ui.mjs` | Steps 16-20: the Loop and Helpers tabs. View as file is not built yet |
+| api | `agents-service/scripts/test-uc-agents-2-api.py` | Passes locally (steps 1 to 7) |
+| sdk | `agents-service/scripts/test-uc-agents-2-sdk.py` | Passes locally (steps 8 to 11, 18 to 19) |
+| cli | `agents-service/scripts/test-uc-agents-2-cli.py` | Steps 12 to 17 |
+| ui | `agents-service/scripts/test-uc-agents-2-ui.mjs` | Steps 20-24: the Loop and Helpers tabs. View as file is not built yet |

@@ -6,7 +6,8 @@ A call reserves its estimate on each budget it names before the provider is call
 update per budget that names the caps it must still be under (DA12): a row count of 0 is the refusal, so two calls at
 the same moment cannot both take the last room. A refusal of a later budget gives back the earlier ones in the same
 transaction. A call past its caps is admitted only for its one closing call or its capped check calls, counted on the
-budget per replay key. The call then settles to its actual usage, or is released when it fails.
+budget per replay key. The call then settles to its actual usage, or is released when it fails. A reservation past its
+`expires_at` (its server stopped mid-call) is given back by the next reserve on its budget.
 """
 
 from __future__ import annotations
@@ -209,6 +210,7 @@ class Budgets(Store):
         counts: list[sa.Update] = []
         async with self.tx() as c:
             for budget_id in sorted(set(ids)):
+                await self._reclaim(c, tenant_id, budget_id)
                 if not await self._take(c, tenant_id, budget_id, ask):
                     past = await self._past_caps(c, tenant_id, budget_id, ask)
                     if isinstance(past, BudgetRefusal):
@@ -231,6 +233,16 @@ class Budgets(Store):
             for count in counts:
                 await c.execute(count)
         return Reserved(holds)
+
+    async def _reclaim(self, c: AsyncConnection, tenant_id: str, budget_id: str) -> None:
+        """Gives back the budget's reservations past their `expires_at`: a call whose server stopped before it settled
+        or released. Each goes through the same conditional delete as a settle, so a late settle adds nothing and the
+        reservation is never given back twice."""
+        q = sa.select(holds_t.c.id, holds_t.c.cost, holds_t.c.tokens).where(
+            holds_t.c.tenant_id == tenant_id, holds_t.c.budget_id == budget_id, holds_t.c.expires_at < db_now()
+        )
+        expired = [Hold(str(r.id), budget_id, Decimal(r.cost), int(r.tokens)) for r in (await c.execute(q)).all()]
+        await self._give_back(c, tenant_id, expired)
 
     async def _take(self, c: AsyncConnection, tenant_id: str, budget_id: str, ask: Ask, *, capped: bool = True) -> bool:
         """The reserve statement: the room it needs is in its WHERE clause, so a concurrent reserve that took the

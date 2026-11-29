@@ -33,8 +33,8 @@ document's fields, how it is stored as versions, and how it is checked.
 | `apiVersion` | `ops.ai/v2`. Required; a file without it is refused | New | none |
 | `id` | The agent's id; left out when creating | Today | `Agent.id` |
 | `name`, `role` | What the agent is called and what it is for | Today | same |
-| `instructions`, `brief`, `promptMode` | What the agent is told, as one text or as headed sections | Today | same; `patterns` stays a console-only field and is not in the file |
-| `model`, `modelSettings` | A model alias and its settings. `modelSettings.fallback` names a second alias | Today; `fallback` is new | `model`, `model_settings` |
+| `instructions`, `brief`, `promptMode` | What the agent is told, as one text or as headed sections | Today | same |
+| `model`, `modelSettings` | A model alias and its settings. `modelSettings.fallback` names a second alias; `modelSettings.thinking` (`default`, `low`, `medium` or `high`) is how hard the model thinks | Today; `fallback` is new | `model`, `model_settings`; `thinking` in `patterns`, with `loop.parallelReads` (`domain/agent_spec.py` `to_stored`) |
 | `channels` | Where it can be reached | Today | same |
 | `toolIds`, `collections`, `allTeamKnowledgeBases`, `accounts`, `skillMenu` | What it may use | Today | same |
 | `skills` | Attached skills, with an optional pinned version | Changed: in the file, where today a separate route attaches them | skill pins |
@@ -257,6 +257,6 @@ sequenceDiagram
 
 | # | Open point | Settled by |
 |---|---|---|
-| 1 | Whether `patterns` (the console's writing patterns) belong in the file | Owner decision; it is left out here because it shapes drafting, not the agent |
+| 1 | Where the agent page's patterns live in the file | Decided 2026-11-28: `modelSettings.thinking` and `loop.parallelReads` |
 | 2 | Whether a spec may pin a helper agent's version, or always uses the helper's live version | Decided here as: optional `version`, live when left out. Revisit after the first team uses helpers |
 | 3 | Whether `evals.cases` over the size limit should move to a second file beside the spec | Usage, after the builder ships |

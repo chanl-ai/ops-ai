@@ -1,4 +1,4 @@
-"""A plugin package's entry point object and the `@tool` mark.
+"""A plugin package's entry point object, and the `@tool` mark re-exported from the ops-ai SDK.
 
 A package names its plugin in `[project.entry-points."ops_ai.plugins"]` as `name = "package:plugin"`, where
 `plugin = Plugin.beside(__file__)` reads the `plugin.yaml` next to the package's `__init__.py`."""
@@ -9,23 +9,14 @@ import importlib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any
+
+# The one decorator, kept in the SDK so an uploaded code tool and a plugin tool share it.
+from ops_ai._tools import MARK, tool
 
 from .manifest import Manifest, read
 
-F = TypeVar("F", bound=Callable[..., Any])
-MARK = "__ops_tool__"
-
-
-def tool(*, access: str) -> Callable[[F], F]:
-    """Marks a function as a plugin tool with its access class; the manifest's tool entry must name the same class,
-    so the class the gateway enforces is declared twice and checked to agree."""
-
-    def mark(fn: F) -> F:
-        setattr(fn, MARK, {"access": access})
-        return fn
-
-    return mark
+__all__ = ["MARK", "Plugin", "tool"]
 
 
 @dataclass

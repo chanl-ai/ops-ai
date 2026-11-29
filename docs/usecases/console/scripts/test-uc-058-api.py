@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from usecase_harness import PLATFORM_INTERNAL_PORT, PLATFORM_PORT, agents, check, data, every_page, finish, kb, platform
+from usecase_harness import PLATFORM_INTERNAL_PORT, PLATFORM_PORT, agents, check, data, every_page, finish, kb, platform, new_agent
 
 PASSWORD = "northfield-demo"
 JAMES = "j.richardson@harborpine.example"
@@ -49,7 +49,7 @@ with platform() as (api, _), tempfile.TemporaryDirectory(prefix="usecase-kb-") a
     }
     with kb(Path(files), env=auth) as know, agents(kb_url=str(know.base_url).rstrip("/"), env=auth) as svc:
         james, maya, priya = sign_in(api, JAMES), sign_in(api, MAYA), sign_in(api, PRIYA)
-        agent = made(svc.post("/v1/agents", json={"name": "Helper 058", "role": "Answers questions"}, headers=james), "agent")
+        agent = made(svc.post("/v1/agents", json=new_agent("Helper 058", "Answers questions"), headers=james), "agent")
         made(
             svc.post(f"/v1/agents/{agent['id']}/publish-requests", json={"version": agent["version"]}, headers=james),
             "publish",

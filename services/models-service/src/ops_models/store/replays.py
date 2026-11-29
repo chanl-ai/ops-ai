@@ -1,6 +1,7 @@
 """The replay record: the provider's final answer for a request under a replay key, so a re-run after a crash is
 answered without calling the provider or paying again. The one table holding completion text: tenant scoped, run as
-ROLE in the tenant, kept until `expires_at` or until the run that made it deletes its prefix, and never listed."""
+ROLE in the tenant, kept until `expires_at` (the tenant's next record deletes the expired ones) or until the run that
+made it deletes its prefix, and never listed."""
 
 from __future__ import annotations
 
@@ -10,7 +11,7 @@ from typing import ClassVar
 import sqlalchemy as sa
 
 from ops_store import Guarantee
-from ops_store.dialect import insert_ignore
+from ops_store.dialect import db_now, insert_ignore
 from ops_store.store import Store
 
 from .provider_keys import ROLE
@@ -37,7 +38,8 @@ class Replays(Store):
     async def record(
         self, tenant_id: str, replay_key: str, request_hash: str, *, response: str, call_id: str, expires_at: datetime
     ) -> None:
-        """Writes the answer in the open transaction unless the same request under the key has one."""
+        """Writes the answer in the open transaction unless the same request under the key has one, and deletes the
+        tenant's records past their expiry, so completion text is not kept longer than OPS_MODELS_REPLAY_HOURS."""
         row = {
             "tenant_id": tenant_id,
             "replay_key": replay_key,
@@ -47,6 +49,7 @@ class Replays(Store):
             "expires_at": expires_at,
         }
         async with self.tx() as c:
+            await c.execute(t.delete().where(t.c.tenant_id == tenant_id, t.c.expires_at < db_now()))
             await c.execute(insert_ignore(c, t, row, keys=["tenant_id", "replay_key", "request_hash"]))
 
     async def delete_prefix(self, tenant_id: str, prefix: str) -> int:

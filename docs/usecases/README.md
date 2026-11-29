@@ -415,4 +415,5 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-agents-1 | agents-service | An agent's tools are chosen by app: searched, opened, all of an app's tools added in one save, and listed by app with counts | api, ui | draft |
 | uc-agents-2 | agents-service | An agent is applied from a spec file, read back the same, and a bad file is refused with each field's path | api, ui | draft |
 | uc-950 | agents-service | A test chat streams typed events and a turn can be stopped | api, ui | draft |
-| uc-951 | agents-service | A chat answer from a code tool draws and reloads | api | draft |
+| uc-951 | tools-service | A developer uploads a Python function as a code tool from the SDK | sdk | draft |
+| uc-952 | agents-service | A chat answer from a code tool draws and reloads | api | draft |

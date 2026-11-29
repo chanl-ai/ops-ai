@@ -52,7 +52,7 @@ and channels).
 | Save bar | `PageSaveActions`, `SaveState`, `SaveProblem` | `PUT /v1/agents/{id}/spec`; a `spec_invalid` problem is shown on the field its path names |
 | A newer copy exists | `NewerCopyNotice` | `stale_base` |
 | Spec tab | `JsonBlock` in YAML mode with copy and download; an upload button that runs validate, then shows the diff | `POST /v1/agents/spec/validate`, `/spec/diff` |
-| Publish | `PublishDialog` showing the eval gate | `eval_gate` |
+| Publish | `PublishDialog` showing the eval gate | `cannot_publish` eval blockers |
 
 | State | What is drawn |
 |---|---|

@@ -280,6 +280,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "agents_list_review_approvals": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/review-approvals",
+        "pathParams": [],
+        "query": ["thread", "step", "inputHash"],
+        "stream": False,
+    },
     "agents_list_tool_uses": {
         "body": None,
         "headers": [],
@@ -3211,6 +3220,19 @@ class Operations:
             SERVICE, OPERATIONS["resources_take_update"], {"resource": resource, "copy": copy}, {}, {}, body
         )  # type: ignore[no-any-return]
 
+    def agents_list_review_approvals(
+        self, *, thread: str | None = None, step: str | None = None, input_hash: str | None = None
+    ) -> ReviewApprovers:
+        "List Review Approvals"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["agents_list_review_approvals"],
+            {},
+            {"thread": thread, "step": step, "inputHash": input_hash},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
     def runs_list_engine(
         self,
         *,
@@ -5068,6 +5090,19 @@ class AsyncOperations:
         "Take Update"
         return await self._t.call(
             SERVICE, OPERATIONS["resources_take_update"], {"resource": resource, "copy": copy}, {}, {}, body
+        )  # type: ignore[no-any-return]
+
+    async def agents_list_review_approvals(
+        self, *, thread: str | None = None, step: str | None = None, input_hash: str | None = None
+    ) -> ReviewApprovers:
+        "List Review Approvals"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["agents_list_review_approvals"],
+            {},
+            {"thread": thread, "step": step, "inputHash": input_hash},
+            {},
+            None,
         )  # type: ignore[no-any-return]
 
     async def runs_list_engine(

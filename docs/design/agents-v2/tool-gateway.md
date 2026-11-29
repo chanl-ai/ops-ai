@@ -119,12 +119,13 @@ class SourceRef(ServiceShape):
     fetched_at: str | None = None
 ```
 
-Routes for service callers only. The first two are release 1.4.0 and the third is 1.5.0:
+Routes for service callers only. The first two are release 1.4.0 and the third is 1.5.0. The first two take a service
+token holding `tools:approve`, which only agents-service holds (403 `scope_required` otherwise):
 
 | Method | Path | Body | Returns | Purpose |
 |---|---|---|---|---|
 | POST | `/v1/calls/decide` | `CallRequest` | `{verdict: "allow"\|"needs_review"\|"refuse", reason, inputHash, approversNeeded, editable}` | Runs the policy, schema and approval checks of `POST /v1/calls` and sends nothing. The kernel calls it in `before_tool`, so a pause starts before a tool runs |
-| POST | `/v1/approvals` | `{binding: {threadId or runId, step, tool, inputHash}, approvers: [user id]}` | `{token, expiresAt}` | Mints the approval token. The gateway checks each approver against the approval policy (`can()`, the two-person rule, the team's `requesterMayDecide` setting) before it signs. The signing key lives only here; the agents service's review key is removed |
+| POST | `/v1/approvals` | `{binding: {threadId or runId, step, tool, inputHash}, approvers: [user id]}` | `{token, expiresAt}` | Mints the approval token. `X-Acting-For` names the person the call acts for and is required (403 `asker_required`): the person's token, or `no-person` for a thread no person started. The gateway takes `no-person` only when agents-service records no person for the thread (its owner, or the engine run's starter), so the marker never skips the two-person rule for someone. Every approver must have a recorded approval of this input in agents-service, read from its `GET /v1/review-approvals` (409 `approver_not_recorded`; 503 `review_approvals_unavailable` when it does not answer). The gateway then checks the approvers against the approval policy (`can()`, the two-person rule, the team's `requesterMayDecide` setting) before it signs. The signing key lives only here; the agents service's review key is removed |
 | POST | `/v1/approvals/answers` | `{threadId, tool, schemaHash, answer}` | 204 | Holds a person's answer for a tool server's question until the tool is called again, at most `OPS_TOOLS_MCP_ELICITATION_HOURS` |
 
 New admin routes, all under the existing settings permission:
@@ -238,7 +239,7 @@ sequenceDiagram
 | 6 | Page text is treated as instructions | The fetched text appears inside a labelled data block in the next model request |
 | 7 | One tenant reads another's cached page | A fetch by tenant B of a URL tenant A cached reaches the web host again |
 | 8 | Search runs with no connection | 409 `web_search_not_set_up` |
-| 9 | A token is minted for someone the policy does not allow | `POST /v1/approvals` naming the asker under the two-person rule answers 403 and signs nothing |
+| 9 | A token is minted for someone the policy does not allow | `POST /v1/approvals` naming the asker under the two-person rule answers 403 and signs nothing; so does one from a service without `tools:approve` and one without `X-Acting-For`, and one naming an approver no review recorded answers 409 |
 | 10 | `decide` and `calls` disagree | For the same request, a `decide` verdict of `needs_review` and a call without a token being refused come from one function; a table-driven test runs both |
 
 ## Use cases per layer

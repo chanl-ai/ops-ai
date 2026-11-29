@@ -3,13 +3,16 @@ team; docs: https://opsai.chanl.ai/docs/sdk/python"""
 
 from ._client import AsyncOpsAI, OpsAI
 from ._config import Config
+from ._tools import ToolRefused, tool
 from ._workflows import WorkflowCheck
 from .errors import (
     BadRequest,
     Conflict,
+    EvalGateFailed,
     Forbidden,
     NotFound,
     OpsError,
+    PublishBlocked,
     RateLimited,
     RunFailed,
     ServerError,
@@ -23,18 +26,22 @@ __all__ = [
     "BadRequest",
     "Config",
     "Conflict",
+    "EvalGateFailed",
     "Forbidden",
     "NotFound",
     "OpsAI",
     "OpsError",
+    "PublishBlocked",
     "RateLimited",
     "RunFailed",
     "ServerError",
     "StaleBase",
+    "ToolRefused",
     "Unauthorized",
     "UnknownFrame",
     "WorkflowCheck",
     "read_frame",
     "read_frames",
+    "tool",
 ]
 __version__ = "1.2.1"

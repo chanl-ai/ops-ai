@@ -12,7 +12,7 @@ import sys
 
 from ops_ai._agents import _is_spec, agent_file
 from ops_ai._io import dump_definition, load_data, load_definition
-from ops_ai.errors import StaleBase
+from ops_ai.errors import BadRequest, StaleBase
 
 from .common import client, emit, parser, refuse, verb_options
 
@@ -42,9 +42,19 @@ def main(argv: list[str]) -> int:
     diff.add_argument("-f", "--file", dest="file", required=True)
     diff.add_argument("--against", default="draft", choices=("draft", "live"))
     sub.add_parser("loops", parents=common, help="the loop kinds a spec may name")
-    publish = sub.add_parser("publish", parents=common, help="request publish")
+    publish = sub.add_parser(
+        "publish",
+        parents=common,
+        help="run the eval cases, then request publish; exit 3 when something blocks it",
+        description=(
+            "Runs the newest version's eval cases (as `eval` does, kept as a cli run), then requests publish. Prints "
+            "published, or waiting for review with the request id when the team reviews publishes. Exit 3 when the "
+            "eval gate or another rule blocks it, with each problem on its own line."
+        ),
+    )
     publish.add_argument("id")
     publish.add_argument("--note", default="")
+    publish.add_argument("--no-eval", action="store_true", help="request publish without running the cases first")
     for name in ("pause",):
         sub.add_parser(name, parents=common).add_argument("id")
     chat = sub.add_parser("chat", parents=common, help="send one message on the published agent")
@@ -131,7 +141,7 @@ def _dispatch(ns: argparse.Namespace) -> int:
     if ns.verb == "loops":
         return emit(ns, agents.loops(), text="\n".join(f"{k['kind']}  {k.get('label', '')}" for k in agents.loops()))
     if ns.verb == "publish":
-        return emit(ns, agents.publish(ns.id, note=ns.note))
+        return _publish(ns, agents)
     if ns.verb == "pause":
         return emit(ns, agents.pause(ns.id))
     if ns.verb == "chat":
@@ -190,6 +200,22 @@ def _outcome(result: dict) -> tuple[bool, str]:
         if c.get("status") == "fail"
     )
     return draft["status"] == "pass", why
+
+
+def _publish(ns: argparse.Namespace, agents) -> int:
+    """Runs the cases first so the gate reads a run of this version; with none, the request says whether it may go."""
+    if not ns.no_eval:
+        try:
+            agents.eval(ns.id, trigger="cli")
+        except BadRequest as exc:
+            if exc.code != "empty_cases":
+                raise
+    req = agents.publish(ns.id, note=ns.note)
+    if req.get("status") == "approved":
+        text = f"published {ns.id}"
+    else:
+        text = f"waiting for review: request {req.get('id')} ({req.get('status')})"
+    return emit(ns, req, text=text)
 
 
 def _eval(ns: argparse.Namespace, agents) -> int:
