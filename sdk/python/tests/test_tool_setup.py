@@ -48,7 +48,16 @@ def test_a_module_is_made_empty_and_named_for_the_import() -> None:
 
 def test_import_brings_in_exactly_the_ticked_operations_and_refuses_a_name_the_document_lacks() -> None:
     seen: list[httpx.Request] = []
-    ops = client(lambda r: (200, SPEC if r.url.path.endswith("/discover") else {"id": "mod_1"}), seen)
+
+    def answer(r: httpx.Request) -> tuple[int, Any]:
+        # Discovery stores the document's operations and answers an id and a total; the names are read from it.
+        if r.url.path.endswith("/discover"):
+            return 200, {"id": "dsc_1", "operationTotal": len(SPEC["operations"])}
+        if r.url.path.endswith("/discoveries/dsc_1/names"):
+            return 200, {"data": [{"name": o["name"], "access": "read"} for o in SPEC["operations"]]}
+        return 200, {"id": "mod_1"}
+
+    ops = client(answer, seen)
     ops.tools.import_openapi("mod_1", "https://api.bank.test/openapi.json", ["get_account", "place_hold"])
     sent = json.loads(seen[-1].content)
     assert [o["name"] for o in sent["operations"]] == ["get_account", "place_hold"]
