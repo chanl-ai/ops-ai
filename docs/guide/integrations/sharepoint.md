@@ -2,8 +2,7 @@
 
 Status: current.
 
-Your procedures and policies live as files in SharePoint document libraries, and they change. If someone copies them
-into a knowledge base by hand, agents keep quoting last quarter's version and nobody notices until a customer does. The
+Your procedures and policies live as files in SharePoint document libraries, and they change. If someone copies them into a knowledge base by hand, the copies fall behind, and agents go on quoting an old version until a customer points it out. The
 SharePoint and OneDrive app keeps a knowledge base current with the files you pick, so agents answer from the latest
 version and cite it.
 
@@ -31,8 +30,7 @@ opsai kb sync kb_...
 ## Check that the files are indexed
 
 The **Documents** tab lists the source's files as indexed, and the knowledge base's **Test** panel answers a question from
-them with the file cited. After that, a later sync fetches only what was added, changed or deleted, so the base follows
-the library without anyone touching it.
+them with the file cited. After that, each sync fetches only what was added, changed or deleted, so the base follows the library without anyone touching it.
 
 <!-- site: before-after caption="Policy files copied by hand, and a knowledge base that follows the library" -->
 - **Copied by hand**: Each policy change waits for a person to remember it.
@@ -85,9 +83,8 @@ certificate](sign-in-certificates.md).
 
 ## What the app does not cover
 
-- Each connection has one team login. Signing in with each person's own Microsoft account is not offered.
-- Files are read with the team login's access, not with each reader's. Put only what the whole team may read in the
-  source.
+- Each connection has one team login, and signing in with each person's own Microsoft account is not available.
+- Ops AI reads files with the team login's access, which can be wider than each reader's. Put only files that the whole team may read in the source.
 
 ## Next
 

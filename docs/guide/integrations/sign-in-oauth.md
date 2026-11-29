@@ -5,8 +5,7 @@ Status: current.
 Most cloud apps, such as Salesforce, GitHub and Microsoft 365, let a person sign in on the app's own page and hand Ops AI
 a token. Nobody types a password into Ops AI, and nobody pastes a long-lived secret into a chat where it could be read
 later. This page covers the two kinds of OAuth sign-in, whose login a call uses, and how to use your own OAuth app
-instead of Ops AI's. If you skip the choice of whose login to use, a scheduled run that needs a person's login is refused
-when it first runs, so settle it before you build the workflow.
+instead of Ops AI's. Decide whose login an app uses before you build a workflow on it, because a scheduled run that needs a person's login is refused the first time it runs.
 
 ## Connect an account
 
@@ -32,8 +31,7 @@ opsai apps mine                            # your own sign-ins, one row per acco
 | Sign in at the app (authorization code) | A person, on the app's page | Apps where calls act as a user, such as Salesforce, GitHub and SharePoint |
 | App-to-app (client credentials) | Nobody. Ops AI asks the app for a token with the OAuth app's client ID and secret | Service APIs with no user, such as a payments or core-banking API |
 
-Ops AI fetches and renews tokens itself. A token never reaches an agent, a model or a workflow step, and it is removed
-from anything an app answers.
+Ops AI fetches and renews tokens itself. A token never reaches an agent, a model or a workflow step, and Ops AI strips it from every response an app returns.
 
 ## Team or personal sign-in
 
@@ -53,13 +51,12 @@ A refused scheduled call names the app and the two ways forward: set the app to 
 have a person start the run. When a run waits for a person, **Human Tasks** shows **Sign in to <App> to continue**, and
 the run goes on by itself after they sign in.
 
-One team's login never serves another team, and one person's token never serves anyone else.
+A team's login is used only for that team, and a person's token is used only for that person.
 
 ## Bring your own OAuth app
 
 By default an app signs in through Ops AI's own OAuth app. If the card reads **Needs an auth config**, that OAuth app is not
-set up for this system, so ask whoever runs your Ops AI or bring your own. A bank that must own the
-app registration uses its own.
+set up for this system, so ask whoever runs your Ops AI to set it up, or bring your own. A bank that must own the app registration brings its own.
 
 <!-- site: steps -->
 1. **Copy the callback URL.** On the app's **Auth configs** tab, press **New auth config** and copy the **Callback URL**
@@ -69,7 +66,7 @@ app registration uses its own.
 3. **Enter the client ID and secret** in Ops AI. The secret is sealed, and only its last four characters are shown.
 4. **Connect the accounts again.** Changing the client ID or the permissions makes the accounts on it sign in again.
 
-To prove the app with a certificate instead of a client secret, see [Sign in with a
+To have your app prove its identity with a certificate instead of a client secret, see [Sign in with a
 certificate](sign-in-certificates.md).
 
 ## When a sign-in ends
