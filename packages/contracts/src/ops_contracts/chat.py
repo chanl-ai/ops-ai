@@ -254,7 +254,8 @@ class ToolCall(ReplyShape):
     server: str
     input: dict[str, JsonValue]
     output: JsonValue = None
-    status: Literal["running", "success", "failed"]
+    # waiting: held for an approval (`gated` names the reviewers, or the person answers an ask-first card) and not run.
+    status: Literal["running", "waiting", "success", "failed"]
     duration_ms: int
     gated: ToolGate | None = None
     # Set on a call an app's login signed: the chat card says who acted in the app and that the person asked.

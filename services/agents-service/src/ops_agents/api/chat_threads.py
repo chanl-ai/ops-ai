@@ -190,7 +190,13 @@ class AssistantBuilder:
             server=str(c.get("server") or ""),
             input=json_object(c.get("input")),
             output=output,
-            status="running" if status == "running" else "failed" if status == "error" else "success",
+            status="running"
+            if status == "running"
+            else "waiting"
+            if status == "gated"
+            else "failed"
+            if status == "error"
+            else "success",
             duration_ms=int(cast(float | str, c.get("durationMs") or 0)),
             gated=gated,
             signed_in=SignedIn.model_validate(c["signedIn"]) if isinstance(c.get("signedIn"), dict) else None,
@@ -422,6 +428,12 @@ class AssistantBuilder:
                 widget = self._approval(json_object(data))
                 m.widgets = [*(m.widgets or []), widget]
                 out = [WidgetEvent(widget=widget)]
+                if widget.state in ("approved", "rejected"):
+                    # Decided: the held call ran (or was refused) in the reply the decision resumed.
+                    ran: Literal["success", "failed"] = "success" if widget.state == "approved" else "failed"
+                    m.tool_calls = [
+                        c.model_copy(update={"status": ran}) if c.status == "waiting" else c for c in m.tool_calls or []
+                    ]
                 if widget.ask_first:
                     # The person answers it on the card; no reviewer's gate is named on the held call.
                     m.tool_calls = [c.model_copy(update={"gated": None}) for c in m.tool_calls or []]
@@ -431,7 +443,7 @@ class AssistantBuilder:
                 elif not m.content.strip():
                     # The model went straight to the gated call; say what is waiting and for whom.
                     reviewers = str(json_object(json_object(data).get("payload")).get("reviewers") or "a reviewer")
-                    m.content = f"I drafted this for review: {widget.action}. It runs once {reviewers} approve it."
+                    m.content = f"I drafted this for review: {widget.action}. It waits for {reviewers} to approve it."
                     out.append(TextEvent(delta=m.content))
                 self.ended = True
                 return out

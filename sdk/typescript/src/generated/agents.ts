@@ -15588,7 +15588,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "running" | "success" | "failed";
+            status: "running" | "waiting" | "success" | "failed";
         };
         /** ToolCallView */
         ToolCallView: {

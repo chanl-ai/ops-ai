@@ -5025,7 +5025,7 @@ class ToolCall(TypedDict, closed=True):
     output: JsonValue
     server: str
     signedIn: SignedIn | None
-    status: Literal["running", "success", "failed"]
+    status: Literal["running", "waiting", "success", "failed"]
 
 
 class ToolEndEvent(TypedDict, closed=True):

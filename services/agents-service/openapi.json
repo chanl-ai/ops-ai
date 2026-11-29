@@ -32050,6 +32050,7 @@
           "status": {
             "enum": [
               "running",
+              "waiting",
               "success",
               "failed"
             ],
