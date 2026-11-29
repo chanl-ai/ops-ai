@@ -613,6 +613,7 @@ def create_gateway_app(
         """Internal (service token), for a workflow step that parked on a sign-in: whether the account its refusal
         named holds a working sign-in made at or after that refusal. The connected event of a sign-in made between the
         refusal and the park finds no wait, so the worker asks once the wait is written (worker._signed_in_since)."""
+        can(caller, "tools", "view", what="a sign-in's state")
         connection_id, person = connected_key_parts(body.key)
         token = await ConnectionStore(log.engine).token(caller.tenant_id, connection_id, person)
         fresh = token is not None and token.refused_at is None and _utc(token.refreshed_at) >= _utc(body.after)

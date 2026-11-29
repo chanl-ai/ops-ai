@@ -575,3 +575,8 @@ async def test_a_sign_in_check_counts_only_a_working_sign_in_made_since_the_refu
     assert await check(f"{con}:usr_maya", now - minute), "a sign-in since the refusal counts"
     assert not await check(f"{con}:usr_maya", now + minute), "a sign-in from before the refusal does not"
     assert not await check(f"{con}:team", now - minute), "the team's key reads the team's sign-in only"
+    # A service token without tools:view reads no one's sign-in state.
+    bare = service_headers(gateway.tenant, scopes=[])
+    body = {"key": f"{con}:usr_maya", "after": (now - minute).isoformat()}
+    refused = await gateway.client.post("/v1/sign-ins/check", json=body, headers=bare)
+    assert refused.status_code == 403, refused.text
