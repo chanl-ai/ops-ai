@@ -203,6 +203,9 @@ data volume.
 | One package's or service's tests | `make test PKG=packages/ops_access` or `make test PKG=services/agents-service` |
 | Tests of what changed since `origin/develop` | `make test` |
 | Run the core and impacted UI use cases (about 10 minutes, one line per use case) | `make uc-impacted` |
+| Run use cases only while memory is free (start at 25% free, stop under 15%, names the ids left) | `make uc-gated UCS="uc-1:api uc-2"`; `usecase-test`, `usecase-batch` and `uc-impacted` use the same gate |
+| Is a red use case also red on develop | `make uc-vs-develop UC=<id> [LAYER=]` |
+| The saved runs of one use case | `make uc-history UC=<id> [N=10]` |
 | Run an experiment | `make experiment E=1` |
 | Stop everything | `make down` (`KEEP_DB=1` keeps PostgreSQL and OPA) |
 

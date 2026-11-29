@@ -20,6 +20,8 @@ import sys
 import time
 from pathlib import Path
 
+import uc_gate
+
 TIMEOUT = int(os.environ.get("UC_TIMEOUT", "240"))
 # Seconds each use case took in the last run on this machine, written by `uc_impacted.py --summary`.
 SECONDS_FILE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "ops-ai" / "uc-seconds.json"
@@ -48,6 +50,7 @@ def run(uc: str, log: Path) -> bool:
             ["make", "-s", "usecase-test", "LAYER=ui", f"UC={uc}"],
             stdout=out,
             stderr=subprocess.STDOUT,
+            env={**os.environ, "UC_GATE": "off"},  # gated here, between use cases
             start_new_session=True,
         )
         # The limit counts from the first output other than the slot note, so waiting for a slot another session holds
@@ -76,6 +79,12 @@ def main() -> int:
     (out / "claims").mkdir(parents=True, exist_ok=True)
     failed = False
     for uc in longest_first(ids):
+        # Left = what no worker has claimed yet (this one included), so the message names what to run again.
+        left = [i for i in ids if not (out / "claims" / i).exists()]
+        message = uc_gate.stop_refusal(left)
+        if message:
+            print(message, flush=True)
+            return 1
         try:
             (out / "claims" / uc).mkdir()
         except FileExistsError:

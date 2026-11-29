@@ -12,15 +12,19 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+import uc_gate
 
 ROOT = Path(__file__).resolve().parent.parent
 LOGS = Path(os.environ.get("OPS_EVIDENCE_DIR", ROOT / ".logs" / "usecases")) / "batch"
 
 
 STARTED_ENV = "OPS_SLOT_STARTED_FILE"
+SKIPPED = -1
 
 
 def run(item: str, timeout: int, cmd: list[str] | None = None) -> tuple[str, int, float, float, Path]:
@@ -36,7 +40,8 @@ def run(item: str, timeout: int, cmd: list[str] | None = None) -> tuple[str, int
     log.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         marker = Path(tmp) / "started"
-        env = {**os.environ, STARTED_ENV: str(marker)}
+        # The batch gates between use cases itself; the child's own start gate would refuse one the batch let through.
+        env = {**os.environ, STARTED_ENV: str(marker), "UC_GATE": "off"}
         began = time.monotonic()
         started: float | None = None
         with log.open("w") as out:
@@ -73,11 +78,33 @@ def main() -> int:
     timeout: int = args.timeout
     failed = 0
 
+    refused = uc_gate.start_refusal()
+    if refused:
+        print(refused, file=sys.stderr)
+        return uc_gate.REFUSED
+    waiting = list(items)
+    lock = threading.Lock()
+    stopped: list[str] = []
+
     def one(item: str) -> tuple[str, int, float, float, Path]:
+        # Checked as each item gets a worker, so a run the pool already started is never cut short. Once stopped, the
+        # rest are skipped without measuring again: free memory bouncing back would otherwise start a late straggler.
+        with lock:
+            message = None if stopped else uc_gate.stop_refusal(waiting)
+            if message:
+                print(message, flush=True)
+            if message or stopped:
+                stopped.append(item)
+                return item, SKIPPED, 0.0, 0.0, LOGS
+            waiting.remove(item)
         return run(item, timeout)
 
     with ThreadPoolExecutor(max_workers=args.slots) as pool:
         for item, code, waited, ran, log in pool.map(one, items):
+            if code == SKIPPED:
+                print(f"{'SKIPPED':7} {item:16} low free memory", flush=True)
+                failed += 1
+                continue
             word = "PASS" if code == 0 else ("TIMEOUT" if code == 124 else "FAIL")
             failed += code != 0
             split = f"  (waited {waited:.0f}s, ran {ran:.0f}s)" if code == 124 else ""

@@ -2,7 +2,7 @@
 # tests; these targets only call scripts/usecase.mjs, which runs one script per use case and layer. Scripts start the
 # agents service on the scripted model on their own ports, so no target here makes a real model call unless
 # APPROVED_REAL_CALLS=<n> is set.
-.PHONY: usecase-pick quarantine usecase-extract usecase-add usecase-update usecase-run usecase-index usecase-test usecase-report usecase-list usecase-show usecase-coverage usecase-new usecase-runner-test usecase-reset
+.PHONY: usecase-pick quarantine usecase-extract usecase-add usecase-update usecase-run usecase-index usecase-test usecase-report usecase-list usecase-show usecase-coverage usecase-new usecase-runner-test usecase-reset uc-gated uc-vs-develop uc-history
 
 # Each run picks free ports and creates its own database (ops_usecase_r<pid>_<hex>), dropped when it ends, so runs
 # from different sessions never collide. OPS_USECASE_{AGENTS,TOOLS,MODELS,CONSOLE}_PORT and OPS_USECASE_DB set in the
@@ -14,12 +14,24 @@ USECASE := node $(ROOT)/scripts/usecase.mjs
 
 # At most USECASE_SLOTS runs on this Mac at once (each starts its own stack); the rest wait for a slot.
 USECASE_SLOTS ?= 3
-usecase-test-run = python3 scripts/at-most.py $(USECASE_SLOTS) usecase -- $(USECASE)
+# Memory gate (scripts/uc_gate.py): no start under MIN_FREE=25 percent free memory, stop between use cases under STOP_FREE=15.
+usecase-test-run = python3 scripts/uc_gate.py start && python3 scripts/at-most.py $(USECASE_SLOTS) usecase -- $(USECASE)
 usecase-test: ## Run use cases: make usecase-test UC=<id> LAYER=api|sdk|cli|ui (both optional; needs make db-up)
 	@$(usecase-test-run) test $(if $(UC),--uc $(UC)) $(if $(LAYER),--layer $(LAYER))
 
 usecase-batch: ## Run a list of use cases in parallel, USECASE_SLOTS at a time: make usecase-batch UCS="uc-013:ui uc-607:api uc-590" (id or id:layer; one log each under .logs/usecases/batch/)
 	@python3 scripts/usecase_batch.py --slots $(USECASE_SLOTS) $(UCS)
+
+uc-gated: ## The gated batch entry: make uc-gated UCS="uc-1:api uc-2" [MIN_FREE=25] [STOP_FREE=15]; starts at MIN_FREE percent free memory, stops between use cases under STOP_FREE and names the ids left
+	@python3 scripts/usecase_batch.py --slots $(USECASE_SLOTS) $(UCS)
+
+uc-vs-develop: ## Run a use case here and on a throwaway worktree of origin/develop, then say "also red on develop" or "new on this branch": make uc-vs-develop UC=<id> [LAYER=api|sdk|cli|ui]
+	@test -n "$(UC)" || { echo "UC=<id> is required"; exit 2; }
+	@python3 scripts/uc_vs_develop.py $(UC) $(LAYER)
+
+uc-history: ## The last N saved runs of a use case, one line each (date, commit, layer, result, first FAIL): make uc-history UC=<id> [N=10]
+	@test -n "$(UC)" || { echo "UC=<id> is required"; exit 2; }
+	@python3 scripts/uc_history.py $(UC) $(or $(N),10)
 
 usecase-extract: ## A use case page's code as one file per tab (Python, TypeScript, CLI) under .logs/usecases/pages/: make usecase-extract UC=<id>
 	@$(USECASE) extract $(UC)
@@ -55,7 +67,8 @@ quarantine: ## Flaky use cases CI runs but does not gate on: make quarantine | q
 	elif [ -n "$(CHECK)" ]; then python3 scripts/quarantine.py check; \
 	else python3 scripts/quarantine.py list; fi
 
-uc-impacted: ## The core UI use cases plus the ones the change since BASE touches, run by WORKERS exports that share the list, one summary line each: make uc-impacted [BASE=origin/develop] [MAX=8] [WORKERS=4 when free memory is above 30%, else 2] [UC_IDS="uc-1 uc-2"] [VERBOSE=1]
+uc-impacted: ## Gated like usecase-test (MIN_FREE, STOP_FREE). The core UI use cases plus the ones the change since BASE touches, run by WORKERS exports that share the list, one summary line each: make uc-impacted [BASE=origin/develop] [MAX=8] [WORKERS=4 when free memory is above 30%, else 2] [UC_IDS="uc-1 uc-2"] [VERBOSE=1]
+	@python3 scripts/uc_gate.py start
 	@python3 scripts/uc_impacted.py --base $(or $(BASE),origin/develop) $(if $(MAX),--max $(MAX))
 	@ids="$(UC_IDS)"; [ -n "$$ids" ] || ids="$$(python3 scripts/uc_impacted.py --base $(or $(BASE),origin/develop) $(if $(MAX),--max $(MAX)) --ids)"; \
 	  free=$$(memory_pressure -Q 2>/dev/null | grep -o '[0-9]*%' | tr -d %); n=$(WORKERS); \
