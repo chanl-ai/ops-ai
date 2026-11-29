@@ -55,7 +55,7 @@ await withUiStack(
       });
       // A reply's stream is closed by the browser when the page is resized or left after the reply ended; that is not a failure.
       // So is a link's prefetch (`_rsc`) the browser drops when the page is left before it answers.
-      const dropped = (r) => (r.method() === 'POST' && /\/chat\/threads\/[^/]+\/messages$/.test(r.url())) || (/[?&]_rsc=/.test(r.url()) && r.failure()?.errorText === 'net::ERR_ABORTED');
+      const dropped = (r) => (r.method() === 'POST' && /\/(?:chat\/threads\/[^/]+\/messages|v1\/threads\/[^/]+\/runs\/stream)$/.test(r.url())) || (/[?&]_rsc=/.test(r.url()) && r.failure()?.errorText === 'net::ERR_ABORTED');
       page.on('requestfailed', (r) => !dropped(r) && failed.push(`${who}: ${r.method()} ${r.url()} ${r.failure()?.errorText}`));
       // A save refused because someone else saved first (409) is the step under test, for the agent and the skill draft.
       const stale = (r) => r.status() === 409 && ((r.request().method() === 'PUT' && /\/v1\/agents\/[^/]+\/spec$/.test(r.url())) || (r.request().method() === 'PUT' && /\/v1\/skills\/[^/]+\/draft$/.test(r.url())));
@@ -360,7 +360,8 @@ await withUiStack(
       // A live agent of the demo: the agent written above is a draft, and only a test chat reaches a draft.
       const plain = await made('/chat/threads', { agentId: 'ag_advisor', kbIds: [] });
       await (await fetch(`${agents}/chat/threads/${plain.id}/messages`, { method: 'POST', headers: { ...J, Accept: 'text/event-stream' }, body: JSON.stringify({ content: 'Freeze my account.' }) })).text();
-      await page.route(/\/chat\/threads\/[^/?]+$/, async (route) => {
+      // The console reads a conversation on the thread routes (GET /v1/threads/{id}).
+      await page.route(/\/(?:chat|v1)\/threads\/[^/?]+$/, async (route) => {
         if (route.request().method() !== 'GET') return route.continue();
         const res = await route.fetch();
         const body = await res.json();
@@ -666,7 +667,8 @@ await withUiStack(
       await made(`/v1/agents/${panelDesk.id}/spec`, await specBody(agents, J, panelDesk.id, { brief: { purpose: 'Help cardholders dispute a charge.', howToAnswer: tall, handOff: ['The cardholder asks for a person.'], never: [NEVER_RULE] } }), 'PUT');
       const testsMade = [];
       const onRequest = (r) => {
-        if (r.method() === 'POST' && r.url() === `${agents}/chat/threads`) testsMade.push(r.postDataJSON() ?? {});
+        // A chat starts on the thread routes: POST /v1/threads with the chat's fields under `chat`.
+        if (r.method() === 'POST' && r.url() === `${agents}/v1/threads`) testsMade.push(r.postDataJSON()?.chat ?? {});
       };
       page.on('request', onRequest);
       await page.setViewportSize({ width: 1440, height: 1000 });
@@ -681,11 +683,11 @@ await withUiStack(
         shownAtStart && testsMade.length === 0 && (await panel.getByTestId('new-test').count()) === 0,
         { shownAtStart, testsMade: testsMade.length, newTest: await panel.getByTestId('new-test').count() },
       );
-      const threadMade = armed(page.waitForResponse((r) => r.request().method() === 'POST' && r.url() === `${agents}/chat/threads`, { timeout: 30_000 }));
+      const threadMade = armed(page.waitForResponse((r) => r.request().method() === 'POST' && r.url() === `${agents}/v1/threads`, { timeout: 30_000 }));
       if (shownAtStart) await connectors.click({ timeout: 10_000 }).catch(() => undefined);
       const madeThread = shownAtStart ? ((await (await threadMade.catch(() => null))?.json().catch(() => ({})))?.data ?? {}) : {};
       const listOpen = await tried(page.getByTestId('connectors-picker-list').waitFor({ timeout: 15_000 }));
-      const threadRead = madeThread.id ? (await fetch(`${agents}/chat/threads/${madeThread.id}`, { headers: J })).status : 0;
+      const threadRead = madeThread.id ? (await fetch(`${agents}/v1/threads/${madeThread.id}`, { headers: J })).status : 0;
       check(
         '34 pressing Connectors makes one test chat for this agent and opens the list',
         listOpen && threadRead === 200 && testsMade.length === 1 && testsMade[0].agentId === panelDesk.id && testsMade[0].test === true,
