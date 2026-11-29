@@ -23,6 +23,11 @@ Shared SDK rules, the generator and every command: [../CLAUDE.md](../CLAUDE.md).
 | One test file | the same with `sdk/python/tests/test_cli.py` |
 | Lint and format | `uv run ruff check sdk/python` and `uv run ruff format --check sdk/python` |
 
+## Known traps
+
+- A client built with `api_key=` on a machine where someone ran `opsai login` => `_transport.py` sends the saved token first and the call acts as that person; pass the key and clear `OPS_TOKEN`, and keep the explicit credential first when changing `_headers`
+- A new `opsai` verb that removes or changes data => remove only with `--confirm`, and name the dry run `list`, not `clean`
+
 ## Engineering standards
 
 The rules the code in this folder is held to, each with a real example from this repository and the check that

@@ -106,6 +106,9 @@ agents revision `0099_review_asker_is_person` does not render as offline SQL (`t
 ## Known traps
 
 - A route the console calls but `fly/Caddyfile` does not list falls through to the console and answers 404 on every target that shares the file => models-service routes only its settings paths, so a new console call on it needs its pattern in `@models_settings`. `scripts/check_gateway_routes.py` (in `make checks`) fails the missing route.
+- A service added to `compose/app.yaml` => add it to the `--build` target list in `install.sh` too; `runner` is missing there, so a `--build` install cannot start it, while `images.sh` and `package.sh` build it
+- A new image reference in `install.sh` (backup, restore, the built-in database) => resolve it through `OPS_IMAGE_REGISTRY` and `OPS_BASE_IMAGE_PREFIX`, or an `--offline` or mirror install still pulls from Docker Hub
+- A release image expected to hold plugins => `plugins.json` is empty, so a plugin must be installed or mounted; pin one there to bake it in
 
 ## Generated files
 

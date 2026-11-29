@@ -29,12 +29,60 @@ the guide of the folder you change before changing it.
 | Design in layers | Inside a service: domain, then app, then adapters, then api, each depending only inward. Across the product: services, then API, then SDK, then console and CLI as thin peers. Subsystems never call each other to act; workflows compose them (`docs/architecture/service-map.md`). Anything that may later live outside us (a vault, models, search) sits behind a port with ours as one adapter. |
 
 
-## Service map
+## Component map
 
-`services/` holds the deployables, each named after the console section it serves; `packages/` holds the libraries
-they share. The table of services with ports, owners and the cross-service rules is in
-[services/CLAUDE.md](services/CLAUDE.md); the packages and their rules are in [packages/CLAUDE.md](packages/CLAUDE.md);
-the full design is [docs/architecture/service-map.md](docs/architecture/service-map.md).
+One line per deployable and library. Each guide holds the folder's purpose and boundary, how it works, its commands,
+its Known traps and its rules; read it before the first edit there. Ports, owners and call details:
+[services/CLAUDE.md](services/CLAUDE.md), [Who calls whom](docs/architecture/service-map.md#who-calls-whom).
+
+```
+person ─▶ console · embed · opsai CLI · Python and TypeScript SDKs
+                     │  public API, one OpenAPI document per service
+                     ▼
+platform-service (sign-in, tokens, teams, audit) ◀── every service checks the caller (ops_identity, ops_access)
+agents-service (agents, workflows, chat, runs, reviews)
+   ├─▶ tools-service ─▶ apps, plugins, MCP     every outside call leaves here
+   ├─▶ models-service ─▶ model providers       every model call leaves here
+   ├─▶ kb-service ─▶ files-service ◀─ documents-service
+   └─▶ runner-service                          code tools on WASM, no network
+every service ─▶ ops_store ─▶ PostgreSQL or SQL Server; deploy/ packages and runs all of it
+```
+
+| Area | Component | What it is | Guide |
+|---|---|---|---|
+| Service | agents-service | Agents, workflows, chat, runs, cases and reviews, and the worker that runs them | [CLAUDE.md](services/agents-service/CLAUDE.md) |
+| Service | tools-service | Tool egress: apps and accounts, secrets, policy decisions, the call log, plugins, team MCP | [CLAUDE.md](services/tools-service/CLAUDE.md) |
+| Service | platform-service | Tenants, teams, members, sessions, API keys and audit; the only token issuer | [CLAUDE.md](services/platform-service/CLAUDE.md) |
+| Service | models-service | Model egress: provider connections, aliases, model keys, budgets and the call log | [CLAUDE.md](services/models-service/CLAUDE.md) |
+| Service | kb-service | Knowledge bases, sources, sync and cited search | [CLAUDE.md](services/kb-service/CLAUDE.md) |
+| Service | files-service | File bytes, versions, references, legal holds and storage settings | [CLAUDE.md](services/files-service/CLAUDE.md) |
+| Service | documents-service | Extractions, document types, layouts and templates; reads bytes through files-service | [CLAUDE.md](services/documents-service/CLAUDE.md) |
+| Service | runner-service | Code tools' Python on WASM, with no network, secrets or database | [CLAUDE.md](services/runner-service/CLAUDE.md) |
+| Service | hitl-service | Placeholder folder; reviews live in agents-service | [CLAUDE.md](services/hitl-service/CLAUDE.md) |
+| App | console | The Next.js console people work in | [CLAUDE.md](apps/console/CLAUDE.md) |
+| App | embed | The chat widget and hosted forms a company's own pages load | [CLAUDE.md](apps/embed/CLAUDE.md) |
+| App | docs | The public docs site, rendered from `docs/` and each service's OpenAPI document | [CLAUDE.md](apps/docs/CLAUDE.md) |
+| SDK | Python SDK | `ops_ai`: `OpsAI` and `AsyncOpsAI` over the public API | [CLAUDE.md](sdk/python/CLAUDE.md), shared rules [sdk/CLAUDE.md](sdk/CLAUDE.md) |
+| SDK | TypeScript SDK | `@chanl-ai/ops-ai` over the same API, with the same nouns and verbs | [CLAUDE.md](sdk/typescript/CLAUDE.md) |
+| CLI | opsai | The command line, in the Python package; each verb calls the SDK | [sdk/python/CLAUDE.md](sdk/python/CLAUDE.md) |
+| Deploy | compose | The install as containers, and the dev stack's database, OPA and mail servers | [README](deploy/compose/README.md) |
+| Deploy | fly | Every image's Dockerfile and staging on Fly | [README](deploy/fly/README.md) |
+| Deploy | images, host | What each image runs at start; the process host for one-machine installs | [images](deploy/images/CLAUDE.md), [host](deploy/host/README.md) |
+| Deploy | install, release | `install.sh` and its Python steps; the versioned package a client installs with no checkout | [install](deploy/install/README.md), [release](deploy/release/README.md) |
+| Deploy | database | The schema as DBA scripts: baseline, upgrades, drift, roles and grants | [CLAUDE.md](deploy/database/CLAUDE.md) |
+| Deploy | k8s, devhost, mirror-test | Kustomize base, shared dev VM template, the closed-network mirror install | [deploy/CLAUDE.md](deploy/CLAUDE.md) |
+| Package | ops_store | The store seam: every database open, tenant scope, outbox and migrations | [CLAUDE.md](packages/ops_store/CLAUDE.md) |
+| Package | ops_service_kit | What every service shares at its edges: settings, logging, errors, health, service calls | [CLAUDE.md](packages/ops_service_kit/CLAUDE.md) |
+| Package | ops_identity | Turns a token, API key or service token into the caller | [CLAUDE.md](packages/ops_identity/CLAUDE.md) |
+| Package | ops_access | What a caller may do: the `can()` check over roles and team policies | [CLAUDE.md](packages/ops_access/CLAUDE.md) |
+| Package | ops_signin, ops_policy | Sign-in protocols; trust primitives (hashes, signed tokens) | [signin](packages/ops_signin/CLAUDE.md), [policy](packages/ops_policy/CLAUDE.md) |
+| Package | ops_engine, ops_checkpointer | The workflow runner's library; the LangGraph checkpointer on SQLAlchemy | [engine](packages/ops_engine/CLAUDE.md), [checkpointer](packages/ops_checkpointer/CLAUDE.md) |
+| Package | ops_agent_kernel | One agent turn on Pydantic AI | [CLAUDE.md](packages/ops_agent_kernel/CLAUDE.md) |
+| Package | ops_ingest, ops_sources | Parse, chunk and index knowledge; the one loop that reads a source through its tools | [ingest](packages/ops_ingest/CLAUDE.md), [sources](packages/ops_sources/CLAUDE.md) |
+| Package | ops_extract, ops_pii | Checks on fields read from a document; masking personal data | [extract](packages/ops_extract/CLAUDE.md), [pii](packages/ops_pii/CLAUDE.md) |
+| Package | ops_files_client, ops_documents_client, ops_storage | Typed clients for files and documents; object storage backends | [files](packages/ops_files_client/CLAUDE.md), [documents](packages/ops_documents_client/CLAUDE.md), [storage](packages/ops_storage/CLAUDE.md) |
+| Package | ops_email, ops_metering, ops_plugin_sdk, contracts | Mail in and out; model usage and cost; what a plugin is built with; shared Pydantic models | [packages/CLAUDE.md](packages/CLAUDE.md) |
+| Package | usecase-runner | Runs the use cases in `docs/usecases/` | [CLAUDE.md](packages/usecase-runner/CLAUDE.md) |
 
 ## Commands
 
@@ -89,6 +137,27 @@ never import each other's code (the departures are listed in [services/CLAUDE.md
 
 A screen that needs data the API does not return gets the route first. Counts, joins and totals come from the API,
 never from the console.
+
+### Building a change
+
+These hold for every coding agent and person, in every folder.
+
+| Rule | Detail |
+|---|---|
+| Reuse first | Before adding a shared part (a reader, queue, client, store or check), list what already does that job (`file:line`) and use it. Before designing sign-in, credentials or deploy, copy how an existing service here solves it; which account to use is configuration |
+| One source | Never add a fallback or second source beside an old path; delete the old place in the same change |
+| Decided limits only | Never ship a limit, gate or feature flag the maintainers did not decide; who may do what is a `can()` cell, never a one-off policy flag or toggle |
+| Whole change | A planned change is built whole; ask before splitting it into now and later parts |
+| Use cases first | Write the use cases for every layer the change touches, UI included, from its acceptance table before any code, and watch them fail. Run only the affected ones: `make agent-affected-usecases`, then `make usecase-batch` |
+| Real flow | A screen is done when it matches its approved design, shows real data and its flow has run end to end the way a person uses it; a browser pass loads the longest real data, not the default sample |
+| Gaps stay visible | A use-case step that needs raw HTTP, a harness helper or a workaround is reported as a product gap. Shortcuts live only outside the product (fake bank, mailbox, model), never in the services or the console |
+| Root cause | Every bug gets a root cause with a confidence score and one fix at the lowest shared layer that owns it; below 80% confidence, add a probe and wait for it to recur. Never force a red test green (edit the assertion, rerun, rewrite history) before the cause is known. A walk bug is reproduced red, fixed green and walked locally before it is handed on |
+| Known traps | A red that can recur adds one `trigger => fix` line to the nearest folder's Known traps in the same commit (`node scripts/check-known-traps.mjs`) |
+| Docs in the same PR | A change updates its user and API docs in the same pull request. Architecture pages describe the current design, never a decision log; open questions go to the issue tracker. An experiment write-up is named by topic and under 60 lines |
+| Pull request scope | Hand back at a green draft pull request; a fix found on the way goes to the next pull request unless it is a fault in the change's own files. Batch small script, tool and doc fixes into one chore branch |
+| Drafts until green | A pull request stays a draft until the repo checks and the touched tests pass on its exact tip; a maintainer marks it ready. Push work at least hourly, as a draft when needed |
+| Commit messages | Write the message to a fresh `mktemp` file, commit with `-F`, and check the subject with `git log -1` |
+| Hooks and gates | Change a hook or gate script in a separate worktree and land it as one finished commit; hooks run from the checkout, so a half-edited hook breaks every commit |
 
 ### One local stack
 
@@ -150,14 +219,10 @@ named files through both hooks, from HEAD plus those files; `make whats-mine FIL
 
 ## Folder guides
 
+Services, apps, SDKs, deploy and packages are in the [Component map](#component-map). The other folders:
+
 | Folder | Guide |
 |---|---|
-| `apps/console/` | `apps/console/CLAUDE.md`: layers, components, states, copy, checks |
-| `apps/docs/`, `apps/embed/` | `apps/docs/CLAUDE.md`, `apps/embed/CLAUDE.md` |
-| `services/` and each `services/<x>/` | `services/CLAUDE.md`, then the service's own |
-| `packages/` and each `packages/<x>/` | `packages/CLAUDE.md`, then the package's own |
-| `sdk/` | `sdk/CLAUDE.md`: both SDKs, the generated layer and the CLI |
-| `deploy/` | `deploy/CLAUDE.md` (the schema scripts: `deploy/database/CLAUDE.md`), then each target's `README.md` or `CLAUDE.md` |
 | `make/` | `make/CLAUDE.md`: the fragments and the API-as-a-person targets |
 | `scripts/` | `scripts/CLAUDE.md`: what each group of scripts does and its tests |
 | `docs/usecases/` | `docs/usecases/README.md` |

@@ -140,6 +140,12 @@ buttons say the action, placeholders start with "e.g." and never look like real 
 
 ## Done means
 
+Before review: each page shows one kind of thing and only what a person needs to act on it (related records are a
+count or a link); removing, merging or moving a page, changing a flow's steps or restructuring a layout waits for a
+maintainer's yes, while pixel-equal refactors and bug fixes do not; a mock draws two or three ways to do the job and
+never redraws shared components; every button of a changed screen is walked as an admin and as a member at 1440 and
+390 wide (`make agent-ui-walk`).
+
 1. `pnpm verify` passes.
 2. Every changed route returns 200 and renders in Chrome without console errors.
 3. An independent reviewer (a person or a fresh coding agent, in a browser, this file and `docs/console/page-plan.md` as the standard) has exercised the change, and its blockers and majors are fixed.

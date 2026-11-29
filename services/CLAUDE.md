@@ -70,8 +70,10 @@ answer "not started" even though `make up` runs them; use the root `make logs SV
 | Model calls in tests | Scripted model or the fake OpenAI only; `make verify` unsets the model keys | `make/python.mk` |
 
 Adding a route: write it in the service, run its test, then `make openapi` from the root (writes every service's
-document and regenerates both SDKs), then `make sdk-verify`. A new migration: `cd services/<x> && uv run alembic
-revision -m "<what it changes>"`; the root `make migration NAME=...` makes an agents-service revision only.
+document and regenerates both SDKs), then `make sdk-verify`. A new migration: `make migration NAME="<what it changes>"
+SVC=<x>` from the root, never `alembic revision` by hand: its UTC-timestamp id keeps two branches from taking the same
+number. No release is in production use yet, so a store change rewrites existing data in place and carries no
+backward-compatible data migration.
 
 ## Cross-service rules
 

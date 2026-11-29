@@ -20,6 +20,11 @@ every command: [../CLAUDE.md](../CLAUDE.md). User guide: [docs/sdk/typescript.md
 | Build (`dist/`) | `pnpm --filter @chanl-ai/ops-ai build` |
 | Build and tests | `pnpm --filter @chanl-ai/ops-ai test` |
 
+## Known traps
+
+- `agents.apply` run twice on one definition => it calls create each time and makes a second agent; the Python `apply` finds the agent by id, slug or name and updates its draft, so match that before using it in an example
+- A change to the request headers in `transport.ts` => keep the order the same as Python: an explicit API key and a saved token must resolve to the same caller in both SDKs
+
 ## Engineering standards
 
 The rules the code in this folder is held to, each with a real example from this repository and the check that

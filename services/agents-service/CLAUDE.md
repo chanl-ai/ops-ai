@@ -79,6 +79,7 @@ stack's chat alias points at one. Reference: [make/CLAUDE.md](../../make/CLAUDE.
 | Graphs on threads | An agent, a workflow and a chat session all run as a graph on a thread: create a thread, run or resume it with a stream, read its state (`/v1/threads`, `/v1/threads/{id}/runs/stream`, `/v1/threads/{id}/state`) |
 | Human steps | A human step pauses the graph with an interrupt; it resumes only through a review decision |
 | Approval tokens | A write tool call carries an approval token bound to its input hash and the run's lease generation; tools-service refuses a stale one |
+| Caller facts | Who the caller is, their team and their trust level reach an agent from the platform token, never from chat text: a prompt that reads them from the message lets anyone claim any level |
 | Definitions are data | Agents, workflows, guardrails, skills, task and case types are records seeded from `seed/`, never code |
 | Experiments | Each `experiments/e<n>_*.py` has a write-up under 60 lines in `docs/services/agents-service/experiments/`; its code stays only while `make verify` is green |
 

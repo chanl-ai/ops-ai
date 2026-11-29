@@ -89,6 +89,7 @@ Reference: [make/CLAUDE.md](../../make/CLAUDE.md).
 - A People read => name its team and a typed result, and give it a budgets row
 - A new `GET` route => add its row to `budgets.toml`, and open no second transaction in its session check; `tests/test_statement_budget.py` fails any route without a row
 - A store change (tables, repositories, migrations, queries) pushed after `make ci-local` alone => ci-local lists `store-mssql` as skipped, so run `deploy/database/mssql_remote.sh test services/tools-service -q <tests>` before the push
+- A new error code => upper snake case (`ACCOUNT_NOT_FOUND`) and 409 for a conflict; some older codes are lowercase or 400 and are not the pattern
 
 ## Reference docs
 

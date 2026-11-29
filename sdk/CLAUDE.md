@@ -46,6 +46,10 @@ what the package itself declares, as an outside developer's install would.
 
 - `make openapi` or `make sdk` in a fresh worktree fails with pnpm exit 254 and deletes the generated files => run `pnpm install --frozen-lockfile` at the root, then rerun; the generated layer comes back as committed.
 - The console's pre-commit `pnpm verify` reports `Property 'body' does not exist on type '{}'` after a merge => the workspace links are stale; run `pnpm install --frozen-lockfile` and commit again.
+- A new run or start verb => give it the same default mode on every surface (SDK, CLI, API); `runs.start` defaults to live while `opsai runs start` and `workflows.run` default to test, so a copied script changes mode
+- A verb for a feature the API does not serve yet => leave it out; a stub that raises "planned" reads as a shipped verb
+- An example or doc page that calls `ops.raw.<service>.<operation>` => add a named verb (`agents.list`) and call that; raw names such as `agents_list_agents` are internal
+- A verb or keyword added to one SDK => add it to the other in the same change with the same argument names; the guides call them one client
 
 ## Rules
 
