@@ -13,7 +13,7 @@ integration tests (pytest in the Python services); use cases only drive what a c
 | Prerequisite: PostgreSQL :5477 and OPA :8181 | `make db-up` |
 | One use case, every layer it lists | `make usecase-test UC=uc-001` |
 | One layer | `make usecase-test UC=uc-002 LAYER=ui` |
-| An api script against staging | `make usecase-test UC=uc-955 LAYER=api ENV=staging`: the target loads your staging app from `~/.config/ops-ai/staging.env`, sets `OPS_ENV=staging`, `OPS_USECASE_BASE_URL` and `OPS_USECASE_STAGING_HOST`, and the script calls `https://<app>/api/<service>` and starts nothing, runs no migration or seed and makes no database. The harness (`lib/usecase_harness.py`) is the one place that picks the URL and the credentials: locally `dev_user(name, team=)` gives the dev headers; on staging `as_role(api, role)` signs in as that role's account in `~/.config/ops-ai/staging-roles.env` (`make env-pull SECRETS_PROJECT=<project>` fetches the file; optional) and sends its session token only; a role with no account fails, and dev headers are refused. The host must be exactly `OPS_USECASE_STAGING_HOST`, only `LAYER=api` runs, and only a use case whose `Deployed` column says `safe` (`make usecase-lint DEPLOYED=1`: it touches only its role's team, takes its URL and credentials from the harness and changes nothing) |
+| An api script against staging | `make usecase-test UC=uc-958 LAYER=api ENV=staging`: the target loads your staging app from `~/.config/ops-ai/staging.env`, sets `OPS_ENV=staging`, `OPS_USECASE_BASE_URL` and `OPS_USECASE_STAGING_HOST`, and the script calls `https://<app>/api/<service>` and starts nothing, runs no migration or seed and makes no database. The harness (`lib/usecase_harness.py`) is the one place that picks the URL and the credentials: locally `dev_user(name, team=)` gives the dev headers; on staging `as_role(api, role)` signs in as that role's account in `~/.config/ops-ai/staging-roles.env` (`make env-pull SECRETS_PROJECT=<project>` fetches the file; optional) and sends its session token only; a role with no account fails, and dev headers are refused. The host must be exactly `OPS_USECASE_STAGING_HOST`, only `LAYER=api` runs, and only a use case whose `Deployed` column says `safe` (`make usecase-lint DEPLOYED=1`: it touches only its role's team, takes its URL and credentials from the harness and changes nothing) |
 | All of them | `make usecase-test` |
 | Registry, one entry, coverage | `make usecase-list`, `make usecase-show UC=uc-002`, `make usecase-coverage SERVICE=agents-service` |
 | Register a new one | `make usecase-add AREA=<area> TITLE="<short title>" [LAYERS=api,sdk,cli]` (`usecase-new` is the older form) |
@@ -418,5 +418,8 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-951 | agents-service | A builder adds steps that join the selected one and keys act only on the canvas | ui | current |
 | uc-952 | models-service | Every account chats on the install's shared default model | api, ui, sdk | draft |
 | uc-953 | models-service | Only the install's holder changes the shared default model | api | draft |
+| uc-955 | models-service | A key at its spending cap refuses the call that could pass it | api | draft |
 | uc-954 | tools-service | Turning an app on again with each person signing in applies it | api | draft |
-| uc-955 | platform-service | A signed-in role reads its own profile | api | passing | safe |
+| uc-956 | kb-service | Open a document beside the text read from it | api, cli, ui | passing |
+| uc-957 | kb-service | Open a deck or Word file as pages | api, cli, ui | passing |
+| uc-958 | platform-service | A signed-in role reads its own profile | api | passing | safe |

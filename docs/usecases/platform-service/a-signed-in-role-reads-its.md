@@ -1,6 +1,6 @@
 # A signed-in role reads its own profile
 
-Status: current. Id: `uc-955`. Service: `platform-service`. Layers: api.
+Status: current. Id: `uc-958`. Service: `platform-service`. Layers: api.
 
 A viewer and a builder each sign in and read `/v1/me`, which names the teams the person holds and the role in each.
 The script changes nothing, so it is the first use case that runs on a deployed host: there it signs in as the staging
@@ -19,7 +19,7 @@ role accounts (`staging-roles.env`) through the harness, and on a local stack as
 | Needs | How |
 |---|---|
 | Local | PostgreSQL :5477 (`make db-up`); the script starts platform-service in dev on the run's database |
-| Staging | `make usecase-test UC=uc-955 LAYER=api ENV=staging`; the role accounts in `~/.config/ops-ai/staging-roles.env` (`make seed-roles ENV=staging` makes missing ones) |
+| Staging | `make usecase-test UC=uc-958 LAYER=api ENV=staging`; the role accounts in `~/.config/ops-ai/staging-roles.env` (`make seed-roles ENV=staging` makes missing ones) |
 
 ## Steps and expected results
 
@@ -33,7 +33,7 @@ role accounts (`staging-roles.env`) through the harness, and on a local stack as
 
 | Layer | Script | State |
 |---|---|---|
-| api | `platform-service/scripts/test-uc-955-api.py` | passing |
+| api | `platform-service/scripts/test-uc-958-api.py` | passing |
 
 ## Non-vacuous check
 

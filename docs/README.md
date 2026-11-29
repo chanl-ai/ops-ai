@@ -188,6 +188,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `deploy/demo-mailbox.md` | A demo mailbox on Fly: the Stalwart mail server, its DNS records, secrets, sending a test, rotating the password and the cost |
 | `deploy/docs-site.md` | The docs site (`apps/docs`) on Vercel: project settings, the static build under `/docs`, and serving it at a path of another host |
 | `deploy/release.md` | Releasing with gitflow: `release/X.Y.Z` cut from develop, tested on staging, merged into main with a merge commit, tagged and merged back; hotfixes; what each push or tag starts; the checks after; the branch protection to set |
+| `deploy/converter.md` | The converter worker that draws Word files and decks as PDF pages: what it is, why it has no network access, turning it on in Compose and in the dev stack, the limits and the licence |
 | `deploy/release-package.md` | The release package a client team installs from: `make release-package`, what it holds, the proof from the tarball alone, the facts that shape it and what pushing the images would need |
 | `deploy/security-scanning.md` | Every security scan (CodeQL, Scorecard, the dependency check, the release image scan), the SBOM, signatures and build provenance on each release, the settings the owner switches on, and how to verify a release |
 | `deploy/upgrade.md` | Upgrade an install to a new release with the script or by hand, how the schema check behaves, and roll back |
@@ -549,6 +550,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `services/agents-service/workflow-node-coverage.md` | Which seeded workflow runs each node type and which use-case check proves it (customer_hold uc-248, complaint_triage uc-249) |
 | `services/kb-service/overview.md` | kb-service: knowledge bases with owners, file sources, sync into page and section passages, full-text retrieval, changes, and what is not built |
 | `services/kb-service/experiments/meaning-threshold.md` | Meaning threshold: where the meaning lane's floor sits, from real embeddings |
+| `services/kb-service/experiments/sample-base.md` | Sample project base: 40 documents and 40 questions, and today's score on the scripted model |
 | `services/models-service/overview.md` | models-service: aliases, keys with budgets, admission and OpenAI-compatible egress with a metadata-only call log |
 | `services/platform-service/overview.md` | platform-service: sign-in, sessions, members, invites, API keys and audit; the only token issuer, verified elsewhere through ops_identity |
 | `services/tools-service/design.md` | tools-service design: the flow, the API, the data and the sequences; the console's screens are the Apps menu (guide/apps.md) |
@@ -683,5 +685,8 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/agents-service/a-builder-adds-steps-that-join.md` | uc-951: A builder adds steps that join the selected one and keys act only on the canvas |
 | `usecases/models-service/every-account-chats-on-the-install.md` | uc-952: Every account chats on the install's shared default model |
 | `usecases/models-service/only-the-install-s-holder-changes.md` | uc-953: Only the install's holder changes the shared default model |
+| `usecases/models-service/a-key-at-its-spending-cap.md` | uc-955: A key at its spending cap refuses the call that could pass it |
 | `usecases/tools-service/turning-an-app-on-again-with.md` | uc-954: Turning an app on again with each person signing in applies it |
-| `usecases/platform-service/a-signed-in-role-reads-its.md` | uc-955: A signed-in role reads its own profile |
+| `usecases/kb-service/open-a-document-beside-the-text.md` | uc-956: Open a document beside the text read from it |
+| `usecases/kb-service/open-a-deck-or-word-file-as-pages.md` | uc-957: Open a deck or Word file as pages |
+| `usecases/platform-service/a-signed-in-role-reads-its.md` | uc-958: A signed-in role reads its own profile |

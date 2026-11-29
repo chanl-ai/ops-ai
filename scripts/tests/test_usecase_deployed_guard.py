@@ -123,4 +123,4 @@ def test_the_registry_is_found_after_the_readmes_other_tables() -> None:
         "| uc-955 | platform-service | t | api | passing | safe |\n| uc-956 | platform-service | t | api | passing |\n"
     )
     assert deployed_use_cases(readme) == {"uc-955"}
-    assert deployed_use_cases((ROOT / "docs/usecases/README.md").read_text()) >= {"uc-955"}
+    assert deployed_use_cases((ROOT / "docs/usecases/README.md").read_text()) >= {"uc-958"}

@@ -1,4 +1,4 @@
-"""uc-955 a signed-in role reads its own profile, api layer: docs/usecases/platform-service/a-signed-in-role-reads-its.md.
+"""uc-958 a signed-in role reads its own profile, api layer: docs/usecases/platform-service/a-signed-in-role-reads-its.md.
 Reads only, so it runs on a deployed host too."""
 
 from __future__ import annotations

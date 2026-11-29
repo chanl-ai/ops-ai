@@ -63,6 +63,8 @@ scripts are reached through a make target; run them that way so ports and env ma
 - A push or pull request made with the workflow token starts no CI run => the `generated` job and `release-finish.yml` push over the write deploy key (`PUSH_URL`), so the new commit gets its own `ci-ok`; without the key they push with the token and print that no run will start
 - A lane's first `git push` went to develop => `git worktree add -b x dir origin/develop` sets develop as the upstream; `lane.sh` passes `--no-track` (its self-test fails without it)
 - A schedule workflow starts only from the default branch => `nightly-usecases.yml` does nothing until it is on `main`; start it once by hand with `gh workflow run`
+- `make up OPS_PORT_OFFSET=N` refused its own converter's port => The converter's port is published by its relay container (`ops-converter-N-relay`), outside the `ops-runtime-N` compose project, so `check-offset` counts that container's ports through `container_ports` as well (`test_preview.py`)
+- A heavy run waited for hours with nothing running => `at-most.py` around a make target that itself takes the same slot (`make converter-up`) waited on its own parent; a nested call of the same kind now runs at once through `OPS_SLOT_HELD` (`test_at_most.py`)
 
 ## Engineering standards
 

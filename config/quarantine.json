@@ -30,13 +30,6 @@
       "added": "2026-11-26"
     },
     {
-      "id": "uc-733",
-      "owner": "ops-release",
-      "expires": "2026-12-26",
-      "reason": "registry row marked failing before the nightly existed; owner to fix or remove",
-      "added": "2026-11-26"
-    },
-    {
       "id": "uc-722",
       "owner": "ops-release",
       "expires": "2026-12-26",

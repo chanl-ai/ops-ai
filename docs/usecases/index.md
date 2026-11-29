@@ -329,5 +329,8 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-951 | agents-service | A builder adds steps that join the selected one and keys act only on the canvas | ui | `agents-service/a-builder-adds-steps-that-join.md` |
 | uc-952 | models-service | Every account chats on the install's shared default model | api, sdk, ui | `models-service/every-account-chats-on-the-install.md` |
 | uc-953 | models-service | Only the install's holder changes the shared default model | api | `models-service/only-the-install-s-holder-changes.md` |
+| uc-955 | models-service | A key at its spending cap refuses the call that could pass it | api | `models-service/a-key-at-its-spending-cap.md` |
 | uc-954 | tools-service | Turning an app on again with each person signing in applies it | api | `tools-service/turning-an-app-on-again-with.md` |
-| uc-955 | platform-service | A signed-in role reads its own profile | api | `platform-service/a-signed-in-role-reads-its.md` |
+| uc-956 | kb-service | Open a document beside the text read from it | api, cli, ui | `kb-service/open-a-document-beside-the-text.md` |
+| uc-957 | kb-service | Open a deck or Word file as pages | api, cli, ui | `kb-service/open-a-deck-or-word-file-as-pages.md` |
+| uc-958 | platform-service | A signed-in role reads its own profile | api | `platform-service/a-signed-in-role-reads-its.md` |
