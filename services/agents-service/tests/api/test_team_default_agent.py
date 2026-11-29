@@ -126,7 +126,7 @@ async def say(c: AsyncClient, thread: str, text: str, headers: dict[str, str]) -
 
 async def test_only_a_team_admin_sets_the_default(stack: Stack) -> None:
     c, _ = stack
-    assert "agentId" not in (await c.get(URL, headers=VIEWER)).json()["data"], "no default until one is set"
+    assert (await c.get(URL, headers=VIEWER)).json()["data"]["agentId"] is None, "no default until one is set"
     # Builders hold chat.manage since D59; a builder whose role lost it is refused like a reviewer and a viewer.
     no_manage = person("jo", "team_ops", "builder", unticked=(("chat", "manage"),))
     refused = [await c.put(URL, json={"agentId": "ag_branch"}, headers=h) for h in (no_manage, REVIEWER, VIEWER)]

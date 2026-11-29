@@ -73,9 +73,10 @@ async def test_pinned_widgets_go_live_through_a_publish_and_draw_in_chat(tmp_pat
         tid = _data(await c.post("/chat/threads", json={"agentId": FRAUD, "kbIds": []}), 201)["id"]
         (filled,) = await _ask(c, tid, {"widget": "hold-review", "data": HOLD})
         assert filled["template"] == {"id": "hold-review", "version": 1, "name": "Hold review"}
-        assert filled["layout"]["title"] == "Acme Supplies Ltd" and "shape" not in filled
+        assert filled["layout"]["title"] == "Acme Supplies Ltd" and filled.get("shape") is None
         (composed,) = await _ask(c, tid, {"layout": {"type": "text", "text": "Two holds are open."}})
-        assert composed["layout"] == {"type": "text", "text": "Two holds are open."} and "template" not in composed
+        layout = {k: v for k, v in composed["layout"].items() if v is not None}
+        assert layout == {"type": "text", "text": "Two holds are open."} and composed.get("template") is None
 
         kept: list[dict[str, Any]] = _data(await c.get(f"/chat/threads/{tid}"))["messages"]
         parts = [p for m in kept for p in cast(list[dict[str, Any]], m.get("parts") or [])]

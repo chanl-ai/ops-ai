@@ -631,9 +631,20 @@ async def _thread_messages(
     for m in messages:
         if m.id in feedback:
             m.feedback = MessageFeedback.model_validate(feedback[m.id]) if feedback[m.id] else None
-        for w in m.widgets or []:
-            if isinstance(w, FormWidget) and (a := answers.get(w.id)) is not None:
-                w.state, w.values, w.result = "submitted", cast(dict[str, str], a["values"]), answered_line(a)
+        if m.widgets:
+            # Widgets are frozen reply parts: an answered question is a copy in the submitted state.
+            m.widgets = [
+                w.model_copy(
+                    update={
+                        "state": "submitted",
+                        "values": cast(dict[str, str], a["values"]),
+                        "result": answered_line(a),
+                    }
+                )
+                if isinstance(w, FormWidget) and (a := answers.get(w.id)) is not None
+                else w
+                for w in m.widgets
+            ]
     await _with_usage(rt, thread_id, runs, messages)
     return [m for m in messages if m.id not in superseded]
 
