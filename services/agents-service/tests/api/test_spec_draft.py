@@ -174,6 +174,29 @@ async def test_a_draft_names_only_what_the_person_may_use_and_validates(api: Asy
     assert checked.json()["data"]["ok"] is True, checked.text
 
 
+def rule_breaking(messages: list[Json], tools: list[Json]) -> Answer:
+    """A drafter whose first answer breaks a spec rule (a hand-over helper without the swarm loop), and which fixes it
+    when the problems are sent back."""
+    body = _drafted(messages)
+    if body is None:
+        return scripted(messages, tools)
+    fixed = str(body.get("message") or "").startswith("Fix these problems")
+    helper: Json = {"id": "ag_dispute", "use": "tool" if fixed else "handoff"}
+    spec: Json = {**DRAFTED_SPEC, "agents": [helper]}
+    return Structured({"reply": "Drafted.", "spec": spec})
+
+
+@pytest.mark.parametrize("script", [rule_breaking])
+async def test_a_draft_that_breaks_a_rule_goes_back_to_the_drafter_once(api: AsyncClient) -> None:
+    r = await api.post(DRAFT, json={"description": ASK}, headers=BUILDER)
+    assert r.status_code == 200, r.text
+    got = r.json()["data"]
+    assert _section(got, "helpers")["status"] == "proposed", _section(got, "helpers")
+    assert got["spec"]["agents"] == [{"id": "ag_dispute", "use": "tool"}]
+    checked = await api.post("/v1/agents/spec/validate", json={"spec": got["spec"]}, headers=BUILDER)
+    assert checked.json()["data"]["ok"] is True, checked.text
+
+
 async def test_a_draft_writes_nothing_and_needs_the_cell(api: AsyncClient) -> None:
     before = await _rows(api)
     assert (await api.post(DRAFT, json={"description": ASK}, headers=BUILDER)).status_code == 200

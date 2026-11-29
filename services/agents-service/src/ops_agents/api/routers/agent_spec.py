@@ -529,32 +529,18 @@ async def draft_spec(rt: Rt, me: Cl, body: SpecDraftIn) -> JSONResponse:
     message = drafts.drafter_message(
         body.description, body.message, body.draft, list(body.accepted), list(body.skipped)
     )
-    result = await _drafter_turn(rt, offers, message, budget_id)
-    if result.error_status is not None and result.error_code != "budget_reached":
-        raise _no_model(rt)
-    if result.status == "failed" and result.stop_reason == "error":
-        raise _no_model(rt)
-    output: object = result.output
-    answer = cast(Json, output) if isinstance(output, dict) else {}
-    proposed = cast(Json, answer.get("spec")) if isinstance(answer.get("spec"), dict) else {}
-    why = (
-        {str(k): str(v) for k, v in cast(Json, answer.get("why") or {}).items()}
-        if isinstance(answer.get("why"), dict)
-        else {}
+    result, answer, spec, parts, found = await _draft_round(
+        rt, body, message, team=team, offers=offers, base=base, budget_id=budget_id
     )
-    if not proposed.get("name") and not base.get("name"):
-        proposed = {**proposed, "name": "New agent", "role": body.description[:400]}
-    spec, parts = drafts.apply_rules(
-        proposed,
-        base=base,
-        accepted=body.accepted,
-        skipped=body.skipped,
-        offers=offers,
-        agent_id=body.agent_id,
-        asked=f"{body.description}\n{body.message or ''}",
-        why=why,
-    )
-    found = await checks.check(spec, RouteRecords(rt), team_id=team, agent_id=body.agent_id)
+    fixable = [p for p in found.problems if drafts.problem_part(p.path) not in body.accepted]
+    if fixable and result.stop_reason not in PARTIAL_STOPS and answer:
+        # A draft that breaks a spec rule goes back to the drafter once, on the same budget, so the person gets a
+        # draft the try and the save accept; whatever the second answer holds is what the person sees.
+        fix = "Fix these problems and keep the rest: " + "; ".join(f"{p.path}: {p.message}" for p in fixable)
+        again = drafts.drafter_message(body.description, fix, spec, list(body.accepted), list(body.skipped))
+        result, answer, spec, parts, found = await _draft_round(
+            rt, body, again, team=team, offers=offers, base=base, budget_id=budget_id
+        )
     partial = result.stop_reason in PARTIAL_STOPS or not answer
     sections: list[Json] = []
     for part in parts:
@@ -587,6 +573,46 @@ async def draft_spec(rt: Rt, me: Cl, body: SpecDraftIn) -> JSONResponse:
         },
     }
     return ok(out)
+
+
+async def _draft_round(
+    rt: Runtime,
+    body: SpecDraftIn,
+    message: str,
+    *,
+    team: str,
+    offers: drafts.Offers,
+    base: Json,
+    budget_id: str,
+) -> tuple[TurnResult, Json, Json, list[drafts.Part], checks.Checked]:
+    """One drafter turn and what the server rules and the spec check make of its answer."""
+    result = await _drafter_turn(rt, offers, message, budget_id)
+    if result.error_status is not None and result.error_code != "budget_reached":
+        raise _no_model(rt)
+    if result.status == "failed" and result.stop_reason == "error":
+        raise _no_model(rt)
+    output: object = result.output
+    answer = cast(Json, output) if isinstance(output, dict) else {}
+    proposed = cast(Json, answer.get("spec")) if isinstance(answer.get("spec"), dict) else {}
+    why = (
+        {str(k): str(v) for k, v in cast(Json, answer.get("why") or {}).items()}
+        if isinstance(answer.get("why"), dict)
+        else {}
+    )
+    if not proposed.get("name") and not base.get("name"):
+        proposed = {**proposed, "name": "New agent", "role": body.description[:400]}
+    spec, parts = drafts.apply_rules(
+        proposed,
+        base=base,
+        accepted=body.accepted,
+        skipped=body.skipped,
+        offers=offers,
+        agent_id=body.agent_id,
+        asked=f"{body.description}\n{body.message or ''}",
+        why=why,
+    )
+    found = await checks.check(spec, RouteRecords(rt), team_id=team, agent_id=body.agent_id)
+    return result, answer, spec, parts, found
 
 
 class _TryTools:
