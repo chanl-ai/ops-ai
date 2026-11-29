@@ -433,9 +433,10 @@ export function EvalsTab({ agent }: { agent: Agent }) {
         description={shownDeleting?.length === 1 ? `“${shownDeleting[0].case.name}” stops running. Past runs keep its results.` : 'They stop running. Past runs keep their results.'}
         isLoading={save.isPending}
         onConfirm={async () => {
-          const gone = new Set((deleting ?? []).map((r) => r.index));
+          // By name, which the spec keeps unique: a row pinned after an add carries the index it had then.
+          const gone = new Set((deleting ?? []).map((r) => r.case.name));
           try {
-            await writeCases(cases.filter((_, i) => !gone.has(i)));
+            await writeCases(cases.filter((c) => !gone.has(c.name)));
             toast.success(gone.size === 1 ? `Deleted ${deleting?.[0].case.name}` : `Deleted ${gone.size} cases`);
             setDeleting(null);
             setResetKey((k) => k + 1);
