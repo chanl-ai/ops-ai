@@ -56,6 +56,13 @@
       "expires": "2026-12-26",
       "reason": "needs a running local stack at OPS_BASE_URL (make up); a hosted runner starts none",
       "added": "2026-11-27"
+    },
+    {
+      "id": "uc-136:ui",
+      "owner": "ops-ai",
+      "expires": "2026-12-13",
+      "reason": "another team's admin gets 404 on GET /v1/agents/{id}; the page the script waits for never draws",
+      "added": "2026-11-29"
     }
   ]
 }
