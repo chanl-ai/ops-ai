@@ -96,7 +96,8 @@ SYSTEM = (
     "evals.cases: a lookup that stays direct (expect.mode [direct]), a change that pauses for approval when a tool "
     "writes (expect.pausesFor approval), a refusal when there is a guardrail (expect.refuses true) and a typical "
     "request. Leave out hooks, the sandbox's hosts and secrets, the budget, and the loop unless the description asks "
-    "for a fixed way of working. Keep every part the builder accepted exactly as given."
+    "for a fixed way of working. Set instructions or brief, never both, and give helpers use tool unless the loop is "
+    "swarm. Keep every part the builder accepted exactly as given."
 )
 # The spec's own schema, so a model guessing the shape is asked again by the kernel's answer check instead of handing
 # back a draft whose every part needs a fix. Its $defs move to the root, where its "#/$defs/..." references resolve.
