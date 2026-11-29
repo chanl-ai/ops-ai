@@ -285,6 +285,8 @@ await withUiStack(
       // The card waits on a decision. A run's starter may approve their own run by default (the two-person rule is an opt-in
       // team setting), so James is offered Approve; Maya decides it in step 10.
       const card = await james.getByTestId('approval-waiting-on').last().waitFor({ timeout: 60_000 }).then(() => true, () => false);
+      // The bar's buttons draw a moment after the card, so wait for one before counting.
+      await james.getByRole('button', { name: /^Approve/ }).first().waitFor({ timeout: 15_000 }).catch(() => undefined);
       const selfApprove = await james.getByRole('button', { name: /^Approve/ }).count();
       const sent = ((await get(`/v1/tool-modules/${moduleId}/activity`))?.recent ?? []).filter((c) => c.target === 'place_hold');
       const after = await holdsOn(moduleId, ownerContext);
@@ -353,7 +355,8 @@ await withUiStack(
       await page.getByText('Branch Concierge').first().waitFor({ timeout: 60_000 });
       await page.waitForTimeout(1200);
       await page.goto(`${consoleUrl}/agents/${AGENT}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      await page.getByText('place_hold').first().waitFor({ timeout: 60_000 });
+      // The agent page lists its tools by app, grouped and collapsed, so the clip waits for the agent itself.
+      await page.getByText('Branch Concierge').first().waitFor({ timeout: 60_000 });
       await page.waitForTimeout(1500);
       await page.goto(`${consoleUrl}/tools/${moduleId}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await page.getByRole('tab', { name: /^Activity/ }).click({ timeout: 60_000 });
