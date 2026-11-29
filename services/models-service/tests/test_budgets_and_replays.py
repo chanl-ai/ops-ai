@@ -1,7 +1,8 @@
 """A conversation's or run's budget and the replay record, through the routes, by failure mode: two calls at once
 both taking a budget's last room; a re-run paying for an answer it already has, or a stream replayed into a different
 message; a changed request answered from the old record; a failed call keeping its reservation; another tenant's
-budget id reaching that budget; and the closing call used to keep working."""
+budget id reaching that budget; the closing call used to keep working; a replay served past the alias's checks; a dead
+call's reservation never coming back; and a replay record kept past its expiry."""
 
 from __future__ import annotations
 
@@ -9,6 +10,8 @@ import asyncio
 import json
 from collections.abc import AsyncGenerator, Callable, Coroutine
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 from uuid import uuid4
 
@@ -18,7 +21,10 @@ from openai import AsyncOpenAI
 from openai.types.chat import ChatCompletionMessage
 
 from ops_models.app import create_models_app
+from ops_models.store.budgets import Ask, Budgets
+from ops_models.store.replays import Replays
 from ops_service_kit.contract import response_checker
+from ops_store import isolation
 
 from .conftest import SERVICE, Models, service_token
 
@@ -213,3 +219,52 @@ async def test_a_second_closing_call_and_a_closing_call_with_tools_are_refused(m
     with_tools = await models.client.post(url, json=_ask("bank-standard", tools=tools), headers=other)
     statuses = [(a.status_code, json.loads(a.text).get("error", {}).get("code")) for a in [*answers, with_tools]]
     assert statuses == [(200, None), (429, "budget_reached"), (200, None), *[(429, "budget_reached")] * 2]
+
+
+async def test_a_replayed_answer_is_refused_for_data_its_alias_is_not_cleared_for(models: Models) -> None:
+    _, secret = await models.key(budget="5")
+    budget_id, key = _ids()
+    await _budget(models.client, budget_id, maxCalls=10)
+    url = "/v1/models/chat/completions"
+    first = await models.client.post(url, json=_ask("bank-standard"), headers=_call(secret, budget_id, key))
+    assert first.status_code == 200, first.text
+    restricted = _call(secret, budget_id, key, **{"X-Data-Sensitivity": "restricted"})
+    again = await models.client.post(url, json=_ask("bank-standard"), headers=restricted)
+    assert again.status_code == 403, again.text
+    assert again.json()["error"]["code"] == "sensitivity_not_cleared"
+
+
+async def test_a_dead_calls_expired_reservation_gives_its_room_back(models: Models) -> None:
+    _, secret = await models.key(budget="5")
+    budget_id, key = _ids()
+    await _budget(models.client, budget_id, maxCalls=1)
+    # A call that reserved and whose pod then stopped: nothing settles or releases its reservation.
+    past = datetime.now(UTC) - timedelta(seconds=1)
+    with isolation.scope("local", None):
+        held = await Budgets(models.engine).reserve("local", [budget_id], Ask(Decimal("0.01"), 100), expires_at=past)
+    assert held.refusal is None and held.holds
+    r = await models.client.post(
+        "/v1/models/chat/completions", json=_ask("bank-standard"), headers=_call(secret, budget_id, key)
+    )
+    assert r.status_code == 200, r.text
+    after = await _read(models.client, budget_id)
+    assert (after["spentCalls"], after["reservedTokens"]) == (1, 0), after
+
+
+async def test_an_expired_replay_record_is_deleted(models: Models) -> None:
+    _, secret = await models.key(budget="5")
+    budget_id, key = _ids()
+    await _budget(models.client, budget_id, maxCalls=10)
+    long_ago = datetime.now(UTC) - timedelta(days=30)
+    replays = Replays(models.engine)
+    with isolation.scope("local", None):
+        await replays.record(
+            "local", key + ":old", "a" * 64, response="{}", call_id="call_old", expires_at=long_ago + timedelta(days=1)
+        )
+    r = await models.client.post(
+        "/v1/models/chat/completions", json=_ask("bank-standard"), headers=_call(secret, budget_id, key)
+    )
+    assert r.status_code == 200, r.text
+    with isolation.scope("local", None):
+        kept = await replays.find("local", key + ":old", "a" * 64, long_ago)
+    assert kept is None, "the record past its expiry still holds completion text"

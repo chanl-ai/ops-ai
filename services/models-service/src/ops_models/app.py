@@ -1577,7 +1577,8 @@ def create_models_app(
         key, the replay record, its budget and the tenant's share, the rate limit, the alias and its kind, the data's
         sensitivity, images, the account's provider key, and last the reservation on each budget the call names
         (`ceiling` is the prompt's and the output's tokens it holds). A recorded answer under the call's replay key
-        and `hashed` is returned as it is, with its call-log row written."""
+        and `hashed` skips the spend checks and is returned as it is, with its call-log row written, once the rate
+        limit, the alias's kind and the data's sensitivity and images admit the call."""
         now = datetime.now(UTC)
         key = await key_store.by_secret(secret_hash(presented), now)
         if key is None:
@@ -1593,16 +1594,14 @@ def create_models_app(
             )
         if (why := _key_refusal(key, now)) is not None:
             return await gate.refuse(*why)
+        found: str | None = None
         if call.replay_key and hashed and tenant:
             gate.replay = (call.replay_key, hashed)
             with isolation.scope(tenant, None):
                 found = await replays.find(tenant, call.replay_key, hashed, now)
-            if found is not None:
-                # Answered as it was the first time, at no cost and past the budget and rate checks: the call was
-                # admitted and paid for when it was made. A revoked or expired key was refused above.
-                await gate.log("replayed")
-                return replayed(found)
-        if key.tenant_budget is not None:
+        # A recorded answer was admitted and paid for when it was made, so it skips the spend checks; the rate limit,
+        # the alias's kind and the data's clearance still hold, since this call's headers may differ from that one's.
+        if found is None and key.tenant_budget is not None:
             # A key one service spends for many tenants: the tenant names its own budget row.
             if not tenant:
                 return await gate.refuse(
@@ -1619,11 +1618,11 @@ def create_models_app(
                 )
         # The key's caps are the key's, summed over every tenant it spends for, in one read.
         totals = await call_log.totals(key.id, now, run_id=row.get("run_id") if run_cap is not None else None)
-        if key.daily_cap is not None and totals.today >= key.daily_cap:
+        if found is None and key.daily_cap is not None and totals.today >= key.daily_cap:
             return await gate.refuse(
                 429, "daily_spend_cap", f"Model key {key.id} has spent its {key.daily_cap} for today."
             )
-        if run_cap is not None and row.get("run_id"):
+        if found is None and run_cap is not None and row.get("run_id"):
             try:
                 cap = Decimal(run_cap)
             except InvalidOperation:
@@ -1656,6 +1655,10 @@ def create_models_app(
             return await gate.refuse(
                 403, "images_not_cleared", f"Alias {alias_name} is not cleared for images or files."
             )
+        if found is not None:
+            # Answered as it was the first time, at no cost. A revoked or expired key was refused above.
+            await gate.log("replayed")
+            return replayed(found)
         gate.price = Price(alias_row.input_per_million, alias_row.output_per_million)
         ref = alias_row.key_ref
         if ref and not tenant:

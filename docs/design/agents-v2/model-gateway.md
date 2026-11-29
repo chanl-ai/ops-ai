@@ -56,7 +56,9 @@ Rules, in the order the gate applies them (extending the order at `app.py:1299`)
 
 1. Authenticate the model key. Unchanged.
 2. If `X-Replay-Key` is set, look up `(tenant, replay key, request hash)`. A hit returns the recorded answer with the
-   header `X-Replayed: true`, writes a call-log row with outcome `replayed` and cost 0, and skips every later check.
+   header `X-Replayed: true` and writes a call-log row with outcome `replayed` and cost 0, once step 3's rate limit,
+   alias, alias kind, sensitivity and images checks admit it; it skips the spend checks, the provider key and the
+   reservation, since the call was paid for when it was made.
 3. Key budget, tenant share, daily cap, run cap, rate limit, alias, sensitivity, images, provider key. Unchanged.
 4. Header rules: a key of kind `agent`, `workflow` or `purpose` with no `X-Budget-Id` is refused, and a request with
    `X-Budget-Id` and no `X-Replay-Key` is refused. Only a `user` key, a developer calling the gateway directly, may
@@ -205,8 +207,8 @@ without it, and only until the run that made it finishes or the row expires.
 | Table | Retention | Sweep |
 |---|---|---|
 | `model_budgets` | With the conversation or run it belongs to; the agents service deletes it when it deletes the thread or run | A weekly sweep removes budgets whose owner no longer exists, found by one query per kind |
-| `model_budget_reservations` | Until settled or expired | The existing spend sweep loop (`app.py:524`) gains this pass; it writes nothing when there is nothing to release (DA13) |
-| `model_replays` | `OPS_MODELS_REPLAY_HOURS` after creation, default 168; deleted sooner by `DELETE /v1/models/replays` when a run ends | Same loop |
+| `model_budget_reservations` | Until settled or expired | The next reserve on the budget gives back each reservation past `expires_at`, through the same conditional delete as a settle, so a late settle adds nothing (`store/budgets.py` `_reclaim`) |
+| `model_replays` | `OPS_MODELS_REPLAY_HOURS` after creation, default 168; deleted sooner by `DELETE /v1/models/replays` when a run ends | The tenant's next replay record deletes its rows past `expires_at` (`store/replays.py` `record`) |
 
 | Database | Note |
 |---|---|
