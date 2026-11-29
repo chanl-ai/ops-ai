@@ -99,6 +99,29 @@ await withUiStack(
 
       const refs = await Promise.all(sent.map(async (id) => (await (await fetch(`${files}/v1/files/${id}`, { headers: H })).json()).data?.references ?? []));
       check('Files keeps both files: each is referenced by the source', refs.every((r) => r.some((x) => x.type === "source" && x.id === body?.sourceId)), refs);
+      // A file that cannot be read says why in its row, whole, at both widths: wrapped on a desktop, under the title on a
+      // phone, where the Status column sits off screen behind the table's sideways scroll.
+      const damaged = await putInFiles(H, `damaged-${TAG}.pdf`, Buffer.from(`%PDF-1.4\n${'not a pdf '.repeat(60)}${TAG}`));
+      await fetch(`${kb}/v1/knowledge-bases/${kbId}/documents`, { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify({ fileIds: [damaged.id] }) });
+      const REASON = 'The file is damaged or is not the kind of file it says it is, so it could not be read.';
+      const readable = (width) => page.evaluate(({ reason, width }) => {
+        const shown = [...document.querySelectorAll('td *')].filter((el) => el.textContent === reason && el.children.length === 0 && el.getBoundingClientRect().width > 0);
+        const seen = shown.map((el) => {
+          const r = el.getBoundingClientRect();
+          const cell = el.closest('td').getBoundingClientRect();
+          const whole = el.scrollWidth <= el.clientWidth + 1 && r.left >= cell.left - 1 && r.right <= cell.right + 1 && r.bottom <= cell.bottom + 1 && r.left >= 0 && r.right <= width;
+          return { whole, el: [Math.round(r.left), Math.round(r.right), Math.round(r.bottom), el.scrollWidth, el.clientWidth], cell: [Math.round(cell.left), Math.round(cell.right), Math.round(cell.bottom)] };
+        });
+        return { ok: seen.some((x) => x.whole), seen };
+      }, { reason: REASON, width });
+      let seen;
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto(`${consoleUrl}/data/knowledge/${kbId}?tab=documents`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.getByText('Failed', { exact: true }).first().waitFor({ timeout: 60_000 }).catch(() => undefined);
+        await page.waitForTimeout(500);
+        check(`a damaged file's reason is shown whole at ${width} without sideways scroll`, (seen = await readable(width)).ok, seen);
+      }
       check('no page errors', errors.length === 0, errors);
       await context.close();
       videoToGif(videos, 'knowledge', 'uc-129-add-documents', started - recording, clipMs);

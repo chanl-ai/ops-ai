@@ -42,7 +42,6 @@
     "src/app/build/agents/_parts/templates-tab.tsx": 1,
     "src/app/build/widgets/page.tsx": 1,
     "src/app/chat/conversations/page.tsx": 1,
-    "src/app/data/knowledge/_parts/kb-documents-tab.tsx": 1,
     "src/app/data/sources/_parts/source-items-tab.tsx": 1,
     "src/app/data/tools/custom/page.tsx": 1,
     "src/app/govern/access/roles/page.tsx": 1,
