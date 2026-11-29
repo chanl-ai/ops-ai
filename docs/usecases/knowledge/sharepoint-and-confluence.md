@@ -201,7 +201,8 @@ Expected: Engineering alone is offered; its pages are indexed; the passage names
 
 Changing a file at SharePoint and a page at Confluence, and what a delta sync then fetches, is the outside system's side
 and cannot be done from a developer's profile. Those checks (only the changed file is downloaded again, a deleted file
-leaves search, who may read each file is stored, PDF and Word files are read, an agent cites both) stay in
+leaves search, an edited page whose fetch failed once is fetched on the next sync, who may read each file is stored,
+PDF and Word files are read, an agent cites both) stay in
 `docs/usecases/kb-service/scripts/test-uc-678-api.py`, which keeps the api layer.
 
 ## What proves it
