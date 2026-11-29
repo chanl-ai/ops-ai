@@ -2150,7 +2150,9 @@ async def account_choices(
         plugin = apps.plugins.plugins.get(pid) if apps.plugins else None
         app_id = plugin_app(pid)
     found = await store.accounts(who.tenant_id, who.team.id, app_id)
-    if not found or (pid is not None and plugin is None):
+    # A plugin app exists by its plugin, whether or not the team signed in to it yet: it lists no accounts. Any other
+    # app id is a connection's, and names nothing when the team holds none.
+    if (pid is None and not found) or (pid is not None and plugin is None):
         raise NotFound(f"App {app_id}")
     b = await apps.plugins.bindings.get(who.tenant_id, who.team.id, pid) if apps.plugins and pid else None
     default = str((b.connection_id if b else None) or "") if pid else app_id
