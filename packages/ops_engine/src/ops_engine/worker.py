@@ -521,7 +521,12 @@ class Worker:
                 await self.runs.unpark(
                     run.id, str(here.get("node")), int(cast("str | int | float", here.get("iteration") or 1))
                 )
-            graph_input = Command(resume=cast(Json, work.payload or {}).get("resume"))
+            resume = cast(Json, work.payload or {}).get("resume")
+            if isinstance(here.get("plan"), dict) and isinstance(resume, dict):
+                # An agent step's plan review: the step resumes with the plan the person decided, read from the run's
+                # own wait, never from the decision's body.
+                resume = {**cast(Json, resume), "plan": here["plan"]}
+            graph_input = Command(resume=resume)
         elif work.kind in ("timeout", "remind"):
             return  # the review was decided before its deadline or its reminder
         elif snap.next:

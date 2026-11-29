@@ -11,9 +11,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from decimal import Decimal
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from ops_access import BY_KEY, who_can
+from ops_agent_kernel import plan as planner
 from ops_agent_kernel.events import TurnFinished
 from ops_agent_kernel.kernel import run_turn
 from ops_agent_kernel.models import ModelsServiceModels, NoModelKeyError, build_model
@@ -146,6 +147,28 @@ async def kernel_call(
     return result
 
 
+# A step has nobody in the conversation: a pause other than a plan review (a write waiting for approval) is answered by
+# no one, and running the turn again would pause at the same place.
+PAUSED_IN_STEP = (
+    "The agent stopped for a person's approval, and a workflow step has nobody to give it. Turn the approval off for "
+    "this agent's tools, or run it from a chat."
+)
+
+
+def _paused(result: TurnResult) -> AgentResult:
+    """A turn stopped for a person. A plan review waits in Human Tasks with the plan the agent proposed (the step
+    resumes with it kept); any other pause takes the step's error port at once, without a retry."""
+    assert result.interrupt is not None
+    call = result.interrupt.pending_call
+    if call.tool == planner.NAME:
+        plan, _ = planner.given(call.input)
+        if plan is not None:
+            return AgentResult(
+                False, text=result.text, error=result.interrupt.needed, code="plan_review", plan=cast(Json, dict(plan))
+            )
+    return AgentResult(False, text=result.text, error=PAUSED_IN_STEP, code="paused")
+
+
 @dataclass
 class KernelAgents:
     db: AsyncEngine
@@ -200,6 +223,9 @@ class KernelAgents:
             kb_ids=agent.default_kb_ids,
             all_team_knowledge=agent.all_team_knowledge,
             output_schema=request.output_schema,
+            # The agent's own loop, so a step reviews plans (and keeps the loop's limits) as the agent does in chat.
+            loop=agent.loop_settings(),
+            carried_plan=request.carried_plan,
         )
         result: TurnResult | None = None
         # The agent's own account per app, under the choice of the chat or agent that started the run.
@@ -219,8 +245,10 @@ class KernelAgents:
             # The answer is wrong, or the turn ended without one (a tool limit, a refusal, no knowledge): a retry
             # repeats the same turn and its spend, so the step's error port takes it at once, with the reason.
             return AgentResult(False, text=result.text, error=result.error, code=result.stop_reason)
-        # Anything else (no model, a refused call, a paused write) is a failed attempt: the wrapper retries it, then
-        # takes the error port.
+        if result.status == "interrupted" and result.interrupt is not None:
+            return _paused(result)
+        # Anything else (no model, a refused call) is a failed attempt: the wrapper retries it, then takes the error
+        # port.
         raise AgentUnavailableError(result.error or f"the turn stopped: {result.stop_reason}")
 
     async def prompt(self, request: PromptRequest) -> AgentResult:

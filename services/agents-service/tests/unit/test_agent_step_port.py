@@ -6,6 +6,7 @@ anyway."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -249,3 +250,41 @@ async def test_a_workflow_agent_step_searches_only_its_agents_bases_whatever_the
 class NoKnowledge:
     async def search(self, query: str, kb_ids: list[str]) -> list[Any]:
         return []
+
+
+PLAN: Json = {
+    "title": "Check the customer",
+    "steps": [{"title": "Read the record", "status": "todo"}, {"title": "Summarise", "status": "todo"}],
+}
+
+
+def plans_then_reads(messages: list[Json], tools: list[Json]) -> Answer:
+    done = [m for m in messages if m.get("role") == "tool"]
+    if "plan" in tool_names(tools) and not done:
+        return Reply(tool_calls=[ToolCall("plan", PLAN)])
+    if not done:
+        return Reply(tool_calls=[ToolCall("get_customer", {"customerId": "C-1"})])
+    return Reply(text="A retail customer.")
+
+
+REVIEWED: dict[str, Any] = {
+    "name": "Advisor",
+    "role": "Summarises customers",
+    "instructions": "",
+    "toolIds": ["get_customer"],
+    # The loop as a spec save stores it: in the written document beside the version's fields.
+    "specDocument": {"written": {"loop": {"kind": "plan_execute", "reviewPlan": True}}},
+}
+
+
+async def test_a_step_whose_agent_reviews_plans_pauses_at_the_plan_and_goes_on_with_it_kept(local_tenant: None) -> None:
+    # A step ran with the default loop, so a builder's plan review was skipped without a word; and any pause was raised
+    # as unavailable, so the wrapper ran the whole turn again.
+    reads = Reads()
+    port, aid = await port_on(model_on(plans_then_reads), reads, spec=REVIEWED)
+    req = AgentRequest(agent_id=aid, message="Summarise", turn_id="r:s:1")
+    paused = await port.turn(req)
+    assert (paused.ok, paused.code, reads.calls) == (False, "plan_review", 0), paused
+    assert paused.plan == PLAN, paused.plan
+    done = await port.turn(replace(req, carried_plan=paused.plan))
+    assert (done.ok, done.text, reads.calls) == (True, "A retail customer.", 1), done

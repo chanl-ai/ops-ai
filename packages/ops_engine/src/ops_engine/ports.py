@@ -148,19 +148,25 @@ class AgentRequest:
     # The step's own settings: a model alias the agent allows, and a tool-call cap below the agent's.
     model_alias: str | None = None
     max_tool_calls: int | None = None
+    # A plan a reviewer approved ({title, steps}): the turn starts with it kept, so the model goes on with it and is
+    # not asked to plan again.
+    carried_plan: Json | None = None
 
 
 @dataclass(frozen=True)
 class AgentResult:
     """A finished turn: `ok` with the validated `output` (or the text when no schema was asked). Not ok with
-    `code` schema_error is the agent answering outside the schema, which the step routes to its error port; any other
-    failure (no model, a refused call) is raised by the port instead, so the wrapper retries it."""
+    `code` schema_error is the agent answering outside the schema, which the step routes to its error port;
+    plan_review is a plan waiting for a person (the step pauses in Human Tasks); any other failure (no model, a refused
+    call) is raised by the port instead, so the wrapper retries it."""
 
     ok: bool
     output: Any = None
     text: str = ""
     error: str | None = None
     code: str | None = None
+    # Set with code plan_review: the turn stopped at a plan the agent's builder wants a person to approve first.
+    plan: Json | None = None
 
 
 class AgentPort(Protocol):
