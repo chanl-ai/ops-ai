@@ -19,7 +19,7 @@ from ops_agent_kernel.events import TurnFinished
 from ops_agent_kernel.kernel import run_turn
 from ops_agent_kernel.models import ModelsServiceModels, NoModelKeyError, build_model
 from ops_agent_kernel.ports import KernelPorts
-from ops_agent_kernel.types import AgentSettings, PromptFragment, TurnRequest, TurnResult
+from ops_agent_kernel.types import AgentSettings, LoopSettings, PromptFragment, TurnRequest, TurnResult
 from ops_agents.activities.catalog import AgentDefinition, Catalog, load_catalog
 from ops_agents.activities.gateway import GatewayClient, GatewayToolExecutor, current_run_context, using_accounts
 from ops_agents.activities.knowledge import KbService, Knowledge, NoKnowledgeService
@@ -181,6 +181,9 @@ class KernelAgents:
     # The gateway's budgets: each agent step spends from its own (step:<run>:<node>), set from the agent's
     # per-conversation caps before the turn. None without models-service, when no budget holds.
     budgets: GatewayBudgets | None = None
+    # The agents_v2 flag: on, a step runs its agent's own loop (a plan review pauses the step in Human Tasks); off, the
+    # default loop, so an existing workflow behaves after an upgrade as it did before.
+    agent_loop: bool = False
 
     async def _step_budget(self, agent: AgentDefinition, turn_id: str) -> str | None:
         if self.budgets is None or turn_id.count(":") < 2:
@@ -224,7 +227,7 @@ class KernelAgents:
             all_team_knowledge=agent.all_team_knowledge,
             output_schema=request.output_schema,
             # The agent's own loop, so a step reviews plans (and keeps the loop's limits) as the agent does in chat.
-            loop=agent.loop_settings(),
+            loop=agent.loop_settings() if self.agent_loop else LoopSettings(),
             carried_plan=request.carried_plan,
         )
         result: TurnResult | None = None
@@ -337,4 +340,12 @@ def kernel_agents(
         knowledge=knowledge,
         models=BudgetedSource(through, budgets) if through is not None else None,
     )
-    return KernelAgents(db, catalog, ports, directory, settings.model_alias, budgets=budgets)
+    return KernelAgents(
+        db,
+        catalog,
+        ports,
+        directory,
+        settings.model_alias,
+        budgets=budgets,
+        agent_loop=settings.feature_flags.on("agents_v2"),
+    )

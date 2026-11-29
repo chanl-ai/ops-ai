@@ -2416,7 +2416,8 @@
               "mcp_gateway",
               "tool_search",
               "plugin_updates",
-              "area_tabs"
+              "area_tabs",
+              "agents_v2"
             ],
             "title": "Name",
             "type": "string"

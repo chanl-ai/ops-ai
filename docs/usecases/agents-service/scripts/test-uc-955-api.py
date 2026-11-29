@@ -7,6 +7,8 @@ offered and answers in words once the plan is kept. No real model is called."""
 
 from __future__ import annotations
 
+import json
+import os
 import secrets
 import time
 from typing import Any
@@ -35,6 +37,10 @@ def until(api: httpx.Client, run: str, statuses: tuple[str, ...]) -> dict[str, A
         time.sleep(0.5)
     return detail | {"byNode": {s.get("nodeId"): s for s in detail.get("steps") or []}}
 
+
+# Read by the stack's agents-service and worker, started with this process's environment: the step runs the
+# agent's own loop only with the agents_v2 install flag on.
+os.environ["OPS_FLAGS"] = json.dumps(["agents_v2"])
 
 with ai_stack("uc955") as (api, _people):
     made: dict[str, Any] = data(api.post("/v1/agents", json=new_agent(f"Dispute desk {secrets.token_hex(2)}", "Answers card disputes"), headers=OPS))

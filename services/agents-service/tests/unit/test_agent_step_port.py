@@ -93,14 +93,17 @@ def keeps_reading(messages: list[Json], tools: list[Json]) -> Answer:
     return Reply(tool_calls=[ToolCall("get_customer", {"customerId": f"C-{len(messages)}"})])
 
 
-async def port_on(model: Any, tools: Any, *, spec: dict[str, Any] | None = None) -> tuple[KernelAgents, str]:
+async def port_on(
+    model: Any, tools: Any, *, spec: dict[str, Any] | None = None, agent_loop: bool = True
+) -> tuple[KernelAgents, str]:
     db = create_async_engine("sqlite+aiosqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
     async with db.begin() as c:
         await c.run_sync(metadata.create_all)
     spec = spec or {"name": "Advisor", "role": "Summarises customers", "instructions": "", "toolIds": ["get_customer"]}
     aid = await AgentRegistry(db).create(spec, by="seed", team_id="team_ops", agent_id="ag_y", published=True)
     ports = KernelPorts(model, tools, KnowledgeDown())
-    return KernelAgents(db, load_catalog(SEED), ports, OneTool(), "default"), aid  # type: ignore[arg-type]
+    port = KernelAgents(db, load_catalog(SEED), ports, OneTool(), "default", agent_loop=agent_loop)  # type: ignore[arg-type]
+    return port, aid
 
 
 async def test_the_steps_tool_cap_bounds_a_model_that_keeps_calling_tools(local_tenant: None) -> None:
@@ -288,3 +291,12 @@ async def test_a_step_whose_agent_reviews_plans_pauses_at_the_plan_and_goes_on_w
     assert paused.plan == PLAN, paused.plan
     done = await port.turn(replace(req, carried_plan=paused.plan))
     assert (done.ok, done.text, reads.calls) == (True, "A retail customer.", 1), done
+
+
+async def test_with_the_agents_v2_switch_off_a_step_runs_as_before_without_the_plan_review(local_tenant: None) -> None:
+    # An upgrade changed how existing workflows ran: every agent step took its agent's loop, so a step whose agent
+    # reviews plans began pausing in Human Tasks on an install that never turned agents v2 on.
+    reads = Reads()
+    port, aid = await port_on(model_on(plans_then_reads), reads, spec=REVIEWED, agent_loop=False)
+    done = await port.turn(AgentRequest(agent_id=aid, message="Summarise", turn_id="r:s:1"))
+    assert (done.ok, done.code, done.text) == (True, None, "A retail customer."), done
