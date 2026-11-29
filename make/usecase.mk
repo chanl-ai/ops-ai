@@ -19,7 +19,7 @@ usecase-test-run = python3 scripts/at-most.py $(USECASE_SLOTS) usecase -- $(USEC
 # ~/.config/ops-ai/staging.env), signed in as the role accounts in staging-roles.env (make env-pull fetches both files
 # from your secrets manager; optional). The guard in the runner and lib/deployed_guard.py refuse any other host.
 usecase-env = $(if $(filter staging,$(ENV)),. $(ROOT)/deploy/fly/stg_env.sh; OPS_ENV=staging OPS_USECASE_STAGING_HOST=$$STG_APP.fly.dev OPS_USECASE_BASE_URL=https://$$STG_APP.fly.dev )
-usecase-test: ## Run use cases: make usecase-test UC=<id> LAYER=api|sdk|cli|ui (both optional; needs make db-up); ENV=staging LAYER=api runs a use case marked safe against staging as its role accounts
+usecase-test: ## Run use cases: make usecase-test UC=<id> LAYER=api|sdk|cli|ui (both optional; needs make db-up); a script on client()/scratch() runs against the stack `make up` started (ENV=local, default); ENV=staging LAYER=api runs one marked safe against staging as its role accounts, creating and deleting its own data
 	@$(usecase-env)$(usecase-test-run) test $(if $(UC),--uc $(UC)) $(if $(LAYER),--layer $(LAYER))
 
 usecase-batch: ## Run a list of use cases in parallel, USECASE_SLOTS at a time: make usecase-batch UCS="uc-013:ui uc-607:api uc-590" (id or id:layer; one log each under .logs/usecases/batch/)
