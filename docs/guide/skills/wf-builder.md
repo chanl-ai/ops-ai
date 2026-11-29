@@ -1,4 +1,6 @@
-# wf-builder: describe a workflow, get one that runs
+# wf-builder
+
+Describe a workflow, get one that runs.
 
 Status: current. Proven by `make skills-proof`.
 

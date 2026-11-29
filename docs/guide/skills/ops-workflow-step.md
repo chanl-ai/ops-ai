@@ -1,4 +1,6 @@
-# ops-workflow-step: add a workflow step type
+# ops-workflow-step
+
+Add a workflow step type.
 
 Status: current. Proven by `make skills-proof`.
 

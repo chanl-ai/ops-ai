@@ -87,7 +87,7 @@ $C run --rm --no-deps -e OPS_INSTALL_ADMIN_EMAIL=<first admin email> agents pyth
 $C up -d
 ```
 
-Save the provider's key in the console under Settings > Models > Connections, with the name you gave `--key-ref`. The agents
+Save the provider's key in the console under Settings › Workspace › Models › Connections, with the name you gave `--key-ref`. The agents
 service reports unhealthy until a model is connected.
 
 ## 7. Check it

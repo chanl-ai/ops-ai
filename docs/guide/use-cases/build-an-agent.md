@@ -2,10 +2,10 @@
 
 Status: current. The samples follow the Python and TypeScript SDKs, the command line and the HTTP API as they ship.
 
-A lending servicing team gets the same questions every day: what a payoff statement includes, how long a hardship
-review takes, which documents a borrower must send. This guide builds an agent that answers them from the team's own
-policy, tries it as a draft, gives it the team's knowledge and a tool, and publishes it so the team can chat with it.
-The same steps fit any team's agent.
+If a team answers the same questions every day (a lending servicing team: what a payoff statement includes, how long a
+hardship review takes, which documents a borrower must send), this guide builds an agent that answers them from the
+team's own policy. You try it as a draft, give it the team's knowledge and a tool, and publish it so the team can chat
+with it. The same steps fit any team's agent.
 
 ## Before you start
 
@@ -16,7 +16,7 @@ The same steps fit any team's agent.
 | A second person with the Reviewer role | They approve the first publish; see step 5 |
 
 The samples use a signed-in profile: `opsai login` once, then the SDKs and the command line read it. Over HTTP, send
-an API key from the console's Settings › API keys in `X-Api-Key` and your team in `X-Team-Id`
+an API key from the console's Settings › Team › API keys in `X-Api-Key` and your team in `X-Team-Id`
 ([HTTP API](../../reference/http-api.md)).
 
 ## Steps
@@ -133,7 +133,7 @@ an API key from the console's Settings › API keys in `X-Api-Key` and your team
    No tools yet? [Connect an app to an agent](connect-an-app.md) turns one on.
 
 5. **Publish it.** People chat with the published version, so a change reaches them only after you publish. A first
-   publish waits for a second person to review it ([how a version moves](#how-a-version-moves)).
+   publish waits for a second person to review it ([how a version moves](#version-lifecycle)).
 
    ```python tab="Python"
    request = ops.agents.publish(agent["id"], note="First version")
@@ -176,7 +176,7 @@ an API key from the console's Settings › API keys in `X-Api-Key` and your team
 Expected, with a real model: an answer drawn from the servicing manual, with the page and section cited. If the agent called a tool, the
 reply lists the call.
 
-## Choices along the way
+## Choices
 
 | Choice | Options | Default |
 |---|---|---|
@@ -185,7 +185,7 @@ reply lists the call.
 | Who reviews a publish | Every publish, a major change only, or none except security changes; set per team | A first publish and other major changes |
 | Writes wait for a person | Per tool, App or team | Off until a team turns it on |
 
-## How a version moves
+## Version lifecycle
 
 Only a published version reaches the team. A first publish waits for a second person to review it; a later change to
 the name or role publishes at once. A team admin can change this per team.

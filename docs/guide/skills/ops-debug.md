@@ -1,4 +1,6 @@
-# ops-debug: find why a service fails
+# ops-debug
+
+Find why a service fails.
 
 Status: current. Proven by `make skills-proof`.
 
