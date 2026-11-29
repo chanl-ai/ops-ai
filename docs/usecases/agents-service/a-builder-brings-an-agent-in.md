@@ -1,6 +1,6 @@
 # A builder brings an agent in from a file or a blank start
 
-Status: current. Id: `uc-954`. Service: `agents-service`. Layers: api, ui.
+Status: current. Id: `uc-954`. Service: `agents-service`. Layers: api, sdk, cli, ui.
 
 Short title: A builder brings an agent in from a file or a blank start
 
@@ -32,6 +32,8 @@ assumes the demo team and the console at `/build/agents/describe`.
 | S4 | A builder starts a blank agent and lands on its Instructions | ui | 7 | 7 |
 | S5 | A builder drafts one part of a saved agent again; only that part is saved | ui | 8 | 8 |
 | S6 | A viewer sees neither New agent nor Draft part | ui | 9 | 9 |
+| S7 | The SDK checks a file, refuses applying a broken one at its path, and creates from a name and a role | sdk | 10-12 | 11 |
+| S8 | `opsai agents validate` and `apply` exit 1 and 2 on a broken file; `apply` creates from a name and a role | cli | 13-14 | 13 |
 
 ## Preconditions
 
@@ -53,12 +55,19 @@ assumes the demo team and the console at `/build/agents/describe`.
 | 7 | On New agent, "Start blank", type a name and a role, Create agent | The page is the new agent's Instructions |
 | 8 | On the clean agent's Tools tab, "Draft part", ask for a tool, Accept | One spec save with the drafted tool and the instructions as uploaded |
 | 9 | As the viewer, open the agents list and the agent's Tools tab | No New agent and no Draft part |
+| 10 | `ops.agents.validate_spec(file)` with the tool the team lacks | `ok: false`, a problem at `/toolIds/0` |
+| 11 | `ops.agents.apply_spec(file)` | Raises naming `/toolIds/0`; no agent of that name |
+| 12 | `ops.agents.apply_spec({apiVersion, name, role})` | `action: created`; the spec reads back the name and role |
+| 13 | `opsai agents validate -f broken.yaml`, then `apply -f broken.yaml` | Exit 1 naming `/toolIds/0`, then exit 2; `list --search` finds nothing |
+| 14 | `opsai agents apply -f blank.yaml`, then `export` | Exit 0, `created`; the export holds the name and role |
 
 ## Acceptance layers
 
 | Layer | Script | State |
 |---|---|---|
 | api | `agents-service/scripts/test-uc-954-api.py` | passing, 3 checks |
+| sdk | `agents-service/scripts/test-uc-954-sdk.py` | passing, 3 checks |
+| cli | `agents-service/scripts/test-uc-954-cli.py` | passing, 2 checks |
 | ui | `agents-service/scripts/test-uc-954-ui.mjs` | passing, 4 checks |
 
 ## Non-vacuous check
