@@ -299,42 +299,105 @@ def _ids_of(values: object, key: str = "id") -> list[str]:
     return out
 
 
-def grant_problems(me: Principal, team: str, spec: doc.AgentSpec, held: Json) -> list[doc.Problem]:
-    """What the spec grants that its author may not: each tool, knowledge base, skill, guardrail or helper it adds
-    needs the cell `_offers` gives the drafter (the kind's view cell in the agent's team, chat.run for a helper), so
-    a draft, an upload or a hand-written spec never grants more than the person saving it could pick. What the newest
-    version already holds stays, so a person who may edit but not grant still saves the other tabs. A service token
-    is decided on its scopes, which carry only the cells of the person it acts for."""
-    kept = doc.exported(held, "held") if held else {}
+# What a spec may grant and the cell its author needs for each, read by the save routes' check and by the drafter's
+# offers, so the two cannot disagree. Hooks are a security admin's (they run on every turn); a sandbox host is a tool
+# builder's, as setting an app's address is; raising the budget ceiling is a publisher's.
+GRANTS: dict[str, tuple[str, str]] = {
+    "tools": ("tools", "view"),
+    "knowledge": ("knowledge", "view"),
+    "skills": ("skills", "view"),
+    "guardrails": ("guardrails", "view"),
+    "helpers": ("chat", "run"),
+    "hooks": ("secrets_egress", "manage"),
+    "hosts": ("tools", "create"),
+    "budget": ("agents", "publish"),
+}
+
+
+def may_grant(me: Principal, kind: str, team: str | None) -> bool:
+    area, action = GRANTS[kind]
+    return _holds(me, area, action, team)
+
+
+def _granted(spec: doc.AgentSpec, kept: Json) -> list[tuple[str, str, list[str], list[str]]]:
+    """Each list a spec grants from, as (kind, path, named, held): the ids it names and the ids the newest version
+    already holds there."""
     rules = isinstance(spec.guardrails, doc.GuardrailSet)
     kept_rules = kept.get("guardrails")
-    kinds: list[tuple[str, list[str], object, str, str]] = [
-        ("/toolIds", list(spec.tool_ids or []), kept.get("toolIds"), "tools", "view"),
-        ("/collections", list(spec.collections or []), kept.get("collections"), "knowledge", "view"),
+    kept_hooks = cast(Json, kept.get("hooks") or {})
+    kept_box = cast(Json, kept.get("sandbox") or {})
+    kept_hosts = _ids_of(cast(Json, kept_box.get("network") or {}).get("allow"))
+    for grant in cast(list[object], kept_box.get("secrets") or []):
+        if isinstance(grant, dict):
+            kept_hosts += _ids_of(cast(Json, grant).get("hosts"))
+    out: list[tuple[str, str, list[str], list[str]]] = [
+        ("tools", "/toolIds", list(spec.tool_ids or []), _ids_of(kept.get("toolIds"))),
+        ("knowledge", "/collections", list(spec.collections or []), _ids_of(kept.get("collections"))),
         (
+            "skills",
             "/skills",
             [s.id if isinstance(s, doc.SkillRef) else s for s in spec.skills or []],
-            kept.get("skills"),
-            "skills",
-            "view",
+            _ids_of(kept.get("skills")),
         ),
         (
+            "guardrails",
             "/guardrails/rules" if rules else "/guardrails",
             [g.id for g in doc.guardrail_refs(spec)],
-            cast(Json, kept_rules).get("rules") if isinstance(kept_rules, dict) else kept_rules,
-            "guardrails",
-            "view",
+            _ids_of(cast(Json, kept_rules).get("rules") if isinstance(kept_rules, dict) else kept_rules),
         ),
-        ("/agents", [a.id for a in spec.agents or []], kept.get("agents"), "chat", "run"),
+        ("helpers", "/agents", [a.id for a in spec.agents or []], _ids_of(kept.get("agents"))),
     ]
+    if spec.hooks is not None:
+        for key, field in (
+            ("beforeModel", spec.hooks.before_model),
+            ("afterModel", spec.hooks.after_model),
+            ("beforeTool", spec.hooks.before_tool),
+            ("afterTool", spec.hooks.after_tool),
+        ):
+            out.append(("hooks", f"/hooks/{key}", list(field or []), _ids_of(kept_hooks.get(key))))
+    if spec.sandbox is not None:
+        allow = spec.sandbox.network.allow if spec.sandbox.network else []
+        out.append(("hosts", "/sandbox/network/allow", list(allow), kept_hosts))
+        for i, grant in enumerate(spec.sandbox.secrets):
+            if isinstance(grant, doc.SecretGrant):
+                out.append(("hosts", f"/sandbox/secrets/{i}/hosts", list(grant.hosts), kept_hosts))
+    return out
+
+
+def _held_ceiling(kept: Json) -> float | None:
+    budget = cast(Json, cast(Json, kept.get("limits") or {}).get("budget") or {})
+    value = budget.get("ceilingUsd")
+    return float(cast(float, value)) if value is not None else None
+
+
+def grant_problems(me: Principal, team: str, spec: doc.AgentSpec, held: Json) -> list[doc.Problem]:
+    """What the spec grants that its author may not: each id it adds to a list in `GRANTS` needs that kind's cell in
+    the agent's team, and a budget ceiling above the one the newest version holds needs the budget cell, so a draft,
+    an upload or a hand-written spec never grants more than the person saving it could set by hand. What the newest
+    version already holds stays, so a person who may edit but not grant still saves the other tabs. A helper must
+    already be an agent of the same team (the spec check's `helper_other_team`), so its team is the agent's. A
+    service token is decided on its scopes, which carry only the cells of the person it acts for."""
+    kept = doc.exported(held, "held") if held else {}
     out: list[doc.Problem] = []
-    for path, named, had, area, action in kinds:
-        added = [(i, x) for i, x in enumerate(named) if x not in set(_ids_of(had))]
-        if added and not _holds(me, area, action, team):
+    for kind, path, named, had in _granted(spec, kept):
+        added = [(i, x) for i, x in enumerate(named) if x not in set(had)]
+        if added and not may_grant(me, kind, team):
+            area, action = GRANTS[kind]
             out.extend(
                 doc.Problem(f"{path}/{i}", "grant_refused", f"Your role cannot grant {x}: it needs {area}.{action}.")
                 for i, x in added
             )
+    ceiling = spec.limits.budget.ceiling_usd if spec.limits and spec.limits.budget else None
+    was = _held_ceiling(kept)
+    if ceiling is not None and (was is None or ceiling > was) and not may_grant(me, "budget", team):
+        area, action = GRANTS["budget"]
+        out.append(
+            doc.Problem(
+                "/limits/budget/ceilingUsd",
+                "grant_refused",
+                f"Your role cannot raise the budget ceiling to {ceiling} USD: it needs {area}.{action}.",
+            )
+        )
     return out
 
 
@@ -492,7 +555,7 @@ async def _offers(rt: Runtime, me: Principal, team: str, agent_id: str | None) -
     """What the person may name in a draft, read once per draft: each kind only where they hold its view cell, and
     helpers only those they may chat with (the check a hand-over makes)."""
     tools: list[drafts.Offer] = []
-    if _holds(me, "tools", "view", team):
+    if may_grant(me, "tools", team):
         try:
             rows = await known_tools(rt)
         except ToolsUnavailable:
@@ -508,20 +571,20 @@ async def _offers(rt: Runtime, me: Principal, team: str, agent_id: str | None) -
             if not str(t["id"]).startswith("agent:")
         ]
     knowledge: list[drafts.Offer] = []
-    if _holds(me, "knowledge", "view", team):
+    if may_grant(me, "knowledge", team):
         try:
             knowledge = [drafts.Offer(k.id, k.name) for k in await rt.kbs().bases()]
         except KnowledgeUnavailable:
             knowledge = []
     skill_offers: list[drafts.Offer] = []
-    if _holds(me, "skills", "view", team):
+    if may_grant(me, "skills", team):
         for row, version in await skills(rt).published_in(team):
             content = version.content or {}
             skill_offers.append(
                 drafts.Offer(row.id, str(content.get("name") or row.slug), str(content.get("description") or ""))
             )
     rules: list[drafts.Offer] = []
-    if _holds(me, "guardrails", "view", team):
+    if may_grant(me, "guardrails", team):
         rules = [drafts.Offer(g.id, g.name, g.kind) for g in await guardrails(rt).pinnable("", 0, 100)]
     reg = registry(rt)
     found = await reg.search_published(None, "", 0, 50, skip=agent_id)
@@ -529,7 +592,7 @@ async def _offers(rt: Runtime, me: Principal, team: str, agent_id: str | None) -
     helpers = [
         drafts.Offer(i, name, role)
         for i, name, role in found
-        if i in owners and (not owners[i] or _holds(me, "chat", "run", owners[i]))
+        if i in owners and (not owners[i] or may_grant(me, "helpers", owners[i]))
     ]
     return drafts.Offers(tools, knowledge, skill_offers, rules, helpers)
 

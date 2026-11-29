@@ -14,10 +14,12 @@ from httpx import AsyncClient
 
 from ops_agents.api.deps import Runtime
 from ops_agents.api.model_aliases import StaticModelAliases
+from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_policy import mint
 from ops_service_kit.http import Json
 from tests.api.test_agent_registry import _app  # pyright: ignore[reportPrivateUsage]
 from tests.api.test_guardrail_switch import DEV_AGENTS
-from tests.api.test_registry_tenant_pins import person, published_agent, started, tenants
+from tests.api.test_registry_tenant_pins import PLATFORM, TEAM, person, published_agent, started, tenants
 
 DESIGN = Path(__file__).parents[4] / "docs" / "design" / "agents-v2"
 # The one knob the examples and the agent page set, as a catalogued model offers it.
@@ -74,6 +76,22 @@ async def _records(client: AsyncClient, rt: Runtime, tenant: str) -> dict[str, s
     return ids
 
 
+def hooks_setter(tenant: str) -> dict[str, str]:
+    """A builder who also admins the Security team: the examples carry hooks, which only a Security admin grants."""
+    claims = {
+        "sub": f"usr_{tenant}",
+        "email": f"builder@{tenant}.example",
+        "name": "Pat",
+        "kind": "person",
+        "security_team": "team_security",
+        "aud": ["agents"],
+        "tenant_id": tenant,
+        "team_ids": [TEAM, "team_security"],
+        "roles": {TEAM: "builder", "team_security": "admin"},
+    }
+    return {"Authorization": f"Bearer {mint(claims, PLATFORM, ttl_s=TEST_TOKEN_TTL_S)}", "X-Team-Id": TEAM}
+
+
 def _example(name: str, ids: dict[str, str]) -> dict[str, Any]:
     raw = yaml.safe_load((DESIGN / name).read_text())
     spec = cast(dict[str, Any], _mapped(raw, ids))
@@ -105,7 +123,7 @@ async def test_both_examples_validate_and_read_back_as_applied(database_url: str
     a, _ = tenants()
     async with started(database_url) as (client, rt):
         ids = await _records(client, rt, a)
-        who = person(a)
+        who = hooks_setter(a)
         for name in ("agent-spec-loan-ops.yaml", "agent-spec-it-helpdesk.yaml"):
             spec = _example(name, ids)
             checked = _ok(await client.post("/v1/agents/spec/validate", json={"spec": spec}, headers=who))
@@ -151,7 +169,7 @@ async def test_a_diff_names_the_section_that_changed(database_url: str) -> None:
     a, _ = tenants()
     async with started(database_url) as (client, rt):
         ids = await _records(client, rt, a)
-        who = person(a)
+        who = hooks_setter(a)
         spec = _example("agent-spec-loan-ops.yaml", ids)
         view = await _new_agent(client, who, spec["name"])
         _ok(await _apply(client, who, view, spec))
@@ -166,7 +184,7 @@ async def test_a_draft_whose_helper_is_gone_is_not_published(database_url: str) 
     a, _ = tenants()
     async with started(database_url) as (client, rt):
         ids = await _records(client, rt, a)
-        who = person(a)
+        who = hooks_setter(a)
         spec = _example("agent-spec-loan-ops.yaml", ids)
         view = await _new_agent(client, who, spec["name"])
         saved = _ok(await _apply(client, who, view, spec))

@@ -48,11 +48,13 @@ person holds that area's View cell, and helpers only agents the person may chat 
 team, the check a hand-over makes). The drafter has no write tool, so a draft can change nothing.
 
 The routes apply the same cells, so the offers filter is not the only guard. Create from a spec, spec save, try and
-validate refuse each tool, knowledge base, skill, guardrail or helper the spec adds that the caller could not have
-picked: 403 `grant_refused` with one problem per item and its path (validate lists them with its other problems).
+validate refuse each tool, knowledge base, skill, guardrail, helper, hook or sandbox host the spec adds, and a budget
+ceiling it raises, that the caller could not have set: 403 `grant_refused` with one problem per item and its path (validate lists them with its other problems).
 What the newest version already holds stays, so a person who may edit but not grant still saves other parts
 (`grant_problems` in `services/agents-service/src/ops_agents/api/routers/agent_spec.py`; exceptions register E60).
-Hooks, sandbox hosts and the budget have no cell of their own, so only the drafter drops them; the routes accept them.
+Both read one table, `GRANTS`: a kind's view cell for tools, knowledge, skills and guardrails, `chat.run` for a helper,
+`secrets_egress.manage` for a hook (a Security admin), `tools.create` for a sandbox host, and `agents.publish` to raise
+the budget ceiling. The drafter still never drafts hooks, hosts or a budget.
 
 Rules the server applies to the drafter's answer before returning it:
 
@@ -71,33 +73,47 @@ Rules the server applies to the drafter's answer before returning it:
 `POST /v1/agents/spec/draft`. It saves nothing and is safe to repeat.
 
 ```python
-class SpecDraftIn(In):                 # extra="forbid"
+class SpecDraftIn(In):  # extra="forbid"
     description: str = Field(min_length=1, max_length=8000)
-    draft: AgentSpec | None = None     # the current draft, when revising
-    accepted: list[SectionName] = []   # sections the person already accepted: returned from `draft` unchanged
-    skipped: list[SectionName] = []    # sections the person skipped: returned empty, never proposed again
-    message: str | None = Field(default=None, max_length=4000)   # the follow-up, when revising
-    agent_id: str | None = None        # set when drafting changes to an existing agent
+    draft: AgentSpec | None = None  # the current draft, when revising
+    accepted: list[SectionName] = []  # sections the person already accepted: returned from `draft` unchanged
+    skipped: list[SectionName] = []  # sections the person skipped: returned empty, never proposed again
+    message: str | None = Field(default=None, max_length=4000)  # the follow-up, when revising
+    agent_id: str | None = None  # set when drafting changes to an existing agent
+
 
 SectionName = Literal[
-    "basics", "instructions", "tools", "knowledge", "skills", "helpers",
-    "guardrails", "output", "limits", "tests", "loop", "sandbox", "hooks",
+    "basics",
+    "instructions",
+    "tools",
+    "knowledge",
+    "skills",
+    "helpers",
+    "guardrails",
+    "output",
+    "limits",
+    "tests",
+    "loop",
+    "sandbox",
+    "hooks",
 ]
+
 
 class DraftSection(Out):
     name: SectionName
-    title: str                         # "Tools"
+    title: str  # "Tools"
     status: Literal["proposed", "unchanged", "empty", "needs_change"]
-    why: str                           # one or two sentences shown under the section
-    patch: dict[str, JsonValue]        # the spec fields this section would set, for example {"toolIds": [...]}
-    items: list[DraftItem]             # what the card lists: {id, name, description, kind, access?}
+    why: str  # one or two sentences shown under the section
+    patch: dict[str, JsonValue]  # the spec fields this section would set, for example {"toolIds": [...]}
+    items: list[DraftItem]  # what the card lists: {id, name, description, kind, access?}
     problems: list[SpecProblem]
 
+
 class SpecDraft(Out):
-    spec: AgentSpec                    # accepted sections plus every proposed one
-    sections: list[DraftSection]       # always all 13, in the order above
-    reply: str                         # what the builder reads in the chat, at most 600 characters
-    usage: DraftUsage                  # model calls and cost of this draft
+    spec: AgentSpec  # accepted sections plus every proposed one
+    sections: list[DraftSection]  # always all 13, in the order above
+    reply: str  # what the builder reads in the chat, at most 600 characters
+    usage: DraftUsage  # model calls and cost of this draft
 ```
 
 The response is an ordinary envelope. A streamed variant is not built in 1.4.0: a draft is one request of a few seconds
@@ -110,12 +126,13 @@ class SpecTryIn(In):
     spec: AgentSpec
     say: str = Field(min_length=1, max_length=8000)
 
+
 class SpecTryOut(Out):
-    events: list[dict[str, JsonValue]] # tool calls, would_pause, handoff, then the reply
+    events: list[dict[str, JsonValue]]  # tool calls, would_pause, handoff, then the reply
     reply: str
     modes: list[str]
-    would_pause: dict | None           # where a live turn would wait for a person: gate, reviewers, tool
-    handoff: dict | None               # {to, toName, message}: the target runs no turn
+    would_pause: dict | None  # where a live turn would wait for a person: gate, reviewers, tool
+    handoff: dict | None  # {to, toName, message}: the target runs no turn
 ```
 
 A try keeps no thread: it is one turn of the Test panel's harness (`defined_turn` in

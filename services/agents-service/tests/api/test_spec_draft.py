@@ -337,3 +337,39 @@ async def test_a_spec_grants_nothing_its_creator_may_not_grant(
     assert added.status_code == 403 and added.json()["error"]["details"]["problems"][0]["path"] == "/toolIds/1", (
         added.text
     )
+
+
+async def test_hooks_hosts_and_a_raised_budget_need_their_grant(
+    api: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fetch(_t: str, _v: int, _ids: list[str]) -> dict[str, Iterable[Grant]]:
+        return {"agent_author": [("agents", "view", "all"), ("agents", "create", "all"), ("agents", "edit", "all")]}
+
+    monkeypatch.setattr(DEFAULT, "grids", Grids(fetch=fetch))
+    await DEFAULT.grids.load("local", 1, ["agent_author"])
+    reach: dict[str, Any] = {
+        **DRAFTED_SPEC,
+        "hooks": {"beforeTool": ["pol_any"]},
+        "sandbox": {"image": "python", "network": {"allow": ["api.example.com"]}},
+        "limits": {"budget": {"ceilingUsd": 2.0}},
+    }
+    checked = (await api.post("/v1/agents/spec/validate", json={"spec": reach}, headers=_author())).json()["data"]
+    refused = sorted(p["path"] for p in checked["problems"] if p["code"] == "grant_refused")
+    assert refused == ["/hooks/beforeTool/0", "/limits/budget/ceilingUsd", "/sandbox/network/allow/0"], checked
+    made = await api.post("/v1/agents", json={"spec": reach}, headers=_author())
+    assert made.status_code == 403 and made.json()["error"]["code"] == "grant_refused", made.text
+    # A budget the newest version already holds stays; raising it is refused.
+    plain = await api.post("/v1/agents", json={"spec": DRAFTED_SPEC}, headers=_author())
+    path = f"/v1/agents/{plain.json()['data']['id']}/spec"
+
+    async def save(spec: dict[str, Any], headers: dict[str, str]) -> Any:
+        read = (await api.get(path, headers=headers)).json()["data"]
+        return await api.put(
+            path, json={"spec": spec, "baseVersion": read["version"], "baseDigest": read["digest"]}, headers=headers
+        )
+
+    budget = {**DRAFTED_SPEC, "limits": {"budget": {"ceilingUsd": 2.0}}}
+    assert (given := await save(budget, BUILDER)).status_code == 200, given.text
+    assert (kept := await save({**budget, "role": "Quotes payoffs."}, _author())).status_code == 200, kept.text
+    raised = await save({**budget, "limits": {"budget": {"ceilingUsd": 5.0}}}, _author())
+    assert raised.status_code == 403, raised.text
