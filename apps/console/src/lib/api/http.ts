@@ -1,3 +1,5 @@
+import type { AgentSpec } from '@chanl-ai/ops-ai';
+import { specWithFields } from '@/lib/agent-spec-fields';
 import type { GrantableTool, Tool } from '@/lib/types/domain';
 import type { ListParams } from '@/lib/types/query';
 
@@ -258,7 +260,12 @@ export function createHttpApi(baseUrl: string): OpsApi {
     agents: {
       get: (id) => get(`/agents/${id}`),
       create: (i) => send('POST', '/agents', i),
-      update: (id, i) => send('PATCH', `/agents/${id}`, i),
+      // Every field is saved through the spec: read, written at its home, sent back naming the copy the page read.
+      update: async (id, { baseVersion, baseDigest, note, ...fields }) => {
+        const view: { spec: AgentSpec } = await get(`/agents/${id}/spec`);
+        await send('PUT', `/agents/${id}/spec`, { spec: specWithFields(view.spec, fields), baseVersion, baseDigest, ...(note ? { note } : {}) });
+        return get(`/agents/${id}`);
+      },
       remove: (id) => send('DELETE', `/agents/${id}`),
       versions: (id) => get(`/agents/${id}/versions`),
       runs: (id) => get(`/agents/${id}/runs`),

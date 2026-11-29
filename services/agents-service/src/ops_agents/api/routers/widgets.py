@@ -3,7 +3,7 @@
 The seeded library (seed/widgets.json) is listed as published, platform-wide templates. A builder creates a widget in
 their team, saves drafts, and requests its publish, decided in Reviews by someone other than whoever asked or saved
 it (approved at once under the dev auto-approve setting). A retired widget takes no new pins. An agent pins one by
-`{widgetId, version}` on PATCH /v1/agents/{id}, which snapshots it.
+`{id, version}` in widgets.pins of the agent spec (PUT /v1/agents/{id}/spec), which snapshots it.
 
 A route that only reads and writes this service's database answers in one request transaction (`Tx`), so a check and
 the write it guards land together or not at all. Two take none, so no connection is held while platform-service

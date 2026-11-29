@@ -5,7 +5,7 @@
 // review can be taken back, edited and sent again. Platform sign-in (James builds, Ravi views, Lena only chats, Maya
 // reviews) and the demo stack's fake model; no model is called.
 import { AGENTS_PORT, PLATFORM_PORT, check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
-import { agentBase } from '../../lib/agent_save.mjs';
+import { specBody } from '../../lib/agent_save.mjs';
 
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const PASSWORD = 'northfield-demo';
@@ -30,7 +30,7 @@ await withUiStack(
     const brief = { purpose: 'Help cardholders.', goal: 'Every dispute ends with a next step.', howToAnswer: 'Keep answers short.', never: ['Promise a refund before the review'], success: ['The cardholder knows what happens next'] };
     const mk = async (name) => {
       const a = (await call(J, '/v1/agents', { name: `${name} ${RUN}`, role: 'Helps cardholders' })).data;
-      await call(J, `/v1/agents/${a.id}`, { brief, ...(await agentBase(agents, J, a.id)) }, 'PATCH');
+      await call(J, `/v1/agents/${a.id}/spec`, await specBody(agents, J, a.id, { brief }), 'PUT');
       return a;
     };
     const draft = await mk('Draft desk');

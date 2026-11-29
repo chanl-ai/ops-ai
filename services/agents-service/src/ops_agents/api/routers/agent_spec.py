@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 
 from ops_agent_kernel import loop_kinds
+from ops_agent_kernel.layout import required_tools
 from ops_agents.activities.agent_limits import check_limits, limits_of
 from ops_agents.activities.knowledge import KnowledgeUnavailable
 from ops_agents.activities.tool_directory import ToolsUnavailable
@@ -39,10 +40,10 @@ from ..chat_threads import may_open_helper
 from ..deps import Runtime, runtime
 from ..envelope import ok
 from ..guardrails import guardrails, resolve_pins
-from ..model_aliases import ModelsUnavailable, chat_aliases
+from ..model_aliases import ModelsUnavailable, chat_aliases, model_setting_problem
 from ..rights import rights
+from ..skills import check_pins_hold, skills
 from ..skills import pin as pin_skill
-from ..skills import skills
 from ..widgets import published as published_widget
 from .agents import changeable
 from .tool_catalog import known_tools
@@ -61,23 +62,27 @@ def _unavailable(what: str, exc: Exception) -> ServiceUnavailable:
 
 
 class RouteRecords:
-    """`SpecRecords` from this service's registries and the other services, each asked at most once per check."""
+    """`SpecRecords` from this service's registries and the other services, each asked at most once per check.
+    `held` is the agent's newest version: a tool or knowledge base it already holds stays valid after it is gone
+    from the offer, so any tab can still save until the builder removes it."""
 
-    def __init__(self, rt: Runtime) -> None:
+    def __init__(self, rt: Runtime, held: Json | None = None) -> None:
         self.rt = rt
         self._tools: set[str] | None = None
+        self._held_tools = {str(t) for t in cast(list[object], (held or {}).get("toolIds") or [])}
+        self._held_bases = {str(k) for k in cast(list[object], (held or {}).get("collections") or [])}
 
     async def tools(self) -> set[str]:
         if self._tools is None:
             try:
-                self._tools = {str(t["id"]) for t in await known_tools(self.rt, fresh=True)}
+                self._tools = {str(t["id"]) for t in await known_tools(self.rt, fresh=True)} | self._held_tools
             except ToolsUnavailable as exc:
                 raise _unavailable("The tools service", exc) from exc
         return self._tools
 
     async def knowledge_bases(self) -> set[str]:
         try:
-            return {k.id for k in await self.rt.kbs().bases()}
+            return {k.id for k in await self.rt.kbs().bases()} | self._held_bases
         except KnowledgeUnavailable as exc:
             raise _unavailable("The knowledge service", exc) from exc
 
@@ -222,6 +227,35 @@ async def validate_spec(rt: Rt, me: Cl, body: SpecIn) -> JSONResponse:
     )
 
 
+async def _checked_model_settings(rt: Runtime, alias: str, wanted: dict[str, float | int | str]) -> Json:
+    """`wanted` when every knob is one the alias's model takes, in its range; else 422 `model_setting_invalid` naming
+    the first knob it breaks. The models service fits each call again, since the alias can later move models."""
+    if not wanted:
+        return {}
+    if not alias:
+        raise Unprocessable("Model settings apply to the agent's model alias; pick one first.", code="no_model_alias")
+    assert rt.model_aliases is not None
+    held = await rt.model_aliases.knobs(alias)
+    if (why := model_setting_problem(wanted, cast(Json, held["knobs"]))) is not None:
+        raise Unprocessable(why, code="model_setting_invalid", details={"alias": alias})
+    return dict(wanted)
+
+
+def _check_widget_tools(spec: Json) -> None:
+    """Every tool a pinned widget's buttons ask for is one the version grants (422 naming it), so a widget never offers
+    an action the agent cannot take; the same holds when a tool is taken away from an agent that pins such a widget."""
+    granted = set(cast(list[str], spec.get("toolIds") or []))
+    for pin in cast(list[Json], spec.get("widgetPins") or []):
+        missing = [t for t in required_tools(pin["tree"]) if t not in granted]
+        if missing:
+            raise Unprocessable(
+                f"The {pin['name']} widget needs {', '.join(missing)}; grant {'it' if len(missing) == 1 else 'them'} "
+                "first, or choose another widget.",
+                code="widget_needs_tool",
+                details={"widgetId": pin["widgetId"], "tools": missing},
+            )
+
+
 async def _stored_from(rt: Runtime, me: Principal, spec: doc.AgentSpec, raw: Json, held: Json) -> Json:
     """The version to store: the document mapped onto today's keys, with each skill, guardrail and widget it names
     snapshotted as the console's attach does."""
@@ -250,6 +284,10 @@ async def _stored_from(rt: Runtime, me: Principal, spec: doc.AgentSpec, raw: Jso
     stored = doc.to_stored(spec, raw, resolved, kept=held, headings=headings(listing))
     if "limits" in stored:
         check_limits(limits_of(stored), stored)
+    _check_widget_tools(stored)
+    check_pins_hold(cast(StoredSpec, stored))
+    if settings := cast(dict[str, float | int | str], stored.get("modelSettings") or {}):
+        await _checked_model_settings(rt, str(stored.get("model") or "") or rt.settings.model_alias, settings)
     return stored
 
 
@@ -275,10 +313,11 @@ async def save_spec(rt: Rt, me: Cl, agent_id: str, body: SpecSave) -> JSONRespon
     newest = await reg.version(agent_id, row.version)
     base = (body.base_version, body.base_digest)
     refuse_stale(base, row.version, digest_of(newest.spec), saved_by=newest.saved_by, saved_at=newest.saved_at)
-    found = await checks.check(body.spec, RouteRecords(rt), team_id=row.team_id, agent_id=agent_id)
+    held = dict(newest.spec)
+    found = await checks.check(body.spec, RouteRecords(rt, held), team_id=row.team_id, agent_id=agent_id)
     if found.problems or found.spec is None:
         raise _refuse(found.problems)
-    stored = await _stored_from(rt, me, found.spec, body.spec, dict(newest.spec))
+    stored = await _stored_from(rt, me, found.spec, body.spec, held)
     # The store compares the base again under its row lock, so a save landing during the lookups is refused too.
     n = await reg.save(agent_id, stored, by=me.email, note=body.note or "", base=base)
     return ok((await _view(rt, me, agent_id, n)).model_dump(by_alias=True))

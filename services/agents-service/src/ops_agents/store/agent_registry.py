@@ -157,7 +157,16 @@ SPEC_FIELDS = (
 )
 # What a key a version was saved without reads as: a version from before `modelSettings` runs on the model's
 # defaults, the same as one saved with no settings, so saving it with `{}` is no change.
-ABSENT_AS: dict[str, JsonValue] = {"modelSettings": {}}
+# What a version without the key reads as: a spec save writes each of these, a version saved before it may not.
+ABSENT_AS: dict[str, JsonValue] = {
+    "modelSettings": {},
+    "skillPins": [],
+    "guardrailPins": [],
+    "widgetPins": [],
+    "skillMenu": "team",
+    "allTeamKnowledgeBases": False,
+    "patterns": {"thinking": "default", "parallelReads": True},
+}
 
 
 # (agent, version) pairs per statement of published_specs: two parameters each, under SQL Server's 2100.

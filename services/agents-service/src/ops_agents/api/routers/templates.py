@@ -489,8 +489,8 @@ async def _make_agent(rt: Runtime, me: Principal, team: str, t: OfferedTemplate,
     """The agent create route's spec, through its checks: the tools offered to the team (400 `unknown_tool`), the
     team's knowledge bases (422 `unknown_knowledge_base`) and a served model alias (422 `unknown_model_alias`)."""
     b = t.get("body") or {}
-    tools = await agent_routes._checked_tools(rt, list(t["requires"]["tools"]), [])  # pyright: ignore[reportPrivateUsage]
-    await agent_routes._check_knowledge(rt, body.knowledge_bases, [])  # pyright: ignore[reportPrivateUsage]
+    tools = await agent_routes.checked_tools(rt, list(t["requires"]["tools"]), [])
+    await agent_routes.check_knowledge(rt, body.knowledge_bases, [])
     model = body.model_alias or str(b.get("model") or "")
     await require_known_alias(rt, model)
     name = body.name or str(b.get("name") or t["title"])
@@ -967,7 +967,7 @@ async def _template_body(rt: Runtime, team: str, kind: str, t: OfferedTemplate, 
     if kind == "agent":
         wanted = list(t["requires"]["tools"])
         try:
-            tools = await agent_routes._checked_tools(rt, wanted, [])  # pyright: ignore[reportPrivateUsage]
+            tools = await agent_routes.checked_tools(rt, wanted, [])
         except ValidationFailed as e:
             # The add check's refusal, as the update's 422: the request is well formed, and the template asks for a
             # tool the team cannot call (a plugin off for it, or one no longer offered). Nothing is saved.

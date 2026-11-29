@@ -48,7 +48,7 @@ await withUiStack(async (consoleUrl) => {
       }
     };
     const patches = [];
-    page.on('request', (r) => r.method() === 'PATCH' && r.url() === `${agents}/v1/agents/${agent.id}` && patches.push(JSON.parse(r.postData() ?? '{}')));
+    page.on('request', (r) => r.method() === 'PUT' && r.url() === `${agents}/v1/agents/${agent.id}/spec` && patches.push(JSON.parse(r.postData() ?? '{}')));
     const appsRead = (search) => armed(page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname === appsPath && (search === undefined || new URL(r.url()).searchParams.get('search') === search), { timeout: 60_000 }));
 
     await page.goto(`${consoleUrl}/build/agents/${agent.id}/tools`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
@@ -94,10 +94,10 @@ await withUiStack(async (consoleUrl) => {
     check('10 the app lists its own tools, and ticking each offers to add all of them', JSON.stringify(offered) === JSON.stringify(wanted) && label === `Add ${wanted.length} tools`, { offered, wanted, label });
 
     // 11 Add grants them in one save of the agent's stored tools.
-    const saved = armed(page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url() === `${agents}/v1/agents/${agent.id}`, { timeout: 60_000 }));
+    const saved = armed(page.waitForResponse((r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/agents/${agent.id}/spec`, { timeout: 60_000 }));
     await add.click();
     const patchRes = await saved;
-    const stored = patchRes ? ((await patchRes.json()).data?.toolIds ?? []).slice().sort() : [];
+    const stored = patchRes ? ((await patchRes.json()).data?.spec?.toolIds ?? []).slice().sort() : [];
     const row = page.getByTestId(`agent-tools-app-${app?.id}`);
     const rowShown = await seen(row);
     const sends = patches.filter((p) => Array.isArray(p.toolIds));

@@ -69,7 +69,7 @@ await withUiStack(async (consoleUrl) => {
     const hits = (await (await searched)?.json())?.data?.data ?? [];
     check('searching the tool finds it under its app, a tool of the runtime catalogue', hits.some((a) => a.matches.some((m) => m.id === 'lookup_account')) && catalogue.includes('lookup_account'), { hits: hits.map((a) => [a.id, a.matches.map((m) => m.id)]) });
     // The draft saves itself a second after the change: no Save dialog, no note, and the same version.
-    const patched = armed(page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url() === `${agents}/v1/agents/${agent?.id}`, { timeout: 60_000 }));
+    const patched = armed(page.waitForResponse((r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/agents/${agent?.id}/spec`, { timeout: 60_000 }));
     await chooseMatchedTool(page, match);
     const patchRes = await patched;
     const saved = patchRes ? (await patchRes.json()).data : undefined;
@@ -89,7 +89,7 @@ await withUiStack(async (consoleUrl) => {
     await page.reload({ waitUntil: 'networkidle' });
     check('after the publish the header no longer offers Request publish', (await page.getByTestId('request-agent-publish').count()) === 0);
     // An edit after publish opens v2 as the draft; the history lists the draft and the published v1 only.
-    const reopened = armed(page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url() === `${agents}/v1/agents/${agent?.id}`, { timeout: 60_000 }));
+    const reopened = armed(page.waitForResponse((r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/agents/${agent?.id}/spec`, { timeout: 60_000 }));
     // The name is the header's editable title; any saved field opens the draft.
     await page.getByTestId('page-title-input').fill(`${NAME} (checks new payees twice)`);
     const after = reopened ? (await (await reopened)?.json())?.data : undefined;

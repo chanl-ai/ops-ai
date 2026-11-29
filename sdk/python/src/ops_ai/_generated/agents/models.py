@@ -294,15 +294,6 @@ class BoundWorkflow(TypedDict, closed=True):
     version: int
 
 
-HandOffItem: TypeAlias = str
-
-
-NeverItem: TypeAlias = str
-
-
-Succes: TypeAlias = str
-
-
 class BriefDraft(TypedDict, closed=True):
     examples: str
     handOff: list[str]
@@ -313,12 +304,6 @@ class BriefDraft(TypedDict, closed=True):
 
 class BriefDraftInput(TypedDict, closed=True):
     description: str
-
-
-class BriefSection(TypedDict, closed=True):
-    kind: str
-    name: NotRequired[str]
-    text: NotRequired[str]
 
 
 class BriefSectionView(TypedDict, closed=True):
@@ -953,12 +938,6 @@ class GuardrailPin(TypedDict, closed=True):
     version: int
 
 
-class GuardrailPinInput(TypedDict, closed=True):
-    enabled: NotRequired[bool]
-    guardrailId: str
-    version: NotRequired[int | None]
-
-
 class GuardrailPublishInput(TypedDict, closed=True):
     note: NotRequired[str]
     version: int
@@ -993,17 +972,7 @@ class GuardrailVersion(TypedDict, closed=True):
     version: int
 
 
-class GuardrailsInput(TypedDict, closed=True):
-    blockedTopics: NotRequired[list[str]]
-    maxCostPerConversation: NotRequired[float | None]
-    maxModelCallsPerConversation: NotRequired[int | None]
-    maxModelCallsPerTurn: NotRequired[int | None]
-    maxToolCallsPerTurn: NotRequired[int | None]
-    redactPii: NotRequired[bool]
-    whenUnsure: NotRequired[Literal["handoff", "ask", "decline"]]
-
-
-class GuardrailsOutput(TypedDict, closed=True):
+class Guardrails(TypedDict, closed=True):
     blockedTopics: list[str]
     maxCostPerConversation: NotRequired[float | None]
     maxModelCallsPerConversation: NotRequired[int | None]
@@ -1549,11 +1518,6 @@ class Pagination(TypedDict, closed=True):
     pageSize: int
     total: int
     totalPages: int
-
-
-class Patterns(TypedDict, closed=True):
-    parallelReads: NotRequired[bool]
-    thinking: NotRequired[Literal["default", "low", "medium", "high"]]
 
 
 class PatternsView(TypedDict, closed=True):
@@ -2182,6 +2146,9 @@ class SkillCitation(TypedDict, closed=True):
     kind: Literal["document", "case", "run", "chat", "template", "description"]
     label: str
     section: str
+
+
+Succes: TypeAlias = str
 
 
 class SkillInput(TypedDict, closed=True):
@@ -2991,11 +2958,6 @@ class WidgetPin(TypedDict, closed=True):
     widgetId: str
 
 
-class WidgetPinInput(TypedDict, closed=True):
-    version: NotRequired[int | None]
-    widgetId: str
-
-
 class WidgetRef(TypedDict, closed=True):
     id: str
     version: NotRequired[int | None]
@@ -3240,6 +3202,34 @@ class AgentLimits(TypedDict, closed=True):
     temperature: NotRequired[TemperatureLimits | None]
 
 
+class AgentPatch(TypedDict, closed=True):
+    accounts: NotRequired[JsonValue]
+    allTeamKnowledgeBases: NotRequired[JsonValue]
+    baseDigest: str
+    baseVersion: int
+    brief: NotRequired[JsonValue]
+    channels: NotRequired[JsonValue]
+    collections: NotRequired[JsonValue]
+    guardrailPins: NotRequired[JsonValue]
+    guardrails: NotRequired[JsonValue]
+    instructions: NotRequired[JsonValue]
+    limits: NotRequired[JsonValue]
+    memory: NotRequired[JsonValue]
+    model: NotRequired[JsonValue]
+    modelSettings: NotRequired[JsonValue]
+    name: NotRequired[str | None]
+    note: NotRequired[str | None]
+    patterns: NotRequired[JsonValue]
+    promptMode: NotRequired[JsonValue]
+    protection: NotRequired[Literal["system", "managed"] | None]
+    role: NotRequired[JsonValue]
+    skillMenu: NotRequired[JsonValue]
+    templateId: NotRequired[str | None]
+    toolIds: NotRequired[JsonValue]
+    widgetPins: NotRequired[JsonValue]
+    widgets: NotRequired[JsonValue]
+
+
 class AgentPublishRequest(TypedDict, closed=True):
     agentId: str
     agentName: str
@@ -3398,17 +3388,6 @@ class Branch(TypedDict, closed=True):
 class BranchOut(TypedDict, closed=True):
     otherwise: JumpOut
     test: StepCheckOut
-
-
-class Brief(TypedDict, closed=True):
-    examples: NotRequired[str]
-    goal: NotRequired[str]
-    handOff: NotRequired[list[HandOffItem]]
-    howToAnswer: NotRequired[str]
-    never: NotRequired[list[NeverItem]]
-    purpose: str
-    sections: NotRequired[list[BriefSection]]
-    success: NotRequired[list[Succes]]
 
 
 class BriefSections(TypedDict, closed=True):
@@ -4847,7 +4826,7 @@ class Agent(TypedDict, closed=True):
     controls: AgentControls
     digest: NotRequired[str | None]
     guardrailPins: list[GuardrailPin]
-    guardrails: GuardrailsOutput
+    guardrails: Guardrails
     id: str
     instructions: str
     limits: AgentLimits
@@ -4887,34 +4866,6 @@ class AgentEvalRun(TypedDict, closed=True):
     status: Literal["complete"]
     summary: EvalSummary
     unpriced: bool
-
-
-class AgentPatch(TypedDict, closed=True):
-    accounts: NotRequired[dict[str, str] | None]
-    allTeamKnowledgeBases: NotRequired[bool | None]
-    baseDigest: str
-    baseVersion: int
-    brief: NotRequired[Brief | None]
-    channels: NotRequired[list[Literal["voice", "chat", "email", "api"]] | None]
-    collections: NotRequired[list[str] | None]
-    guardrailPins: NotRequired[list[GuardrailPinInput] | None]
-    guardrails: NotRequired[GuardrailsInput | None]
-    instructions: NotRequired[str | None]
-    limits: NotRequired[AgentLimits | None]
-    memory: NotRequired[MemorySettings | None]
-    model: NotRequired[str | None]
-    modelSettings: NotRequired[dict[str, float | int | str] | None]
-    name: NotRequired[str | None]
-    note: NotRequired[str | None]
-    patterns: NotRequired[Patterns | None]
-    promptMode: NotRequired[Literal["brief", "full"] | None]
-    protection: NotRequired[Literal["system", "managed"] | None]
-    role: NotRequired[str | None]
-    skillMenu: NotRequired[Literal["team", "attached", "off"] | None]
-    templateId: NotRequired[str | None]
-    toolIds: NotRequired[list[str] | None]
-    widgetPins: NotRequired[list[WidgetPinInput] | None]
-    widgets: NotRequired[WidgetSettings | None]
 
 
 class AgentPublishCheck(TypedDict, closed=True):
@@ -5606,7 +5557,7 @@ class AgentSpec(TypedDict, closed=True):
     ]
     memory: NotRequired[Memory | None]
     model: NotRequired[str | None]
-    modelSettings: NotRequired[dict[str, float | str] | None]
+    modelSettings: NotRequired[dict[str, int | float | str] | None]
     name: str
     output: NotRequired[Output | None]
     privacy: NotRequired[Privacy | None]

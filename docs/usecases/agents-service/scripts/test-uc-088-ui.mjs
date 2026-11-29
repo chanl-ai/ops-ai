@@ -5,7 +5,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { AGENTS_PORT, approvePublishRequest, asRole, check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
-import { agentBase } from '../../lib/agent_save.mjs';
+import { specBody } from '../../lib/agent_save.mjs';
 
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 let J = {};
@@ -25,7 +25,7 @@ await withUiStack(async (consoleUrl) => {
     // A published agent granted a read and a write tool, made through the API so the page under test is the editor.
     const created = (await api('/v1/agents', { method: 'POST', body: JSON.stringify({ name: NAME, role: 'Checks wires before they leave' }) })).data;
     // Edits save into the one draft, so the version to publish is the one the edit answers with.
-    const edited = (await api(`/v1/agents/${created.id}`, { method: 'PATCH', body: JSON.stringify({ toolIds: ['lookup_account', 'place_wire_hold'], note: 'tools', ...(await agentBase(agents, J, created.id)) }) })).data;
+    const edited = (await api(`/v1/agents/${created.id}/spec`, { method: 'PUT', body: JSON.stringify(await specBody(agents, J, created.id, { toolIds: ['lookup_account', 'place_wire_hold'], note: 'tools' })) })).data;
     await approvePublishRequest((await api(`/v1/agents/${created.id}/publish-requests`, { method: 'POST', body: JSON.stringify({ version: edited.version, note: 'first' }) })).data, maya);
 
     // Two chats with the agent, so Recent runs has rows to show from the API.
@@ -55,7 +55,7 @@ await withUiStack(async (consoleUrl) => {
     // A temperature default above its highest is refused by the server, naming the limit, and nothing is saved.
     const limits = page.getByTestId('agent-limits');
     // Edits save themselves into the one draft a second after the last change; each wait is armed first.
-    const nextPatch = () => armed(page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url() === `${agents}/v1/agents/${created.id}`, { timeout: 60_000 }));
+    const nextPatch = () => armed(page.waitForResponse((r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/agents/${created.id}/spec`, { timeout: 60_000 }));
     const before = (await api(`/v1/agents/${created.id}`)).data.version;
     const refusedP = nextPatch();
     await limits.locator('#lim-temp').click();
@@ -74,7 +74,7 @@ await withUiStack(async (consoleUrl) => {
     check('the refused save changed nothing and the page says why', (await api(`/v1/agents/${created.id}`)).data.version === before && shownError, { shownError, reason });
     // A refused draft is not sent again by itself: only a change or Retry sends it.
     let resent = 0;
-    const countPatch = (r) => { if (r.method() === 'PATCH' && r.url() === `${agents}/v1/agents/${created.id}`) resent += 1; };
+    const countPatch = (r) => { if (r.method() === 'PUT' && r.url() === `${agents}/v1/agents/${created.id}/spec`) resent += 1; };
     page.on('request', countPatch);
     await page.waitForTimeout(4_000);
     const retryP = nextPatch();
@@ -129,8 +129,8 @@ await withUiStack(async (consoleUrl) => {
     const capsSaved = nextPatch();
     await page.locator('#g-max').fill('');
     await page.locator('#g-model-calls').fill('40');
-    const caps = (await (await capsSaved)?.json().catch(() => null))?.data?.guardrails;
-    check('an empty cap saves as no cap and a large one as itself', caps?.maxToolCallsPerTurn === null && caps?.maxModelCallsPerTurn === 40, caps);
+    const caps = (await (await capsSaved)?.json().catch(() => null))?.data?.spec?.loop;
+    check('an empty cap saves as no cap and a large one as itself', !!caps && caps.maxToolCalls === undefined && caps.maxSteps === 40, caps);
     check('no page errors', errors.length === 0, errors);
   } finally {
     await browser.close();

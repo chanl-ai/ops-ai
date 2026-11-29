@@ -411,7 +411,9 @@ export interface paths {
         head?: never;
         /**
          * Update
-         * @description Saves the patched spec as the agent's draft; what is live does not change until it is published.
+         * @description Renames the agent's draft, and lets the provisioning service record where an installed agent came from. What
+         *     the agent does is saved with PUT /v1/agents/{id}/spec: a behaviour field here is refused with 422 `use_spec`
+         *     naming each one, and nothing is saved.
          *
          *     409 `stale_base` when `baseVersion` and `baseDigest` are not the newest copy (its details name who saved it and
          *     when): read the agent again and repeat the change.
@@ -4464,7 +4466,7 @@ export interface components {
             digest?: string | null;
             /** Guardrailpins */
             guardrailPins: components["schemas"]["GuardrailPin"][];
-            guardrails: components["schemas"]["Guardrails-Output"];
+            guardrails: components["schemas"]["Guardrails"];
             /** Id */
             id: string;
             /** Instructions */
@@ -4611,54 +4613,37 @@ export interface components {
         };
         /** AgentPatch */
         AgentPatch: {
-            /** Accounts */
-            accounts?: {
-                [key: string]: string;
-            } | null;
-            /** Allteamknowledgebases */
-            allTeamKnowledgeBases?: boolean | null;
+            accounts?: components["schemas"]["JsonValue"];
+            allTeamKnowledgeBases?: components["schemas"]["JsonValue"];
             /** Basedigest */
             baseDigest: string;
             /** Baseversion */
             baseVersion: number;
-            brief?: components["schemas"]["Brief"] | null;
-            /** Channels */
-            channels?: ("voice" | "chat" | "email" | "api")[] | null;
-            /** Collections */
-            collections?: string[] | null;
-            /** Guardrailpins */
-            guardrailPins?: components["schemas"]["GuardrailPinInput"][] | null;
-            guardrails?: components["schemas"]["Guardrails-Input"] | null;
-            /** Instructions */
-            instructions?: string | null;
-            limits?: components["schemas"]["AgentLimits"] | null;
-            memory?: components["schemas"]["MemorySettings"] | null;
-            /** Model */
-            model?: string | null;
-            /** Modelsettings */
-            modelSettings?: {
-                [key: string]: number | string;
-            } | null;
+            brief?: components["schemas"]["JsonValue"];
+            channels?: components["schemas"]["JsonValue"];
+            collections?: components["schemas"]["JsonValue"];
+            guardrailPins?: components["schemas"]["JsonValue"];
+            guardrails?: components["schemas"]["JsonValue"];
+            instructions?: components["schemas"]["JsonValue"];
+            limits?: components["schemas"]["JsonValue"];
+            memory?: components["schemas"]["JsonValue"];
+            model?: components["schemas"]["JsonValue"];
+            modelSettings?: components["schemas"]["JsonValue"];
             /** Name */
             name?: string | null;
             /** Note */
             note?: string | null;
-            patterns?: components["schemas"]["Patterns"] | null;
-            /** Promptmode */
-            promptMode?: ("brief" | "full") | null;
+            patterns?: components["schemas"]["JsonValue"];
+            promptMode?: components["schemas"]["JsonValue"];
             /** Protection */
             protection?: ("system" | "managed") | null;
-            /** Role */
-            role?: string | null;
-            /** Skillmenu */
-            skillMenu?: ("team" | "attached" | "off") | null;
+            role?: components["schemas"]["JsonValue"];
+            skillMenu?: components["schemas"]["JsonValue"];
             /** Templateid */
             templateId?: string | null;
-            /** Toolids */
-            toolIds?: string[] | null;
-            /** Widgetpins */
-            widgetPins?: components["schemas"]["WidgetPinInput"][] | null;
-            widgets?: components["schemas"]["WidgetSettings"] | null;
+            toolIds?: components["schemas"]["JsonValue"];
+            widgetPins?: components["schemas"]["JsonValue"];
+            widgets?: components["schemas"]["JsonValue"];
         };
         /**
          * AgentPrompt
@@ -5485,41 +5470,6 @@ export interface components {
             test: components["schemas"]["StepCheckOut"];
         };
         /**
-         * Brief
-         * @description What a builder writes instead of one block of instructions. Personality, tone and the like are `sections`
-         *     the builder adds; text already inside `how_to_answer` stays there. `purpose` is the Job; `goal` is kept on agents
-         *     that already have one and is not asked for on new ones. `success` is kept readable on old versions and is never
-         *     sent to the model. `hand_off`, `examples` and `sections` default to empty, so a version stored before them reads
-         *     and runs as it did.
-         */
-        Brief: {
-            /**
-             * Examples
-             * @default
-             */
-            examples: string;
-            /**
-             * Goal
-             * @default
-             */
-            goal: string;
-            /** Handoff */
-            handOff?: string[];
-            /**
-             * Howtoanswer
-             * @default
-             */
-            howToAnswer: string;
-            /** Never */
-            never?: string[];
-            /** Purpose */
-            purpose: string;
-            /** Sections */
-            sections?: components["schemas"]["BriefSection"][];
-            /** Success */
-            success?: string[];
-        };
-        /**
          * BriefDraft
          * @description A proposed text per brief heading, drafted from a description. Nothing is saved: each heading is accepted or
          *     skipped in the console, and an accepted one saves as an ordinary edit of the brief.
@@ -5540,26 +5490,6 @@ export interface components {
         BriefDraftInput: {
             /** Description */
             description: string;
-        };
-        /**
-         * BriefSection
-         * @description A headed section a builder adds to the brief. `kind` is the id of a menu section in the workspace's list,
-         *     written under that section's label, and the tag evals read; a `custom` section is written under its own name, is
-         *     prompt text only and drives nothing. The save fills a menu section's name from the list.
-         */
-        BriefSection: {
-            /** Kind */
-            kind: string;
-            /**
-             * Name
-             * @default
-             */
-            name: string;
-            /**
-             * Text
-             * @default
-             */
-            text: string;
         };
         /**
          * BriefSectionView
@@ -8997,18 +8927,6 @@ export interface components {
             /** Version */
             version: number;
         };
-        /** GuardrailPinInput */
-        GuardrailPinInput: {
-            /**
-             * Enabled
-             * @default true
-             */
-            enabled: boolean;
-            /** Guardrailid */
-            guardrailId: string;
-            /** Version */
-            version?: number | null;
-        };
         /** GuardrailPublishInput */
         GuardrailPublishInput: {
             /**
@@ -9071,31 +8989,7 @@ export interface components {
             version: number;
         };
         /** Guardrails */
-        "Guardrails-Input": {
-            /** Blockedtopics */
-            blockedTopics?: string[];
-            /** Maxcostperconversation */
-            maxCostPerConversation?: number | null;
-            /** Maxmodelcallsperconversation */
-            maxModelCallsPerConversation?: number | null;
-            /** Maxmodelcallsperturn */
-            maxModelCallsPerTurn?: number | null;
-            /** Maxtoolcallsperturn */
-            maxToolCallsPerTurn?: number | null;
-            /**
-             * Redactpii
-             * @default true
-             */
-            redactPii: boolean;
-            /**
-             * Whenunsure
-             * @default handoff
-             * @enum {string}
-             */
-            whenUnsure: "handoff" | "ask" | "decline";
-        };
-        /** Guardrails */
-        "Guardrails-Output": {
+        Guardrails: {
             /** Blockedtopics */
             blockedTopics: string[];
             /** Maxcostperconversation */
@@ -10544,23 +10438,6 @@ export interface components {
             total: number;
             /** Totalpages */
             totalPages: number;
-        };
-        /**
-         * Patterns
-         * @description How the agent's turn runs: how hard the model thinks, and whether reads may run side by side.
-         */
-        Patterns: {
-            /**
-             * Parallelreads
-             * @default true
-             */
-            parallelReads: boolean;
-            /**
-             * Thinking
-             * @default default
-             * @enum {string}
-             */
-            thinking: "default" | "low" | "medium" | "high";
         };
         /**
          * PatternsView
@@ -14771,13 +14648,6 @@ export interface components {
             requiresTools?: string[];
             /** Version */
             version: number;
-            /** Widgetid */
-            widgetId: string;
-        };
-        /** WidgetPinInput */
-        WidgetPinInput: {
-            /** Version */
-            version?: number | null;
             /** Widgetid */
             widgetId: string;
         };

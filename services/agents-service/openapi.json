@@ -411,7 +411,7 @@
             "type": "array"
           },
           "guardrails": {
-            "$ref": "#/components/schemas/Guardrails-Output"
+            "$ref": "#/components/schemas/Guardrails"
           },
           "id": {
             "title": "Id",
@@ -930,36 +930,10 @@
         "additionalProperties": false,
         "properties": {
           "accounts": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "maxLength": 200,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "maxProperties": 20,
-                "propertyNames": {
-                  "maxLength": 120,
-                  "minLength": 1
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Accounts"
+            "$ref": "#/components/schemas/JsonValue"
           },
           "allTeamKnowledgeBases": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Allteamknowledgebases"
+            "$ref": "#/components/schemas/JsonValue"
           },
           "baseDigest": {
             "title": "Basedigest",
@@ -970,142 +944,34 @@
             "type": "integer"
           },
           "brief": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Brief"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/JsonValue"
           },
           "channels": {
-            "anyOf": [
-              {
-                "items": {
-                  "enum": [
-                    "voice",
-                    "chat",
-                    "email",
-                    "api"
-                  ],
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Channels"
+            "$ref": "#/components/schemas/JsonValue"
           },
           "collections": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Collections"
+            "$ref": "#/components/schemas/JsonValue"
           },
           "guardrailPins": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/GuardrailPinInput"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Guardrailpins"
+            "$ref": "#/components/schemas/JsonValue"
           },
           "guardrails": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Guardrails-Input"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/JsonValue"
           },
           "instructions": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Instructions"
+            "$ref": "#/components/schemas/JsonValue"
           },
           "limits": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AgentLimits"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/JsonValue"
           },
           "memory": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MemorySettings"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/JsonValue"
           },
           "model": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Model"
+            "$ref": "#/components/schemas/JsonValue"
           },
           "modelSettings": {
-            "anyOf": [
-              {
-                "maxProperties": 12,
-                "patternProperties": {
-                  "^[a-z][a-z0-9_]{0,39}$": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "integer"
-                      },
-                      {
-                        "maxLength": 40,
-                        "type": "string"
-                      }
-                    ]
-                  }
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Modelsettings"
+            "$ref": "#/components/schemas/JsonValue"
           },
           "name": {
             "anyOf": [
@@ -1132,29 +998,10 @@
             "title": "Note"
           },
           "patterns": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Patterns"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/JsonValue"
           },
           "promptMode": {
-            "anyOf": [
-              {
-                "enum": [
-                  "brief",
-                  "full"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Promptmode"
+            "$ref": "#/components/schemas/JsonValue"
           },
           "protection": {
             "anyOf": [
@@ -1172,33 +1019,10 @@
             "title": "Protection"
           },
           "role": {
-            "anyOf": [
-              {
-                "maxLength": 400,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Role"
+            "$ref": "#/components/schemas/JsonValue"
           },
           "skillMenu": {
-            "anyOf": [
-              {
-                "enum": [
-                  "team",
-                  "attached",
-                  "off"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Skillmenu"
+            "$ref": "#/components/schemas/JsonValue"
           },
           "templateId": {
             "anyOf": [
@@ -1214,42 +1038,13 @@
             "title": "Templateid"
           },
           "toolIds": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Toolids"
+            "$ref": "#/components/schemas/JsonValue"
           },
           "widgetPins": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/WidgetPinInput"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Widgetpins"
+            "$ref": "#/components/schemas/JsonValue"
           },
           "widgets": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/WidgetSettings"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/JsonValue"
           }
         },
         "required": [
@@ -1968,6 +1763,9 @@
                 "patternProperties": {
                   "^[a-z][a-zA-Z0-9_]{0,39}$": {
                     "anyOf": [
+                      {
+                        "type": "integer"
+                      },
                       {
                         "type": "number"
                       },
@@ -3861,79 +3659,6 @@
         "title": "BranchOut",
         "type": "object"
       },
-      "Brief": {
-        "additionalProperties": false,
-        "description": "What a builder writes instead of one block of instructions. Personality, tone and the like are `sections`\nthe builder adds; text already inside `how_to_answer` stays there. `purpose` is the Job; `goal` is kept on agents\nthat already have one and is not asked for on new ones. `success` is kept readable on old versions and is never\nsent to the model. `hand_off`, `examples` and `sections` default to empty, so a version stored before them reads\nand runs as it did.",
-        "properties": {
-          "examples": {
-            "default": "",
-            "maxLength": 4000,
-            "title": "Examples",
-            "type": "string"
-          },
-          "goal": {
-            "default": "",
-            "maxLength": 600,
-            "title": "Goal",
-            "type": "string"
-          },
-          "handOff": {
-            "items": {
-              "maxLength": 300,
-              "minLength": 1,
-              "type": "string"
-            },
-            "maxItems": 10,
-            "title": "Handoff",
-            "type": "array"
-          },
-          "howToAnswer": {
-            "default": "",
-            "maxLength": 24000,
-            "title": "Howtoanswer",
-            "type": "string"
-          },
-          "never": {
-            "items": {
-              "maxLength": 300,
-              "minLength": 1,
-              "type": "string"
-            },
-            "maxItems": 20,
-            "title": "Never",
-            "type": "array"
-          },
-          "purpose": {
-            "maxLength": 400,
-            "minLength": 1,
-            "title": "Purpose",
-            "type": "string"
-          },
-          "sections": {
-            "items": {
-              "$ref": "#/components/schemas/BriefSection"
-            },
-            "maxItems": 50,
-            "title": "Sections",
-            "type": "array"
-          },
-          "success": {
-            "items": {
-              "maxLength": 300,
-              "minLength": 1,
-              "type": "string"
-            },
-            "maxItems": 8,
-            "title": "Success",
-            "type": "array"
-          }
-        },
-        "required": [
-          "purpose"
-        ],
-        "title": "Brief",
-        "type": "object"
-      },
       "BriefDraft": {
         "additionalProperties": false,
         "description": "A proposed text per brief heading, drafted from a description. Nothing is saved: each heading is accepted or\nskipped in the console, and an accepted one saves as an ordinary edit of the brief.",
@@ -3989,35 +3714,6 @@
           "description"
         ],
         "title": "BriefDraftInput",
-        "type": "object"
-      },
-      "BriefSection": {
-        "additionalProperties": false,
-        "description": "A headed section a builder adds to the brief. `kind` is the id of a menu section in the workspace's list,\nwritten under that section's label, and the tag evals read; a `custom` section is written under its own name, is\nprompt text only and drives nothing. The save fills a menu section's name from the list.",
-        "properties": {
-          "kind": {
-            "maxLength": 40,
-            "minLength": 1,
-            "title": "Kind",
-            "type": "string"
-          },
-          "name": {
-            "default": "",
-            "maxLength": 200,
-            "title": "Name",
-            "type": "string"
-          },
-          "text": {
-            "default": "",
-            "maxLength": 4000,
-            "title": "Text",
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind"
-        ],
-        "title": "BriefSection",
         "type": "object"
       },
       "BriefSectionView": {
@@ -13488,36 +13184,6 @@
         "title": "GuardrailPin",
         "type": "object"
       },
-      "GuardrailPinInput": {
-        "additionalProperties": false,
-        "properties": {
-          "enabled": {
-            "default": true,
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "guardrailId": {
-            "title": "Guardrailid",
-            "type": "string"
-          },
-          "version": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Version"
-          }
-        },
-        "required": [
-          "guardrailId"
-        ],
-        "title": "GuardrailPinInput",
-        "type": "object"
-      },
       "GuardrailPublishInput": {
         "additionalProperties": false,
         "properties": {
@@ -13687,84 +13353,7 @@
         "title": "GuardrailVersion",
         "type": "object"
       },
-      "Guardrails-Input": {
-        "additionalProperties": false,
-        "properties": {
-          "blockedTopics": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Blockedtopics",
-            "type": "array"
-          },
-          "maxCostPerConversation": {
-            "anyOf": [
-              {
-                "exclusiveMinimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Maxcostperconversation"
-          },
-          "maxModelCallsPerConversation": {
-            "anyOf": [
-              {
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Maxmodelcallsperconversation"
-          },
-          "maxModelCallsPerTurn": {
-            "anyOf": [
-              {
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Maxmodelcallsperturn"
-          },
-          "maxToolCallsPerTurn": {
-            "anyOf": [
-              {
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Maxtoolcallsperturn"
-          },
-          "redactPii": {
-            "default": true,
-            "title": "Redactpii",
-            "type": "boolean"
-          },
-          "whenUnsure": {
-            "default": "handoff",
-            "enum": [
-              "handoff",
-              "ask",
-              "decline"
-            ],
-            "title": "Whenunsure",
-            "type": "string"
-          }
-        },
-        "title": "Guardrails",
-        "type": "object"
-      },
-      "Guardrails-Output": {
+      "Guardrails": {
         "additionalProperties": false,
         "properties": {
           "blockedTopics": {
@@ -18114,30 +17703,6 @@
           "hasPrev"
         ],
         "title": "Pagination",
-        "type": "object"
-      },
-      "Patterns": {
-        "additionalProperties": false,
-        "description": "How the agent's turn runs: how hard the model thinks, and whether reads may run side by side.",
-        "properties": {
-          "parallelReads": {
-            "default": true,
-            "title": "Parallelreads",
-            "type": "boolean"
-          },
-          "thinking": {
-            "default": "default",
-            "enum": [
-              "default",
-              "low",
-              "medium",
-              "high"
-            ],
-            "title": "Thinking",
-            "type": "string"
-          }
-        },
-        "title": "Patterns",
         "type": "object"
       },
       "PatternsView": {
@@ -31026,31 +30591,6 @@
         "title": "WidgetPin",
         "type": "object"
       },
-      "WidgetPinInput": {
-        "additionalProperties": false,
-        "properties": {
-          "version": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Version"
-          },
-          "widgetId": {
-            "title": "Widgetid",
-            "type": "string"
-          }
-        },
-        "required": [
-          "widgetId"
-        ],
-        "title": "WidgetPinInput",
-        "type": "object"
-      },
       "WidgetRef": {
         "additionalProperties": false,
         "properties": {
@@ -37421,7 +36961,7 @@
         "x-ops-public": "sdk"
       },
       "patch": {
-        "description": "Saves the patched spec as the agent's draft; what is live does not change until it is published.\n\n409 `stale_base` when `baseVersion` and `baseDigest` are not the newest copy (its details name who saved it and\nwhen): read the agent again and repeat the change.",
+        "description": "Renames the agent's draft, and lets the provisioning service record where an installed agent came from. What\nthe agent does is saved with PUT /v1/agents/{id}/spec: a behaviour field here is refused with 422 `use_spec`\nnaming each one, and nothing is saved.\n\n409 `stale_base` when `baseVersion` and `baseDigest` are not the newest copy (its details name who saved it and\nwhen): read the agent again and repeat the change.",
         "operationId": "agents_update",
         "parameters": [
           {

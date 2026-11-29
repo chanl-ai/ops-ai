@@ -67,7 +67,7 @@ async def test_five_asks_at_once_spend_no_more_than_the_cap_and_the_asking_agent
     cap = 3
     assert (await c.put(URL, json={"agentId": "ag_branch"}, headers=ADMIN)).status_code == 200
     # Room for five tool calls a reply, so the budget is the only thing that stops an ask.
-    saved = await save_agent(c, "ag_branch", {"guardrails": {"maxToolCallsPerTurn": 10}}, headers=ADMIN)
+    saved = await save_agent(c, "ag_branch", {"loop": {"kind": "auto", "maxToolCalls": 10}}, headers=ADMIN)
     assert saved.status_code == 200, saved.text
     body = {"version": saved.json()["data"]["version"], "note": "go"}
     live = await c.post("/v1/agents/ag_branch/publish-requests", json=body, headers=ADMIN)

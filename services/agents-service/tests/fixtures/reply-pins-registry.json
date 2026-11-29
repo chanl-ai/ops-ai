@@ -898,6 +898,9 @@
         "autoResolvedRate": 0,
         "availability": "not_published",
         "brief": null,
+        "canDelete": true,
+        "canEdit": true,
+        "canPublish": true,
         "channels": [
           "chat"
         ],
@@ -970,6 +973,7 @@
         "staleToolIds": [],
         "tasks24h": 0,
         "teamId": "team_ops",
+        "teamName": null,
         "templateId": null,
         "toolIds": [],
         "updatedAt": "<timeZ>",
