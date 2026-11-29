@@ -1,4 +1,4 @@
-# Answer questions from your documents
+# Answer from your documents
 
 Status: current.
 

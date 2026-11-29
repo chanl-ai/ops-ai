@@ -1,4 +1,4 @@
-# Sign in with a certificate
+# Certificates
 
 Status: current.
 

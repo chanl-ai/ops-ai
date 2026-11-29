@@ -1,4 +1,4 @@
-# Tune a knowledge base's search, then retire it
+# Tune knowledge search
 
 Status: current.
 

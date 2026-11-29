@@ -1,4 +1,4 @@
-# Open a workflow step and pick a field
+# Edit a workflow step
 
 Status: current.
 

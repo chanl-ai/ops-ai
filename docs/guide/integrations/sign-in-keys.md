@@ -1,4 +1,4 @@
-# Sign in with a key or password
+# Keys and passwords
 
 Status: current.
 

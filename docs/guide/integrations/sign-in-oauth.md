@@ -1,4 +1,4 @@
-# Sign in with OAuth
+# OAuth
 
 Status: current.
 

@@ -1,4 +1,6 @@
-# ops-run: run Ops AI on a laptop, in the devcontainer or on the shared VM
+# ops-run
+
+Run Ops AI on a laptop, in the devcontainer or on the shared VM.
 
 Status: current. Proven by `make skills-proof`.
 

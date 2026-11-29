@@ -1,4 +1,4 @@
-# Read the tool call log
+# The tool call log
 
 Status: current.
 

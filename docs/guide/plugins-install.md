@@ -1,4 +1,4 @@
-# Install a plugin and turn it on for a team
+# Install a plugin
 
 Status: current.
 

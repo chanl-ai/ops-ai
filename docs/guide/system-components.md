@@ -1,4 +1,4 @@
-# What runs in an Ops AI install
+# What gets installed
 
 Status: current.
 

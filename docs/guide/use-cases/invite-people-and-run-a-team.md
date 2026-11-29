@@ -1,4 +1,4 @@
-# Invite people and run a team
+# Invite your team
 
 Status: current.
 

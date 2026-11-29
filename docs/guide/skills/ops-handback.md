@@ -1,4 +1,6 @@
-# ops-handback: push, stop your stack and remove your worktree before handing back
+# ops-handback
+
+Push, stop your stack and remove your worktree before handing back.
 
 Status: current. Proven by `make skills-proof`.
 

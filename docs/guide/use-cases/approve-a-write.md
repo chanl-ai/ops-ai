@@ -1,4 +1,4 @@
-# Have a person approve an agent's changes before they happen
+# Approve changes before they run
 
 Status: current.
 

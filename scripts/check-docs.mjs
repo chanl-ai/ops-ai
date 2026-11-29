@@ -56,6 +56,11 @@ for (const file of files) {
     if (isMd) {
       const head = readFileSync(file, 'utf8').split('\n').slice(0, 15).join('\n');
       if (!/^Status:/m.test(head)) fail(file, 'no "Status:" line near the top');
+      // Reader page titles are short plain names; the detail belongs in the opening sentence.
+      const h1 = /^# (.+)$/m.exec(head)?.[1] ?? '';
+      if (top(file) === 'guide' && (h1.split(/\s+/).length > 6 || /[:,]/.test(h1))) {
+        fail(file, `title "${h1}" is over 6 words or has a colon or comma; name the page in plain words and move the rest to the first sentence`);
+      }
       const rel = file.slice('docs/'.length);
       if (file !== 'docs/README.md' && !docsIndex.includes(rel)) fail(file, 'not listed in docs/README.md');
     }

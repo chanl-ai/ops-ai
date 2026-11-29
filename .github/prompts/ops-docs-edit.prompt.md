@@ -4,7 +4,7 @@ description: Apply review findings to a docs page and tighten it.
 agent: agent
 ---
 
-# ops-docs-edit: apply review findings and tighten a docs page
+# ops-docs-edit
 
 <!-- Generated from `docs/guide/skills/ops-docs-edit.md` by `scripts/agent_skills.py`; change the page, not this file. -->
 

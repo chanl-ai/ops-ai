@@ -1,4 +1,4 @@
-# Where Ops AI keeps your data
+# Where your data lives
 
 Status: current.
 

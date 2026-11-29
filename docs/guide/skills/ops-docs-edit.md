@@ -1,4 +1,6 @@
-# ops-docs-edit: apply review findings and tighten a docs page
+# ops-docs-edit
+
+Apply review findings and tighten a docs page.
 
 Status: current. Proven by `make skills-proof`.
 

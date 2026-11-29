@@ -1,4 +1,6 @@
-# ops-sample-team: install the sample team and walk the demo
+# ops-sample-team
+
+Install the sample team and walk the demo.
 
 Status: current. Proven by `make skills-proof`.
 

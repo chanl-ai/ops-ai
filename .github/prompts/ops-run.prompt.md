@@ -4,7 +4,7 @@ description: Run the Ops AI stack locally, in the devcontainer or on a shared VM
 agent: agent
 ---
 
-# ops-run: run Ops AI on a laptop, in the devcontainer or on the shared VM
+# ops-run
 
 <!-- Generated from `docs/guide/skills/ops-run.md` by `scripts/agent_skills.py`; change the page, not this file. -->
 

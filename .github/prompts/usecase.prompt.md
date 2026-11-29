@@ -4,7 +4,7 @@ description: List, add, update and run end-to-end use cases (docs/usecases) as p
 agent: agent
 ---
 
-# usecase: list, add, update and run the stories a person can do
+# usecase
 
 <!-- Generated from `docs/guide/skills/usecase.md` by `scripts/agent_skills.py`; change the page, not this file. -->
 

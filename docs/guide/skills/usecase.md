@@ -1,4 +1,6 @@
-# usecase: list, add, update and run the stories a person can do
+# usecase
+
+List, add, update and run the stories a person can do.
 
 Status: current. Proven by `make skills-proof`.
 

@@ -1,4 +1,4 @@
-# Ops AI architecture and installation guide
+# Architecture and install
 
 Status: current.
 

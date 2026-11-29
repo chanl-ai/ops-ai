@@ -1,4 +1,4 @@
-# Run Ops AI day to day
+# Day-to-day running
 
 Status: current.
 

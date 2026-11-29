@@ -1,4 +1,6 @@
-# ops-docs-write: write a user page for the docs site
+# ops-docs-write
+
+Write a user page for the docs site.
 
 Status: current. Proven by `make skills-proof`.
 

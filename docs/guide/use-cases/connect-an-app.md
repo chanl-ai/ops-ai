@@ -1,4 +1,4 @@
-# Connect an app and use it in an agent
+# Use an app in an agent
 
 Status: current.
 
