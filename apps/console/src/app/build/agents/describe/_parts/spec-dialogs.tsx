@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * The two ways into a new agent beside the chat: a blank agent (a name and a role, the two a spec needs; each tab then has "Draft this part") and
+ * The two ways into a new agent beside the chat: a blank agent (a name and a role, the two a spec needs; most tabs then have "Draft part") and
  * a spec file, the one `opsai agents apply` takes and Versions exports. Both create with one POST of a spec under the
  * current team and land on the agent's Instructions. A file is read here and checked by the validate route, so Create
  * agent stays off until the server says the spec saves; nothing is stored before Create.
@@ -80,7 +80,7 @@ export function BlankAgentDialog({ open, onOpenChange }: { open: boolean; onOpen
       open={open}
       onOpenChange={onOpenChange}
       title="Start a blank agent"
-      description={`Created as a draft owned by ${team?.name ?? 'your team'}, with a name and a role only. Each tab then has “Draft this part”.`}
+      description={`Created as a draft owned by ${team?.name ?? 'your team'}, with a name and a role only. Tools, Knowledge, Helpers and Evals then have “Draft part”.`}
       onSubmit={submit}
       footer={
         <div className="flex w-full flex-wrap justify-end gap-2">

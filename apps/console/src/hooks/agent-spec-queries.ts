@@ -39,17 +39,17 @@ export const useAgentHelpers = (agentId: string) =>
   useTeamQuery({ queryKey: ['agent', agentId, 'helpers'], queryFn: () => sdk((ops) => ops.raw.agents.agents_list_helpers({ path: { agent_id: agentId } })) });
 
 /**
- * Saves one key of the spec as read: the rest of the document goes back as it came, with its version and digest. The
+ * Saves keys of the spec as read: the rest of the document goes back as it came, with its version and digest. The
  * agent and its helpers are read again after, so the page's other saves start from the new version.
  */
-export function useSaveSpecPart(agentId: string) {
+export function useSaveSpecPatch(agentId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ base, part, value }: { base: SpecView; part: SpecPart; value: AgentSpec[SpecPart] }) =>
+    mutationFn: ({ base, patch }: { base: SpecView; patch: Partial<AgentSpec> | Record<string, unknown> }) =>
       sdk((ops) =>
         ops.raw.agents.agents_save_spec({
           path: { agent_id: agentId },
-          body: { spec: asDocument({ ...base.spec, [part]: value }), baseVersion: base.version, baseDigest: base.digest },
+          body: { spec: asDocument({ ...base.spec, ...patch } as AgentSpec), baseVersion: base.version, baseDigest: base.digest },
         }),
       ),
     onSuccess: (view) => {
@@ -57,4 +57,16 @@ export function useSaveSpecPart(agentId: string) {
       return qc.invalidateQueries({ queryKey: ['agent', agentId] });
     },
   });
+}
+
+/** One key of the spec, saved as `useSaveSpecPatch` saves: the tabs that own a single key call this. */
+export function useSaveSpecPart(agentId: string) {
+  const save = useSaveSpecPatch(agentId);
+  type Ask = { base: SpecView; part: SpecPart; value: AgentSpec[SpecPart] };
+  type Done = Parameters<typeof save.mutate>[1];
+  return {
+    ...save,
+    mutate: ({ base, part, value }: Ask, opts?: Done) => save.mutate({ base, patch: { [part]: value } }, opts),
+    mutateAsync: ({ base, part, value }: Ask) => save.mutateAsync({ base, patch: { [part]: value } }),
+  };
 }

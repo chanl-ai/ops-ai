@@ -105,6 +105,12 @@ needs) under the current team, and "Upload spec" opens a dialog that reads a `.y
 each problem the validate route returns with its path, and keeps Create agent off until the spec passes. Both are in
 `describe/_parts/spec-dialogs.tsx`; templates are the third link.
 
+Once the agent exists, the Tools, Knowledge, Helpers and Evals tabs have "Draft part" for a person who may edit
+it (`components/agents/draft-part-sheet.tsx`). It asks the same drafter with the agent's newest spec as the draft and
+every other part accepted, shows the drafted part and why, and Accept saves only that part's keys with the version
+and digest it read, so a save someone made meanwhile shows as a newer copy instead of being written over.
+Instructions keeps the editor's own Draft, which proposes a brief, so the tab has one draft button.
+
 ### 4. Chat, with modes, plan, helpers and pauses (1.4.0; files in 1.5.0)
 
 Route: `apps/console/src/app/chat/` (exists).

@@ -21,7 +21,7 @@ import { LeaveGuard } from '@/components/shared/leave-guard';
 import { Row, Rows, Section } from '@/components/shared/surface';
 import { TemplatesGallery } from '@/components/templates/templates-gallery';
 import { BlankAgentDialog, UploadSpecDialog } from './spec-dialogs';
-import { draftSpec, trySpec, useCreateFromSpec, type DraftSection, type PartName, type Spec, type SpecDraft, type SpecTry } from '@/hooks/agent-draft-queries';
+import { NOTHING_PROPOSED, draftSpec, partSummary, trySpec, useCreateFromSpec, type DraftSection, type PartName, type Spec, type SpecDraft, type SpecTry } from '@/hooks/agent-draft-queries';
 import { ApiError } from '@/lib/api/contract';
 
 const SUGGESTIONS = [
@@ -31,7 +31,6 @@ const SUGGESTIONS = [
 ];
 /** Parts the chat names as text; any other part is changed as its JSON fields. */
 const TEXT_PARTS = new Set<PartName>(['instructions']);
-const NOTHING = 'Nothing proposed.';
 
 type Decision = 'accepted' | 'skipped';
 type Said = { from: 'user' | 'assistant'; text: string };
@@ -100,7 +99,7 @@ export function ChatBuilder() {
 
   // Only parts with something to decide are listed: thirteen rows, most reading "Nothing proposed", would bury the
   // five that matter. A part with nothing drafted is left to the agent's tabs after Create.
-  const parts = (draft?.sections ?? []).filter((s) => summary(s, spec) !== NOTHING || s.problems.length > 0 || decided[s.name]);
+  const parts = (draft?.sections ?? []).filter((s) => partSummary(s, spec) !== NOTHING_PROPOSED || s.problems.length > 0 || decided[s.name]);
   const accepted = named('accepted').length;
   const blocking = parts.filter((p) => p.problems.length > 0 && decided[p.name] !== 'skipped' && decided[p.name] !== 'accepted');
   // Skipped parts are left out of what is tried and created.
@@ -283,7 +282,7 @@ export function ChatBuilder() {
                     key={p.name}
                     wrap
                     title={p.title}
-                    description={summary(p, spec)}
+                    description={partSummary(p, spec)}
                     trailing={
                       decided[p.name] ? (
                         <span className="flex items-center gap-2 text-xs text-muted-foreground" data-testid={`part-${p.name}-decided`}>
@@ -349,22 +348,6 @@ export function ChatBuilder() {
       <TryDraft open={trying} onOpenChange={setTrying} spec={finalSpec} create={createButton} />
     </PageLayout>
   );
-}
-
-/**
- * What a part holds, in a line a person can read: its text, the names of what it lists, or a count. Field names
- * (callersMayAddInstructions) are never shown; "4 cases" is, since a plain list name reads as words.
- */
-function summary(p: DraftSection, spec: Spec): string {
-  if (p.items.length) return p.items.map((i) => i.name).join(', ');
-  const values = Object.keys(p.patch).map((k) => [k, spec[k] ?? p.patch[k]] as const);
-  const text = values.filter(([, v]) => typeof v === 'string' && v).map(([, v]) => v as string);
-  if (text.length) return text.join(' · ');
-  const lists: [string, unknown][] = values.flatMap(([k, v]): [string, unknown][] => (Array.isArray(v) ? [[k, v]] : v && typeof v === 'object' ? Object.entries(v) : []));
-  const named = lists.find(([k, v]) => /^[a-z]+$/.test(k) && Array.isArray(v) && v.length > 0);
-  if (named) return `${(named[1] as unknown[]).length} ${named[0]}`;
-  const set = values.filter(([, v]) => v !== null && v !== undefined && !(Array.isArray(v) && !v.length)).length;
-  return set ? `${set} ${set === 1 ? 'setting' : 'settings'} drafted` : NOTHING;
 }
 
 function ChangePart({ part, spec, onClose, onSave }: { part: DraftSection; spec: Spec; onClose: () => void; onSave: (patch: Spec) => void }) {

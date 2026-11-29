@@ -1,6 +1,25 @@
 {
  "rules": [
   {
+   "when": "UC954-TOOLS",
+   "tool": "final_result",
+   "arguments": {
+    "reply": "Added opening a case.",
+    "spec": {
+     "apiVersion": "ops.ai/v2",
+     "name": "Clinic rebooking desk",
+     "role": "Rebooks missed appointments.",
+     "instructions": "REWRITTEN by the drafter: this must not be saved.",
+     "toolIds": [
+      "open_case"
+     ]
+    },
+    "why": {
+     "tools": "Opening a case lets it hand a rebooking it cannot make to staff."
+    }
+   }
+  },
+  {
    "when": "UC953-DESK[\\s\\S]*estimated reads",
    "tool": "final_result",
    "arguments": {

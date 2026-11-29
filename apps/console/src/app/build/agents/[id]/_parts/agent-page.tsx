@@ -100,6 +100,8 @@ import { useTeamsNamed } from '@/hooks/use-team';
 import { teamLabel } from '@/components/shared/team-name';
 import type { Agent } from '@/lib/types/domain';
 import { SplitView } from '@/components/shared/setting/split-view';
+import { DraftPartButton } from '@/components/agents/draft-part-sheet';
+import type { PartName } from '@/hooks/agent-draft-queries';
 
 /**
  * Each tab is its own address under /build/agents/[id], one part of the spec each; Compare is a page under Versions.
@@ -152,6 +154,13 @@ export function AgentPageRoot() {
   // Keyed by id only: a save can open a new draft version, and a remount then would drop edits made while it was in flight.
   return <AgentSettingsPage key={query.data.id} agent={query.data} />;
 }
+
+const DRAFTABLE: Partial<Record<Tab, { part: PartName; label: string }>> = {
+  tools: { part: 'tools', label: 'Tools' },
+  knowledge: { part: 'knowledge', label: 'Knowledge' },
+  helpers: { part: 'helpers', label: 'Helpers' },
+  evals: { part: 'tests', label: 'Evals' },
+};
 
 function AgentSettingsPage({ agent }: { agent: Agent }) {
   const router = useRouter();
@@ -300,6 +309,14 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
       onError: (e) => toast.error(agent.paused ? 'Couldn’t resume the agent' : 'Couldn’t pause the agent', { description: e.message }),
     });
 
+
+  // The tabs whose part the chat builder can draft again; Instructions has its own Draft in the editor's header.
+  const draftPart = DRAFTABLE[tab];
+  const draftRow = draftPart && editable ? (
+    <div className="flex justify-end">
+      <DraftPartButton agentId={agent.id} part={draftPart.part} label={draftPart.label} blockedReason={dirty ? 'Your changes are still saving; draft once they are saved.' : undefined} />
+    </div>
+  ) : null;
 
   // What every editing tab shows above its form: who may change it, a waiting review, a newer copy
   // saved by someone else and a failed save.
@@ -451,7 +468,10 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
       >
         <div data-testid={`agent-tab-${tab}`}>
           {tab === 'evals' && agent.controls.evals ? (
-            <EvalsTab agent={agent} />
+            <div className="flex min-w-0 flex-col gap-4">
+              {draftRow}
+              <EvalsTab agent={agent} />
+            </div>
           ) : compare ? (
             <AgentCompareView agentId={agent.id} agentName={agent.name} newest={agent.version} versions={versions.data ?? []} />
           ) : tab === 'versions' ? (
@@ -497,6 +517,7 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
           <SplitView id="agent-settings" bare defaultLeft={62} leftMin="40" rightMin="30" left={
     <div className="flex min-w-0 flex-col gap-4">
               {notices}
+              {draftRow}
               {tab === 'tools' ? (
                 <BuilderFieldset canEdit={locked ? false : agent.canEdit}>
                   <ToolsSection agentId={agent.id} agentName={agent.name} draft={draft} set={set} toolIds={agent.toolIds} onChange={setTools} stale={agent.staleToolIds} />
