@@ -94,7 +94,14 @@ async def test_a_spent_budget_is_a_budget_card_with_the_ledgers_numbers(dev_plat
     spent = await rt.usage.totals(tid)
     budget = dict(reply.get("budget") or {})
     assert budget.pop("id"), "the pause carries its interrupt id"
-    assert budget == {"limit": "calls", "spent": str(spent.calls), "cap": "1", "state": "waiting"}, reply
+    assert budget == {
+        "limit": "calls",
+        "spent": str(spent.calls),
+        "cap": "1",
+        "state": "waiting",
+        "answeredBy": None,
+        "newCap": None,
+    }, reply
     assert not reply.get("widgets"), "a budget pause is never drawn as an approval"
     again = await dev_platform.post(
         f"/chat/threads/{tid}/messages", json={"content": "hello"}, headers={**OWNER, "Accept": "text/event-stream"}
