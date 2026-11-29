@@ -167,6 +167,18 @@ async def test_the_no_person_marker_is_refused_for_a_thread_a_person_started(
     assert minted.status_code == 200, minted.text
 
 
+@pytest.mark.usefixtures("two_person_rule_on")
+async def test_a_mint_naming_someone_other_than_the_recorded_asker_is_refused(
+    gateway: Gateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Naming another person would let the asker approve their own write past the own-request rule.
+    # The record says the reviewer asked; the mint names someone else, so the reviewer's own approval would pass.
+    monkeypatch.setattr(RECORDED_REVIEW, "asked_by", REVIEWER)
+    refused = await approve(gateway, ARGS, "s1", [REVIEWER])
+    assert refused.status_code == 403, refused.text
+    assert refused.json()["error"]["code"] == "asker_mismatch", refused.text
+
+
 @pytest.fixture
 def two_person_rule_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPS_DEV_POLICIES", '{"requesterMayDecide": false}')
