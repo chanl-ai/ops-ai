@@ -65,9 +65,11 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeGh:
 
 def test_any_push_takes_the_label_off_and_disarms_and_a_failed_removal_still_disarms_and_fails(fake: FakeGh) -> None:
     assert pr_flow.cmd_auto_queue(7, "synchronize", False) == 0
-    assert any("--remove-label reviewed" in c for c in fake.calls) and any("--disable-auto" in c for c in fake.calls)
+    assert any("-X DELETE repos/o/r/issues/7/labels/reviewed" in c for c in fake.calls) and any(
+        "--disable-auto" in c for c in fake.calls
+    )
     fake.calls.clear()
-    fake.fail = ("--remove-label",)
+    fake.fail = ("/labels/reviewed",)
     assert pr_flow.cmd_auto_queue(7, "synchronize", False) == 1
     assert any("--disable-auto" in c for c in fake.calls)
 
@@ -75,14 +77,15 @@ def test_any_push_takes_the_label_off_and_disarms_and_a_failed_removal_still_dis
 def test_the_push_that_arms_a_merge_back_does_not_disarm_it(fake: FakeGh) -> None:
     fake.head = "merge-back/release-1.2.1"
     assert pr_flow.cmd_auto_queue(7, "synchronize", False) == 0
-    assert not any("--disable-auto" in c or "--remove-label" in c for c in fake.calls)
+    assert not any("--disable-auto" in c or "/labels/reviewed" in c for c in fake.calls)
 
 
 def test_the_reviewed_label_of_someone_without_write_rights_comes_off_with_one_comment(fake: FakeGh) -> None:
     fake.permission = "triage"
     assert pr_flow.cmd_auto_queue(7, "labeled", False, label="reviewed", actor="someone") == 0
     assert (
-        sum("--remove-label reviewed" in c for c in fake.calls) == 1 and sum(" comment " in c for c in fake.calls) == 1
+        sum("-X DELETE repos/o/r/issues/7/labels/reviewed" in c for c in fake.calls) == 1
+        and sum(" comment " in c for c in fake.calls) == 1
     )
     assert not any("merge 7 --auto" in c for c in fake.calls)
 

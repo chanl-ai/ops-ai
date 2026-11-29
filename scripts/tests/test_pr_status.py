@@ -43,7 +43,8 @@ def test_queue_enqueues_on_the_full_head_then_labels(monkeypatch):
     calls = fake(monkeypatch)
     pr_status.cmd_queue(["5", "a" * 7])
     assert f'expectedHeadOid:"{HEAD}"' in calls[0][-1]
-    assert "--add-label" in calls[1]
+    assert calls[1][:5] == ("gh", "api", "-X", "POST", "repos/chanl-ai/ops-ai/issues/5/labels")
+    assert "labels[]=reviewed" in calls[1]
 
 
 def test_a_shell_word_is_not_a_pr_number():
