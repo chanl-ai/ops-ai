@@ -7,9 +7,10 @@ reader failing without a reason; and the layout routes drifting from the reading
 from __future__ import annotations
 
 import io
+import logging
 import shutil
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -26,7 +27,7 @@ from ops_documents.store.extractions import service_outbox
 from ops_documents.store.readings import ReadingRow
 from ops_files_client.testing import FakeFilesService
 from ops_identity import dev_service_signer, mint_service_token
-from ops_ingest.reading import READER_VERSION, open_file, read
+from ops_ingest.reading import READER_VERSION, ReadingError, open_file, read
 from ops_store import isolation
 
 from .conftest import OPS, Make, tenant_outbox
@@ -290,3 +291,28 @@ async def test_the_layout_is_drawn_from_the_reading(make: Make) -> None:
         reading = (await c.get(f"/v1/documents/readings/{fid}", params={"ocr": "off"}, headers=OPS)).json()["data"]
     assert before is None and page["blocks"] == layout["blocks"], page
     assert layout["blocks"][0]["text"] == reading["pages"][0]["blocks"][0]["text"], (layout, reading)
+
+
+async def test_a_failed_background_reading_is_logged_with_its_reason_but_not_the_files_name(
+    make: Make, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.WARNING, logger="ops_documents.readings")
+    s = make(Models(), Floor())
+
+    def unreadable(*_: Any) -> Any:
+        raise ReadingError("unreadable_file", "/srv/files/q3-loan-notes.pdf is damaged: q3-loan-notes.pdf has no xref")
+
+    monkeypatch.setattr(Readings, "_open", staticmethod(unreadable))
+    async with s.client as c:
+        fid = await s.stored(pages_pdf(8), name="q3-loan-notes.pdf", mime="application/pdf")
+        assert (await ask(c, fid)).status_code == 202
+        readings = s.extractor.readings
+        assert readings is not None
+        await readings.drain()
+    said: list[dict[str, Any]] = []
+    for record in caplog.records:
+        msg: object = record.msg
+        if isinstance(msg, dict) and cast("dict[str, Any]", msg).get("event") == "reading_failed":
+            said.append(cast("dict[str, Any]", msg))
+    assert len(said) == 1 and "is damaged" in str(said[0].get("error")) and "has no xref" in str(said[0]), said
+    assert "q3-loan-notes" not in str(said) and "/srv/files" not in str(said), said

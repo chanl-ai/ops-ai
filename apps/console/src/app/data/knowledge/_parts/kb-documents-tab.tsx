@@ -9,7 +9,7 @@ import { toast } from 'sonner';
 import { DataTableColumnHeader } from '@/components/data-table-column-header';
 import { DataTableRowActions } from '@/components/data-table-row-actions';
 import { DataTableWithViews } from '@/components/data-table-with-views';
-import { DOC_TYPE_LABEL, FreshnessBadge, ITEM_STATUS_LABEL, ItemStatusBadge, MimeIcon, SensitivityBadge } from '@/components/knowledge/knowledge-meta';
+import { DOC_TYPE_LABEL, FreshnessBadge, ITEM_STATUS_LABEL, ItemStatusBadge, ItemStatusReason, MimeIcon, SensitivityBadge } from '@/components/knowledge/knowledge-meta';
 import { useAddDataSource } from '@/components/knowledge/add-data-source';
 import { DropZone, uploadRule } from '@/components/shared/file-upload';
 import { StopRowClick } from '@/components/shared/form-field';
@@ -17,7 +17,6 @@ import { PageDropTarget } from '@/components/shared/page-drop-target';
 import { PageSkeleton } from '@/components/shared/page-skeleton';
 import { ListEmpty, QueryError } from '@/components/shared/query-states';
 import { Badge } from '@/components/ui/badge';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useKbDocuments, useSyncSource } from '@/hooks/knowledge-queries';
 import { useUploadLimits } from '@/hooks/file-queries';
 import { useCreatedRows } from '@/hooks/use-created-rows';
@@ -93,6 +92,8 @@ export function KbDocumentsTab({ kb, canBuild }: { kb: KnowledgeBaseDetail; canB
             <div className="min-w-0">
               <div className="truncate font-medium">{row.original.title}</div>
               <div className="truncate text-xs text-muted-foreground">{origin(row.original)}</div>
+              {/* On a phone the Status column sits behind the table's sideways scroll, so the reason shows here. */}
+              {row.original.status === 'failed' && <ItemStatusReason status="failed" reason={row.original.error ?? ''} className="mt-1 sm:hidden" testId={`doc-failed-note-${row.original.id}`} />}
             </div>
           </div>
         ),
@@ -103,31 +104,15 @@ export function KbDocumentsTab({ kb, canBuild }: { kb: KnowledgeBaseDetail; canB
       {
         accessorKey: 'status',
         header: 'Status',
+        // A status column stays on one line at its own width; the reason under a failed badge wraps inside min-w-48.
+        meta: { kind: 'status' },
         cell: ({ row }) =>
           row.original.status === 'failed' ? (
             // The reason shows in the row, so a document that never indexed says why without a hover.
-            <div className="flex max-w-64 flex-col items-start gap-0.5" data-testid={`doc-failed-${row.original.id}`}>
-              <ItemStatusBadge status="failed" />
-              {row.original.error && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <span className="text-xs text-destructive-text break-words whitespace-normal">{row.original.error}</span>
-                  </TooltipTrigger>
-                  <TooltipContent className="max-w-xs">{row.original.error}</TooltipContent>
-                </Tooltip>
-              )}
-            </div>
+            <ItemStatusReason status="failed" reason={row.original.error ?? ''} className="min-w-48 max-w-64" testId={`doc-failed-${row.original.id}`} />
           ) : row.original.warning ? (
             // Indexed, but some pages could not be read; they say so in the row as a failure's reason does.
-            <div className="flex max-w-64 flex-col items-start gap-0.5" data-testid={`doc-warning-${row.original.id}`}>
-              <ItemStatusBadge status={row.original.status} />
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <span className="text-xs text-warning-text break-words whitespace-normal">{row.original.warning}</span>
-                </TooltipTrigger>
-                <TooltipContent className="max-w-xs">{row.original.warning}</TooltipContent>
-              </Tooltip>
-            </div>
+            <ItemStatusReason status={row.original.status} reason={row.original.warning} className="min-w-48 max-w-64" testId={`doc-warning-${row.original.id}`} />
           ) : (
             <ItemStatusBadge status={row.original.status} />
           ),

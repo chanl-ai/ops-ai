@@ -417,6 +417,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-951 | agents-service | A builder adds steps that join the selected one and keys act only on the canvas | ui | current |
 | uc-952 | models-service | Every account chats on the install's shared default model | api, ui, sdk | draft |
 | uc-953 | models-service | Only the install's holder changes the shared default model | api | draft |
+| uc-955 | models-service | A key at its spending cap refuses the call that could pass it | api | draft |
 | uc-954 | tools-service | Turning an app on again with each person signing in applies it | api | draft |
 | uc-956 | kb-service | Open a document beside the text read from it | api, cli, ui | passing |
 | uc-957 | kb-service | Open a deck or Word file as pages | api, cli, ui | passing |
