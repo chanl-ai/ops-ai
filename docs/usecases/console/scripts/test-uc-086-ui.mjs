@@ -296,7 +296,8 @@ await withUiStack(
       const maya = await signIn(browser, consoleUrl, MAYA, errors);
       const form = await openHeldChatWrite(maya, consoleUrl, thread);
       const decided = armed(maya.waitForResponse((r) => r.request().method() === 'POST' && /\/decision$/.test(r.url()), { timeout: 60_000 }));
-      await form.getByRole('button', { name: 'Approve', exact: true }).click();
+      // In Human Tasks Approve sits in the task's pinned bar, outside the decision form.
+      await maya.getByTestId('review-approve').click();
       const res = await decided;
       // The approval resumes the conversation, which then makes the call; give it a moment to land.
       let ran = [];
