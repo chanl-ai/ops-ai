@@ -54,7 +54,7 @@ twin in Python (`AsyncOps`) and returns a promise in TypeScript.
 | `ops.agents.loops()` | `GET /v1/agents/loops` | `list[LoopKind]` | |
 | `ops.agents.eval(id, *, cases=None, repeat=1, wait=True)` | `POST /v1/agents/{id}/eval-runs`, then the events stream | `EvalRun` | With `wait=False` returns the run reference. Raises `EvalGateFailed` only from `publish` |
 | `ops.agents.eval_events(run_id)` | `GET /v1/eval-runs/{id}/events` | An iterator of events | |
-| `ops.agents.publish(id, *, note="")` | As today | | Raises `EvalGateFailed` on `eval_gate` |
+| `ops.agents.publish(id, *, note="")` | As today | | 422 `cannot_publish` raises `EvalGateFailed` when a problem's kind is `eval_not_run`, `eval_no_cases` or `eval_failed`, else `PublishBlocked`; both carry `problems` |
 | `ops.agents.update(id, fields)` | `PATCH /v1/agents/{id}` | | Name, description, owner team, archive only. A behaviour field raises `UseSpec` before any request |
 
 Removed: the definition-dictionary forms of `create`, `apply` and `validate`, `grant_tools`, `add_reference`, and the
@@ -119,7 +119,8 @@ Errors, each a subclass of the SDK's base error carrying `code`, `status`, `requ
 | `SpecInvalid` | `spec_invalid` | `problems: list[SpecProblem]` |
 | `StaleBase` | `stale_base` | `current_version` |
 | `UseSpec` | `use_spec` | `fields` |
-| `EvalGateFailed` | `eval_gate` | `pass_rate`, `required`, `run_id` |
+| `PublishBlocked` | `cannot_publish` (422) | `problems`, each with `kind` and `message` |
+| `EvalGateFailed` | `cannot_publish` (422) with an eval problem | `problems` (subclass of `PublishBlocked`) |
 | `BudgetReached` | `budget_reached` | `budget_id`, `limit`, `spent` |
 | `NoSandbox` | `no_sandbox` | |
 | `SandboxUnavailable` | `sandbox_unavailable` | `retryable = True` |

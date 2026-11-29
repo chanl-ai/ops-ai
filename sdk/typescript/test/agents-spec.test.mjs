@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { StaleBase, OpsAI } from '../dist/index.js';
+import { EvalGateFailed, PublishBlocked, StaleBase, OpsAI } from '../dist/index.js';
 
 const ok = (data, status = 200) => new Response(JSON.stringify({ success: true, data }), { status });
 const spec = { apiVersion: 'ops.ai/v2', name: 'Payoff quotes', role: 'Quotes payoff amounts.' };
@@ -37,4 +37,18 @@ test('a save from an older copy throws StaleBase with the newer version', async 
   const err = await ops.agents.apply({ ...spec, role: 'Changed.' }).catch((e) => e);
   assert.ok(err instanceof StaleBase, String(err));
   assert.equal(err.version, 6);
+});
+
+test('a publish the eval gate blocks throws EvalGateFailed, and another blocker PublishBlocked, each with its problems', async () => {
+  const blocked = (kind) => new OpsAI({
+    apiKey: 'ok', baseUrl: 'https://ops.test', team: 't',
+    fetch: async (url, init = {}) => (init.method === 'POST'
+      ? new Response(JSON.stringify({ success: false, error: { code: 'cannot_publish', message: 'blocked', details: { problems: [{ kind, message: 'why' }] } } }), { status: 422 })
+      : ok({ id: 'ag1', version: 2 })),
+  });
+  const gated = await blocked('eval_failed').agents.publish('ag1').catch((e) => e);
+  assert.ok(gated instanceof EvalGateFailed, String(gated));
+  assert.deepEqual(gated.problems.map((p) => p.kind), ['eval_failed']);
+  const other = await blocked('missing_tool').agents.publish('ag1').catch((e) => e);
+  assert.ok(other instanceof PublishBlocked && !(other instanceof EvalGateFailed), String(other));
 });

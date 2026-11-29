@@ -6,7 +6,7 @@ export { type Frame, type HandoffFrame, type ModeFrame, type PlanFrame, readFram
 export { Templates } from './templates.js';
 export { Schedules, Workflows, WorkflowCheck } from './workflows.js';
 export {
-  BadRequest, codeOf, Conflict, type ErrorKind, Forbidden, NotFound, OpsError, RateLimited, type RunFailure, RunFailed, ServerError, StaleBase,
+  BadRequest, codeOf, Conflict, type ErrorKind, EvalGateFailed, Forbidden, NotFound, OpsError, PublishBlocked, type PublishProblem, RateLimited, type RunFailure, RunFailed, ServerError, StaleBase,
   Unauthorized,
 } from './errors.js';
 export type { Config, Service, ServerEvent } from './transport.js';

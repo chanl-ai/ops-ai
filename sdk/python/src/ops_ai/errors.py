@@ -112,6 +112,28 @@ class StaleBase(Conflict):
         self.saved_at: str | None = held.get("savedAt")
 
 
+class PublishBlocked(BadRequest):
+    """422 `cannot_publish`: something stops the version from being published. `problems` lists each blocker with
+    its `kind` (a reference the brief names that the agent does not hold, an unread setting)."""
+
+    def __init__(self, *args: Any, **kw: Any) -> None:
+        super().__init__(*args, **kw)
+        details: object = self.details
+        held = cast(dict[str, Any], details) if isinstance(details, dict) else {}
+        problems: object = held.get("problems")
+        self.problems: list[dict[str, Any]] = cast(list[dict[str, Any]], problems) if isinstance(problems, list) else []
+
+
+class EvalGateFailed(PublishBlocked):
+    """422 `cannot_publish` stopped by the eval gate: the version's cases have not run since it changed
+    (`eval_not_run`), it has none and the team requires them (`eval_no_cases`), or its run is below the pass rate
+    (`eval_failed`). Run `agents.eval` and publish again."""
+
+
+# The publish blockers that come from the eval gate (agents-service api/eval_gate.py).
+EVAL_GATE_KINDS = frozenset({"eval_not_run", "eval_no_cases", "eval_failed"})
+
+
 class RateLimited(OpsError):
     """429: over a budget or rate limit."""
 
@@ -129,6 +151,16 @@ def error_for(status: int, error: dict[str, Any], request_id: str | None, text: 
     cls = _BY_STATUS.get(status) or (ServerError if status >= 500 else OpsError)
     if status == 409 and error.get("code") == "stale_base":
         cls = StaleBase
+    if status == 422 and error.get("code") == "cannot_publish":
+        details = error.get("details")
+        problems = cast(dict[str, Any], details).get("problems") if isinstance(details, dict) else None
+        listed = (
+            [cast(dict[str, Any], p) for p in cast(list[Any], problems) if isinstance(p, dict)]
+            if isinstance(problems, list)
+            else []
+        )
+        gated = any((p.get("kind") or p.get("code")) in EVAL_GATE_KINDS for p in listed)
+        cls = EvalGateFailed if gated else PublishBlocked
     return cls(
         status,
         str(error.get("code") or "error"),

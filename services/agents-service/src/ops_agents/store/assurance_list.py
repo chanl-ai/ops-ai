@@ -469,12 +469,15 @@ class VersionGate(BaseModel):
     blocked: bool
 
 
-async def version_gate(conn: AsyncConnection, kind: str, asset_id: str, version: int, checks: Checks) -> VersionGate:
+async def version_gate(
+    conn: AsyncConnection, kind: str, asset_id: str, version: int, checks: Checks, *, cases: int | None = None
+) -> VersionGate:
     """The rule `gates` shows on the Evals page, for one version with no publish request: the newest run of exactly
     that version, on its content as it reads now, in the acting team; a pass on an older version, or on an earlier copy
     of this draft, never counts. Runs are written only once `run_eval`
     has finished (`api/eval_runs.run_saved`), so every row read here is a complete run. The tier's blocking steps
-    decide which steps block once a run exists; `checks.required` only adds the no-cases and not-run blocks."""
+    decide which steps block once a run exists; `checks.required` only adds the no-cases and not-run blocks. `cases`
+    is the version's own case count when its spec holds the cases; left out, the active saved cases are counted."""
     r = eval_runs
     newest = (
         sa.select(r.c.id, r.c.passed, r.c.total, r.c.regressions)
@@ -497,7 +500,7 @@ async def version_gate(conn: AsyncConnection, kind: str, asset_id: str, version:
     )
     passed, total = sa.func.coalesce(newest.c.passed, 0), sa.func.coalesce(newest.c.total, 0)
     regressions = sa.func.coalesce(newest.c.regressions, 0)
-    case_count = sa.func.coalesce(active.c.active, 0)
+    case_count = sa.literal(cases) if cases is not None else sa.func.coalesce(active.c.active, 0)
     ran_before = _ran_before(kind, asset_id, version)
     steps = _eval_steps(newest.c.id, passed, total, regressions, checks, ran_before=ran_before, cases=case_count)
     q = sa.select(

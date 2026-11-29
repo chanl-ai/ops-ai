@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Final, cast
 
-from ops_service_kit.http import Json
+from ops_service_kit.http import Json, JsonList, JsonValue
 
 CHECK_CALLS_TOOL: Final = "calls_tool"
 CHECK_REPLY_CONTAINS: Final = "reply_contains"
@@ -73,6 +73,42 @@ BLOCKING_STEPS: Final[dict[str, frozenset[str]]] = {
     "medium": frozenset({"structural", "pass_rate"}),
     "high": frozenset({"structural", "pass_rate", "regressions"}),
 }
+
+
+def spec_case(case: Json) -> Json:
+    """A spec file's case (`{name, say, context?, expect}`) as a saved case's body: one check per `expect` key, one
+    per listed tool or text (docs/design/agents-v2/evals.md "Checks"). `files` waits for the sandbox's file check."""
+    found = case.get("expect")
+    expect: Json = found if isinstance(found, dict) else {}
+
+    def listed(key: str) -> list[JsonValue]:
+        value = expect.get(key)
+        return list(value) if isinstance(value, list) else []
+
+    checks: JsonList = [{"type": CHECK_CALLS_TOOL, "tool": t} for t in listed("calls")]
+    checks += [{"type": CHECK_NOT_CALLS_TOOL, "tool": t} for t in listed("notCalls")]
+    checks += [{"type": CHECK_REPLY_CONTAINS, "text": t} for t in listed("contains")]
+    if expect.get("refuses"):
+        checks.append({"type": CHECK_REFUSES})
+    if expect.get("output") is not None:
+        checks.append({"type": CHECK_OUTPUT_MATCHES, "fields": expect["output"]})
+    if listed("mode"):
+        checks.append({"type": CHECK_MODE_IN, "modes": listed("mode")})
+    if expect.get("handoff"):
+        checks.append({"type": CHECK_HANDS_TO, "agent": expect["handoff"]})
+    if expect.get("pausesFor"):
+        checks.append({"type": CHECK_PAUSES_FOR, "kind": expect["pausesFor"]})
+    checks += [{"type": CHECK_PAUSES_ON, "tool": t} for t in listed("pausesOn")]
+    if expect.get("maxCostUsd") is not None or expect.get("maxSeconds") is not None:
+        checks.append(
+            {"type": CHECK_WITHIN, "maxCostUsd": expect.get("maxCostUsd"), "maxSeconds": expect.get("maxSeconds")}
+        )
+    if expect.get("rubric"):
+        checks.append({"type": CHECK_JUDGE, "rubric": expect["rubric"]})
+    body: Json = {"name": str(case.get("name") or ""), "input": str(case.get("say") or ""), "checks": checks}
+    if isinstance(case.get("context"), dict):
+        body["context"] = case["context"]
+    return body
 
 
 def pass_rate(passed: int, total: int) -> float | None:

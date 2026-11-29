@@ -22,7 +22,8 @@ from pydantic import Field, ValidationError, model_validator
 
 from ops_agent_kernel.layout import LayoutError, check_schema
 from ops_agent_kernel.prompt_writer import DEFAULT_HEADINGS, Brief, BriefSection, Heading, head, section_problem
-from ops_service_kit.http import In, Json, JsonValue
+from ops_agents.domain.evals import spec_case
+from ops_service_kit.http import In, Json, JsonList, JsonValue
 from ops_service_kit.ids import canonical_json
 from ops_service_kit.names import Name, Name80
 
@@ -740,6 +741,26 @@ def _doc(stored: Mapping[str, JsonValue]) -> tuple[Json, Json]:
     if not isinstance(held, dict):
         return {}, {}
     return cast(Json, held.get("written") or {}), cast(Json, held.get("digests") or {})
+
+
+@dataclass(frozen=True)
+class EvalSet:
+    """A version's `evals` as its document holds them: the saved cases' bodies and the gate's pass rate, if set."""
+
+    cases: list[Json]
+    pass_rate: float | None
+
+
+def eval_set(stored: Mapping[str, JsonValue]) -> EvalSet | None:
+    """The eval cases a version's spec document holds, which a kept run scores and the publish gate counts; None for a
+    version whose document names no `evals` (an agent the console made keeps its cases in the case table)."""
+    doc, _ = _doc(stored)
+    evals = doc.get("evals")
+    if not isinstance(evals, dict):
+        return None
+    cases = [spec_case(cast(Json, c)) for c in cast(JsonList, evals.get("cases") or []) if isinstance(c, dict)]
+    rate = cast(Json, evals.get("gate") or {}).get("passRate")
+    return EvalSet(cases=cases, pass_rate=float(rate) if isinstance(rate, int | float) else None)
 
 
 def canonical(stored: Mapping[str, JsonValue]) -> Json:
