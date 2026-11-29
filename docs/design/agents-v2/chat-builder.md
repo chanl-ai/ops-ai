@@ -197,6 +197,8 @@ sequenceDiagram
 | `OPS_AGENTS_BUILDER_BUDGET_USD` | `0.25` | Budget of one draft request |
 | `OPS_AGENTS_BUILDER_MAX_STEPS` | `8` | Step limit of the drafter's turn |
 
+The builder alias needs gpt-5-mini or stronger: gpt-5-nano answers a partial draft (Basics only) that stops on `schema_error`. The seeded `builder` alias names model `builder`, which a real provider refuses, so point it at a real model before drafting on a live stack: `ALIAS=builder MODEL=gpt-5-mini make demo-model`. A draft on gpt-5-mini takes about 50 s, 6 to 7 model calls and about $0.02.
+
 ## Security, cost and limits
 
 | Concern | Rule |

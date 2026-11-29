@@ -14,8 +14,9 @@ refused.
 
 Every alias version is immutable, so each switch adds one (asking for what the alias already serves changes nothing);
 agents pick up the newest on their next turn. ALIAS names another alias (default `default`); `ALIAS=guardrail-check
-MODEL=gpt-5-mini` gives the guardrail checks their own model, creating the alias when it does not exist yet. No key is
-ever printed: the provider connection stores only the credential's name.
+MODEL=gpt-5-mini` gives the guardrail checks their own model, creating the alias when it does not exist yet. The
+agent drafter runs on `builder` and needs gpt-5-mini or stronger (`ALIAS=builder MODEL=gpt-5-mini`); on gpt-5-nano a
+draft stops half done. No key is ever printed: the provider connection stores only the credential's name.
 """
 
 from __future__ import annotations

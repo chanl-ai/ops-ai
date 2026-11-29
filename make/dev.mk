@@ -122,7 +122,7 @@ demo-salesforce-templates: ## Story 3 of the Salesforce demo: the team admin add
 demo-salesforce-walk: ## Walk the Salesforce demo's five stories in a browser on the stack's console; screenshots in .logs/demo-salesforce (SF=real stops at the owner's Allow)
 	@SF=$(SF) node $(ROOT)/scripts/demo-salesforce/walk.mjs
 
-demo-model: ## Point the agents' chat alias at a cheap real OpenAI model (MODEL=gpt-5-nano), or back at the fake (MODEL=fake)
+demo-model: ## Point the agents' chat alias at a cheap real OpenAI model (MODEL=gpt-5-nano), or back at the fake (MODEL=fake); the drafter needs ALIAS=builder MODEL=gpt-5-mini or stronger
 	@MODEL=$(MODEL) uv run python scripts/demo_model.py
 
 ports: ## Print the ports this stack uses
