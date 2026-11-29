@@ -178,6 +178,23 @@ export class Agents {
     return this.raw.agents.agents_diff_spec({ path: { agent_id: id }, body: { spec, against } as never });
   }
 
+  /**
+   * A draft spec from a description, nothing saved: the `spec`, one section per part, the drafter's `reply` and its
+   * `usage`. To revise, pass the current `draft`; parts in `accepted` come back as given and `skipped` stay empty.
+   */
+  draft(
+    description: string,
+    options: { draft?: Record<string, unknown>; accepted?: string[]; skipped?: string[]; message?: string; agentId?: string } = {},
+  ) {
+    const { accepted = [], skipped = [], ...rest } = options;
+    return this.raw.agents.agents_draft_spec({ body: { description, accepted, skipped, ...rest } as never });
+  }
+
+  /** One test turn of an unsaved spec, no thread kept: a write never runs and a hand-over is reported, not run. */
+  trySpec(spec: Record<string, unknown>, say: string) {
+    return this.raw.agents.agents_try_spec({ body: { spec, say } as never });
+  }
+
   /** The loop kinds a spec may name. */
   loops() {
     return this.raw.agents.agents_list_loops({});

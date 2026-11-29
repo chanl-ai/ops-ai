@@ -104,6 +104,25 @@ def _eval_body(cases: Any, trigger: str | None) -> dict[str, Any]:
     return body
 
 
+def _draft_body(
+    description: str,
+    *,
+    draft: Definition | None,
+    accepted: list[str] | None,
+    skipped: list[str] | None,
+    message: str | None,
+    agent_id: str | None,
+) -> dict[str, Any]:
+    body: dict[str, Any] = {"description": description, "accepted": accepted or [], "skipped": skipped or []}
+    if draft is not None:
+        body["draft"] = load_definition(draft)
+    if message is not None:
+        body["message"] = message
+    if agent_id is not None:
+        body["agentId"] = agent_id
+    return body
+
+
 class Agents:
     def __init__(self, raw: Any) -> None:
         self._raw = raw
@@ -165,6 +184,29 @@ class Agents:
         """What saving `spec` would change on the draft (or the live version), one change per JSON pointer."""
         body = {"spec": load_definition(spec), "against": against}
         return self._raw.agents.agents_diff_spec(id, body)  # type: ignore[no-any-return]
+
+    def draft(
+        self,
+        description: str,
+        *,
+        draft: Definition | None = None,
+        accepted: list[str] | None = None,
+        skipped: list[str] | None = None,
+        message: str | None = None,
+        agent_id: str | None = None,
+    ) -> dict[str, Any]:
+        """A draft spec from a description, nothing saved: the `spec`, one section per part with why it was drafted,
+        the drafter's `reply` and its `usage`. To revise, pass the current `draft`; parts in `accepted` come back as
+        given and parts in `skipped` stay empty."""
+        body = _draft_body(
+            description, draft=draft, accepted=accepted, skipped=skipped, message=message, agent_id=agent_id
+        )
+        return self._raw.agents.agents_draft_spec(body)  # type: ignore[no-any-return]
+
+    def try_spec(self, spec: Definition, say: str) -> dict[str, Any]:
+        """One test turn of an unsaved spec, with no thread kept: a write is never sent (`wouldPause` says where a live
+        turn would wait) and a hand-over is reported in `handoff` without running the target."""
+        return self._raw.agents.agents_try_spec({"spec": load_definition(spec), "say": say})  # type: ignore[no-any-return]
 
     def loops(self) -> list[dict[str, Any]]:
         """The loop kinds a spec may name, with what each needs."""
@@ -419,6 +461,25 @@ class AsyncAgents:
     async def diff(self, id: str, spec: Definition, *, against: str = "draft") -> dict[str, Any]:
         body = {"spec": load_definition(spec), "against": against}
         return await self._raw.agents.agents_diff_spec(id, body)  # type: ignore[no-any-return]
+
+    async def draft(
+        self,
+        description: str,
+        *,
+        draft: Definition | None = None,
+        accepted: list[str] | None = None,
+        skipped: list[str] | None = None,
+        message: str | None = None,
+        agent_id: str | None = None,
+    ) -> dict[str, Any]:
+        body = _draft_body(
+            description, draft=draft, accepted=accepted, skipped=skipped, message=message, agent_id=agent_id
+        )
+        return await self._raw.agents.agents_draft_spec(body)  # type: ignore[no-any-return]
+
+    async def try_spec(self, spec: Definition, say: str) -> dict[str, Any]:
+        body = {"spec": load_definition(spec), "say": say}
+        return await self._raw.agents.agents_try_spec(body)  # type: ignore[no-any-return]
 
     async def loops(self) -> list[dict[str, Any]]:
         return await self._raw.agents.agents_list_loops()  # type: ignore[no-any-return]

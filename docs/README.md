@@ -703,3 +703,4 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/agents-service/a-test-chat-streams-typed-events.md` | uc-950: A test chat streams typed events and a turn can be stopped |
 | `usecases/agents-service/a-chat-answer-from-a-code.md` | uc-952: A chat answer from a code tool draws and reloads |
 | `usecases/tools-service/a-developer-uploads-a-python-function.md` | uc-951: A developer uploads a Python function as a code tool from the SDK |
+| `usecases/agents-service/a-builder-describes-an-agent-and.md` | uc-953: A builder describes an agent and gets a draft |

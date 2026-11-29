@@ -1,5 +1,5 @@
-"""`opsai agents` over the public SDK: the spec verbs (apply, export, validate, diff, loops), publish, eval, chat,
-test, trace, references and the publish check.
+"""`opsai agents` over the public SDK: the spec verbs (draft, try, apply, export, validate, diff, loops), publish,
+eval, chat, test, trace, references and the publish check.
 
 Exit codes of the spec verbs (docs/design/agents-v2/cli.md): 0 done, 1 a check failed (validate found problems), 2 the
 service refused the input (a spec that breaks a rule), 3 the service refused the call (a newer copy was saved since the
@@ -43,6 +43,26 @@ def main(argv: list[str]) -> int:
     diff.add_argument("-f", "--file", dest="file", required=True)
     diff.add_argument("--against", default="draft", choices=("draft", "live"))
     sub.add_parser("loops", parents=common, help="the loop kinds a spec may name")
+    draft = sub.add_parser(
+        "draft",
+        parents=common,
+        help="draft a spec file from a description; nothing is saved",
+        description=(
+            "Asks the chat builder for a spec from DESCRIPTION and writes it to --out (YAML), printing one line per "
+            "part. To revise, pass the file as --from with the parts to keep (--accept) or leave empty (--skip). "
+            "Past the hourly draft limit the error names the time drafting returns."
+        ),
+    )
+    draft.add_argument("description")
+    draft.add_argument("-o", "--out", help="write the drafted spec to this file")
+    draft.add_argument("--from", dest="base", help="the spec file to revise")
+    draft.add_argument("--accept", action="append", default=[], metavar="PART", help="keep this part as in --from")
+    draft.add_argument("--skip", action="append", default=[], metavar="PART", help="leave this part empty")
+    draft.add_argument("--message", help="what to change, when revising")
+    draft.add_argument("--agent", dest="agent_id", help="the agent the draft changes (needs edit on it)")
+    tried = sub.add_parser("try", parents=common, help="one test turn of a spec file, nothing kept; writes never run")
+    tried.add_argument("-f", "--file", dest="file", required=True)
+    tried.add_argument("--say", required=True)
     update = sub.add_parser(
         "update",
         parents=common,
@@ -154,6 +174,10 @@ def _dispatch(ns: argparse.Namespace) -> int:
         found = agents.diff(ns.id, load_definition(agent_file(ns.file)), against=ns.against)
         lines = [f"{c['op']} {c['path']}" for c in found["changes"]] or ["no changes"]
         return emit(ns, found, text="\n".join(lines))
+    if ns.verb == "draft":
+        return _draft(ns, agents)
+    if ns.verb == "try":
+        return _try(ns, agents)
     if ns.verb == "loops":
         return emit(ns, agents.loops(), text="\n".join(f"{k['kind']}  {k.get('label', '')}" for k in agents.loops()))
     if ns.verb == "update":
@@ -213,6 +237,44 @@ def _update(ns: argparse.Namespace, agents) -> int:
         sys.stderr.write(f"stale_base: version {exc.version} was saved{who} after the agent was read; run it again\n")
         return 3
     return emit(ns, saved, text=f"saved {ns.id} as version {saved.get('version')}")
+
+
+def _draft(ns: argparse.Namespace, agents) -> int:
+    base = load_definition(agent_file(ns.base)) if ns.base else None
+    found = agents.draft(
+        ns.description,
+        draft=base,
+        accepted=ns.accept,
+        skipped=ns.skip,
+        message=ns.message,
+        agent_id=ns.agent_id,
+    )
+    if ns.out:
+        with open(ns.out, "w", encoding="utf-8") as out:
+            out.write(dump_definition(found["spec"], "json" if ns.out.endswith(".json") else "yaml"))
+    lines = [found["reply"]] + [
+        f"{s['name']}: {s['status']}" + (f" - {s['why']}" if s.get("why") else "")
+        for s in found["sections"]
+        if s["status"] != "empty" or s.get("why")
+    ]
+    if ns.out:
+        lines.append(f"wrote {ns.out}")
+    return emit(ns, found, text="\n".join(lines))
+
+
+def _try(ns: argparse.Namespace, agents) -> int:
+    turn = agents.try_spec(load_definition(agent_file(ns.file)), ns.say)
+    lines = []
+    for e in turn["events"]:
+        if e["type"] == "tool_call":
+            lines.append(f"tool {e['name']}: {e['status']}")
+        elif e["type"] == "would_pause":
+            lines.append(f"would pause before {e.get('tool')}")
+        elif e["type"] == "handoff":
+            lines.append(f"hands over to {e.get('toName') or e['to']}: {e.get('message', '')}")
+        elif e["type"] == "reply":
+            lines.append(str(e.get("text") or ""))
+    return emit(ns, turn, text="\n".join(lines))
 
 
 def _validate(ns: argparse.Namespace, agents, data: dict) -> int:

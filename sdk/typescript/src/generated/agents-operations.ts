@@ -102,14 +102,12 @@ export const agentsOperations = {
     "query": [],
     "stream": false
   },
-  "agents_draft_brief": {
+  "agents_draft_spec": {
     "body": "json",
     "headers": [],
     "method": "POST",
-    "path": "/v1/agents/{agent_id}/brief-draft",
-    "pathParams": [
-      "agent_id"
-    ],
+    "path": "/v1/agents/spec/draft",
+    "pathParams": [],
     "query": [],
     "stream": false
   },
@@ -668,6 +666,15 @@ export const agentsOperations = {
       "ids",
       "agents"
     ],
+    "stream": false
+  },
+  "agents_try_spec": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/agents/spec/try",
+    "pathParams": [],
+    "query": [],
     "stream": false
   },
   "agents_try_targets": {

@@ -82,12 +82,12 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "agents_draft_brief": {
+    "agents_draft_spec": {
         "body": "json",
         "headers": [],
         "method": "POST",
-        "path": "/v1/agents/{agent_id}/brief-draft",
-        "pathParams": ["agent_id"],
+        "path": "/v1/agents/spec/draft",
+        "pathParams": [],
         "query": [],
         "stream": False,
     },
@@ -503,6 +503,15 @@ OPERATIONS: dict[str, Operation] = {
         "path": "/v1/tools/options",
         "pathParams": [],
         "query": ["search", "cursor", "limit", "ids", "agents"],
+        "stream": False,
+    },
+    "agents_try_spec": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/agents/spec/try",
+        "pathParams": [],
+        "query": [],
         "stream": False,
     },
     "agents_try_targets": {
@@ -2420,6 +2429,14 @@ class Operations:
         "List Loops"
         return self._t.call(SERVICE, OPERATIONS["agents_list_loops"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
+    def agents_draft_spec(self, body: SpecDraftIn) -> SpecDraft:
+        "Draft Spec"
+        return self._t.call(SERVICE, OPERATIONS["agents_draft_spec"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def agents_try_spec(self, body: SpecTryIn) -> SpecTryOut:
+        "Try Spec"
+        return self._t.call(SERVICE, OPERATIONS["agents_try_spec"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
     def agents_validate_spec(self, body: SpecIn) -> SpecCheck:
         "Validate Spec"
         return self._t.call(SERVICE, OPERATIONS["agents_validate_spec"], {}, {}, {}, body)  # type: ignore[no-any-return]
@@ -2435,10 +2452,6 @@ class Operations:
     def agents_delete(self, agent_id: str) -> Any:
         "Delete"
         return self._t.call(SERVICE, OPERATIONS["agents_delete"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
-
-    def agents_draft_brief(self, agent_id: str, body: BriefDraftInput) -> BriefDraft:
-        "Draft Brief"
-        return self._t.call(SERVICE, OPERATIONS["agents_draft_brief"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     def agents_evals_cases(self, agent_id: str) -> SavedCases:
         "Cases"
@@ -4266,6 +4279,14 @@ class AsyncOperations:
         "List Loops"
         return await self._t.call(SERVICE, OPERATIONS["agents_list_loops"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
+    async def agents_draft_spec(self, body: SpecDraftIn) -> SpecDraft:
+        "Draft Spec"
+        return await self._t.call(SERVICE, OPERATIONS["agents_draft_spec"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def agents_try_spec(self, body: SpecTryIn) -> SpecTryOut:
+        "Try Spec"
+        return await self._t.call(SERVICE, OPERATIONS["agents_try_spec"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
     async def agents_validate_spec(self, body: SpecIn) -> SpecCheck:
         "Validate Spec"
         return await self._t.call(SERVICE, OPERATIONS["agents_validate_spec"], {}, {}, {}, body)  # type: ignore[no-any-return]
@@ -4281,10 +4302,6 @@ class AsyncOperations:
     async def agents_delete(self, agent_id: str) -> Any:
         "Delete"
         return await self._t.call(SERVICE, OPERATIONS["agents_delete"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
-
-    async def agents_draft_brief(self, agent_id: str, body: BriefDraftInput) -> BriefDraft:
-        "Draft Brief"
-        return await self._t.call(SERVICE, OPERATIONS["agents_draft_brief"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     async def agents_evals_cases(self, agent_id: str) -> SavedCases:
         "Cases"

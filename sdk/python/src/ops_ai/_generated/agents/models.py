@@ -294,18 +294,6 @@ class BoundWorkflow(TypedDict, closed=True):
     version: int
 
 
-class BriefDraft(TypedDict, closed=True):
-    examples: str
-    handOff: list[str]
-    howToAnswer: str
-    job: str
-    never: list[str]
-
-
-class BriefDraftInput(TypedDict, closed=True):
-    description: str
-
-
 class BriefSectionView(TypedDict, closed=True):
     kind: str
     name: NotRequired[str]
@@ -628,6 +616,21 @@ class DeprecateInput(TypedDict, closed=True):
     reason: str
 
 
+class DraftItem(TypedDict, closed=True):
+    access: NotRequired[str | None]
+    description: NotRequired[str]
+    id: str
+    kind: str
+    name: str
+
+
+class DraftUsage(TypedDict, closed=True):
+    calls: int
+    costUsd: str
+    partial: bool
+    stopReason: str
+
+
 class DraftedAction(TypedDict, closed=True):
     approvalsGiven: int
     approvalsNeeded: int
@@ -705,11 +708,6 @@ class EnvelopeAppToolsPage(TypedDict, closed=True):
 
 class EnvelopeApproval(TypedDict, closed=True):
     data: Approval
-    success: Literal[True]
-
-
-class EnvelopeBriefDraft(TypedDict, closed=True):
-    data: BriefDraft
     success: Literal[True]
 
 
@@ -2372,6 +2370,51 @@ class SpecDiffIn(TypedDict, closed=True):
     spec: dict[str, JsonValue]
 
 
+class SpecDraftIn(TypedDict, closed=True):
+    accepted: NotRequired[
+        list[
+            Literal[
+                "basics",
+                "instructions",
+                "tools",
+                "knowledge",
+                "skills",
+                "helpers",
+                "guardrails",
+                "output",
+                "limits",
+                "tests",
+                "loop",
+                "sandbox",
+                "hooks",
+            ]
+        ]
+    ]
+    agentId: NotRequired[str | None]
+    description: str
+    draft: NotRequired[dict[str, JsonValue] | None]
+    message: NotRequired[str | None]
+    skipped: NotRequired[
+        list[
+            Literal[
+                "basics",
+                "instructions",
+                "tools",
+                "knowledge",
+                "skills",
+                "helpers",
+                "guardrails",
+                "output",
+                "limits",
+                "tests",
+                "loop",
+                "sandbox",
+                "hooks",
+            ]
+        ]
+    ]
+
+
 class SpecIn(TypedDict, closed=True):
     spec: dict[str, JsonValue]
 
@@ -2394,6 +2437,19 @@ class SpecSummary(TypedDict, closed=True):
     helpers: int
     loopKind: str
     tools: int
+
+
+class SpecTryIn(TypedDict, closed=True):
+    say: str
+    spec: dict[str, JsonValue]
+
+
+class SpecTryOut(TypedDict, closed=True):
+    events: list[dict[str, JsonValue]]
+    handoff: NotRequired[dict[str, JsonValue] | None]
+    modes: list[str]
+    reply: str
+    wouldPause: NotRequired[dict[str, JsonValue] | None]
 
 
 class SpecView(TypedDict, closed=True):
@@ -3595,6 +3651,30 @@ class DefinitionView(TypedDict, closed=True):
     workingCopy: NotRequired[WorkingCopyView | None]
 
 
+class DraftSection(TypedDict, closed=True):
+    items: list[DraftItem]
+    name: Literal[
+        "basics",
+        "instructions",
+        "tools",
+        "knowledge",
+        "skills",
+        "helpers",
+        "guardrails",
+        "output",
+        "limits",
+        "tests",
+        "loop",
+        "sandbox",
+        "hooks",
+    ]
+    patch: dict[str, JsonValue]
+    problems: list[SpecProblem]
+    status: Literal["proposed", "unchanged", "empty", "needs_change"]
+    title: str
+    why: str
+
+
 class DryRun(TypedDict, closed=True):
     ignored: list[str]
     mapping: dict[str, str]
@@ -3840,6 +3920,11 @@ class EnvelopeSkillRendered(TypedDict, closed=True):
 
 class EnvelopeSpecDiff(TypedDict, closed=True):
     data: SpecDiff
+    success: Literal[True]
+
+
+class EnvelopeSpecTryOut(TypedDict, closed=True):
+    data: SpecTryOut
     success: Literal[True]
 
 
@@ -4592,6 +4677,13 @@ class SpecCheck(TypedDict, closed=True):
     summary: NotRequired[SpecSummary | None]
 
 
+class SpecDraft(TypedDict, closed=True):
+    reply: str
+    sections: list[DraftSection]
+    spec: dict[str, JsonValue]
+    usage: DraftUsage
+
+
 class StepChangeView(TypedDict, closed=True):
     fields: list[FieldChangeView]
     id: str
@@ -5156,6 +5248,11 @@ class EnvelopeSkillTextReading(TypedDict, closed=True):
 
 class EnvelopeSpecCheck(TypedDict, closed=True):
     data: SpecCheck
+    success: Literal[True]
+
+
+class EnvelopeSpecDraft(TypedDict, closed=True):
+    data: SpecDraft
     success: Literal[True]
 
 

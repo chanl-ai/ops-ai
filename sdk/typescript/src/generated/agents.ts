@@ -369,6 +369,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/agents/spec/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Draft Spec
+         * @description A draft spec from a description, or a revise of `draft`: every part in `accepted` comes back as given, every
+         *     part in `skipped` stays empty, and only records the caller may use are named. Nothing is saved. 403 without
+         *     agents.create (agents.edit with `agentId`), 429 `drafts_limit` past the hourly drafts of one person, 503
+         *     `model_unavailable` when the drafting model cannot answer.
+         */
+        post: operations["agents_draft_spec"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/spec/try": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Try Spec
+         * @description One test turn of an unsaved spec, with no thread kept: writes are never sent, and a hand-over is reported with
+         *     its target and message while the target runs no turn. 422 `spec_invalid` for a spec the save would refuse, 403
+         *     without agents.create, 503 `model_unavailable` when the model cannot answer.
+         */
+        post: operations["agents_try_spec"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/agents/spec/validate": {
         parameters: {
             query?: never;
@@ -419,27 +464,6 @@ export interface paths {
          *     when): read the agent again and repeat the change.
          */
         patch: operations["agents_update"];
-        trace?: never;
-    };
-    "/v1/agents/{agent_id}/brief-draft": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Draft Brief
-         * @description A proposed text per brief heading from a description, written by the deployment's model and naming only the
-         *     tools and knowledge the newest version holds. Nothing is saved; 503 `model_unavailable` with no model.
-         */
-        post: operations["agents_draft_brief"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/v1/agents/{agent_id}/eval-cases": {
@@ -5492,28 +5516,6 @@ export interface components {
             test: components["schemas"]["StepCheckOut"];
         };
         /**
-         * BriefDraft
-         * @description A proposed text per brief heading, drafted from a description. Nothing is saved: each heading is accepted or
-         *     skipped in the console, and an accepted one saves as an ordinary edit of the brief.
-         */
-        BriefDraft: {
-            /** Examples */
-            examples: string;
-            /** Handoff */
-            handOff: string[];
-            /** Howtoanswer */
-            howToAnswer: string;
-            /** Job */
-            job: string;
-            /** Never */
-            never: string[];
-        };
-        /** BriefDraftInput */
-        BriefDraftInput: {
-            /** Description */
-            description: string;
-        };
-        /**
          * BriefSectionView
          * @description A section added to a brief, as replied: `kind` is the id of a menu section in the workspace's list (the tag
          *     evals read) or `custom`; `name` is the heading it was saved under.
@@ -6702,6 +6704,58 @@ export interface components {
             /** Sources */
             sources?: string[];
         };
+        /** DraftItem */
+        DraftItem: {
+            /** Access */
+            access?: string | null;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+        };
+        /** DraftSection */
+        DraftSection: {
+            /** Items */
+            items: components["schemas"]["DraftItem"][];
+            /**
+             * Name
+             * @enum {string}
+             */
+            name: "basics" | "instructions" | "tools" | "knowledge" | "skills" | "helpers" | "guardrails" | "output" | "limits" | "tests" | "loop" | "sandbox" | "hooks";
+            /** Patch */
+            patch: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /** Problems */
+            problems: components["schemas"]["SpecProblem"][];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "proposed" | "unchanged" | "empty" | "needs_change";
+            /** Title */
+            title: string;
+            /** Why */
+            why: string;
+        };
+        /** DraftUsage */
+        DraftUsage: {
+            /** Calls */
+            calls: number;
+            /** Costusd */
+            costUsd: string;
+            /** Partial */
+            partial: boolean;
+            /** Stopreason */
+            stopReason: string;
+        };
         /** DraftedAction */
         DraftedAction: {
             /** Approvalsgiven */
@@ -6957,15 +7011,6 @@ export interface components {
         /** Envelope[BatchView] */
         Envelope_BatchView_: {
             data: components["schemas"]["BatchView"];
-            /**
-             * Success
-             * @constant
-             */
-            success: true;
-        };
-        /** Envelope[BriefDraft] */
-        Envelope_BriefDraft_: {
-            data: components["schemas"]["BriefDraft"];
             /**
              * Success
              * @constant
@@ -7777,6 +7822,24 @@ export interface components {
         /** Envelope[SpecDiff] */
         Envelope_SpecDiff_: {
             data: components["schemas"]["SpecDiff"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[SpecDraft] */
+        Envelope_SpecDraft_: {
+            data: components["schemas"]["SpecDraft"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[SpecTryOut] */
+        Envelope_SpecTryOut_: {
+            data: components["schemas"]["SpecTryOut"];
             /**
              * Success
              * @constant
@@ -13143,6 +13206,35 @@ export interface components {
                 [key: string]: components["schemas"]["JsonValue"];
             };
         };
+        /** SpecDraft */
+        SpecDraft: {
+            /** Reply */
+            reply: string;
+            /** Sections */
+            sections: components["schemas"]["DraftSection"][];
+            /** Spec */
+            spec: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            usage: components["schemas"]["DraftUsage"];
+        };
+        /** SpecDraftIn */
+        SpecDraftIn: {
+            /** Accepted */
+            accepted?: ("basics" | "instructions" | "tools" | "knowledge" | "skills" | "helpers" | "guardrails" | "output" | "limits" | "tests" | "loop" | "sandbox" | "hooks")[];
+            /** Agentid */
+            agentId?: string | null;
+            /** Description */
+            description: string;
+            /** Draft */
+            draft?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /** Message */
+            message?: string | null;
+            /** Skipped */
+            skipped?: ("basics" | "instructions" | "tools" | "knowledge" | "skills" | "helpers" | "guardrails" | "output" | "limits" | "tests" | "loop" | "sandbox" | "hooks")[];
+        };
         /** SpecIn */
         SpecIn: {
             /** Spec */
@@ -13182,6 +13274,37 @@ export interface components {
             loopKind: string;
             /** Tools */
             tools: number;
+        };
+        /** SpecTryIn */
+        SpecTryIn: {
+            /** Say */
+            say: string;
+            /** Spec */
+            spec: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+        };
+        /**
+         * SpecTryOut
+         * @description One test turn of an unsaved spec. No thread is kept: `events` is the turn as it ran, ending with the reply.
+         */
+        SpecTryOut: {
+            /** Events */
+            events: {
+                [key: string]: components["schemas"]["JsonValue"];
+            }[];
+            /** Handoff */
+            handoff?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /** Modes */
+            modes: string[];
+            /** Reply */
+            reply: string;
+            /** Wouldpause */
+            wouldPause?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
         };
         /**
          * SpecView
@@ -17372,6 +17495,216 @@ export interface operations {
             };
         };
     };
+    agents_draft_spec: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpecDraftIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_SpecDraft_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    agents_try_spec: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpecTryIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_SpecTryOut_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     agents_validate_spec: {
         parameters: {
             query?: never;
@@ -17703,113 +18036,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_Agent_"];
-                };
-            };
-            /** @description Invalid request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not signed in */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not allowed */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Conflicts with the current state */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Refused by a rule */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Over a budget or rate limit */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Server error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Degraded: no model, or the graph runtime did not start */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
-    agents_draft_brief: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                agent_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BriefDraftInput"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Envelope_BriefDraft_"];
                 };
             };
             /** @description Invalid request */
