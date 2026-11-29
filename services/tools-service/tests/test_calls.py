@@ -6,8 +6,8 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from datetime import UTC, datetime
-from typing import Any
+from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 from uuid import uuid4
 
 import httpx
@@ -20,9 +20,9 @@ from ops_service_kit.ids import input_hash, new_id
 from ops_store import isolation
 from ops_tools.modules.seed import blank, load, open_connection
 from ops_tools.store import CallLog
-from ops_tools.store.connections import ConnectionStore
+from ops_tools.store.connections import ConnectionStore, NewAccount, TokenWrite
 from ops_tools.store.egress import EgressStore
-from ops_tools.store.modules import ModuleStore
+from ops_tools.store.modules import Module, ModuleStore
 from ops_tools.tokens import Binding, mint
 
 from .conftest import REVIEW_KEY, build_app, opa_client, service_headers
@@ -60,7 +60,8 @@ def _op(
 
 def bank_module(tenant: str, suffix: str) -> dict[str, Any]:
     """A published module calling the fake bank. Operation names carry `suffix`, unique within the tenant."""
-    m = blank(
+    m: dict[str, Any] = {}
+    m |= blank(
         module_id=MODULE,
         tenant_id=tenant,
         team_id="team_platform",
@@ -146,7 +147,7 @@ async def gateway(
     suffix = new_id("x")[2:8].lower()
     module = await on_its_connection(engine, bank_module(tenant, suffix), ENDPOINT)
     await EgressStore(engine).add(tenant, "host", HOST, actor="test", note="", at=datetime.now(UTC))
-    await ModuleStore(engine).put(module, expected_revision=None)
+    await ModuleStore(engine).put(cast(Module, module), expected_revision=None)
     bank, received = fake_bank()
     async with (
         opa_client() as opa,
@@ -546,3 +547,31 @@ async def test_once_by_key_holds_by_a_plain_unique_index(gateway: Gateway, engin
         r = await gateway.client.post("/v1/calls", json=body, headers=service_headers(gateway.tenant))
         assert r.status_code == 200 and "replayOf" not in r.json()["data"], r.text
     assert len([x for x in gateway.received if x["path"] == "/v1/holds"]) == 2
+
+
+async def test_a_sign_in_check_counts_only_a_working_sign_in_made_since_the_refusal(
+    gateway: Gateway, engine: AsyncEngine
+) -> None:
+    """A workflow step parked on a sign-in asks this once its wait is written. Failure modes: a sign-in from before
+    the refusal wakes it into the same refusal; the team's key reads a person's sign-in."""
+    store, now, con = ConnectionStore(engine), datetime.now(UTC), f"con_{uuid4().hex[:8]}"
+    row: NewAccount = {
+        "tenant_id": gateway.tenant, "id": con, "app_id": con, "team_id": "team_ops", "name": "CRM",
+        "auth_kind": "oauth2_auth_code", "sign_in": "person", "team_backup": False, "status": "healthy",
+        "revision": 1, "created_by": "t", "created_at": now, "updated_by": "t", "updated_at": now,
+    }  # fmt: skip
+    with isolation.scope(gateway.tenant, "team_ops"):
+        assert await store.create(row, actor="t", at=now)
+        token: TokenWrite = {"access_ct": "sealed", "scopes": [], "rotations": 0, "refreshed_at": now}
+        assert await store.put_token(gateway.tenant, con, token, expected_rotations=None, person="usr_maya")
+
+    async def check(key: str, after: datetime) -> bool:
+        body = {"key": key, "after": after.isoformat()}
+        r = await gateway.client.post("/v1/sign-ins/check", json=body, headers=service_headers(gateway.tenant))
+        assert r.status_code == 200, r.text
+        return bool(r.json()["data"]["signedIn"])
+
+    minute = timedelta(minutes=1)
+    assert await check(f"{con}:usr_maya", now - minute), "a sign-in since the refusal counts"
+    assert not await check(f"{con}:usr_maya", now + minute), "a sign-in from before the refusal does not"
+    assert not await check(f"{con}:team", now - minute), "the team's key reads the team's sign-in only"
