@@ -24,8 +24,8 @@ once, in the order you will meet it.
 <!-- site: steps -->
 1. **Install an SDK.** Pick the Python or the TypeScript SDK. The command line tool `opsai` comes with the Python
    package.
-2. **Connect it once.** See [Python SDK](../../sdk/python.md#connect) or
-   [TypeScript SDK](../../sdk/typescript.md#connect).
+2. **Connect it once.** See [Python SDK](../../sdk/python.md#connect-to-your-install) or
+   [TypeScript SDK](../../sdk/typescript.md#connect-to-your-install).
 3. **Pick a team you keep for testing.** The examples create and publish agents, skills, workflows and a knowledge
    base in the team you are connected to, so use a test team and not your live one.
 4. **Add a second sign-in for approvals.** Where an example approves a publish or decides a task as a second person, it

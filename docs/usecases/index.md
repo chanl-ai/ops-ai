@@ -327,4 +327,5 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-agents-1 | agents-service | An agent's tools are chosen by app: searched, opened, all of an app's tools added in one save, and listed by app with counts | api, ui | `(no doc)` |
 | uc-952 | models-service | Every account chats on the install's shared default model | api, sdk, ui | `models-service/every-account-chats-on-the-install.md` |
 | uc-953 | models-service | Only the install's holder changes the shared default model | api | `models-service/only-the-install-s-holder-changes.md` |
-| uc-954 | models-service | A key at its spending cap refuses the call that could pass it | api | `models-service/a-key-at-its-spending-cap.md` |
+| uc-955 | models-service | A key at its spending cap refuses the call that could pass it | api | `models-service/a-key-at-its-spending-cap.md` |
+| uc-954 | tools-service | Turning an app on again with each person signing in applies it | api | `tools-service/turning-an-app-on-again-with.md` |

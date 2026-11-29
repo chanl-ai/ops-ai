@@ -16,11 +16,10 @@ await withUiStack(
       await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
       await page.goto(`${consoleUrl}/agents/ag_fraud`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await page.getByTestId('test-agent-button').click({ timeout: 120_000 });
-      // The test is a real chat in the page's right panel; Why explains the newest reply.
+      // The test is a real chat in the page's right panel; Show steps under a reply explains it.
       const panel = page.getByTestId('agent-test-panel');
       // Each case on a thread of its own: a test is a real chat, and one paused on an approval takes no new message.
       const ask = async (text) => {
-        await panel.getByTestId('test-tab').click();
         if (await panel.getByTestId('new-test').isVisible()) await panel.getByTestId('new-test').click();
         await panel.getByLabel('Message').fill(text);
         await panel.locator('button[aria-label="Send"]').click();
@@ -29,8 +28,9 @@ await withUiStack(
         await panel.locator('button[aria-label="Stop"]').waitFor({ timeout: 10_000 }).catch(() => undefined);
     await panel.locator('button[aria-label="Stop"]').waitFor({ state: 'detached', timeout: 120_000 });
         await page.waitForTimeout(1500);
-        await panel.getByTestId('why-tab').click();
-        const steps = panel.getByTestId('test-steps');
+        // Show steps under the newest reply opens what the agent did to answer it.
+        await panel.getByTestId('show-steps-toggle').last().click();
+        const steps = panel.getByTestId('test-steps').last();
         await steps.waitFor({ timeout: 60_000 });
         return steps;
       };

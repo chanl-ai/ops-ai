@@ -1,4 +1,4 @@
-"""uc-954, api layer: docs/usecases/models-service/a-key-at-its-spending-cap.md, steps 1-4.
+"""uc-955, api layer: docs/usecases/models-service/a-key-at-its-spending-cap.md, steps 1-4.
 
 A key's budget is set from what one short call really costs on this run's model: three and a half calls' worth, so a
 call held at a few tokens fits and one held at the 4,096-token default ceiling cannot.
@@ -32,7 +32,7 @@ def code_of(r: httpx.Response) -> str:
 with models() as base, httpx.Client(base_url=base, timeout=60) as m:
 
     def issue(budget: str) -> tuple[str, str]:
-        key_id = f"purpose:uc-954-{secrets.token_hex(3)}"
+        key_id = f"purpose:uc-955-{secrets.token_hex(3)}"
         made = m.post("/v1/models/keys", json={"id": key_id, "kind": "purpose", "budget": budget}, headers=SERVICE)
         return key_id, str(data(made)["secret"])
 

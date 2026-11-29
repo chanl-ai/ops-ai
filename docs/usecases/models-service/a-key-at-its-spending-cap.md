@@ -1,6 +1,6 @@
 # A key at its spending cap refuses the call that could pass it
 
-Status: passing. Id: `uc-954`. Service: `models-service`. Layers: api.
+Status: passing. Id: `uc-955`. Service: `models-service`. Layers: api.
 
 Short title: A key at its spending cap refuses the call that could pass it
 
@@ -44,7 +44,7 @@ the run's scripted model has a price.
 
 | Layer | Script | State |
 |---|---|---|
-| api | `models-service/scripts/test-uc-954-api.py` | written |
+| api | `models-service/scripts/test-uc-955-api.py` | written |
 
 ## Non-vacuous check
 
