@@ -26,6 +26,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from urllib.parse import quote
 
 WORKFLOW = "verify-full.yml"
 RED = ("failure", "cancelled", "timed_out")
@@ -326,7 +327,7 @@ def cmd_queue_failure(run: str, attempt: int, conclusion: str, *, branch: str, u
         gh("run", "rerun", run, "--failed")
     elif step == "comment":
         gh("pr", "comment", str(pr), "--body", failure_comment(failures(run), url))
-        gh("pr", "edit", str(pr), "--add-label", "queue-failed")
+        label_add(pr, "queue-failed")
     elif step == "requeue":
         gh("pr", "merge", str(pr), "--auto", "--merge")
     return 0
@@ -336,6 +337,22 @@ def gh_ok(*args: str) -> bool:
     return subprocess.run(["gh", *args], capture_output=True, text=True, check=False).returncode == 0
 
 
+def label_add(number: int, name: str) -> None:
+    """Add a label through the REST issues API: `gh pr edit` fails on this repository's classic Projects."""
+    gh("api", "-X", "POST", f"repos/{repo()}/issues/{number}/labels", "-f", f"labels[]={name}")
+
+
+def label_remove(number: int, name: str) -> bool:
+    """Remove a label; a 404 means it was not there, which counts as removed."""
+    r = subprocess.run(
+        ["gh", "api", "-X", "DELETE", f"repos/{repo()}/issues/{number}/labels/{quote(name)}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return r.returncode == 0 or "(HTTP 404)" in r.stderr
+
+
 def drop_review(number: int, dry: bool) -> int:
     """Any push after the review takes `reviewed` off and disarms auto-merge, with no exception for a merge of develop.
     The label comes off first and the disarm is tried whatever happened to it; a failure of either fails the job, so a
@@ -343,7 +360,7 @@ def drop_review(number: int, dry: bool) -> int:
     print(f"#{number}: a push, so `reviewed` comes off and auto-merge is disarmed")
     if dry:
         return 0
-    removed = gh_ok("pr", "edit", str(number), "--remove-label", "reviewed")
+    removed = label_remove(number, "reviewed")
     disarmed = gh_ok("pr", "merge", str(number), "--disable-auto") or not armed(number)
     if not (removed and disarmed):
         print(f"::error title=Review not dropped::#{number}: could not remove `reviewed` or disarm; do it by hand")
@@ -370,7 +387,7 @@ def label_refused(number: int, actor: str, dry: bool) -> int | None:
     print(f"#{number}: {actor} may not label a pull request `reviewed`")
     if dry:
         return 0
-    removed = gh_ok("pr", "edit", str(number), "--remove-label", "reviewed")
+    removed = label_remove(number, "reviewed")
     gh_ok(
         "pr",
         "comment",
@@ -420,7 +437,7 @@ def cmd_auto_queue(number: int, action: str, dry: bool, *, label: str = "", acto
     if step == "arm":
         gh("pr", "merge", str(number), "--auto", "--merge")
         if "queue-failed" in labels:
-            gh("pr", "edit", str(number), "--remove-label", "queue-failed", check=False)
+            label_remove(number, "queue-failed")
     else:
         gh("pr", "merge", str(number), "--disable-auto")
     return 0

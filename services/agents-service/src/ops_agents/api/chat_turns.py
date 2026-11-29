@@ -50,16 +50,20 @@ async def refuse_at_capacity(rt: Runtime, team_id: str) -> None:
 async def enqueue(rt: Runtime, thread_id: str, team_id: str, turn_id: str) -> Work:
     """Queues the reply `turn_id` and claims it for this process, which runs it."""
     queue = turn_queue(rt)
-    row, _ = await queue.enqueue(
+    # Written claimed: a worker polling between a queued insert and a separate claim took the row, and the reply
+    # failed with nothing to stream.
+    row, created = await queue.enqueue(
         thread_id,
         TURN,
         f"turn:{turn_id}",
         {"threadId": thread_id, "turnId": turn_id, "teamId": team_id},
         team_id=team_id,
+        claimed=True,
     )
-    work = await queue.take(int(row["id"]))
-    assert work is not None, "a turn just queued is taken by the process that queued it"
-    return work
+    assert created and row["claimed_by"] == queue.owner, "a new turn id is queued once, by the process that runs it"
+    return Work(
+        int(row["id"]), str(row["tenant_id"]), thread_id, TURN, row["payload"], 1, queue.owner, str(row["created_at"])
+    )
 
 
 def take_over(rt: Runtime) -> Callable[[Work], Awaitable[float | None]]:
