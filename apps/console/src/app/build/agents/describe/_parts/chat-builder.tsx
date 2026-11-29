@@ -38,6 +38,12 @@ type Phase = { kind: 'idle' } | { kind: 'drafting'; since: number } | { kind: 's
 
 /** "15:00" in the reader's time, from the 429's retryAt. */
 const clock = (iso: unknown) => (typeof iso === 'string' ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'the top of the hour');
+/** A part's reason with the ids of what it lists replaced by their names: the model writes ids, a person reads names. */
+function named(why: string, p: DraftSection) {
+  let out = why;
+  for (const i of p.items) if (i.id && i.name) out = out.split(i.id).join(i.name);
+  return out;
+}
 const mmss = (ms: number) => `${Math.floor(ms / 60_000)}:${String(Math.floor((ms % 60_000) / 1000)).padStart(2, '0')}`;
 
 export function ChatBuilder() {
@@ -69,7 +75,7 @@ export function ChatBuilder() {
     return () => stop.current?.abort();
   }, []);
 
-  const named = (d: Decision) => (Object.keys(decided) as PartName[]).filter((k) => decided[k] === d);
+  const decidedAs = (d: Decision) => (Object.keys(decided) as PartName[]).filter((k) => decided[k] === d);
 
   /** `again` re-sends the last message after Stop or an error, without a second bubble. */
   async function send(text: string, first: boolean, again = false) {
@@ -81,10 +87,12 @@ export function ChatBuilder() {
     setInput('');
     setPhase({ kind: 'drafting', since: Date.now() });
     try {
-      const got = await draftSpec({ description: desc, message: first ? undefined : text, draft: draft ? spec : undefined, accepted: named('accepted'), skipped: named('skipped') }, ctl.signal);
+      const got = await draftSpec({ description: desc, message: first ? undefined : text, draft: draft ? spec : undefined, accepted: decidedAs('accepted'), skipped: decidedAs('skipped') }, ctl.signal);
       setDraft(got);
       setSpec(got.spec as Spec);
-      setSaid((s) => [...s, { from: 'assistant', text: got.reply }]);
+      // A partial draft's reply opens with the same notice the alert below shows, so the bubble keeps only the rest.
+      const reply = got.usage.partial ? got.reply.replace(/^This draft is partial:[^.]*\.(\s*Ask again to finish it\.)?\s*/, '') : got.reply;
+      if (reply) setSaid((s) => [...s, { from: 'assistant', text: reply }]);
       setPhase({ kind: 'idle' });
     } catch (e) {
       if (ctl.signal.aborted) setPhase({ kind: 'stopped' });
@@ -100,7 +108,7 @@ export function ChatBuilder() {
   // Only parts with something to decide are listed: thirteen rows, most reading "Nothing proposed", would bury the
   // five that matter. A part with nothing drafted is left to the agent's tabs after Create.
   const parts = (draft?.sections ?? []).filter((s) => partSummary(s, spec) !== NOTHING_PROPOSED || s.problems.length > 0 || decided[s.name]);
-  const accepted = named('accepted').length;
+  const accepted = decidedAs('accepted').length;
   const blocking = parts.filter((p) => p.problems.length > 0 && decided[p.name] !== 'skipped' && decided[p.name] !== 'accepted');
   // Skipped parts are left out of what is tried and created.
   const finalSpec = React.useMemo(() => {
@@ -110,7 +118,7 @@ export function ChatBuilder() {
   }, [spec, parts, decided]);
   const name = typeof spec.name === 'string' && spec.name ? spec.name : 'New agent';
   // Create waits until every listed part is accepted, changed or skipped, so nothing is saved that was not looked at.
-  const undecided = parts.length - named('accepted').length - named('skipped').length;
+  const undecided = parts.length - decidedAs('accepted').length - decidedAs('skipped').length;
   const canCreate = !!draft && !drafting && blocking.length === 0 && undecided <= 0 && !create.isPending;
 
   async function createAgent() {
@@ -129,8 +137,9 @@ export function ChatBuilder() {
   const decide = (p: PartName, d: Decision | undefined) => setDecided((m) => ({ ...m, [p]: d }));
   const status = (s: DraftSection) => {
     if (s.problems.length) return <p className="mt-1 text-xs text-warning-text">Needs a change: {s.problems.map((p) => p.message).join(' ')}</p>;
-    if (s.status === 'empty') return <p className="mt-1 text-xs text-muted-foreground">Empty.{s.why ? ` ${s.why}` : ''}</p>;
-    return s.why ? <p className="mt-1 text-xs text-muted-foreground">{s.why}</p> : null;
+    const why = s.why ? named(s.why, s) : '';
+    if (s.status === 'empty') return <p className="mt-1 text-xs text-muted-foreground">Empty.{why ? ` ${why}` : ''}</p>;
+    return why ? <p className="mt-1 text-xs text-muted-foreground">{why}</p> : null;
   };
 
   const createButton = (
@@ -157,9 +166,10 @@ export function ChatBuilder() {
           </div>
           <ChatPrompt value={input} onChange={setInput} onSubmit={() => send(input.trim(), true)} canSubmit={input.trim().length > 0} streaming={false} onStop={() => undefined} placeholder="An agent that…" autoFocus />
           <div className="min-w-0">
-            <Suggestions>
+            {/* Wrapped, not scrolled: a sentence-long suggestion runs off a phone screen in one row. */}
+            <Suggestions className="w-full flex-wrap">
               {SUGGESTIONS.map((s) => (
-                <Suggestion key={s} suggestion={s} onClick={setInput} />
+                <Suggestion key={s} suggestion={s} onClick={setInput} className="h-auto max-w-full whitespace-normal py-1.5 text-left" />
               ))}
             </Suggestions>
           </div>
