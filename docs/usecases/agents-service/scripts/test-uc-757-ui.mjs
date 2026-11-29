@@ -336,7 +336,9 @@ await withUiStack(
       check('20 a change made after another person saved is refused, and the page says who saved', hers.ok && refusedWith === 409 && /p\.shah@harborpine\.example saved a newer draft/.test(told), { hers: hers.status, refusedWith, told });
       const resent = page.waitForResponse((r) => agentSave(r) && r.ok(), { timeout: 60_000 });
       await page.getByTestId('agent-stale-reload').click();
-      const both = (await (await resent).json()).data;
+      // The save answers the spec; the agent read is what the page draws from it.
+      await resent;
+      const both = (await (await fetch(`${agents}/v1/agents/${agent.id}`, { headers: J })).json()).data;
       check('20 reloading keeps his unsaved change and hers, in the brief and in a group of settings', / By phone or chat\.$/.test(both?.brief?.purpose ?? '') && both?.brief?.goal === herGoal && both?.patterns?.thinking === 'low' && both?.patterns?.parallelReads === false && both?.skillMenu === 'attached' && (await page.getByTestId('agent-stale-base').count()) === 0, { typed, purpose: both?.brief?.purpose, goal: both?.brief?.goal, patterns: both?.patterns, skillMenu: both?.skillMenu });
 
       // 21. His own save from elsewhere is no clash to tell him about: the page reads the agent again and saves.
@@ -349,7 +351,8 @@ await withUiStack(
       await page.getByTestId('agent-settings-tab-trigger').click();
       await page.locator('#ag-thinking').click();
       await page.getByRole('option', { name: 'High' }).click();
-      const mine = (await (await landed).json()).data;
+      await landed;
+      const mine = (await (await fetch(`${agents}/v1/agents/${agent.id}`, { headers: J })).json()).data;
       page.off('response', note);
       check('21 after his own save elsewhere the change saves with no message', answers.join() === '409,200' && mine?.patterns?.thinking === 'high' && mine?.skillMenu === 'team' && (await page.getByTestId('agent-stale-base').count()) === 0, { answers, thinking: mine?.patterns?.thinking, skillMenu: mine?.skillMenu });
 

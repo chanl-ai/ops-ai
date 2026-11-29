@@ -100,7 +100,7 @@ await withUiStack(async (consoleUrl) => {
     const stored = patchRes ? ((await patchRes.json()).data?.spec?.toolIds ?? []).slice().sort() : [];
     const row = page.getByTestId(`agent-tools-app-${app?.id}`);
     const rowShown = await seen(row);
-    const sends = patches.filter((p) => Array.isArray(p.toolIds));
+    const sends = patches.filter((p) => Array.isArray(p.spec?.toolIds));
     check('11 Add grants every selected tool in one save', patchRes?.status() === 200 && JSON.stringify(stored) === JSON.stringify(wanted) && sends.length === 1, { status: patchRes?.status(), stored, saves: sends.length });
 
     // 12 The Tools section groups the grants under the app, counted as the server counts them, and Publish stays usable.
