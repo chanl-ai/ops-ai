@@ -26,11 +26,16 @@ ASKER = "j.richardson@bank.test"
 ARGS = {"accountId": "CHQ-2219", "hours": 24}
 
 
-def acting_for_asker(tenant: str, **held: Any) -> dict[str, str]:
-    """agents-service's token for a chat turn in the module's team, acting for the person who asked; `held` adds the
-    access claims a session's token carries (their roles)."""
+def acting_for_asker(tenant: str, *, scopes: list[str] | None = None, **held: Any) -> dict[str, str]:
+    """agents-service's token for a chat turn in the module's team, acting for the person who asked; `scopes` are the
+    service token's, and `held` adds the access claims a session's token carries (their roles)."""
     service = mint_service_token(
-        dev_service_signer(), service="agents", audience="tools", tenant_id=tenant, team_id="team_platform"
+        dev_service_signer(),
+        service="agents",
+        audience="tools",
+        tenant_id=tenant,
+        team_id="team_platform",
+        scopes=scopes or [],
     )
     claims = {
         "sub": "usr_james",

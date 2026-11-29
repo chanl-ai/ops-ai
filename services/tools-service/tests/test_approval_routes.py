@@ -1,21 +1,27 @@
 """The gateway decides a call before it is made and is the one minter of approval tokens, by failure mode: a decision
 sends the write or logs it, a minted token runs a write twice, the person who asked approves their own write while the
-two-person rule is on, and a step that already sent its write gets a token for another one. Rig: test_calls' gateway
-and fake bank, where the team asks a reviewer before a write."""
+two-person rule is on, a step that already sent its write gets a token for another one, a service other than agents
+decides or mints, a token names an approver no review recorded, and a mint that names no asker skips the own-request
+rule. Rig: test_calls' gateway and fake bank, where the team asks a reviewer before a write."""
 
 from __future__ import annotations
 
 import importlib.util
 import secrets
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
+import httpx
 import pytest
 
+from ops_identity import Principal, ServiceClient, dev_service_signer
 from ops_policy.approval import Binding, mint_approval
+from ops_service_kit.errors import ServiceUnavailable
 from ops_service_kit.ids import input_hash
+from ops_tools.approvals import AgentsReviewApprovals, RecordedReview
 
-from .conftest import REVIEW_KEY, service_headers
+from .conftest import RECORDED_REVIEW, REVIEW_KEY, service_headers
 from .test_asker_token_recheck import ASKER, acting_for_asker
 from .test_calls import Gateway, gateway
 
@@ -23,6 +29,8 @@ __all__ = ["gateway"]  # the fixture, used by name
 
 ARGS = {"accountId": "CHQ-2219", "hours": 24}
 REVIEWER = "m.okafor@bank.test"
+# What agents-service claims on its calls to these two routes.
+APPROVE = ["tools:view", "tools:approve"]
 
 
 def call_body(g: Gateway, args: dict[str, Any], step: str, token: str | None = None) -> dict[str, Any]:
@@ -41,12 +49,12 @@ async def approve(g: Gateway, args: dict[str, Any], step: str, approvers: list[s
         "input": args,
         "approvers": approvers,
     }
-    return await g.client.post("/v1/approvals", json=body, headers=acting_for_asker(g.tenant))
+    return await g.client.post("/v1/approvals", json=body, headers=acting_for_asker(g.tenant, scopes=APPROVE))
 
 
 async def test_decide_says_a_write_waits_for_a_person_and_sends_nothing(gateway: Gateway) -> None:
     r = await gateway.client.post(
-        "/v1/calls/decide", json=call_body(gateway, ARGS, "s1"), headers=service_headers(gateway.tenant)
+        "/v1/calls/decide", json=call_body(gateway, ARGS, "s1"), headers=service_headers(gateway.tenant, scopes=APPROVE)
     )
     assert r.status_code == 200, r.text
     got = r.json()["data"]
@@ -84,6 +92,79 @@ async def test_a_step_that_already_sent_its_write_is_closed_to_another_approval(
     closed = await approve(gateway, {**ARGS, "hours": 48}, "s1", [REVIEWER])
     assert closed.status_code == 409, closed.text
     assert closed.json()["error"]["code"] == "interrupt_closed", closed.text
+
+
+def mint_body(g: Gateway, approvers: list[str]) -> dict[str, Any]:
+    binding = {"threadId": g.thread, "step": "s1", "tool": g.tool("place_hold"), "inputHash": input_hash(ARGS)}
+    return {"binding": binding, "input": ARGS, "approvers": approvers}
+
+
+async def test_a_service_without_tools_approve_neither_decides_nor_mints(gateway: Gateway) -> None:
+    # Each service with the scopes it may hold toward tools-service, agents included when it claims no tools:approve.
+    held: tuple[tuple[str, list[str]], ...] = (
+        ("kb", []),
+        ("files", ["tools:view", "tools:run"]),
+        ("runner", ["tools:run"]),
+        ("agents", ["tools:view"]),
+    )
+    for service, scopes in held:
+        headers = service_headers(gateway.tenant, service, scopes)
+        decided = await gateway.client.post("/v1/calls/decide", json=call_body(gateway, ARGS, "s1"), headers=headers)
+        minted = await gateway.client.post("/v1/approvals", json=mint_body(gateway, [REVIEWER]), headers=headers)
+        got = [(r.status_code, r.json()["error"]["code"]) for r in (decided, minted)]
+        assert got == [(403, "scope_required")] * 2, (service, decided.text, minted.text)
+
+
+async def test_an_approver_no_review_recorded_is_refused(gateway: Gateway) -> None:
+    refused = await approve(gateway, ARGS, "s1", [REVIEWER, "invented.reviewer@bank.test"])
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["error"]["code"] == "approver_not_recorded", refused.text
+
+
+async def test_agents_answering_nothing_gives_no_approval() -> None:
+    # The reader at agents-service's HTTP edge: its recorded approvers are read in the caller's team, and a failed
+    # answer refuses the mint (503) rather than trusting the approvers the caller named.
+    asked: list[httpx.Request] = []
+
+    def agents(request: httpx.Request) -> httpx.Response:
+        asked.append(request)
+        if len(asked) == 1:
+            return httpx.Response(200, json={"success": True, "data": {"approvers": [REVIEWER], "askedBy": ASKER}})
+        return httpx.Response(500, json={"success": False, "error": {"code": "internal", "message": "down"}})
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(agents), base_url="http://agents")
+    reader = AgentsReviewApprovals(ServiceClient(http, dev_service_signer(), "tools", "agents", ["agents:view"]))
+    caller = cast(Principal, SimpleNamespace(tenant_id="local", team_id="team_platform"))
+    assert await reader.of_input(caller, "gth_1", "s1", "h1") == RecordedReview(frozenset({REVIEWER}), ASKER)
+    assert dict(asked[0].url.params) == {"thread": "gth_1", "step": "s1", "inputHash": "h1"}
+    with pytest.raises(ServiceUnavailable) as down:
+        await reader.of_input(caller, "gth_1", "s1", "h1")
+    assert down.value.code == "review_approvals_unavailable"
+
+
+@pytest.mark.usefixtures("two_person_rule_on")
+async def test_a_mint_that_names_no_asker_is_refused(gateway: Gateway) -> None:
+    # Without X-Acting-For the gateway cannot tell the asker from a reviewer: the own-request rule has no one to hold.
+    headers = service_headers(gateway.tenant, scopes=APPROVE)
+    refused = await gateway.client.post("/v1/approvals", json=mint_body(gateway, [REVIEWER]), headers=headers)
+    assert refused.status_code == 403, refused.text
+    assert refused.json()["error"]["code"] == "asker_required", refused.text
+
+
+@pytest.mark.usefixtures("two_person_rule_on")
+async def test_the_no_person_marker_is_refused_for_a_thread_a_person_started(
+    gateway: Gateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The marker would skip the own-request rule, so it is taken only where agents-service records no person.
+    headers = {**service_headers(gateway.tenant, scopes=APPROVE), "X-Acting-For": "no-person"}
+    body = mint_body(gateway, [REVIEWER])
+    monkeypatch.setattr(RECORDED_REVIEW, "asked_by", ASKER)
+    refused = await gateway.client.post("/v1/approvals", json=body, headers=headers)
+    assert refused.status_code == 403, refused.text
+    assert refused.json()["error"]["code"] == "asker_required", refused.text
+    monkeypatch.setattr(RECORDED_REVIEW, "asked_by", None)
+    minted = await gateway.client.post("/v1/approvals", json=body, headers=headers)
+    assert minted.status_code == 200, minted.text
 
 
 @pytest.fixture

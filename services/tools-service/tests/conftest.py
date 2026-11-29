@@ -35,6 +35,7 @@ from ops_store import background, isolation
 from ops_store.database import open_database
 from ops_store.testing import DATABASES, NO_SQL_SERVER, postgresql_only, sql_server_schema
 from ops_tools.app import create_gateway_app
+from ops_tools.approvals import StaticReviewApprovals
 from ops_tools.apps import Apps, apps_router
 from ops_tools.auth import Authenticator, Tokens
 from ops_tools.auth.discovery import Discovery
@@ -96,6 +97,10 @@ def opa_client() -> httpx.AsyncClient:
 
 
 REVIEW_KEY = "test-review-key"
+# The people agents-service's review rows record as approvers, for the tests that mint (`StaticReviewApprovals`).
+RECORDED_APPROVERS = ("m.okafor@bank.test", "j.richardson@bank.test")
+# One instance for every app, so a test can set the person the record names (`asked_by`) with monkeypatch.
+RECORDED_REVIEW = StaticReviewApprovals(RECORDED_APPROVERS)
 # Where a connection's sign-in returns: the console's page, which the tests stand in for.
 CONSOLE_URL = "https://console.bank.test"
 
@@ -494,6 +499,7 @@ def build_app(
         flags=flags if flags is not None else Flags(frozenset({"mcp_gateway"}) if mcp else frozenset()),
         modules=service,
         requester_policy=requester_policy,
+        review_approvals=RECORDED_REVIEW,
     )
 
 

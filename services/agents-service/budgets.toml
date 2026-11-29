@@ -252,6 +252,10 @@ queries = 3
 queries = 1
 query = { aliases = "default" }
 
+# One read of the input's recorded approvals; a person is refused before it.
+["GET /v1/review-approvals"]
+not_budgeted = "answers only a service token; the budget run calls as a person"
+
 ["GET /v1/model-aliases"]
 queries = 0
 

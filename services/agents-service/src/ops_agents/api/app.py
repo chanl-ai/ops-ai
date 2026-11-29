@@ -605,6 +605,7 @@ def create_app(
     mount(tool_uses_routes.document_type_router, "workflows")
     mount(tool_uses_routes.account_router, "workflows")
     mount(tool_uses_routes.model_alias_router, "agents")
+    mount(tool_uses_routes.review_approvals_router, "agents")
     mount(team_usage_routes.router, "workflows")
     mount(tool_catalog.router, "agents")
     mount(tool_apps.router, "agents")

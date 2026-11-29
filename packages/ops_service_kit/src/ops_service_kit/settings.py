@@ -569,6 +569,8 @@ class Settings(BaseSettings):
                 "audit:create",
                 # models:budgets: it creates a conversation's or run's budget in models-service before the first call.
                 "models:budgets",
+                # tools:approve: it alone asks tools-service to decide a call for a review and to mint its approval.
+                "tools:approve",
             ],
             # deployments:view: it reads a mailbox's reply sender when a send_reply names the mailbox.
             # settings:view: a tool module publish reads the team's publishReview live.
@@ -815,6 +817,7 @@ def endpoint_env(name: str) -> str:
     return f"OPS_{name.upper()}_URL"
 
 
+SESSION_TOKEN_KEY_MIN = 32
 _PUBLIC_DEFAULTS = {
     "review_key": _DEV_REVIEW_KEY,
     "session_token_key": _DEV_SESSION_TOKEN_KEY,
@@ -833,6 +836,9 @@ def require_keys(settings: Settings, *names: str) -> None:
         value = getattr(settings, name).get_secret_value()
         if value == _PUBLIC_DEFAULTS[name]:
             raise ValueError(f"{name} must be set outside dev; the default is public")
+        # Widget sessions, step-ups and resume links are HMACs under this key; a short one can be guessed.
+        if name == "session_token_key" and len(value) < SESSION_TOKEN_KEY_MIN:
+            raise ValueError(f"{name} must be at least {SESSION_TOKEN_KEY_MIN} characters outside dev")
 
 
 # Addresses of running services that make exports for the stack it starts (make/env.mk). A test whose Settings picked

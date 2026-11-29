@@ -18,6 +18,7 @@ from ops_service_kit.logging import get_logger
 
 from ..activities.gateway import ApprovalAsk, TokenMinter, current_run_context
 from ..store.reviews import ReviewStore
+from .acting_for import thread_person
 from .deps import Runtime
 from .runs import graph_store
 
@@ -41,7 +42,9 @@ class ApprovalRenewal:
         if datetime.now(UTC) - oldest > max_age:
             log.info("approval_renewal_refused", thread=thread, step=key, reason="too_old")
             return None
-        ask = ApprovalAsk(thread, key, tool, arguments, digest, tuple(sorted({a for a, _ in rows})))
+        store = graph_store(self.rt)
+        asker = await thread_person(store.engine, store, thread)
+        ask = ApprovalAsk(thread, key, tool, arguments, digest, tuple(sorted({a for a, _ in rows})), asker=asker)
         try:
             token = await self.gateway.approval(ask)
         except ServiceCallError as e:

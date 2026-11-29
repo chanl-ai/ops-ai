@@ -17,7 +17,7 @@ from pydantic import Field
 from starlette.types import Receive, Scope, Send
 
 from ops_access import Access, can
-from ops_identity import Auth, CurrentService, Principal, install_auth
+from ops_identity import ACTING_FOR_NO_PERSON, Auth, CurrentService, Principal, install_auth
 from ops_identity.fastapi import Tx
 from ops_policy import input_hash
 from ops_service_kit.background import BackgroundHealthOut
@@ -44,7 +44,15 @@ from ops_store.background import report as background_report
 from ops_store.background import supervisor as background_supervisor
 from ops_store.database import reachable
 
-from .approvals import ApprovalIn, ApprovalMint, ApprovalToken, DecideResult, decide_result
+from .approvals import (
+    ApprovalIn,
+    ApprovalMint,
+    ApprovalToken,
+    DecideResult,
+    ReviewApprovals,
+    decide_result,
+    require_approve_scope,
+)
 from .auth import Authenticator
 from .code_runs import CodeExecutor, resolve_handles, run_acting_for, run_caller, run_claims
 from .egress import EgressPolicy, egress_client
@@ -283,6 +291,7 @@ def create_gateway_app(
     links: McpLinks | None = None,
     agents_url: str | None = None,
     approval_ttl_s: int | None = None,
+    review_approvals: ReviewApprovals | None = None,  # who approved a call; without it no token is minted
 ) -> FastAPI:
     """`clock` is the time a token's expiry is judged by, sent to OPA with each call; tests pass a fixed one.
     `policy` is the Rego the gateway decides by, `policy/gateway.rego` unless given; it is written into OPA at start
@@ -362,6 +371,7 @@ def create_gateway_app(
         review_key,
         approval_ttl_s if approval_ttl_s is not None else Settings().review_token_ttl_seconds,
         clock=clock,
+        reviews=review_approvals,
     )
     if modules is not None:
         # A tool page's Real run is this gateway's call, never a path of the registry's own.
@@ -628,7 +638,8 @@ def create_gateway_app(
     ) -> JSONResponse:
         """Internal (service token): what POST /v1/calls would do with this call, from the same checks, with nothing
         sent, claimed or logged. The kernel asks it before a tool runs, so a write that waits for a person pauses
-        there. Off the request transaction, as a call."""
+        there. Only a service holding tools:approve (403 scope_required). Off the request transaction, as a call."""
+        require_approve_scope(caller)
         acting = await resolved_auth.identity.acting_for(x_acting_for, caller) if x_acting_for else None
         request = CallRequest(
             tool=body.tool,
@@ -650,9 +661,16 @@ def create_gateway_app(
         """Internal (service token): the approval token for one call its approvers decided. The call is decided again,
         the person it acts for (X-Acting-For) counts as an approver only while the tenant's approval policy lets an
         asker decide (403 own_request), and a step that already sent another write is closed (409
-        interrupt_closed). The token is never stored. Off the request transaction, as a call."""
-        acting = await resolved_auth.identity.acting_for(x_acting_for, caller) if x_acting_for else None
-        minted = await minter.mint(caller, body, acting)
+        interrupt_closed). Only a service holding tools:approve (403 scope_required). X-Acting-For is required (403
+        asker_required): a person's token, or `no-person` for a thread agents-service records no person for. Every
+        approver must have a recorded approval of this input (409 approver_not_recorded). The token is never stored.
+        Off the request transaction, as a call."""
+        require_approve_scope(caller)
+        # The no-person marker is read here alone: on /v1/calls and /v1/calls/decide it is no token and is refused.
+        no_person = x_acting_for == ACTING_FOR_NO_PERSON
+        named = x_acting_for if x_acting_for and not no_person else None
+        acting = await resolved_auth.identity.acting_for(named, caller) if named else None
+        minted = await minter.mint(caller, body, acting, no_person=no_person)
         return ok(minted.model_dump(by_alias=True))
 
     @app.post("/v1/code-runs/calls", tags=["gateway"], response_model=Envelope[CallResult], responses=error_responses())
