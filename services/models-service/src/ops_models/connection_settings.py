@@ -6,8 +6,10 @@ Ollama, LiteLLM, a gateway, or api.openai.com (the default base for `openai`). O
 OPENAI_API_BASE an Azure resource's endpoint, called with the `api-key` header; OPENAI_API_VERSION is then required and
 OPENAI_API_REGION is optional, only flagging an answer from another region. OPENAI_BASE_URL, the OpenAI SDK's name that
 make setup writes, is read as OPENAI_API_BASE. Only a combination that cannot work stops start-up, naming the variable.
-The key itself is OPENAI_API_KEY in dev (scripts/stack.sh saves it as provider key `openai`) and a saved provider key on
-an install; it is never read from here."""
+OPS_PROVIDER_MODEL_ID names the provider's model the shared default's aliases call, and OPS_PROVIDER_KEY_NAME the
+saved provider key it signs in with; no key name is a keyless endpoint (a self-hosted model, the fake). The key itself
+is OPENAI_API_KEY in dev (scripts/stack.sh saves it as provider key `openai`) and a saved provider key on an install;
+it is never read from here."""
 
 from __future__ import annotations
 
@@ -71,6 +73,11 @@ class ModelConnectionSettings(BaseSettings):
     )
     openai_api_version: str | None = Field(default=None, validation_alias=AliasChoices("OPENAI_API_VERSION"))
     openai_api_region: str | None = Field(default=None, validation_alias=AliasChoices("OPENAI_API_REGION"))
+    # The model the shared default's `default` and `assistant` call; unset, each calls a model of its own name, which
+    # the fake and a gateway that maps names answer.
+    provider_model_id: str | None = Field(default=None, validation_alias=AliasChoices("OPS_PROVIDER_MODEL_ID"))
+    # The name of the saved provider key the shared connection signs in with.
+    provider_key_name: str | None = Field(default=None, validation_alias=AliasChoices("OPS_PROVIDER_KEY_NAME"))
 
     @model_validator(mode="after")
     def _can_work(self) -> ModelConnectionSettings:

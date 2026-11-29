@@ -22,6 +22,7 @@ from typing import Any
 
 import httpx
 from usecase_harness import (
+    TEAM,
     ROOT,
     bearer,
     check,
@@ -199,7 +200,7 @@ def main() -> None:
             all(paths[n]["path"] == "model" and paths[n]["miss"] and not paths[n]["wrong"] for n in layout_b),
             {n: paths[n] for n in layout_b},
         )
-        page_images(people, model_admin, files, documents, kinds)
+        page_images(people, model_admin, files, documents, kinds, fake)
         examples(documents, reads)
     finish()
 
@@ -245,6 +246,7 @@ def page_images(
     files: httpx.Client,
     documents: httpx.Client,
     kinds: dict[str, Any],
+    fake: str,
 ) -> None:
     """Check 6: a scan's page goes to the model only when its type version, the team's pageImages policy and the
     model alias all allow it, and every call that carried one is on the read and in models-service's call log."""
@@ -267,9 +269,16 @@ def page_images(
     refused_admin = team("p.shah@harborpine.example", True)
     allowed_admin = team("w.kamau@harborpine.example", True)
     reads["alias off"] = scan_read()
-    alias = {"name": "extract", "providerId": "openai-local", "modelId": "default"}
-    alias["clearedSensitivity"] = "confidential"
-    cleared = model_admin.post("/v1/models/aliases", json={**alias, "images": True}, headers=MODELS_ADMIN).status_code
+    # The account's own connection at the fake: an alias of its own cannot name the install's shared connection.
+    own = {"name": "uc250-fake", "type": "openai-compatible", "baseUrl": fake}
+    # Connections and aliases are an account admin's (settings.manage); no service holds that right.
+    sam = TEAM
+    made = model_admin.post("/v1/models/providers", json=own, headers=sam)
+    assert made.status_code == 201, made.text
+    provider = made.json()["data"]["id"]
+    alias = {"name": "extract", "providerId": provider, "modelId": "default"}
+    alias |= {"clearedSensitivity": "confidential", "inputPerMillion": "1.25", "outputPerMillion": "10"}
+    cleared = model_admin.post("/v1/models/aliases", json={**alias, "images": True}, headers=sam).status_code
     reads["all on"] = scan_read()
     team("w.kamau@harborpine.example", False)
     reads["team off again"] = scan_read()

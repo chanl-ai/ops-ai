@@ -249,6 +249,9 @@ DATABASE=postgresql://opsadmin@$HOST:$PG_PORT/ops?sslmode=require
 DB_MODE=dba
 MODEL=http://$HOST:$FAKE_PORT/v1
 MODEL_NAME=fake-chat
+# models-service refuses a zero price for a model its catalog does not list as free, so the install is given one.
+MODEL_INPUT_PRICE=1
+MODEL_OUTPUT_PRICE=1
 MODEL_API_KEY=proof-provider-key-$(secret)
 EOF
 (cd "$CLONE_DBA" && ./install.sh --answers "$WORK/answers-dba.txt" --yes --dba-timeout 900) >"$LOG/install-dba.txt" 2>&1 &

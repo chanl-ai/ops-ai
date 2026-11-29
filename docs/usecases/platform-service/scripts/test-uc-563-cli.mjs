@@ -36,19 +36,22 @@ function install(adminEnv, consoleUrl, extra = []) {
     child.on('close', (code) => {
       const lines = readFileSync(logPath, 'utf8').split('\n');
       const count = (state) => lines.filter((l) => l.startsWith(`${state} `)).length;
-      done({ code, made: count('MADE'), found: count('FOUND'), failed: lines.filter((l) => l.startsWith('FAIL ')).slice(0, 5), logPath });
+      const dispute = lines.find((l) => l.includes('dispute waiting for approval')) ?? null;
+      done({ code, made: count('MADE'), found: count('FOUND'), failed: lines.filter((l) => l.startsWith('FAIL ')).slice(0, 5), dispute, logPath });
     });
   });
 }
 
 await withUiStack(
-  async (consoleUrl) => {
+  async (consoleUrl, stack) => {
+    // The installer leaves one dispute run waiting at its approval, so a workflow runner must be up to carry it there.
+    await stack.startWorker();
     const dir = mkdtempSync(join(tmpdir(), 'uc563-'));
     const adminEnv = join(dir, 'admin.env');
     writeFileSync(adminEnv, `OPS_DEMO_ADMIN_EMAIL=${ADMIN}\nOPS_DEMO_ADMIN_PASSWORD=${PASSWORD}\nOPS_DEMO_PASSWORD=${PASSWORD}\n`, { mode: 0o600 });
 
     const first = await install(adminEnv, consoleUrl);
-    check('1 the installer makes the team, its people and their records with no FAIL line and exits 0', first.code === 0 && first.made > 0 && !first.failed.length, first);
+    check('1 the installer makes the team, its people and their records with no FAIL line and exits 0', first.code === 0 && first.made > 0 && !first.failed.length && /^MADE /.test(first.dispute ?? ''), first);
 
     const again = await install(adminEnv, consoleUrl, ['--expect-found']);
     check('2 a second run finds everything and makes nothing (--expect-found exits 0)', again.code === 0 && again.made === 0 && again.found > 0 && !again.failed.length, again);

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { without } from './schema-values.ts';
-import { aliasWriteAccess, usedByLabel, connectionBody, knobProblems, settingsForAlias } from './model-forms.ts';
+import { aliasSaveErrors, usedByLabel, connectionBody, knobProblems, settingsForAlias } from './model-forms.ts';
 import type { KnobSchema, ProviderTypeInfo } from './types/models.ts';
 
 const secret = { type: 'string', 'x-secret': true } as const;
@@ -61,19 +61,20 @@ test('resetting a setting removes its key instead of storing the default', () =>
   assert.deepEqual(without({ temperature: 0.3, max_tokens: 2000 }, 'temperature', undefined), { max_tokens: 2000 });
 });
 
-// Alias writes need install.manage (the workspace owner); an admin without it must see the aliases with the reason and
-// no way to start a write that models-service would refuse.
-test('someone without install.manage sees aliases read only with the reason', () => {
-  assert.deepEqual(aliasWriteAccess(true), { editable: true, reason: null });
-  const viewer = aliasWriteAccess(false);
-  assert.equal(viewer.editable, false);
-  assert.match(String(viewer.reason), /Only the workspace owner changes model aliases/);
-});
-
 // An alias whose use the service cannot count must not read "0 agents": that invites removing one that is in use.
 test('an unknown used-by count shows a dash, a known one its agents', () => {
   assert.equal(usedByLabel(null), '–');
   assert.equal(usedByLabel(undefined), '–');
   assert.equal(usedByLabel(0), '0 agents');
   assert.equal(usedByLabel(1), '1 agent');
+});
+
+test('an alias save refusal lands on the field its code names, never on a word in the message', () => {
+  const missing = { message: 'No alias price-bot.', code: 'alias_not_found' };
+  assert.deepEqual(aliasSaveErrors(missing, true), { submit: missing.message });
+  const taken = { message: 'Alias price-bot exists; add a version instead.', code: 'alias_exists' };
+  assert.deepEqual(aliasSaveErrors(taken, false), { name: taken.message });
+  for (const code of ['price_required', 'price_incomplete']) {
+    assert.deepEqual(aliasSaveErrors({ message: 'needs a price', code }, true), { inputPerMillion: 'needs a price' });
+  }
 });

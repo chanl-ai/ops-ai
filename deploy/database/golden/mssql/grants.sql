@@ -195,10 +195,17 @@ REVOKE DELETE ON dbo.model_key_tenants FROM ops_models_runtime;
 GRANT SELECT, INSERT, UPDATE ON dbo.model_key_tenants TO ops_models_runtime;
 REVOKE UPDATE, DELETE ON dbo.model_call_log FROM ops_models_runtime;
 GRANT SELECT, INSERT ON dbo.model_call_log TO ops_models_runtime;
+REVOKE SELECT, UPDATE, DELETE ON dbo.models_outbox FROM ops_models_runtime;
+GRANT INSERT ON dbo.models_outbox TO ops_models_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.model_calls_untenanted TO ops_models_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.model_key_spend TO ops_models_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.model_aliases TO ops_models_runtime;
 GRANT SELECT ON dbo.alembic_version_models TO ops_models_runtime;
+GO
+IF USER_ID(N'ops_models_system') IS NULL CREATE USER ops_models_system WITHOUT LOGIN;
+GO
+GRANT SELECT, UPDATE, DELETE ON dbo.models_outbox TO ops_models_system;
+GRANT IMPERSONATE ON USER::ops_models_system TO ops_models_runtime;
 GO
 -- kb-service
 IF USER_ID(N'ops_kb_runtime') IS NULL CREATE USER ops_kb_runtime FOR LOGIN ops_kb_runtime WITH DEFAULT_SCHEMA = dbo;

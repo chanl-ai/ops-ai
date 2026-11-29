@@ -15,9 +15,13 @@
 set -euo pipefail
 base=${1:?usage: ci-plan.sh <base sha | file of changed paths>}
 cd "$(git rev-parse --show-toplevel)"
-if [ "${CI_TESTED:-}" = true ] && [ "${GITHUB_REF:-}" = refs/heads/develop ] && [ "${CI_FULL:-}" != true ]; then
+# CI_TRIVIAL=true (ci.yml, from scripts/ci_trivial.py: the pull request changes no file against its base) plans nothing
+# for a pull request or a queue group, so a merge-back of a release that develop already holds is green in about a minute.
+trivial=false
+case "${GITHUB_EVENT_NAME:-}" in pull_request | merge_group) [ "${CI_TRIVIAL:-}" = true ] && trivial=true ;; esac
+if { [ "${CI_TESTED:-}" = true ] && [ "${GITHUB_REF:-}" = refs/heads/develop ] || [ "$trivial" = true ]; } && [ "${CI_FULL:-}" != true ]; then
   for k in full heavy release console docs scripts code mssql store; do echo "$k=false"; done
-  for k in repo_jobs services packages service_jobs; do echo "$k=[]"; done
+  for k in repo_jobs services packages service_jobs mssql_jobs; do echo "$k=[]"; done
   echo "repo_pool="
   exit 0
 fi
@@ -29,6 +33,9 @@ json() { if [ "$#" -eq 0 ]; then echo '[]'; else printf '"%s",' "$@" | sed 's/,$
 release=false
 case "${GITHUB_REF:-}" in refs/heads/release/* | refs/heads/hotfix/*) release=true ;; esac
 # CI_FULL=true (ci.yml sets it for a pull request titled with [ci full] or labelled ci:full) runs every job.
+# A pull request plans the services and packages whose own files changed; the merge queue's run plans their dependants too,
+# since that is where the combination is gated. Release, hotfix, main pushes and ci:full are not pull requests.
+if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && [ "${CI_FULL:-}" != true ]; then export VERIFY_CHANGED_DEPTH=self; fi
 if [ "$release" = true ] || [ "${CI_FULL:-}" = true ]; then plan="plan: full"; else
   plan=$(VERIFY_CHANGED_PLAN=jobs scripts/verify-changed.sh "$base")
 fi
@@ -52,15 +59,24 @@ else
     fi
   done
 fi
-# The long suites run as test shards (scripts/test_shard.py) beside one job for their lint, types and gates.
-declare -A SHARDS=([agents-service]=6 [tools-service]=5)
-jobs_json=()
+# The long suites run as test shards (scripts/test_shard.py) beside one job for their lint, types and gates. A shard
+# stays under about 12 minutes of tests; fewer, longer shards pay the checkout, setup and database container once each
+# (measured 2026-11: 45 to 60 seconds of every job against 300 for a shard's tests).
+declare -A SHARDS=([agents-service]=4 [tools-service]=3)
+# Services whose verify takes under 3 minutes share one job (one checkout, setup and database), run one after the other
+# with a result line each; kb-service and platform-service take 7 to 11 minutes and keep their own.
+SHORT=(documents-service files-service models-service runner-service)
+jobs_json=(); short=()
 for svc in ${services[@]+"${services[@]}"}; do
   n=${SHARDS[$svc]:-0}
-  if [ "$n" -eq 0 ]; then jobs_json+=("{\"service\":\"$svc\",\"part\":\"verify\"}"); continue; fi
+  if [ "$n" -eq 0 ]; then
+    if [[ " ${SHORT[*]} " == *" $svc "* ]]; then short+=("$svc"); else jobs_json+=("{\"service\":\"$svc\",\"part\":\"verify\"}"); fi
+    continue
+  fi
   jobs_json+=("{\"service\":\"$svc\",\"part\":\"checks\"}")
   for i in $(seq 1 "$n"); do jobs_json+=("{\"service\":\"$svc\",\"part\":\"test $i/$n\"}"); done
 done
+if [ "${#short[@]}" -gt 0 ]; then jobs_json+=("{\"service\":\"${short[*]}\",\"part\":\"verify\"}"); fi
 echo "full=$full"
 if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && [ "${CI_FULL:-}" != true ]; then echo "heavy=false"; else echo "heavy=true"; fi
 repo_json=()
@@ -90,11 +106,10 @@ if [ "$full" = true ] || grep -vqE '(\.md$|^docs/)' <<<"$changed" \
 # The SQL Server job runs the store, kit and identity suites and, per service, route tests that reach the database too
 # (platform-service's policies and reply pins among them), so any service, package or database script change runs it;
 # documents, the console, the SDK and scripts alone do not.
-if [ "$full" = true ]; then echo "mssql=true"; else
-  echo "mssql=$(flag '^(services/|packages/|deploy/database/)')"
-fi
-# store=true when the diff touches a service's store, any migrations folder, ops_store or the database scripts: where SQL
-# Server breaks and PostgreSQL does not. ci.yml runs store-mssql on a pull request for it (mssql && (heavy || store)); any
-# other service change, and a full plan on its own, wait for the merge queue. ci_local.py's MSSQL_PATHS is the same rule.
+if [ "$full" = true ]; then mssql=true; else mssql=$(flag '^(services/|packages/|deploy/database/)'); fi
+echo "mssql=$mssql"
+# Its matrix: one entry per unit of scripts/mssql-store-tests.json (the shared packages, each service), all of them
+# whenever the job runs; they run side by side, each with its own SQL Server.
+if [ "$mssql" = true ]; then echo "mssql_jobs=$(python3 scripts/mssql_store_tests.py units)"; else echo "mssql_jobs=[]"; fi
 echo "store=$(flag '^services/[^/]+/(.+/)?store/|(^|/)migrations/|^packages/ops_store/|^deploy/database/')"
 if [ "${#jobs_json[@]}" -eq 0 ]; then echo "service_jobs=[]"; else echo "service_jobs=[$(IFS=,; echo "${jobs_json[*]}")]"; fi

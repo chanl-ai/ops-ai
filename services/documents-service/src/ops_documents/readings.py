@@ -21,6 +21,7 @@ from datetime import UTC, datetime
 
 from ops_documents.errors import FileMissingError, FileNotReadyError
 from ops_documents.files import Files, Who
+from ops_documents.models import reading_words
 from ops_documents.pending import Pending
 from ops_documents.store.readings import PENDING, ReadingRow, ReadingsStore
 from ops_files_client import FileInfo
@@ -239,7 +240,8 @@ class Readings:
             digest, READER_VERSION, settings.key, file_id=file.id, team=who.team, actor=who.actor, at=self.clock()
         )
         await self.store.start(row, at=self.clock())
-        await self.store.finish(row, status="failed", at=self.clock(), error_code=e.code, error=str(e))
+        log.info("reading failed", extra={"digest": digest, "code": e.code, "detail": str(e)})
+        await self.store.finish(row, status="failed", at=self.clock(), error_code=e.code, error=reading_words(e.code))
         found = await self.store.get(who.team, digest, READER_VERSION, settings.key)
         assert found is not None
         return found
@@ -335,11 +337,15 @@ class Readings:
             done = await self.store.get(row.team, row.digest, row.version, row.key)
             await self.store.finish(done or row, status="done", at=self.clock(), duration_ms=took)
         except ReadingError as e:
-            await self.store.finish(row, status="failed", at=self.clock(), error_code=e.code, error=str(e))
+            log.info("reading failed", extra={"digest": row.digest, "code": e.code, "detail": str(e)})
+            await self.store.finish(
+                row, status="failed", at=self.clock(), error_code=e.code, error=reading_words(e.code)
+            )
         except Exception as e:
             if tries >= MAX_TRIES:
+                log.warning("reading stopped", extra={"digest": row.digest, "error": str(e)})
                 await self.store.finish(
-                    row, status="failed", at=self.clock(), error_code="too_many_tries", error=f"{TOO_MANY_TRIES}: {e}"
+                    row, status="failed", at=self.clock(), error_code="too_many_tries", error=TOO_MANY_TRIES
                 )
             else:
                 again = await self.store.get(row.team, row.digest, row.version, row.key)

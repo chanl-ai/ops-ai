@@ -1,15 +1,19 @@
 # The opsai command line
 
-Status: current. The command list matches version 1.0.0.
+Status: current.
 
-The opsai command does from a terminal what the console does: author and publish agents and workflows, start runs, decide Human
-tasks, chat, and manage apps, knowledge, secrets and people. Reach for it in scripts and CI, or when a change is easier
-to keep as a file than to click through. It ships with the Python SDK and calls the same API with the same
-permissions.
+Your agents, workflows and knowledge bases change every week, and each change is a set of clicks that nobody can compare
+or repeat. The `opsai` command does from a terminal what the console does: author and publish agents and workflows, start
+runs, decide Human tasks, chat, and manage apps, knowledge, secrets and people. It ships with the Python SDK and calls
+the same API with the same permissions, so a change you keep as a file can be reviewed, applied again after each edit
+and run from CI.
 
-## Try it
+## Start a run from your terminal
 
-Install it as [Install the CLI](../guide/install-cli.md) shows, then sign in and start a test run:
+<!-- site: steps -->
+1. **Install it.** [Install the CLI](../guide/install-cli.md) shows how, including from a private package index.
+2. **Sign in.** `opsai login` asks for your work email and password and keeps the session in a profile. It signs in with a password only. Where people sign in through the company's identity provider, use an API key in `OPS_API_KEY` instead, because signing in through the provider from the command line is planned.
+3. **Start a test run and wait for it.** The run ends or stops at a Human task, which is a step that waits for a person to decide. The command prints where the run ended.
 
 ```bash
 opsai login --base-url https://ops.example.com --team team_claims
@@ -17,7 +21,17 @@ opsai people me
 opsai runs start wf_card_dispute --input "cardholder=Jordan Example,amount=120.00" --wait
 ```
 
-`opsai login` asks for your work email and password and keeps the session in a profile. A run is a test run unless you pass `--live`; a test run uses an app's test account when it has one.
+A run is a test run unless you pass `--live`, and a test run uses an app's test account when it has one. `opsai people me`
+prints who you are signed in as and your teams, so it is a quick check that the profile works.
+
+If the profile is missing or the password is wrong, the command prints the refusal and exits non-zero, and you run
+`opsai login` again.
+
+## Keep your definitions in version control
+
+Every change made in the console is a change nobody can diff, repeat on staging or hand to a colleague. A definition kept
+as a file and applied with `opsai agents apply` or `opsai workflows apply` can live in version control and go through
+review like code.
 
 ## Options every command takes
 
@@ -29,38 +43,51 @@ opsai runs start wf_card_dispute --input "cardholder=Jordan Example,amount=120.0
 | `--json` | Machine-readable output | Text for people |
 | `--quiet` | Print only what a script needs | Off |
 
-Profiles are kept in `~/.config/ops-ai/config.json`, readable only by you; `OPS_CONFIG` names another file. An API key in
-`OPS_API_KEY` is used instead of a saved session. The command exits 0 when done. A refused or failed call, and a run
-that ended failed, exit by the error's kind: input 2, refused 3, upstream 4, timeout 5, internal 6
-(`ops_ai.errors.EXIT_CODES`). A bad value the command finds before calling exits 1; any other usage or setup problem
-exits 2.
+Profiles are kept in `~/.config/ops-ai/config.json`, readable only by you, and `OPS_CONFIG` names another file. An API
+key in `OPS_API_KEY` is used when there is no saved session. If a saved sign-in exists, the Python command sends its token ahead of the key, so point `OPS_CONFIG` at a file that holds `{}` when a script must act as the key.
 
-## Commands
+## Exit codes in a script
+
+The command exits 0 when it is done. A refused or failed call, and a run that ended failed, exit by the error's kind, so a
+script can tell a refusal from a failed app without reading the text:
+
+| Kind | Exit code |
+|---|---|
+| input | 2 |
+| refused | 3 |
+| upstream | 4 |
+| timeout | 5 |
+| internal | 6 |
+
+Exit 1 means the command rejected a value before calling the API. Exit 2 means the API refused the input, or the command found a usage or setup problem.
+
+## Every area and verb
 
 | Area | Verbs | For |
 |---|---|---|
 | `login` | | Sign in and keep the session in a profile |
-| `workflows` | `init`, `validate`, `plan`, `apply`, `export`, `publish`, `pause`, `archive`, `run`, `list`, `forms`, `batch-start`, `batch`, `watch`, `inspect`, `trace`, `test`, `retry`, `decide`, `schedule` | Author a workflow as a file, publish it and run it; `schedule show\|save\|clear\|kinds\|preview` sets when it runs by itself (`set` still works for `save`); `show` prints the saver's name, the last outcome with the clock's reason, and why it is idle |
-| `agents` | `validate`, `apply`, `export`, `publish`, `pause`, `chat`, `run`, `test`, `trace`, `list`, `tool-options`, `grant-tools` | Author an agent, grant it tools, test and publish it |
-| `chat` | `agents`, `threads`, `start`, `say`, `show`, `calls`, `approve`, `reject`, `submit`, `transcript`, `script`, `evals` | Chat as the chat screen does; script a conversation and score it |
-| `runs` | `list`, `start`, `show`, `events`, `cancel`, `retry` | Start and follow workflow runs |
+| `workflows` | `init`, `convert`, `types`, `type`, `validate`, `plan`, `apply`, `export`, `save-copy`, `diff`, `publish`, `pause`, `archive`, `run`, `send-test-email`, `list`, `forms`, `batch-start`, `batch`, `watch`, `inspect`, `trace`, `test`, `retry`, `decide`, `schedule` | Author a workflow as a file, publish it and run it; `schedule show\|save\|clear\|kinds\|preview` sets when it runs by itself; `show` prints the saver's name, the last outcome with the clock's reason, and why it is idle |
+| `agents` | `validate`, `apply`, `export`, `publish`, `publish-check`, `pause`, `chat`, `run`, `test`, `trace`, `eval`, `list`, `tool-options`, `grant-tools`, `references`, `add-reference`, `sections`, `sections-apply`, `sections-reset` | Author an agent and its brief, grant it tools and what the brief mentions, test it, run its eval cases and publish it |
+| `chat` | `agents`, `threads`, `start`, `say`, `show`, `calls`, `connected`, `approve`, `reject`, `submit`, `transcript`, `transcripts`, `script`, `evals` | Chat as the chat screen does; script a conversation and score it |
+| `runs` | `list`, `start`, `show`, `events`, `cancel`, `retry`, `redrive`, `bulk` | Start and follow workflow runs; `redrive` sends a failed run again from its failed step, and `retry` continues a stuck run from its last step, and `bulk` redrives or cancels every run a filter matches |
 | `tasks` | `list`, `types`, `show`, `decide`, `approve` | Work the Human tasks queue |
 | `cases` | `list`, `types`, `show`, `note` | Read cases and add notes |
 | `threads` | `list`, `show`, `inbox` | Read conversations |
-| `apps` | `list`, `show`, `add-tool`, `accounts`, `mine`, `connect`, `test`, `auth-configs` | Turn on apps and connect accounts |
-| `connectors` | `list`, `disconnect` | Your own sign-ins on apps |
-| `tools` | `list`, `show`, `run`, `discover`, `import`, `request-review`, `decide-review`, `publish`, `calls` | Take an OpenAPI description to a published tool, and read the call log |
+| `apps` | `list`, `show`, `on`, `add-tool`, `accounts`, `default`, `mine`, `connect`, `test`, `auth-configs`, `people`, `end-sign-in` | Turn on apps, connect accounts, and see or end each person's sign-ins |
+| `connectors` | `list`, `connect`, `finish`, `accounts`, `disconnect` | Your own sign-ins on apps |
+| `tools` | `list`, `show`, `run`, `calls`, `call`, `create`, `discover`, `import`, `request-review`, `decide-review`, `publish` | Take an OpenAPI description to a published tool, and read the call log |
 | `secrets` | `list`, `create`, `rotate`, `rename`, `delete` | The team's secrets; a value is read from `--value` or standard input and never printed |
 | `egress` | `list`, `allow-host`, `allow-range`, `remove-host`, `remove-range` | The hosts and ranges tools may reach (Security admins) |
 | `policies` | `get`, `set` | The team's policies |
-| `kb` | `bases`, `sources`, `items`, `add-file`, `add-text`, `sync`, `search`, `changes` | Knowledge bases and what is in them |
-| `files`, `documents` | `list`, `show`, `upload`, `limits`; document types and extractions | Files and what is read from them |
+| `kb` | `bases`, `show`, `documents`, `sources`, `source`, `items`, `create`, `add-source`, `scopes`, `delete`, `set`, `push`, `add-file`, `add-text`, `sync`, `search`, `changes`, `change` | Knowledge bases and what is in them |
+| `files`, `documents` | `list`, `show`, `upload`, `limits`, `watch`; `types`, `type`, `extractions`, `extraction` | Files, watched folders and what is read from files |
 | `resources`, `templates` | `list`, `plan`, `add`, `update`, `remove`; `list`, `install` | Copy an app's agents, skills and workflows, or a template, into the team |
-| `skills`, `guardrails`, `widgets` | `list`, `show` | Read the team's skills, guardrails and widget templates |
+| `skills` | `list`, `show`, `versions`, `apply`, `export`, `publish`, `references` | Keep a skill as a file, publish it and read its versions; see [Skill examples](../guide/examples/skills.md#manage-skills-with-their-own-verbs) |
+| `guardrails`, `widgets` | `list`, `show` | Read the team's guardrails and widget templates |
 | `people` | `list`, `invite`, `roles`, `role`, `me` | Members, invites and roles; an invite is printed unless `--send` |
-| `models` | `aliases`, `providers`, `keys`, `test` | Model aliases and their prices; providers and keys for account admins (no key value is shown) |
+| `models` | `aliases`, `providers`, `provider-types`, `catalog`, `knobs`, `keys`, `test` | Model aliases and their prices; providers and keys for account admins (no key value is shown) |
 | `memories` | `list`, `forget`, `forget-agent`, `export` | What agents remember about you |
-| `test-data` | `list`, `clean --confirm` | Find and remove what test runs made |
+| `test-data` | `clean` (lists; `--confirm` removes) | Find and remove what test runs made |
 | `plugin` | `validate`, `test` | Build and check a plugin (needs the plugin extra) |
 
 `opsai <area> --help` lists each verb's arguments.
@@ -68,9 +95,6 @@ exits 2.
 ## Limits
 
 - `workflows form`, `eval`, `replay` and `fork` are listed by the command but planned; they do nothing yet.
-- `opsai login` signs in with a password only. Where people sign in through the company's provider, use an API key
-  in `OPS_API_KEY` instead; signing in through the provider from the command line is planned.
-- `ops` is accepted as the old name for one release and prints a note; use `opsai`.
 
 ## Next
 

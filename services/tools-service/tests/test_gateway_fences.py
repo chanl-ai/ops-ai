@@ -90,6 +90,8 @@ async def test_the_fence_route_raises_the_callers_tenants_fence_and_refuses_a_lo
         other = {**fence, "generation": 2}
         elsewhere = await c.post("/v1/fences", json=other, headers=service_headers(f"t_{uuid4().hex[:10]}"))
         assert elsewhere.status_code == 200, "another tenant's fence on the same thread id refused this one"
+        bare = await c.post("/v1/fences", json=fence, headers=service_headers(tenant, scopes=[]))
+        assert bare.status_code == 403, "a token without tools:view raised a thread's fence"
 
 
 async def test_tools_0082_keeps_each_fence_a_call_names_and_drops_one_no_tenant_reads() -> None:

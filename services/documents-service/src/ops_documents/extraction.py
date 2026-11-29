@@ -31,6 +31,7 @@ from ops_contracts import readings as readings_contract
 from ops_contracts.field_values import FIELD_TYPES
 from ops_documents.errors import IdempotencyConflictError, InvalidRequestError, StateError
 from ops_documents.files import Files, Who
+from ops_documents.models import reading_words
 from ops_documents.pending import Pending
 from ops_documents.readings import READING_PROCESS, SYNC_BYTES, SYNC_PAGES, Readings, settings_of
 from ops_documents.store import ExtractionRow, ExtractionsStore
@@ -44,12 +45,12 @@ from ops_extract.pages import Pages
 from ops_extract.shapes import Box, Check, DocumentKind, FieldDefinition, Layout, SavedTemplate
 from ops_files_client import FileInfo
 from ops_identity import ServiceCallError, ServiceClient, ServiceUnreachable
-from ops_ingest.reading import Reading, read
+from ops_ingest.reading import Reading, ReadingError, read
 from ops_service_kit import narrow
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.listing import ListParams
 from ops_service_kit.logging import get_logger
-from ops_service_kit.model_calls import ModelCallError, ModelCalls
+from ops_service_kit.model_calls import ENDINGS, ModelCallError, ModelCalls
 from ops_service_kit.model_calls import Usage as CallUsage
 from ops_service_kit.narrow import Malformed, a_list, an_object, entries, required
 from ops_service_kit.settings import Settings
@@ -65,12 +66,33 @@ ALIAS = "extract"
 # models-service's refusals a person can act on, as the read's error: a spent budget waits for its reset, a busy model
 # for a minute. Anything else reads as the model being out of reach.
 SPENT = "The team's model budget is spent; reads that call a model wait until it resets."
+LATE = "The model did not answer in time. Try again, read fewer fields, or lower OPS_EXTRACT_OUTPUT_TOKENS."
 REFUSALS = {
     "key_budget_exhausted": ("budget_exhausted", SPENT),
     "tenant_budget_exhausted": ("budget_exhausted", SPENT),
     "rate_limited": ("model_rate_limited", "The model is busy; try again in a minute."),
     "models_answer_unreadable": ("model_answer_unreadable", "The model's answer could not be read; try again."),
+    # A reply billed but holding no answer: the read fails with why, and no field is saved from it.
+    "reply_cut_off": (
+        "reply_cut_off",
+        "The model's reply was cut off at its length limit. Read fewer fields, or raise OPS_EXTRACT_OUTPUT_TOKENS.",
+    ),
+    "reply_declined": (
+        "reply_declined",
+        "The model declined to read this file. Read it on another model alias, or have a person read it.",
+    ),
+    "reply_filtered": (
+        "reply_filtered",
+        "The provider's content filter stopped the model's reply. Read it on another model alias, or have a person "
+        "read it.",
+    ),
+    "reply_empty": ("reply_empty", "The model's reply held no answer. Try again, or read fewer fields."),
+    "models_timeout": ("model_late", LATE),
+    "provider_timeout": ("model_late", LATE),
 }
+# Stored for a read that failed on something other than the file: the exception's text can hold a host, a path or a
+# library's wording, so it goes to the log.
+FAILED_WORDS = "The read did not finish. Try it again."
 READS = ("fields", "propose")
 PROPOSE_PAGES = 5
 
@@ -164,6 +186,8 @@ class ModelsService:
     http: httpx.AsyncClient
     key: str
     alias: str = ALIAS
+    # The most tokens the model may write in one reply; the default is Settings.extract_output_tokens's.
+    output_tokens: int = Settings.model_fields["extract_output_tokens"].default
 
     async def structured(
         self,
@@ -183,7 +207,7 @@ class ModelsService:
             # The tenant spends from its own share of this key, so one tenant cannot drain the others.
             calls = ModelCalls(self.http, self.key, alias)
             return partial(calls.structured, system, user, schema, tenant=tenant, step=step,
-                           run=run, usage=spent)  # fmt: skip
+                           run=run, usage=spent, max_tokens=self.output_tokens)  # fmt: skip
 
         try:
             answer = await ask(self.alias)(parts=[i.part() for i in images])
@@ -569,6 +593,8 @@ class Extractor:
                 return 202, answer_of(held)
             assert pages is not None  # parsed above whenever the extraction runs now
             return 200, answer_of(await self._run(held, row, pages))
+        except ReadingError as e:
+            return 200, answer_of(await self._unreadable(held, e))
         except BaseException as e:
             # A read this request started and did not finish (an error, the request cancelled, its task not
             # started) is settled as failed, not left queued or running: a retry with the same key then runs again
@@ -579,7 +605,8 @@ class Extractor:
     async def _cut_off(self, extraction_id: str, cause: BaseException) -> None:
         """Settles a still-pending extraction as failed. Shielded, so a second cancel cannot leave it half settled,
         and a failure to settle is logged rather than raised over the cause."""
-        error = str(cause) or f"the read was cut off ({type(cause).__name__})"
+        log.info("extraction cut off", extra={"extraction": extraction_id, "cause": f"{type(cause).__name__}: {cause}"})
+        error = FAILED_WORDS
 
         async def settle() -> None:
             row = await self.store.get(extraction_id)
@@ -610,9 +637,15 @@ class Extractor:
         schema = classify.schema(ids)
         user = classify.prompt(types, pages.texts)
         run = f"cls_{uuid.uuid4().hex[:16]}"
-        answer = await self.models.structured(
-            classify.SYSTEM, user, schema, run=run, step="classify", tenant=who.tenant_id
-        )
+        try:
+            answer = await self.models.structured(
+                classify.SYSTEM, user, schema, run=run, step="classify", tenant=who.tenant_id
+            )
+        except ModelCallError as e:
+            # A reply that held no answer names no type, so the file goes to a person; an outage still fails.
+            if e.code not in ENDINGS:
+                raise
+            return classify.classification({"reason": REFUSALS[e.code][1]}, types, floor)
         if prompt.schema_errors(answer, schema):
             return classify.classification({"reason": "The model's answer named no listed type."}, types, floor)
         # The schema check above proves an object.
@@ -841,9 +874,22 @@ class Extractor:
             who = Who(tenant_id=row.tenant_id, team=row.team, actor=row.asked_by)
             file = await self.files.readable(who, row.file_id)
             await self._run(row, file, await self._pages(who, file, row.request))
+        except ReadingError as e:
+            await self._unreadable(row, e)
         except Exception as e:
             log.warning("extraction failed", extra={"extraction": row.id, "error": str(e)})
-            await self.store.finish(row.id, status="failed", at=self.clock(), error_code="failed", error=str(e))
+            await self.store.finish(row.id, status="failed", at=self.clock(), error_code="failed", error=FAILED_WORDS)
+
+    async def _unreadable(self, row: ExtractionRow, e: ReadingError) -> ExtractionRow:
+        """A file no reader can open (a broken PDF) settled as unreadable with the reader's reason, so the step takes
+        its Unreadable path and the run page says why; any other error is a failed read a retry may get past."""
+        log.info("extraction unreadable", extra={"extraction": row.id, "code": e.code, "detail": str(e)})
+        async with isolation.request_transaction():
+            await self.store.finish(
+                row.id, status="unreadable", outcome="unreadable", at=self.clock(),
+                result={"fileId": row.file_id, "reason": {"code": e.code, "message": reading_words(e.code)}},
+            )  # fmt: skip
+            return await self._row(row.tenant_id, row.id)
 
     async def _pages(self, who: Who, file: FileInfo, request: Json) -> Pages:
         """The text the model reads, from the file's reading: titles, headings and each table cell on lines of their
@@ -851,7 +897,9 @@ class Extractor:
         return page_text(layout_of(await self._reading(who, file, request)))
 
     async def _reading(self, who: Who, file: FileInfo, request: Json) -> Reading:
-        settings = settings_of(bool(request.get("ocr")))
+        # Unset reads as chat and knowledge read a file (OCR where a page has no text); only an explicit false is off.
+        ocr = request.get("ocr")
+        settings = settings_of(ocr if isinstance(ocr, bool | str) else None)
         if self.readings is not None:
             return await self.readings.of(who, file, settings)
         data = await self.files.read(who, file)
@@ -871,9 +919,13 @@ class Extractor:
         if not pages.texts:
             # No text layer and no OCR asked (or OCR found nothing): empty fields would pass as found.
             async with isolation.request_transaction():
+                reason: Json = {
+                    "code": "no_text",
+                    "message": f"No page of the file has text to read ({pages.count} pages).",
+                }
                 await self.store.finish(
                     eid, status="unreadable", outcome="unreadable", at=self.clock(),
-                    result={"fileId": row.file_id, "pages": pages.count},
+                    result={"fileId": row.file_id, "pages": pages.count, "reason": reason},
                 )  # fmt: skip
                 return await self._row(tenant, eid)
         many = bool(request["many"])
@@ -892,7 +944,7 @@ class Extractor:
             try:
                 proposal = await self._propose(row, pages, usage)
             except ModelCallError as e:
-                return await self._refused(row, e)
+                return await self._refused(row, e, usage)
             fields = [FIELD(f) for f in entries(proposal["fields"])]
             if not fields:
                 out: Json = {
@@ -921,15 +973,16 @@ class Extractor:
                 )  # fmt: skip
                 if errors := prompt.schema_errors(answer, schema):
                     return await self._fail(
-                        row, "schema_error", "The answer did not match the fields asked for.", {"details": [*errors]}
-                    )
+                        row, "schema_error", "The answer did not match the fields asked for.", {"details": [*errors]},
+                        usage=usage,
+                    )  # fmt: skip
             # With no platform-service configured the catalogue's default applies; a configured one that cannot be
             # read fails the extraction (FloorUnreadError), so a failed read never lowers the bar.
             floor = await self.floors.floor(tenant, row.team) if self.floors is not None else DEFAULT_FLOOR
         except FloorUnreadError as e:
-            return await self._fail(row, "floor_unread", str(e))
+            return await self._fail(row, "floor_unread", str(e), usage=usage)
         except ModelCallError as e:
-            return await self._refused(row, e)
+            return await self._refused(row, e, usage)
         outcome, out = result.scored(
             fields,
             answer,
@@ -1152,15 +1205,23 @@ class Extractor:
             kept.append(named | {"type": kind})
         return {"name": str(raw.get("name") or ""), "fields": [*kept]}
 
-    async def _refused(self, row: ExtractionRow, e: ModelCallError) -> ExtractionRow:
-        code, message = REFUSALS.get(e.code or "", ("model_unavailable", str(e)))
-        return await self._fail(row, code, message)
+    async def _refused(self, row: ExtractionRow, e: ModelCallError, usage: Usage | None = None) -> ExtractionRow:
+        # An answer the table has no words for says only that the model failed; its own text names the upstream.
+        code, message = REFUSALS.get(e.code or "", ("model_unavailable", "The model could not answer. Try again."))
+        log.info("extraction refused", extra={"extraction": row.id, "code": e.code, "detail": str(e)})
+        if e.refusal:
+            message = f"{message} It said: {e.refusal}"
+        return await self._fail(row, code, message, usage=usage)
 
-    async def _fail(self, row: ExtractionRow, code: str, message: str, extra: Json | None = None) -> ExtractionRow:
-        """Settle as failed: the error saved and the row read back in one transaction."""
+    async def _fail(
+        self, row: ExtractionRow, code: str, message: str, extra: Json | None = None, *, usage: Usage | None = None
+    ) -> ExtractionRow:
+        """Settle as failed: the error, and the tokens billed before it when there were any, saved and the row read
+        back in one transaction."""
+        tokens = (usage.input_tokens, usage.output_tokens) if usage is not None and usage.calls else None
         async with isolation.request_transaction():
             await self.store.finish(
-                row.id, status="failed", at=self.clock(), error_code=code, error=message, result=extra
+                row.id, status="failed", at=self.clock(), error_code=code, error=message, result=extra, tokens=tokens
             )
             return await self._row(row.tenant_id, row.id)
 
@@ -1192,7 +1253,9 @@ def default_extractor(files: Files, engine: Any, settings: Settings, *, readings
     if settings.models is not None and settings.models_key is not None:
         # Called with this service's model key, not a service token, so it is not a ServiceClient.
         http = httpx.AsyncClient(base_url=settings.models.base, timeout=settings.models.timeout_s)
-        models = ModelsService(http, settings.models_key.get_secret_value())
+        models = ModelsService(
+            http, settings.models_key.get_secret_value(), output_tokens=settings.extract_output_tokens
+        )
     floors: Floors | None = None
     pictures: PageImagePolicy | None = None
     masking: MaskingPolicy | None = None

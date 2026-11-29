@@ -5,7 +5,7 @@ version = "0.1.0"
 description = "Ops AI Python workspace: reusable libraries in packages/, deployable services in services/"
 license = "Apache-2.0"
 requires-python = ">=3.12,<3.13"
-dependencies = ["ops-contracts", "ops-service-kit", "ops-agent-kernel", "ops-checkpointer", "ops-metering", "ops-policy", "ops-identity", "ops-access", "ops-agents-service", "ops-platform-service", "ops-tools-service", "ops-models-service", "ops-storage", "ops-ingest[ocr]", "ops-files-service", "ops-files-client", "ops-sources", "ops-documents-service", "ops-documents-client", "ops-kb-service", "ops-runner-service", "ops-store", "ops-engine", "ops-email", "ops-signin[fake]", "ops-plugin-sdk", "ops-ai[plugin]"]
+dependencies = ["ops-contracts", "ops-service-kit", "ops-agent-kernel", "ops-checkpointer", "ops-metering", "ops-policy", "ops-identity", "ops-access", "ops-agents-service", "ops-platform-service", "ops-tools-service", "ops-models-service", "ops-storage", "ops-ingest[ocr]", "ops-files-service", "ops-files-client", "ops-sources", "ops-documents-service", "ops-documents-client", "ops-kb-service", "ops-runner-service", "ops-store", "ops-engine", "ops-email", "ops-signin[fake]", "ops-plugin-sdk", "ops-ai[plugin]", "certifi"]
 
 [dependency-groups]
 dev = [

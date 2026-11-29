@@ -20,6 +20,7 @@ from ops_access import (
     ANY_TEAM,
     BUILTIN_IDS,
     BUILTIN_ROLES,
+    INSTALL_CELL,
     OWNER,
     Access,
     Assignment,
@@ -299,6 +300,11 @@ class RoleStore(TenantDb):
         )
         async with self.tenant_tx(tenant_id) as c:
             return {str(r[0]): str(r[1]) for r in (await c.execute(q)).all()}
+
+    async def grant_install_right(self, tenant_id: str, *, by: str, request_id: str) -> bool:
+        """`grant_install_right` in its own transaction: platform-service's boot and the install Owner's reset."""
+        async with self.tenant_tx(tenant_id) as c:
+            return await grant_install_right(c, tenant_id, by=by, request_id=request_id)
 
     async def set_grid(
         self, tenant_id: str, role_id: str, grants: list[Grant], *, by: str, request_id: str, action: str
@@ -907,6 +913,44 @@ async def ensure_builtin_roles(c: AsyncConnection, tenant_id: str, *, at: str) -
                 for a, x, s in role.grants
             ],
         )
+
+
+async def grant_install_right(c: AsyncConnection, tenant_id: str, *, by: str, request_id: str) -> bool:
+    """Writes `install.manage` into the tenant's Owner grid, for the install's own account only (`install_account()`,
+    roles page E59): at boot and when that account is seeded. A grid with no stored rows reads as the catalogue's,
+    which no longer holds the cell, so it is written whole. Audited as `role.install_right` and raising the permission
+    version when it adds the cell; False when the tenant has no Owner role yet or already holds it."""
+    q = sa.select(roles.c.id).where(roles.c.tenant_id == tenant_id, roles.c.id == OWNER.id)
+    if (await c.execute(q)).first() is None:
+        return False
+    held = (
+        await c.execute(
+            sa.select(role_permissions.c.area, role_permissions.c.action).where(
+                role_permissions.c.tenant_id == tenant_id, role_permissions.c.role_id == OWNER.id
+            )
+        )
+    ).all()
+    cells = {(str(a), str(x)) for a, x in held}
+    if INSTALL_CELL[:2] in cells:
+        return False
+    added = [*OWNER.grants, INSTALL_CELL] if not cells else [INSTALL_CELL]
+    await c.execute(
+        role_permissions.insert(),
+        [{"tenant_id": tenant_id, "role_id": OWNER.id, "area": a, "action": x, "scope": s} for a, x, s in added],
+    )
+    await bump_version(c, tenant_id)
+    await record(
+        c,
+        tenant_id=tenant_id,
+        team_id=None,
+        actor=by,
+        action="role.install_right",
+        target_kind="role",
+        target_id=OWNER.id,
+        request_id=request_id,
+        detail={"changed": [f"{a}.{x}" for a, x, _ in added]},
+    )
+    return True
 
 
 async def ensure_owner(c: AsyncConnection, tenant_id: str, *, at: str) -> str | None:

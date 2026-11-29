@@ -14,8 +14,9 @@ export const useProviderConnections = (p: ListParams, enabled = true) => usePage
 
 export function useCreateProviderConnection() {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: (input: ProviderConnectionInput) => api.providerConnections.create(input), onSuccess: () => {
+  return useMutation({ mutationFn: ({ input, scope }: { input: ProviderConnectionInput; scope?: 'install' }) => api.providerConnections.create(input, scope), onSuccess: () => {
       qc.invalidateQueries({ queryKey: KEY });
+      qc.invalidateQueries({ queryKey: ['shared-default-model'] });
       // The secrets a connection is made with are saved as a key, which the Keys list shows.
       qc.invalidateQueries({ queryKey: ['provider-keys'] });
     },

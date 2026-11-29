@@ -140,6 +140,8 @@ SYSTEM_USERS: dict[str, tuple[str, Grants]] = {
         "ops_kb_system",
         {"kb_sources": (("SELECT",), ()), "kb_outbox": (("SELECT", "UPDATE", "DELETE"), ())},
     ),
+    # models: the relay of the shared scope's audit entries (models 20261129_0900).
+    "models": ("ops_models_system", {"models_outbox": (("SELECT", "UPDATE", "DELETE"), ())}),
     "documents": (
         "ops_documents_system",
         {
@@ -230,7 +232,12 @@ RUNTIME_GRANTS: dict[str, Grants] = {
         "widget_mint_keys": (_SIU, ()),
     },
     "documents": {"documents_template_copies": (_SIU, ())},
-    "models": {"model_call_log": (_SI, ()), "model_key_tenants": (_SIU, ())},
+    "models": {
+        "model_call_log": (_SI, ()),
+        "model_key_tenants": (_SIU, ()),
+        # The shared scope's audit entries, written in the change's transaction; the system user relays them.
+        "models_outbox": (("INSERT",), ()),
+    },
     "platform": {"audit_entries": (_SI, ()), "policies": (_SIU, ())},
     "tools": {"connection_audit": (_SI, ()), "secret_audit": (_SI, ()), "service_outbox": (_SI, ())},
 }

@@ -10,6 +10,7 @@ import { usePagedQuery } from './paged-query';
 import { useTeamQuery } from './team-query';
 
 const ALIASES = ['model-aliases-admin'] as const;
+const SHARED = ['shared-default-model'] as const;
 
 /** The provider types a connection can be made of, as models-service's registry lists them (account admins only). */
 export const useProviderTypes = (enabled = true) => useTeamQuery({ queryKey: ['provider-types'], queryFn: () => api.providerConnections.types(), staleTime: 5 * 60_000, retry: false, enabled });
@@ -27,6 +28,25 @@ export function useSaveAlias() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ALIASES });
       qc.invalidateQueries({ queryKey: ['agent-model-aliases'] });
+      qc.invalidateQueries({ queryKey: SHARED });
+    },
+  });
+}
+
+/** The install's shared default model as this account sees it (account admins only); 404 when the install offers none. */
+export const useSharedDefault = (enabled = true) => useTeamQuery({ queryKey: SHARED, queryFn: () => api.providerConnections.shared(), retry: false, enabled });
+
+/** Deletes the account's own aliases of `names`, so their calls go back to the install's shared model. */
+export function useUseSharedModel() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (names: string[]) => {
+      for (const name of names) await api.modelAliases.remove(name);
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ALIASES });
+      qc.invalidateQueries({ queryKey: ['agent-model-aliases'] });
+      qc.invalidateQueries({ queryKey: SHARED });
     },
   });
 }

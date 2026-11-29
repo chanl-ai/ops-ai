@@ -68,6 +68,8 @@ class CallLogRow(TypedDict):
     # Unset on a call refused before an alias version was chosen.
     alias_version: NotRequired[int | None]
     provider_model: NotRequired[str | None]
+    # Set when the install's shared default served the call; a tenant's row only.
+    served_by_shared: NotRequired[bool]
     # Set only by a replay or a test that places a call in the past; the table defaults it to now.
     created_at: NotRequired[datetime]
 
@@ -92,6 +94,7 @@ class CallRow(Out):
     request_hash: str | None
     created_at: datetime
     images: int
+    served_by_shared: bool
 
 
 class KeyTotal(Out):
@@ -127,6 +130,7 @@ LISTED = (
     t.c.request_hash,
     t.c.created_at,
     t.c.images,
+    t.c.served_by_shared,
 )
 
 
@@ -275,7 +279,8 @@ class CallLog(Store):
                     if not await _written(self, c, t.insert().values(**row), once=once):
                         return False
             else:
-                values = {k: v for k, v in row.items() if k != "tenant_id"}
+                # A call that named no tenant never reaches the shared default.
+                values = {k: v for k, v in row.items() if k not in ("tenant_id", "served_by_shared")}
                 # A replay's row skips an id already written: an install-wide block takes no savepoint.
                 untenanted = (
                     insert_ignore(self.engine, untenanted_calls, values, keys=["id"])

@@ -36,6 +36,10 @@ export const CODES: Record<string, { kind: string; retryable: boolean }> = {
     "kind": "refused",
     "retryable": false
   },
+  "files_unavailable": {
+    "kind": "upstream",
+    "retryable": true
+  },
   "forbidden": {
     "kind": "refused",
     "retryable": false
@@ -151,6 +155,22 @@ export const CODES: Record<string, { kind: string; retryable: boolean }> = {
   "rate_limited": {
     "kind": "upstream",
     "retryable": true
+  },
+  "reply_cut_off": {
+    "kind": "upstream",
+    "retryable": false
+  },
+  "reply_declined": {
+    "kind": "upstream",
+    "retryable": false
+  },
+  "reply_empty": {
+    "kind": "upstream",
+    "retryable": true
+  },
+  "reply_filtered": {
+    "kind": "upstream",
+    "retryable": false
   },
   "reply_too_long": {
     "kind": "timeout",

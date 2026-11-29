@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import NotRequired, TypedDict
 
 from ops_access import ACTIONS, ANY_TEAM, AREAS, BUILTIN_GRIDS, SECURITY_TEAM_ACTIONS, Grant, Granted, effective
-from ops_access.catalogue import ADMIN, FIXED_ROLES, OWNER_CELLS
+from ops_access.catalogue import ADMIN, FIXED_ROLES, OWNER, OWNER_CELLS
 from ops_service_kit.errors import Conflict, NotFound, ValidationFailed
 from ops_service_kit.http import Json
 from ops_service_kit.ids import now_iso
@@ -101,6 +101,8 @@ def _checked(cells: list[Grant]) -> None:
 @dataclass
 class Roles:
     store: RoleStore
+    # The install's own account (`tenants.install_account`), whose Owner holds install.manage on top of its seed.
+    install_account: str | None = None
 
     async def list(self, tenant_id: str, params: ListParams) -> ListPage:
         return await self.store.roles(tenant_id, params)
@@ -298,13 +300,15 @@ class Roles:
 
     async def reset(self, tenant_id: str, role_id: str, *, by: str, request_id: str) -> RoleView:
         """Puts a built-in role back to the cells it ships with; a custom role has none to go back to (400
-        `not_builtin`)."""
+        `not_builtin`). The install's own account's Owner keeps install.manage, which its seed never carries (E59)."""
         seed = BUILTIN_GRIDS.get(role_id)
         if seed is None:
             raise ValidationFailed("Only a built-in role has a default to go back to.", code="not_builtin")
         if role_id == ADMIN.id:
             raise Conflict("Admin holds every permission in its team; it is not edited.", code="admin_holds_every_cell")
         await self.store.set_grid(tenant_id, role_id, list(seed), by=by, request_id=request_id, action="role.reset")
+        if role_id == OWNER.id and tenant_id == self.install_account:
+            await self.store.grant_install_right(tenant_id, by=by, request_id=request_id)
         return await self.get(tenant_id, role_id)
 
     async def of_me(self, tenant_id: str, user_id: str) -> PermissionsView:

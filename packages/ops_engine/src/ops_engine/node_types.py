@@ -309,6 +309,12 @@ _NOT_A_PATH: Json = {
     "not": {"pattern": r"^\$\."},
     "x-problem": "must be typed or chosen here, not picked from another step",
 }
+# Text a step sends: a field is filled in from `{$.input.name}` (compiler.resolve), never from `{{ ... }}`, which
+# reached the model as typed and sent the run on with the wrong value.
+_NO_TEMPLATE: Json = {
+    "not": {"pattern": r"\{\{[^{}]*\}\}"},
+    "x-problem": "holds {{ }} text, which is sent exactly as typed; pick the value with Use a field instead",
+}
 CASE_PRIORITIES = ("low", "normal", "high", "urgent")
 END_RESULTS = ("succeeded", "failed")
 
@@ -388,7 +394,11 @@ _TIMEOUT = ("timeoutSeconds", _f("Time limit (seconds)", "number", "Per attempt;
 # What every AI step takes: the text it reads, extra instructions and a model alias. Each step adds its own.
 _AI_COMMON: Json = {
     "text": {"description": "What the model reads: " + _MAPPING},
-    "instructions": {"type": "string", "description": "Anything the model should know or do besides the step's job"},
+    "instructions": {
+        "type": "string",
+        "description": "Anything the model should know or do besides the step's job",
+        **_NO_TEMPLATE,
+    },
     "model": {
         "type": "string",
         "minLength": 1,
@@ -641,7 +651,7 @@ BASIC_TYPES: tuple[NodeType, ...] = (
                 _f(
                     "Input form",
                     "json",
-                    "A scheduled run's input is the time it was due (dueAt). The schema may not require anything else.",
+                    "A scheduled run's input is the time it was due. The form may not require anything else.",
                 ),
             ),
         ),
@@ -1051,7 +1061,7 @@ BASIC_TYPES: tuple[NodeType, ...] = (
         parameters={
             "type": "object",
             "properties": {
-                "prompt": {"type": "string", "description": "What the person is asked"},
+                "prompt": {"type": "string", "description": "What the person is asked", **_NO_TEMPLATE},
                 "key": {"type": "string", "description": "Conversation key the reply is posted on"},
                 "timeoutSeconds": {"type": "number", "minimum": 0, "description": "0 times out without pausing"},
             },
@@ -1214,8 +1224,8 @@ BASIC_TYPES: tuple[NodeType, ...] = (
             "By default it answers the original sender and keeps the original subject. It sends once and is not "
             "retried, so a person never gets the same message twice. If sending fails, the workflow goes on to the "
             "Error path. It sends with no approval: where the team's approval rules hold replies, sending is refused "
-            "and the workflow takes the Error path, so a reply that needs a person's yes is a send_reply tool step "
-            "after a review step."
+            "and the workflow takes the Error path, so for a reply that needs a person's yes, put a Send reply tool "
+            "step after a review step."
         ),
         description="Replies on the channel that started the run, through the existing send_reply path. One attempt.",
         executor="action.send",
@@ -1227,7 +1237,7 @@ BASIC_TYPES: tuple[NodeType, ...] = (
             "properties": {
                 "to": {"description": "Recipient; empty uses the inbound from/sender: " + _MAPPING},
                 "subject": {"description": "Subject; empty uses Re: the inbound subject: " + _MAPPING},
-                "body": {"description": "The message body: " + _MAPPING},
+                "body": {"description": "The message body: " + _MAPPING, **_NO_TEMPLATE},
             },
         },
         ui=_form(
@@ -1260,7 +1270,7 @@ BASIC_TYPES: tuple[NodeType, ...] = (
             "required": ["agent"],
             "properties": {
                 "agent": {"type": "string", "minLength": 1, "description": "The published agent's id", **_NOT_A_PATH},
-                "prompt": {"type": "string", "description": "What the agent is asked to do"},
+                "prompt": {"type": "string", "description": "What the agent is asked to do", **_NO_TEMPLATE},
                 "input": {"type": "object", "additionalProperties": {"description": _MAPPING}},
                 "outputSchema": {"type": "object", "description": "JSON Schema the answer must match"},
                 "model": {
@@ -1425,7 +1435,7 @@ BASIC_TYPES: tuple[NodeType, ...] = (
                 },
                 "reviewBelow": {"type": "number", "minimum": 0, "maximum": 1},
                 "many": {"type": "boolean", "description": "One record per thing the document names, as `records`"},
-                "ocr": {"type": "boolean"},
+                "ocr": {"type": "boolean", "default": True},
                 "timeoutSeconds": {"type": "number", "exclusiveMinimum": 0},
                 "waitSeconds": {
                     "type": "number",
@@ -1474,7 +1484,7 @@ BASIC_TYPES: tuple[NodeType, ...] = (
                 "many",
                 _f("Several records", "switch", "The document names several (debtors, line items): one record each"),
             ),
-            ("ocr", _f("Read scans with OCR", "switch", "Off by default; OCR'd fields score lower")),
+            ("ocr", _f("Read scans with OCR", "switch", "On by default, as chat reads; OCR'd fields score lower")),
             _TIMEOUT,
             (
                 "waitSeconds",
@@ -1632,6 +1642,9 @@ BASIC_TYPES: tuple[NodeType, ...] = (
                 },
                 # People who may not decide this review whatever their role, such as whoever saved the version it
                 # approves. Only ever adds refusals; the run's starter is refused separately by policy.
+                # The role that decides it (a role id, such as `reviewer` or a compliance group's), held in the run's
+                # team; checked by can(role=) as a chat review naming its reviewer is. Empty: any role that decides.
+                "reviewerRole": {"type": "string", "maxLength": 64, "pattern": "^[a-z][a-z0-9_-]*$"},
                 "notDecidedBy": {"description": "Emails who may not decide it: " + _MAPPING},
                 # Who asked for the decision when the run's starter is not them (an event a service reported for a
                 # person): refused as the starter is, only while the tenant's requesterMayDecide is off.
@@ -1728,6 +1741,7 @@ BASIC_TYPES: tuple[NodeType, ...] = (
                 ),
             ),
             ("slaHours", _f("Deadline (hours)", "number", "Empty: the workspace's review deadline")),
+            ("reviewerRole", _f("Decided by role", "text", "The role that decides it; empty: any reviewer")),
             ("notDecidedBy", _f("Not decided by", "mapping", "Who may not decide it, e.g. who saved what it approves")),
             (
                 "requestedBy",

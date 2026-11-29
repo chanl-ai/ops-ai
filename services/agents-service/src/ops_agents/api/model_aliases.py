@@ -21,6 +21,7 @@ class ServingAlias(TypedDict):
     clearedSensitivity: NotRequired[str | None]
     inputPerMillion: NotRequired[str | None]
     outputPerMillion: NotRequired[str | None]
+    shared: NotRequired[bool]
 
 
 class Paging(TypedDict):
@@ -107,6 +108,7 @@ class HttpModelAliases:
                 "clearedSensitivity": a.get("clearedSensitivity"),
                 "inputPerMillion": a.get("inputPerMillion"),
                 "outputPerMillion": a.get("outputPerMillion"),
+                "shared": bool(a.get("shared", False)),
             }
             for a in rows
             if a["kind"] == "chat"

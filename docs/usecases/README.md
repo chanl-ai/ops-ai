@@ -392,6 +392,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-756 | agents-service | A shared form filled in signed out starts a workflow with knowledge and a tool, a person approves a step, and the run finishes with a record | api, ui | works |
 | uc-757 | agents-service | A builder writes a skill with steps and an agent brief, and a chat follows the steps | api, sdk, cli, ui | draft |
 | uc-948 | agents-service | A builder edits an agent's brief and what it uses on one page; a viewer and a member read it | api, sdk, cli, ui | current |
+| uc-949 | platform-service | A new workspace chats and writes with no extra setup; the first admin connects a model key | api, sdk, ui | current |
 | uc-761 | console | A builder edits a workflow that saves itself, publishes it past its problems and compares its versions | sdk, cli, ui | current |
 | uc-762 | agents-service | A builder tries one path of a skill: reads run, a write is planned and sent once only when confirmed, and nothing is stored | api, ui | current |
 | uc-763 | agents-service | A run outlives a killed worker and redrives from its failed step | api | works |
@@ -412,3 +413,8 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-791 | models-service | A provider type added as a file shows in the add list | api, ui | current |
 | uc-792 | models-service | An admin connects Anthropic and an agent's model settings reach its chat | api, ui | current |
 | uc-agents-1 | agents-service | An agent's tools are chosen by app: searched, opened, all of an app's tools added in one save, and listed by app with counts | api, ui | draft |
+| uc-950 | agents-service | A workflow stops on a value that never arrives and a review names its deciding role | api | current |
+| uc-951 | agents-service | A builder adds steps that join the selected one and keys act only on the canvas | ui | current |
+| uc-952 | models-service | Every account chats on the install's shared default model | api, ui, sdk | draft |
+| uc-953 | models-service | Only the install's holder changes the shared default model | api | draft |
+| uc-954 | tools-service | Turning an app on again with each person signing in applies it | api | draft |

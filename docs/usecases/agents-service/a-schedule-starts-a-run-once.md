@@ -56,7 +56,7 @@ has no tool or model step. The run makes only the workflow it needs.
 | 13 | Preview a daily 01:30 rule in Europe/London from the days before the spring and autumn clock changes (`after`) | Next runs 28 Mar 01:30, 29 Mar 01:00 (the first minute after the gap), 30 Mar 00:30 UTC; 24 Oct 00:30, 25 Oct 00:30 (the first 01:30 only), 26 Oct 01:30 UTC |
 | 14 | Preview a daily rule written with `at` instead of `time` | 422 naming `at` |
 | 17 | cli, with platform-service and the worker's relay: save, change and clear a schedule, then read `GET /v1/audit` as an admin | Three entries for the workflow: "Set the schedule of…", "Changed the schedule of… from… to…", "Cleared the schedule of…; it was…" |
-| 20-34 | ui: a schedule saved through the API opens on the Schedule trigger; change it, a floor refusal beside the field, pause and resume, clear, a member reads only, schedule an agent from its Channels tab | The panel shows the form, hints, time zone and next runs; a refusal keeps what was typed; paused shows Resume and no next runs; a member has no Save, Clear or Resume and a direct save is 403; the dialog makes a workflow with the agent as its step |
+| 20-34 | ui: a schedule saved through the API opens on the Schedule trigger; change it, a floor refusal beside the field, pause and resume, clear, a member reads only, schedule an agent from its Channels tab | The panel shows the form, time zone, next runs and Not run yet before the first run, with the every-hour hint only on an hourly rule; a refusal keeps what was typed; paused shows Resume and no next runs; a member has no Save, Clear or Resume and a direct save is 403; the dialog makes a workflow with the agent as its step |
 
 ## Acceptance layers
 

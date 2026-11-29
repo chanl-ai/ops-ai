@@ -1567,7 +1567,7 @@ requires-dist = [
 
 [[package]]
 name = "ops-ai"
-version = "1.0.0"
+version = "1.2.2"
 source = { editable = "sdk/python" }
 dependencies = [
     { name = "httpx" },
@@ -1592,6 +1592,7 @@ name = "ops-ai-workspace"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "certifi" },
     { name = "ops-access" },
     { name = "ops-agent-kernel" },
     { name = "ops-agents-service" },
@@ -1644,6 +1645,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "certifi" },
     { name = "ops-access", editable = "packages/ops_access" },
     { name = "ops-agent-kernel", editable = "packages/ops_agent_kernel" },
     { name = "ops-agents-service", editable = "services/agents-service" },

@@ -39,6 +39,7 @@ OPERATIONS: dict[str, Operation] = {
     "set_chat_model": _op("PUT", "/v1/models/chat-model"),
     "provider_types": _op("GET", "/v1/models/provider-types"),
     "catalog": _op("GET", "/v1/models/providers/{provider_id}/catalog", "provider_id"),
+    "shared_default": _op("GET", "/v1/models/providers/shared"),
 }
 
 
@@ -72,6 +73,11 @@ class Models:
             items, more = page_items(self._call(name, query={"pageSize": PAGE_MAX, **query, **more}))
             rows += items
         return rows
+
+    def shared_default(self) -> dict[str, Any]:
+        """The install's shared default model as this account sees it: type, model and aliases, with its endpoint,
+        region and key name only for the install account's Owner (404 shared_default_off while public sign-up is on)."""
+        return cast(dict[str, Any], self._call("shared_default"))
 
     def providers(self, *, search: str | None = None) -> list[dict[str, Any]]:
         """The account's provider connections, every page (account admins only; 403 admin_only for anyone else)."""
@@ -126,7 +132,10 @@ class Models:
         return self._raw.agents.agents_model_alias_knobs(name)
 
     def set_chat_model(self, body: dict[str, Any]) -> dict[str, Any]:
-        """Points chat at {provider, keyName, model, endpoint?, apiVersion?}."""
+        """Points chat at {provider, keyName, model, endpoint?, apiVersion?, inputPerMillion?, outputPerMillion?}.
+
+        Give both prices or neither: with neither, the model catalog prices the model, and a model it does not
+        price (an Azure deployment name) is refused with `price_required`."""
         return cast(dict[str, Any], self._call("set_chat_model", body=body))
 
 
@@ -148,6 +157,9 @@ class AsyncModels:
             items, more = page_items(await self._call(name, query={"pageSize": PAGE_MAX, **query, **more}))
             rows += items
         return rows
+
+    async def shared_default(self) -> dict[str, Any]:
+        return cast(dict[str, Any], await self._call("shared_default"))
 
     async def providers(self, *, search: str | None = None) -> list[dict[str, Any]]:
         return await self._every("providers", search=search)

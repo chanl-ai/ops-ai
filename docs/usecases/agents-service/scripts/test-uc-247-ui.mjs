@@ -56,13 +56,15 @@ await withUiStack(
       const listed = (await james.locator('main').innerText().catch(() => '')).includes(QUESTION);
       check('4 his conversations list the chat and leave the test out', chatListed && !listed, { chatListed, listed });
 
-      // The panel offers Test only to someone who may test (agent-test-panel.tsx canTest); the server refuses the rest.
+      // The test panel shows to everyone; only someone who may test gets its message box (agent-test-panel.tsx canTest),
+      // and the server refuses the rest.
       const ravi = await consoleSignIn(browser, consoleUrl, RAVI, PASSWORD, errors);
       await ravi.goto(`${consoleUrl}/agents/${AGENT}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      await ravi.getByTestId('agent-test-panel').waitFor({ timeout: 120_000 }).catch(() => undefined);
-      const testTab = await ravi.getByTestId('test-tab').count();
+      const raviPanel = ravi.getByTestId('agent-test-panel');
+      await raviPanel.getByText('You can read this agent but not run tests on it.').waitFor({ timeout: 120_000 }).catch(() => undefined);
+      const testTab = await raviPanel.getByLabel('Message').count();
       const refused = await fetch(`${agents}/chat/threads`, { method: 'POST', headers: await as(RAVI), body: JSON.stringify({ agentId: AGENT, kbIds: [], test: true }) });
-      check('2 Ravi, a viewer, is offered no Test tab, and a test thread he asks for is refused (403)', testTab === 0 && refused.status === 403, { testTab, status: refused.status });
+      check('2 Ravi, a viewer, gets no test message box, and a test thread he asks for is refused (403)', testTab === 0 && refused.status === 403, { testTab, status: refused.status });
       check('no page errors', errors.length === 0, errors);
     } finally {
       await browser.close();
