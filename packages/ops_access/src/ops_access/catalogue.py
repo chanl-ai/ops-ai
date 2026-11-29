@@ -71,6 +71,10 @@ AREAS = (
     # What applies to the whole install, which serves one account: `manage` creates and re-points model aliases (every
     # team's agents run on them). Only Owner holds it, the install's first admin; a workspace Admin reads them only.
     "install",
+    # The team's own choices on Settings, General, which apply to everyone in the team: `manage` sets the default
+    # agent every member's new chat starts on. Admin's by default, and tickable on a custom role; builders do not
+    # hold it (D59 keeps the team's settings with its admins). Reading the default needs no cell.
+    "team",
 )
 ACTIONS = ("view", "create", "edit", "publish", "delete", "run", "decide", "manage")
 Scope = Literal["all", "own"]
@@ -118,6 +122,7 @@ _READS: list[Grant] = [
         "workspace",
         "watches",
         "install",
+        "team",
     )
 ]
 _DEFINITIONS = ("agents", "workflows", "skills", "guardrails", "widgets", "tools")
@@ -140,11 +145,12 @@ _MEMBER: list[Grant] = [
     # Anyone in the team opens a case and works it: status, assignee, notes. Closing it is cases.manage.
     *_all("cases", "create", "edit"),
 ]
-# Builders do everything in their team except people and access, the workspace's settings, and the team's webhooks and
-# usage, which stay team-admin data (D59): connections, secrets and auth configs included, which builders read
-# (`_READS`) and admins change. What agents remember about a person stays that person's to edit.
+# Builders do everything in their team except people and access, the workspace's settings, and the team's webhooks,
+# usage and own settings (`team`), which stay team-admin data (D59): connections, secrets and auth configs included,
+# which builders read (`_READS`) and admins change. What agents remember about a person stays that person's to edit.
 _NOT_BUILDERS = (
-    "access", "settings", "workspace", "install", "webhooks", "usage", "connections", "secrets_egress", "approvals"
+    "access", "settings", "workspace", "install", "webhooks", "usage", "connections", "secrets_egress", "approvals",
+    "team",
 )  # fmt: skip
 _BUILDS: list[Grant] = [
     (area, action, "own" if (area, action) == ("memory", "edit") else "all")
@@ -231,15 +237,18 @@ CHAT_USER = BuiltinRole(
     _merge([("chat", "view", "own"), ("chat", "run", "all"), ("memory", "edit", "own")]),
 )
 # The workspace's one owner, assigned in every team (`ANY_TEAM`) to its first admin
-# and moved only by a transfer. It holds the workspace and install cells and nothing else; the owner is an account
-# admin as well. One install serves one account, so its owner is the install admin.
+# and moved only by a transfer. It holds the workspace cell and nothing else; the owner is an account admin as well.
+# `install.manage` is not in this seed: platform-service writes it into the Owner grid of the install's own account
+# alone (`INSTALL_CELL`, roles page E59), so an account with no stored grid, or any other account, holds no install
+# right.
 OWNER = BuiltinRole(
     "owner",
     "Owner",
-    "Transfers, closes and restores the workspace, and changes the model aliases every team runs on. One person holds "
-    "it, and only a transfer moves it.",
-    (("workspace", "manage", "all"), ("install", "manage", "all")),
+    "Transfers, closes and restores the workspace. One person holds it, and only a transfer moves it.",
+    (("workspace", "manage", "all"),),
 )
+# The cell only the install's own account's Owner holds: changing the shared default model every account may call.
+INSTALL_CELL: Grant = ("install", "manage", "all")
 BUILTIN_ROLES = (ADMIN, BUILDER, REVIEWER, VIEWER, SECURITY_ADMIN, CHAT_USER, OWNER)
 BUILTIN_IDS = frozenset(r.id for r in BUILTIN_ROLES)
 # The roles a new workspace starts with and people are given, each editable and reset to this seed. Security admin and

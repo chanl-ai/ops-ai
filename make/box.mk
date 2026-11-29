@@ -1,6 +1,6 @@
 # Warm cloud boxes: a Fly Sprite that holds its own checkout and its own running stack, served at its own address.
 # scripts/sprite-lane.sh does the work; scripts/box-setup.sh runs inside the box. Design: docs/architecture/cloud-boxes.md.
-.PHONY: box-up box-url box-status box-check box-sleep box-stop box-reset
+.PHONY: box-up box-url box-status box-check box-sleep box-stop box-reset box-base box-branch box-usecases
 
 ##@ Cloud boxes (NAME=ops-ai-box-1)
 
@@ -31,3 +31,15 @@ box-stop: ## Stop the app and the side services as well, then wait until the box
 box-reset: ## Fresh main (or BRANCH=) and the database back to the seeded state
 	@[ -n "$(NAME)" ] || { echo "make box-reset: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
 	@bash $(ROOT)/scripts/sprite-lane.sh reset $(NAME) $(BRANCH)
+
+box-base: ## Build develop on the box once and save it as the box's base checkpoint (FORCE=1 rebuilds; skipped while the lockfiles are unchanged)
+	@[ -n "$(NAME)" ] || { echo "make box-base: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
+	@bash $(ROOT)/scripts/sprite-lane.sh base $(NAME)
+
+box-branch: ## Restore the base checkpoint and bring BRANCH up on it (an incremental install, not a fresh one)
+	@[ -n "$(NAME)" ] && [ -n "$(BRANCH)" ] || { echo "make box-branch: name the box and the branch, e.g. NAME=ops-ai-box-1 BRANCH=feat/x"; exit 2; }
+	@bash $(ROOT)/scripts/sprite-lane.sh branch $(NAME) $(BRANCH)
+
+box-usecases: ## Run use cases in the box on BRANCH (default develop), UC= and LAYER= optional; logs land in .logs/usecases/
+	@[ -n "$(NAME)" ] || { echo "make box-usecases: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
+	@bash $(ROOT)/scripts/sprite-lane.sh usecases $(NAME) $(or $(BRANCH),develop) "$(UC)" "$(LAYER)"

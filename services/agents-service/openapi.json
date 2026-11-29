@@ -15114,6 +15114,11 @@
               }
             ],
             "title": "Outputpermillion"
+          },
+          "shared": {
+            "default": false,
+            "title": "Shared",
+            "type": "boolean"
           }
         },
         "required": [

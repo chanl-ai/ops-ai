@@ -89,7 +89,8 @@ function pushVersion(list: Version[], version: number, note: string, changes: st
 /** In-memory implementation of OpsApi for demos and UI review. Transport behaviour lives in ./runtime. */
 export function createMockApi(): OpsApi {
   const mockKeys = createMockProviderKeys();
-  const mockConnections = createMockProviderConnections(mockKeys);
+  // The shared default reads the aliases at call time, so an own alias made later is seen.
+  const mockConnections = createMockProviderConnections(mockKeys, () => mockAliases.rows().map((r) => r.name));
   const mockAliases = createMockModelAliases(mockConnections.catalogModels);
   // The workspace's saved agent instruction list; none means the default.
   let savedSections: InstructionSectionList | null = null;

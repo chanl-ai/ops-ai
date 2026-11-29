@@ -17,7 +17,7 @@ import tempfile
 from pathlib import Path
 
 import httpx
-from usecase_harness import ROOT, check, fake_openai, finish, models, pg_url, service_headers
+from usecase_harness import ROOT, TEAM, check, fake_openai, finish, models, pg_url
 
 KEY = "azure-uc605-cli-key-0123456789"
 os.environ["FAKE_OPENAI_API_KEY"] = KEY
@@ -33,20 +33,15 @@ with fake_openai(Path(tempfile.mkdtemp(prefix="uc605-cli-fake-"))) as fake_v1:
         "OPS_MODEL_PROVIDER_KEYS": json.dumps({"openai": KEY}),
     }
     with models(install) as base, httpx.Client(base_url=base, timeout=30) as m:
-        local = next(
-            p
-            for p in m.get(
-                "/v1/models/providers", params={"ids": "openai-local"}, headers=service_headers("models")
-            ).json()["data"]["data"]
-            if p["id"] == "openai-local"
-        )
+        # Start-up writes the install's settings as its shared default; the install account's Owner reads all of it.
+        local = m.get("/v1/models/providers/shared", headers=TEAM).json()["data"]
         answer = m.post(
             "/v1/models/chat/completions",
             json={"model": "default", "messages": [{"role": "user", "content": "Which region are you in?"}]},
             headers={"Authorization": "Bearer mk_dev_agents", "X-Tenant-Id": "local"},
         )
         check(
-            "7 the install's Azure settings make openai-local that resource, and alias default answers through it",
+            "7 the install's Azure settings make the shared default that resource, and alias default answers through it",
             (local["type"], local["baseUrl"], local["apiVersion"], local["region"], local["keyRef"])
             == ("azure-openai", endpoint, "2024-10-21", "swedencentral", "openai")
             and answer.status_code == 200

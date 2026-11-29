@@ -88,6 +88,17 @@ uv python install -q 3.12
 make -s install >"$BOX/install.log" 2>&1 || { tail -15 "$BOX/install.log" >&2; die "install failed (log $BOX/install.log)"; }
 done_step
 
+step "browser"
+# Chromium for the ui use cases; kept in ~/.cache, so the base checkpoint carries it. The system libraries go in once.
+if ! ls "$HOME"/.cache/ms-playwright/chromium-* >/dev/null 2>&1; then
+  pnpm --filter @ops-ai/usecase-runner exec playwright install --with-deps chromium >"$BOX/browser.log" 2>&1 \
+    || { tail -10 "$BOX/browser.log" >&2; die "chromium install failed (log $BOX/browser.log)"; }
+fi
+done_step
+
+# Some use cases call the plugins repository, which they look for beside the checkout.
+[ -d "$HOME/ops-ai-plugins/.git" ] || git clone -q https://github.com/chanl-ai/ops-ai-plugins.git "$HOME/ops-ai-plugins"
+
 step "plugins"
 # The plugins deploy/plugins.json pins, as the image bakes them; stack.sh reads them from the checkout's plugins/.
 make -s plugins-sync >"$BOX/plugins.log" 2>&1 || { tail -15 "$BOX/plugins.log" >&2; die "plugins-sync failed (log $BOX/plugins.log)"; }
@@ -133,6 +144,14 @@ wait_port() { # host port seconds
 
 step "side services"
 if [ "$EXTERNAL_DB" = 0 ]; then
+  # A reset starts a new cluster: the service roles outlive a dropped database, and a role left by an earlier
+  # generation keeps its old grants, so the services run into "permission denied" on the new tables.
+  if [ "${BOX_RESET:-}" = 1 ] && [ -f "$BOX/pg/PG_VERSION" ]; then
+    (cd "$REPO" 2>/dev/null && OPS_INFRA=external make -s down KEEP_DB=1 >/dev/null 2>&1) || true
+    sprite-env services stop postgres >/dev/null 2>&1 || true
+    pg_ctl -D "$BOX/pg" -m fast -w stop >/dev/null 2>&1 || true
+    rm -rf "$BOX/pg"
+  fi
   if [ ! -f "$BOX/pg/PG_VERSION" ]; then
     printf 'ops' >"$BOX/pg.pw"
     initdb -D "$BOX/pg" -U ops --pwfile="$BOX/pg.pw" --auth=scram-sha-256 >/dev/null
@@ -225,7 +244,18 @@ fi
 if [ "${BOX_RESET:-}" = 1 ]; then
   make -s reset-db CONFIRM=yes >"$BOX/reset.log" 2>&1 || { tail -10 "$BOX/reset.log" >&2; die "reset-db failed"; }
 fi
-make -s up AUTH=platform DEMO_MODEL=fake >"$BOX/up.log" 2>&1 || { tail -25 "$BOX/up.log" >&2; die "make up failed (log $BOX/up.log)"; }
+# `make up` ends with `make health`, which also fails on a background loop whose first tick met a database the migrations
+# were still building. The loops tick again within seconds, so health is read once more before the start counts as failed;
+# what must stay green either way is every service and side program (the rows with a port).
+if ! make -s up AUTH=platform DEMO_MODEL=fake >"$BOX/up.log" 2>&1; then
+  sleep 30
+  make -s health >"$BOX/health.log" 2>&1 || true
+  bad=$(grep -E '^ +[a-z]+ +[0-9]+ ' "$BOX/health.log" | grep -vc ' ok (' || true)
+  if [ "$bad" != 0 ] || ! grep -q ' ok (200)' "$BOX/health.log"; then
+    tail -25 "$BOX/up.log" >&2; die "make up failed (log $BOX/up.log)"
+  fi
+  printf '[box] warning: background loops still report an error; every service answers (log %s)\n' "$BOX/health.log" >&2
+fi
 done_step
 
 step "demo data"
@@ -236,5 +266,5 @@ make -s sample-team DEMO_MODEL=fake >"$BOX/sample-team.log" 2>&1 \
   || { tail -10 "$BOX/sample-team.log" >&2; die "sample-team failed"; }
 done_step
 
-make -s health 2>&1 | tail -20
+make -s health 2>&1 | tail -20 || true
 printf '[box] ready %s on %s\n' "$OPS_PUBLIC_ORIGIN" "$(git rev-parse --abbrev-ref HEAD)@$(git rev-parse --short HEAD)"
