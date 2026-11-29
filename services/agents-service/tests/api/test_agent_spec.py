@@ -328,6 +328,9 @@ async def test_a_spec_s_eval_cases_are_what_a_kept_run_scores_and_the_publish_ga
             "evals": {"gate": {"passRate": 1}, "cases": [case]},
         }
         aid = _ok(await client.post("/v1/agents", json={"spec": spec}, headers=who), 201)["id"]
+        # The Evals page lists the agent by its spec's cases before any run, as the gate counts them.
+        listed = _ok(await client.get("/v1/assurance/suites", headers=who))["data"]
+        assert [(s["asset"]["id"], s["cases"]) for s in listed] == [(aid, 1)], listed
         run = _ok(await client.post(f"/v1/agents/{aid}/eval-runs", json={"trigger": "cli"}, headers=who))
         assert [(r["caseName"], r["draft"]["status"]) for r in run["results"]] == [("finds the loan", "fail")], run
         assert run["gate"]["blocked"] is True, run["gate"]
