@@ -23,7 +23,8 @@ from .manifest import Paging, Tool
 QUERY_VAR = re.compile(r"\{\{\s*([a-z_][a-z0-9_]*)\s*\}\}")
 
 
-PATH_STEP = re.compile(r"\.?([^.\[\]]+)|\[(\d+)\]")
+# An `@` key is one step even where it holds dots: OData names its annotations `@odata.nextLink`, one key.
+PATH_STEP = re.compile(r"\.?(@[^\[\]]+|[^.\[\]]+)|\[(\d+)\]")
 
 
 def steps(path: str) -> list[str | int] | None:
@@ -56,13 +57,15 @@ def at(data: Any, path: str) -> Any:
 
 def without(data: Any, path: str) -> Any:
     """The answer without the field at a dotted path, as the system's own page address leaves only sealed."""
-    head, _, rest = path.partition(".")
-    if not isinstance(data, dict):
-        return data
-    answer = dict(cast(dict[str, JsonValue], data))
+    found = steps(path)
+    if not isinstance(data, dict) or not found or not isinstance(found[0], str):
+        return cast(Any, data)
+    head = found[0]
+    rest = path[len(head) :].lstrip(".")
+    answer: dict[str, Any] = dict(cast(dict[str, Any], data))
     if head not in answer:
         return answer
-    if rest:
+    if len(found) > 1:
         answer[head] = without(answer[head], rest)
     else:
         answer.pop(head)
@@ -171,12 +174,19 @@ def with_next(output: Any, cursor: str) -> dict[str, JsonValue]:
 
 
 def follow(endpoint: str, link: str) -> tuple[str, str] | None:
-    """The origin and path a page address is sent to: a relative address joins the endpoint's origin, an absolute one
-    keeps its host, which the caller checks against the plugin's hosts. Braces are encoded, so an address the system
-    answered cannot name one of the tenant's secrets. None for an empty address or one on another scheme."""
+    """The origin and path a page address is sent to: a relative address joins the endpoint's origin and path, an
+    absolute one keeps its host, which the caller checks against the plugin's hosts. Braces are encoded, so an address
+    the system answered cannot name one of the tenant's secrets. None for an empty address or one on another scheme."""
     parts, base = urlsplit(link), urlsplit(endpoint)
     if not link or (parts.scheme and parts.scheme != base.scheme):
         return None
     origin = f"{parts.scheme}://{parts.netloc}" if parts.netloc else f"{base.scheme}://{base.netloc}"
-    path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+    path = parts.path or "/"
+    # A relative address is the system's own route under the API's path (Confluence answers `/rest/api/...` for a
+    # plugin whose endpoint ends in `/wiki`); one that already starts with that path (Salesforce's `/services/data/...`)
+    # is kept as it is.
+    prefix = base.path.rstrip("/")
+    if not parts.netloc and prefix and path != prefix and not path.startswith(prefix + "/"):
+        path = prefix + "/" + path.lstrip("/")
+    path += f"?{parts.query}" if parts.query else ""
     return origin, path.replace("{", "%7B").replace("}", "%7D")
