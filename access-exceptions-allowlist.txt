@@ -28,8 +28,9 @@ services/models-service/src/ops_models/app.py refusal images_not_cleared 1 E16  
 services/models-service/src/ops_models/app.py refusal sensitivity_not_cleared 1 E16  # keep pilot: refused by a record's own clearance setting
 services/platform-service/src/ops_platform/auth.py refusal workspace_closed 1 E44  # keep platform: the workspace's state, closed to everyone
 services/tools-service/src/ops_tools/approvals.py refusal forbidden 1 E13  # keep tools: relays the decision /v1/calls/decide gives on the call the approval names
-services/tools-service/src/ops_tools/approvals.py conflict approver_not_recorded 1 E13  # keep tools: each approver must match a review decision agents-service recorded under reviews.decide
-services/tools-service/src/ops_tools/approvals.py refusal asker_required 1 E13  # keep tools: the own-request rule needs the person the call acts for
+services/tools-service/src/ops_tools/approvals.py conflict approver_not_recorded 1 E59  # keep tools: each approver must match a review decision agents-service recorded under reviews.decide
+services/tools-service/src/ops_tools/approvals.py refusal asker_required 1 E59  # keep tools: the own-request rule needs the person the call acts for
+services/tools-service/src/ops_tools/approvals.py refusal asker_mismatch 1 E59  # keep tools: the person named must be the recorded asker
 services/tools-service/src/ops_tools/modules/service.py refusal plugin_module 1 E45  # keep tools: a plugin's module is changed by its plugin
 services/platform-service/src/ops_platform/teams.py refusal domain_not_allowed 1 E18  # keep platform: the workspace's allowed email domains, a setting
 services/platform-service/src/ops_platform/policies.py conflict approval_floor 1 E55  # keep platform: a team's approval rule stays at or above the Security team's floor

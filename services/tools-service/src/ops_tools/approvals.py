@@ -204,6 +204,11 @@ class ApprovalMint:
                 "no-person is only for a thread no person started.",
                 code="asker_required",
             )
+        if acting is not None and recorded.asked_by and acting.email.lower() != recorded.asked_by.lower():
+            # Naming someone other than the recorded asker would hold the wrong person to the own-request rule.
+            raise Forbidden(
+                "X-Acting-For names someone other than the person who asked for this call.", code="asker_mismatch"
+            )
         if invented := sorted(set(body.approvers) - recorded.approvers):
             raise Conflict(
                 "An approver named here has no recorded approval of this call.",
