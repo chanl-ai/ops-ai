@@ -53,7 +53,7 @@ These restate the standards for routes; a new route that breaks one fails an exi
 | POST | `/v1/agents/{agent_id}/spec/diff` | 1.4.0 | New. Against the draft or the live version | `{spec, against}` → `SpecDiff` | same |
 | POST | `/v1/agents/spec/draft` | 1.4.0 | New. The chat builder | `SpecDraftIn` → `SpecDraft` | [Chat builder](chat-builder.md) |
 | POST | `/v1/agents/spec/try` | 1.4.0 | New. One test turn of an unsaved spec | `SpecTryIn` → `SpecTryOut` | same |
-| POST | `/v1/agents/{agent_id}/brief-draft` | 1.4.0 | Removed; the chat builder replaces it (`services/agents-service/src/ops_agents/api/routers/agents.py:803`) | | same |
+| POST | `/v1/agents/{agent_id}/brief-draft` | 1.4.0 | Removed; the chat builder replaces it, and the brief card's Draft calls `spec/draft` | | same |
 | GET | `/v1/agents/loops` | 1.4.0 | New. The loop kinds with their settings forms | `list[LoopKindOut]` | [Automatic mode and loop kinds](automatic-mode-and-loop-kinds.md) |
 | POST | `/v1/threads/{thread_id}/runs/stream` | 1.4.0 | Changed. New frames `mode`, `plan`, `agent_asked`, `handoff`, `interrupt`; 1.5.0 adds `sandbox_command` | `ChatStreamEvent` | [Runtime contract](runtime-contract-and-strands-loop.md) |
 | POST | `/v1/threads/{thread_id}/runs/{run_id}/cancel` | 1.4.0 | New. Sets a flag on the run's row that the server running the turn reads at each step | 202 | same |

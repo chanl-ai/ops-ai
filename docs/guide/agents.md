@@ -34,6 +34,25 @@ opsai agents test <agent-id> --message "What documents open a business account?"
 
 The same agent opens under **Build › Agents** in the console, where its **Test** panel runs the same turn.
 
+### Or start from a description
+
+Describe the job and the platform drafts every part of the agent: instructions, the tools and knowledge bases that
+fit, guardrails and test cases. It names only what you may use yourself; anything else is left out with a note, and
+hooks, sandbox hosts and secrets, and the budget are never drafted. Nothing is saved until you apply the file.
+
+```bash
+opsai agents draft "Answer loan servicing questions and prepare payoff quotes." -o agent.yaml
+opsai agents draft "..." --from agent.yaml --accept instructions --skip helpers --message "Add a refusal for investment advice" -o agent.yaml
+opsai agents try -f agent.yaml --say "What is the payoff on loan 4471?"   # one turn; a write stops where it would ask for approval
+opsai agents apply agent.yaml
+```
+
+A revise keeps every part you `--accept` exactly as in the file and leaves every part you `--skip` empty. Each person
+may draft 30 times an hour (`OPS_AGENTS_DRAFTS_PER_HOUR`); past that the command says when drafting returns. A draft
+that reaches its step or cost limit still prints what was drafted and says it is partial. On an agent page, **Draft**
+on the brief card uses the same drafter for the brief only. With no model for the builder configured
+(`OPS_AGENTS_BUILDER_ALIAS`, alias `builder`), drafting answers that it is unavailable.
+
 ## What an agent is made of
 
 Rows marked planned are designed and not yet built.
