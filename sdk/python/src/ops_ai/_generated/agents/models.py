@@ -676,6 +676,7 @@ class Decision(TypedDict, closed=True):
     approvalToken: NotRequired[str | None]
     budget: NotRequired[BudgetInput | None]
     decision: Literal["approved", "rejected"]
+    pauseId: NotRequired[str | None]
     reason: NotRequired[str | None]
     stepUpToken: NotRequired[str | None]
 

@@ -114,7 +114,8 @@ export function createChatHttp(get: Get, send: Send, qs: (p: ListParams) => stri
       const caps = answer.action === 'raise' ? { maxCalls: answer.maxCalls, maxCost: answer.maxCost } : undefined;
       const seen = new Set<number>();
       // The paused turn runs on the turn route; the conversation comes back once its reply is stored.
-      for await (const _frame of chatFrames(await stream(threadId, { resume: { decision: 'approved', ...(caps ? { budget: caps } : {}) } }), seen)) void _frame;
+      const resume = { decision: 'approved', ...(caps ? { budget: caps } : {}), ...(answer.pauseId ? { pauseId: answer.pauseId } : {}) };
+      for await (const _frame of chatFrames(await stream(threadId, { resume }), seen)) void _frame;
       return read(threadId);
     },
   };

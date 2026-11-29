@@ -8772,6 +8772,17 @@
             "title": "Decision",
             "type": "string"
           },
+          "pauseId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pauseid"
+          },
           "reason": {
             "anyOf": [
               {

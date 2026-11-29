@@ -7316,6 +7316,8 @@ export interface components {
              * @enum {string}
              */
             decision: "approved" | "rejected";
+            /** Pauseid */
+            pauseId?: string | null;
             /** Reason */
             reason?: string | null;
             /** Stepuptoken */

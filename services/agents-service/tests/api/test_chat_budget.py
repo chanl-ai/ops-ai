@@ -184,6 +184,13 @@ async def test_an_answer_needs_the_lease_and_the_current_pause(dev_platform: Asy
     assert went.status_code == 200, went.text
 
 
+async def test_a_turn_route_resume_names_the_pause_it_answers(dev_platform: AsyncClient) -> None:
+    tid, _ = await paused(dev_platform)
+    resume = {"resume": {"decision": "approved", "pauseId": "int_older"}}
+    stale = await dev_platform.post(f"/v1/threads/{tid}/runs/stream", json=resume, headers=OWNER)
+    assert stale.status_code == 409 and stale.json()["error"]["code"] == "stale_pause", stale.text
+
+
 async def test_a_raise_lifts_the_cap_that_paused_the_turn(dev_platform: AsyncClient) -> None:
     tid, _ = await paused(dev_platform)
     wrong = await dev_platform.post(

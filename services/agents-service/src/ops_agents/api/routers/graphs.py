@@ -133,6 +133,8 @@ class Decision(In):
     approval_token: str | None = None
     # Answering a budget_exhausted pause: approved with new caps continues, rejected stops the case (E12).
     budget: BudgetInput | None = None
+    # A conversation's budget pause the answer was made on; a newer pause answers 409 `stale_pause`.
+    pause_id: str | None = None
 
 
 class TurnMessage(In, SendInput):
@@ -554,6 +556,7 @@ async def _conversation_run(
             action="raise" if caps is not None and (caps.max_calls or caps.max_cost) else "continue",
             max_calls=caps.max_calls if caps else None,
             max_cost=caps.max_cost if caps else None,
+            pause_id=body.resume.pause_id,
         )
     message = SendInput.model_validate(body.message.model_dump()) if body.message is not None else None
     return await conversation_turn(rt, me, row, message, budget=budget, run_id=body.run_id)
