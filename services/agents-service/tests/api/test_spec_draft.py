@@ -6,7 +6,7 @@ scripted at the gateway's provider, so the draft's budget is the gateway's own."
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from decimal import Decimal
 from typing import Any
 from uuid import uuid4
@@ -15,6 +15,7 @@ import pytest
 import sqlalchemy as sa
 from httpx import AsyncClient
 
+from ops_access import DEFAULT, Grant, Grids
 from ops_agent_kernel.testing import (
     Answer,
     Reply,
@@ -28,9 +29,12 @@ from ops_agents.app.spec_drafts import PARTIAL, drafter_state
 from ops_agents.domain.evals import turn_from_test
 from ops_agents.store.base import metadata
 from ops_engine.store import metadata as engine_metadata
+from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_policy import mint
 from ops_service_kit.http import Json
 from tests.api.test_chat_budget import rt_of, who
 from tests.api.test_team_default_agent import move
+from tests.api.test_write_approval_policy import PLATFORM
 from tests.conftest import DRAFTED_SPEC, plan_first_refused, scripted
 from tests.model_gateway import platform_through_gateway
 
@@ -280,3 +284,56 @@ async def test_a_try_shows_the_hand_over_and_runs_no_target(api: AsyncClient) ->
     ]
     assert got["handoff"]["to"] == "ag_dispute"
     assert turn_from_test({"reply": got["reply"], "handoff": got["handoff"]}).handoff == "ag_dispute"
+
+
+def _author() -> dict[str, str]:
+    """A custom role that may create agents but holds no tools or knowledge cell, as a workspace may define."""
+    claims: dict[str, Any] = {
+        "sub": "usr_author",
+        "email": "author@harborpine.example",
+        "name": "author",
+        "kind": "person",
+        "security_team": "team_security",
+        "aud": ["agents"],
+        "tenant_id": "local",
+        "team_ids": ["team_ops"],
+        "access": {"team_ops": ["agent_author"]},
+        "perm_version": 1,
+    }
+    return {"Authorization": f"Bearer {mint(claims, PLATFORM, ttl_s=TEST_TOKEN_TTL_S)}", "X-Team-Id": "team_ops"}
+
+
+async def test_a_spec_grants_nothing_its_creator_may_not_grant(
+    api: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fetch(_t: str, _v: int, _ids: list[str]) -> dict[str, Iterable[Grant]]:
+        return {"agent_author": [("agents", "view", "all"), ("agents", "create", "all"), ("agents", "edit", "all")]}
+
+    monkeypatch.setattr(DEFAULT, "grids", Grids(fetch=fetch))
+    await DEFAULT.grids.load("local", 1, ["agent_author"])
+    before = await _rows(api)
+    named = {**DRAFTED_SPEC, "toolIds": ["lookup_account"]}
+    checked = (await api.post("/v1/agents/spec/validate", json={"spec": named}, headers=_author())).json()["data"]
+    assert not checked["ok"] and [p["code"] for p in checked["problems"]] == ["grant_refused"], checked
+    refused = await api.post("/v1/agents", json={"spec": named}, headers=_author())
+    assert refused.status_code == 403, refused.text
+    error = refused.json()["error"]
+    assert error["code"] == "grant_refused" and error["details"]["problems"][0]["path"] == "/toolIds/0", error
+    assert await _rows(api) == before
+    made = await api.post("/v1/agents", json={"spec": DRAFTED_SPEC}, headers=_author())
+    assert made.status_code == 201, made.text
+    # A part the agent already holds stays: the author saves another tab of an agent a builder gave a tool.
+    path = f"/v1/agents/{made.json()['data']['id']}/spec"
+
+    async def save(spec: dict[str, Any], headers: dict[str, str]) -> Any:
+        read = (await api.get(path, headers=headers)).json()["data"]
+        return await api.put(
+            path, json={"spec": spec, "baseVersion": read["version"], "baseDigest": read["digest"]}, headers=headers
+        )
+
+    assert (given := await save(named, BUILDER)).status_code == 200, given.text
+    assert (kept := await save({**named, "role": "Quotes payoffs."}, _author())).status_code == 200, kept.text
+    added = await save({**named, "toolIds": ["lookup_account", "place_hold"]}, _author())
+    assert added.status_code == 403 and added.json()["error"]["details"]["problems"][0]["path"] == "/toolIds/1", (
+        added.text
+    )

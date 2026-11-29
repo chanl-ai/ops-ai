@@ -204,3 +204,4 @@ packages/ops_access/src/ops_access/policies.py policy-default approvalsFloor={} 
 * conflict workflow_owned 0 state
 * conflict workflow_paused 0 state
 services/agents-service/src/ops_agents/api/routers/forms.py refusal form_members_only 1 E47  # keep agents: a members-only form is its team's own
+services/agents-service/src/ops_agents/api/routers/agent_spec.py refusal grant_refused 1 E60  # keep agents: a spec grants only what its author may pick, through the view cells can() decides

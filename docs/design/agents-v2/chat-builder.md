@@ -47,6 +47,13 @@ search what the person may use, read once per draft: tools, knowledge bases, ski
 person holds that area's View cell, and helpers only agents the person may chat with (`chat: run` in the helper's
 team, the check a hand-over makes). The drafter has no write tool, so a draft can change nothing.
 
+The routes apply the same cells, so the offers filter is not the only guard. Create from a spec, spec save, try and
+validate refuse each tool, knowledge base, skill, guardrail or helper the spec adds that the caller could not have
+picked: 403 `grant_refused` with one problem per item and its path (validate lists them with its other problems).
+What the newest version already holds stays, so a person who may edit but not grant still saves other parts
+(`grant_problems` in `services/agents-service/src/ops_agents/api/routers/agent_spec.py`; exceptions register E60).
+Hooks, sandbox hosts and the budget have no cell of their own, so only the drafter drops them; the routes accept them.
+
 Rules the server applies to the drafter's answer before returning it:
 
 | Rule | What happens when broken |

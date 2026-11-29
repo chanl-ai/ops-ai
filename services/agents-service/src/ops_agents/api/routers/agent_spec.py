@@ -252,10 +252,12 @@ async def validate_spec(rt: Rt, me: Cl, body: SpecIn) -> JSONResponse:
     if not me.team_id:
         raise ValidationFailed("Choose a team with the X-Team-Id header.", code="team_required")
     found = await checks.check(body.spec, RouteRecords(rt), team_id=me.team_id, agent_id=None)
+    # What the caller may not grant is listed with the rest, so an upload shows it before Create is pressed.
+    refused = grant_problems(me, me.team_id, found.spec, {}) if found.spec is not None else []
     return ok(
         {
-            "ok": found.ok,
-            "problems": [p.wire() for p in found.problems],
+            "ok": found.ok and not refused,
+            "problems": [p.wire() for p in [*found.problems, *refused]],
             "summary": doc.summary(found.spec) if found.spec is not None else None,
         }
     )
@@ -290,9 +292,61 @@ def _check_widget_tools(spec: Json) -> None:
             )
 
 
-async def _stored_from(rt: Runtime, me: Principal, spec: doc.AgentSpec, raw: Json, held: Json) -> Json:
+def _ids_of(values: object, key: str = "id") -> list[str]:
+    out: list[str] = []
+    for v in cast(list[object], values or []):
+        out.append(str(cast(Json, v).get(key) or "") if isinstance(v, dict) else str(v))
+    return out
+
+
+def grant_problems(me: Principal, team: str, spec: doc.AgentSpec, held: Json) -> list[doc.Problem]:
+    """What the spec grants that its author may not: each tool, knowledge base, skill, guardrail or helper it adds
+    needs the cell `_offers` gives the drafter (the kind's view cell in the agent's team, chat.run for a helper), so
+    a draft, an upload or a hand-written spec never grants more than the person saving it could pick. What the newest
+    version already holds stays, so a person who may edit but not grant still saves the other tabs. A service token
+    is decided on its scopes, which carry only the cells of the person it acts for."""
+    kept = doc.exported(held, "held") if held else {}
+    rules = isinstance(spec.guardrails, doc.GuardrailSet)
+    kept_rules = kept.get("guardrails")
+    kinds: list[tuple[str, list[str], object, str, str]] = [
+        ("/toolIds", list(spec.tool_ids or []), kept.get("toolIds"), "tools", "view"),
+        ("/collections", list(spec.collections or []), kept.get("collections"), "knowledge", "view"),
+        (
+            "/skills",
+            [s.id if isinstance(s, doc.SkillRef) else s for s in spec.skills or []],
+            kept.get("skills"),
+            "skills",
+            "view",
+        ),
+        (
+            "/guardrails/rules" if rules else "/guardrails",
+            [g.id for g in doc.guardrail_refs(spec)],
+            cast(Json, kept_rules).get("rules") if isinstance(kept_rules, dict) else kept_rules,
+            "guardrails",
+            "view",
+        ),
+        ("/agents", [a.id for a in spec.agents or []], kept.get("agents"), "chat", "run"),
+    ]
+    out: list[doc.Problem] = []
+    for path, named, had, area, action in kinds:
+        added = [(i, x) for i, x in enumerate(named) if x not in set(_ids_of(had))]
+        if added and not _holds(me, area, action, team):
+            out.extend(
+                doc.Problem(f"{path}/{i}", "grant_refused", f"Your role cannot grant {x}: it needs {area}.{action}.")
+                for i, x in added
+            )
+    return out
+
+
+async def _stored_from(rt: Runtime, me: Principal, spec: doc.AgentSpec, raw: Json, held: Json, *, team: str) -> Json:
     """The version to store: the document mapped onto today's keys, with each skill, guardrail and widget it names
-    snapshotted as the console's attach does."""
+    snapshotted as the console's attach does. 403 `grant_refused` naming each part the author may not grant."""
+    if refused := grant_problems(me, team, spec, held):
+        raise Forbidden(
+            f"The spec grants what your role cannot at {refused[0].path}: {refused[0].message}",
+            code="grant_refused",
+            details={"problems": cast(JsonList, [p.wire() for p in refused])},
+        )
     at = now_iso()
     grants: Json = {"toolIds": list(spec.tool_ids or []), "collections": list(spec.collections or []), "skillPins": []}
     for s in spec.skills or []:
@@ -330,7 +384,7 @@ async def stored_for_new(rt: Runtime, me: Principal, team_id: str, raw: Json) ->
     found = await checks.check(raw, RouteRecords(rt), team_id=team_id, agent_id=None)
     if found.problems or found.spec is None:
         raise _refuse(found.problems)
-    return await _stored_from(rt, me, found.spec, raw, {})
+    return await _stored_from(rt, me, found.spec, raw, {}, team=team_id)
 
 
 @router.put("/{agent_id}/spec", response_model=Envelope[SpecView])
@@ -351,7 +405,7 @@ async def save_spec(rt: Rt, me: Cl, agent_id: str, body: SpecSave) -> JSONRespon
     found = await checks.check(body.spec, RouteRecords(rt, held), team_id=row.team_id, agent_id=agent_id)
     if found.problems or found.spec is None:
         raise _refuse(found.problems)
-    stored = await _stored_from(rt, me, found.spec, body.spec, held)
+    stored = await _stored_from(rt, me, found.spec, body.spec, held, team=row.team_id)
     # The store compares the base again under its row lock, so a save landing during the lookups is refused too.
     n = await reg.save(agent_id, stored, by=me.email, note=body.note or "", base=base)
     return ok((await _view(rt, me, agent_id, n)).model_dump(by_alias=True))
@@ -646,7 +700,7 @@ async def try_spec(rt: Rt, me: Cl, body: SpecTryIn) -> JSONResponse:
     found = await checks.check(body.spec, RouteRecords(rt), team_id=team, agent_id=None)
     if found.problems or found.spec is None:
         raise _refuse(found.problems)
-    stored = await _stored_from(rt, me, found.spec, body.spec, {})
+    stored = await _stored_from(rt, me, found.spec, body.spec, {}, team=team)
     defn = definition_of(found.spec.id or "ag_try", 1, stored)
     names = {i: a.name for i in defn.handoffs if (a := rt.catalog.agent(i)) is not None}
     owners = await registry(rt).tenant_owners(set(names))
