@@ -30,8 +30,8 @@ await withUiStack(
       const save = await page.getByRole('button', { name: /^Save/ }).count();
       check('an agent page tells the viewer View only and offers no Save', notice && save === 0, { notice, save });
       await page.getByRole('tab', { name: 'Versions' }).waitFor({ timeout: 60_000 });
-      const testing = { button: await page.getByTestId('test-agent-button').count(), box: await page.getByTestId('agent-test-panel').getByLabel('Message').count() };
-      check('an agent page offers the viewer no Test', testing.button === 0 && testing.box === 0, testing);
+      const testing = { button: await page.getByTestId('test-agent-button').count(), tab: await page.getByTestId('test-tab').count() };
+      check('an agent page offers the viewer no Test', testing.button === 0 && testing.tab === 0, testing);
       await page.goto(`${consoleUrl}/access`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await page.getByRole('row', { name: /Priya Shah/ }).waitFor({ timeout: 60_000 });
       check('Access offers the viewer no Invite', (await page.getByTestId('access-invite').count()) === 0);
