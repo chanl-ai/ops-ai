@@ -183,7 +183,7 @@ A listing tool says how it reaches its next page in `request.paging`, with one o
 
 | Rule | Fields | Example |
 |---|---|---|
-| `link` | `next`: the answer field holding the next page's address | Salesforce's `nextRecordsUrl`, Graph's `@odata.nextLink` |
+| `link` | `next`: the answer field holding the next page's address; a key starting with `@` is one name even where it holds a dot, and an address with no host joins under the endpoint's path unless it already starts with it | Salesforce's `nextRecordsUrl`, Graph's `@odata.nextLink`, Confluence's `_links.next` |
 | `link_header` | none: the next page's address is the answer's `Link` header, `rel="next"` | GitHub, GitLab |
 | `token` | `next`: the answer field holding a token; `param`: the parameter it is sent back as | Salesforce UI API's `nextPageToken`, sent as `pageToken` |
 | `offset` | `items`: the answer's list; `limit`: the page size; `offset_param` and `limit_param` when not `offset` and `limit` | Salesforce's `parameterizedSearch`, with `limit_param: overallLimit` |
