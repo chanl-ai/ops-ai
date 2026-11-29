@@ -723,12 +723,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      ORIGIN: https://${{ vars.STG_APP }}.fly.dev
+      # The address the deploy job built: STG_APP lives in the staging environment, which this job does not enter.
+      ORIGIN: ${{ needs.staging.outputs.url }}
       # By digest, so a moved tag cannot change what runs here.
       ZAP_IMAGE: ghcr.io/zaproxy/zaproxy:2.16.1@sha256:7840969c7c9fead565bf9734b12f49f6886db90b1d35b1f74d79710bbd081dab
     steps:
       - name: ZAP baseline scan of staging
         run: |
+          [ -n "$ORIGIN" ] || { echo "::error title=Nothing to scan::the staging job gave no address"; exit 1; }
           mkdir -p zap && chmod 777 zap
           docker run --rm -v "$PWD/zap:/zap/wrk:rw" "$ZAP_IMAGE" zap-baseline.py -t "$ORIGIN" -m 1 -I -r zap.html -J zap.json
       - if: always()
