@@ -2,16 +2,11 @@
 
 Status: current.
 
-You can build a workflow in the console that asks one of your agents a question, sends the run one of two ways
-depending on the answer, and stops for a person to decide before anything final happens. You don't write any code, and
-the person who decides sees the agent's answer and the run's details on a task before they choose.
-
-## Work that needs judgement and a signature
-
-Some work needs both judgement and a signature. An agent can read a claim and say whether it looks routine, but a person
-has to approve the payout. If you build this as one long agent conversation, the agent chooses the route on its own, and
-you can't show later which path a given claim took. If you pass the agent's answer to a colleague by email, nobody can
-show which version of the process they were following.
+If some of your work needs both an agent's judgement and a person's signature (an agent can read a claim and say
+whether it looks routine, but a person has to approve the payout), you can build a workflow in the console that asks
+one of your agents a question, sends the run one of two ways depending on the answer, and stops for a person to decide
+before anything final happens. You don't write any code, and the person who decides sees the agent's answer and the
+run's details on a task before they choose.
 
 A workflow keeps the order fixed. The agent answers, a branch reads the answer, and a review step stops the run until a
 named person decides. The run keeps the version it started on, so each decision stays tied to the process that asked
@@ -52,14 +47,14 @@ runs it](../../usecases/agents-service/workflow-lifecycle-and-forms.md), and [a 
 sheet](../../usecases/console/edit-steps-in-a-sheet.md). Running and deciding follow [a run shows its workflow
 graph](../../usecases/console/run-on-the-canvas.md) and [a reviewer takes a workflow human task](../../usecases/agents-service/a-reviewer-takes-a-workflow-human.md).
 
-## What success looks like
+## Expected result
 
 A draft cannot start a live run: the Start run dialog offers only a test run until the version is live. After
 publishing, a live run stops at the Human review and shows in **Human Tasks** with the time left before its deadline.
 When the reviewer decides, the run page shows which steps passed, failed or were skipped, with each step's input and
 output one click away.
 
-## What happens without the review
+## Without the review
 
 Without the review step, the branch that the agent's answer picks runs to its end with no person involved. A wrong
 answer then reaches the customer, and the record shows no one who could have stopped it.
@@ -69,7 +64,7 @@ answer then reaches the customer, and the record shows no one who could have sto
 - No single test builds this whole workflow, with a Request trigger, an Agent step, an If on the agent's answer and a
   Human review. The parts are tested separately: building in forms, adding a Human review in the side panel, publishing
   through review, and running to a decision. The If step is tested in code through the
-  [refund example](../examples/workflows.md#hold-a-large-refund-for-a-persons-decision), but adding an If in the console
+  [refund example](../examples/workflows.md#hold-a-refund-for-approval), but adding an If in the console
   has not been tested end to end yet.
 - A new workspace publishes straight away. A second person reviews each publish only after a team admin turns on publish
   review, so your **Send for review** button may read **Publish**.

@@ -2,14 +2,10 @@
 
 Status: current.
 
-You can see every call your agents and workflows make to your systems, who made it, whether it ran or was refused, and
-how each tool is doing over the last day. The log fills from real calls, so the numbers are not an estimate.
-
-## When a customer asks what the agent did
-
-A customer disputes an address change, or your risk team asks which agent touched a loan account last Tuesday. Without a
-log, someone searches chat transcripts and each system's own audit trail, and still cannot say which run made the call
-or whether anything was refused first.
+If a customer disputes an address change, or your risk team asks which agent touched a loan account last Tuesday, this
+page shows you how to read every call your agents and workflows make to your systems: who made it, whether it ran or was
+refused, and how each tool is doing over the last day. The log fills from real calls, so the numbers are not an
+estimate.
 
 Ops AI sends every tool call through one gateway, and the gateway records each one, including the calls it refuses.
 You read the record in the console, or from the command line.
@@ -47,13 +43,13 @@ want. `call` takes an id from that list and shows the one logged call in full.
 Each step is tested end to end in [a tool call runs through the registry and is logged with its caller](../../usecases/tools-service/calls-through-the-registry.md)
 and [a module's call counts and activity come from real calls](../../usecases/tools-service/module-traffic-from-real-calls.md).
 
-## What success looks like
+## Expected result
 
 Every call has a row, refused ones too. A call's caller names the calling service, the agent and the run, and the
 service comes from its signed token and never from what the caller sends. The counts add up: calls that reached your
 system are either succeeded or failed, refusals count as denied, and if a caller retries a call it already made, the gateway returns the first result and doesn't count the retry. Counts cover the last 24 hours, and the chart covers 14 days in UTC.
 
-## What happens without the log
+## Without the log
 
 Without the log, a refused write and a write that ran look the same from outside, and the error rate on a tool is
 whatever someone remembers. You cannot show who made a call, so you cannot show who approved it.

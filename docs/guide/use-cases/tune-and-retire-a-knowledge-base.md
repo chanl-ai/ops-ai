@@ -2,15 +2,11 @@
 
 Status: current.
 
-You can change how a knowledge base searches, see the effect on a real question, and later retire the base without
-leaving an agent pointing at it. You do this in the console, or with the command line when you want a record you can
-repeat.
-
-## A search that finds the wrong page
-
-Your payments team has a base with a page on wire fees and another on the wire cutoff time. A teller asks "how late can
-money leave" and the search returns the fees page, because the question shares no words with the cutoff page. The
-teller then acts on the wrong answer, and nobody can tell from the reply why that page came first.
+If a knowledge base returns the wrong page for a question (for example, a teller asks "how late can money leave" and the
+search returns the wire fees page instead of the cutoff time, because the question shares no words with the cutoff
+page), this guide shows you how to change how the base searches, see the effect on a real question, and later retire
+the base without leaving an agent pointing at it. You do this in the console, or with the command line when you want a
+record you can repeat.
 
 Two of the base's settings help here. Rerank has a model reorder the closest matches by how well they answer the
 question. Question rewrite turns a loosely worded question into better search terms before the search runs. Each search
@@ -56,13 +52,13 @@ that doesn't exist, such as `expand`, is refused with `invalid_retrieval`.
 Each step is tested end to end in [turn on rerank and query rewrite](../../usecases/knowledge/rerank-and-rewrite.md) and [make, fill,
 ask and retire a base](../../usecases/knowledge/knowledge-base-end-to-end.md).
 
-## What success looks like
+## Expected result
 
 With rerank on, the first passage follows the model's scores and the trace says the results were reranked. With rewrite on, every
 search shows the question twice, as the person asked it and as the base searched it. Once you delete the base, it no
 longer appears in the list. Its sources and their items are kept.
 
-## What happens without these settings
+## Without these settings
 
 Without these settings and their trace, a wrong first passage has no explanation and nobody can tell whether the
 wording or the base is at fault. If you delete a base without reading the dialog, an agent that relied on it loses that source and may give thinner answers than you expect.

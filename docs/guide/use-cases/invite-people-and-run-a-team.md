@@ -2,19 +2,12 @@
 
 Status: current.
 
-You can add a person to a team, give them the role their job needs, change it later and remove them when they leave.
-All of this happens in the console, and each change takes effect straight away. This page follows an operations admin at
-a clinic group through each step.
+If you are a team admin who needs to know who holds which role today, this page shows you how to add a person to a team,
+give them the role their job needs, change it later and remove them when they leave. This page follows an operations
+admin at a clinic group through each step.
 
-## Keeping track of who has access
-
-A scheduler joins on Monday and needs to read the team's work. By Friday, the same person is covering for a reviewer.
-Three months later they have left, and nobody is sure whether their sign-in still works. When access is granted through
-messages to whoever has the keys, nobody can say who holds which role today, and a risk review gets an estimate instead
-of an answer.
-
-Ops AI keeps that answer in one place. A team admin invites, changes and removes people on the **Access** page, and each
-change applies the next time the person loads a page or makes a call.
+A team admin invites, changes and removes people on the **Access** page in the console. Each change takes effect straight
+away: it applies the next time the person loads a page or makes a call.
 
 ## The plan
 
@@ -48,12 +41,12 @@ Each step is tested end to end in [invite people and change their roles](../../u
 create, rename, archive and restore teams](../../usecases/platform-service/workspace-admins-manage-teams.md). The
 roles themselves are on [Teams and access](../teams-and-access.md).
 
-## What success looks like
+## Expected result
 
 The **Access** page lists each person with their role. A removed person disappears from the list, and anything they try next is refused as unauthorised (401). A team always keeps at least one admin, so Ops AI refuses to demote or remove the last one and tells you why. An admin
 of one team who tries to invite someone into another team is refused as forbidden (403).
 
-## What happens when nobody owns access
+## Without an access owner
 
 When nobody owns the **Access** page, invites go out by message and nobody records which role each person was given. A
 leaver keeps their access until somebody remembers to remove it.

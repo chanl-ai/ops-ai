@@ -2,20 +2,9 @@
 
 Status: current. Rows marked planned are designed and not built.
 
-When an agent or workflow reaches a step that matters, you can pause it there, show a person exactly what is about to
-happen, and let it carry on only once that person has decided.
+If an agent or workflow reaches an action that should wait for a person, such as a payment, a hold on an account, a reply to a customer or a field read from a blurry scan, a human task pauses it at that step, shows a person exactly what will happen, and carries on only with their decision. Use one wherever your process needs a named person on the record. A claims team might approve a settlement this way, a lender might confirm a payoff quote, and a support team might check a refund.
 
-## Some steps need a named person on the record
-
-Some actions should wait until a person has looked at them: a payment, a hold on an account, a reply to a customer, or a
-field read from a blurry scan. If the agent runs straight through, a mistake in any of these lands in a customer's
-account before anyone has checked it. Asking for approval by email does not close the gap, because nobody can later show
-what the approver was looking at when they agreed. The same is true when a reviewer signs off on a summary, since the
-summary does not show what the agent was about to send.
-
-A human task pauses the agent or workflow at that step, shows a person exactly what will happen, and carries on only
-with their decision. Use one wherever your process needs a named person on the record. A claims team might approve a
-settlement this way, a lender might confirm a payoff quote, and a support team might check a refund.
+Approval by email, or a sign-off on a summary, does not show later what the approver was looking at when they agreed, because the summary does not show what the agent was about to send.
 
 ## How an approval works
 
@@ -50,7 +39,7 @@ In this walkthrough you make every action that changes data in your team wait fo
    Once the task is approved, the write runs once and the chat carries on with its result. To reject the task instead,
    run `opsai tasks decide <task-id> reject --reason "..."`, and nothing is written.
 
-## How a decision is protected
+## Decision protection
 
 Each decision is tied to exactly what the reviewer saw, and it counts only once.
 
@@ -76,7 +65,7 @@ Here is when a task is opened, and who can open one:
 - **Workflows and other systems can ask too.** A workflow asks a person with a **Human review** step, or with an **Ask**
   step when it needs a free-text answer. Another system can open a task through the API and read the decision back.
 
-## What a task looks like
+## Task types
 
 Each task is drawn from a task type, which sets the question, the evidence, any fields to check and the actions a person
 can take. Ops AI comes with five types. A builder can copy one to make a more specialised type, and no type needs code.
@@ -89,7 +78,7 @@ can take. Ops AI comes with five types. A builder can copy one to make a more sp
 | Acknowledgement | A person confirms they have seen something |
 | Data entry | A form a person fills in before the run goes on |
 
-## Settings that control approvals
+## Approval settings
 
 | Setting | Where | What it does | Default |
 |---|---|---|---|
@@ -114,7 +103,7 @@ at all depends on their role's decide permission ([Teams and access](teams-and-a
   the command line or through the API.
 - Resuming several pauses in one run with a single decision is planned.
 
-## When approvals are working
+## Expected result
 
 An action that changes data waits as a task that shows the exact input. A reviewer approves or rejects it with a reason,
 and the record keeps who decided and when. If they approve, the write runs once and the chat or workflow carries on. If

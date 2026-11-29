@@ -3,21 +3,18 @@
 Status: current. Checked against the release's models service and agents service.
 
 This page shows you how to point every agent at your own model endpoint, and how to cap what each agent may spend and
-which data it may receive.
+which data it may receive. If each agent has its own provider key, you cannot easily tell what one chat cost, which agent used up the budget, or whether a confidential document went to a model that was never cleared for it, and rotating a leaked key means finding every agent that held it.
 
-## Why one provider key per agent is hard to manage
+## AI gateway
 
-If your team gives each agent its own provider key, you cannot easily tell what one chat cost, which agent used up the
-budget, or whether a confidential document went to a model that was never cleared for it. Teams also want different
-models for different work. A lending team may want a private model for borrower files, while a marketing team is happy
-with a cheaper public one. And when a key leaks, rotating it means finding every agent that held it.
+Teams want different models for different work. A lending team may want a private model for borrower files, while a marketing team is happy with a cheaper public one.
 
-Ops AI avoids this by sending every model call through one internal service, the AI gateway (models-service). That
+Ops AI sends every model call through one internal service, the AI gateway (models-service). That
 covers an agent's turn, a workflow's AI step and a document read alike. For each call, the gateway knows which key is
 calling, what that key may still spend, which model a name points at, and how sensitive the data is that the model may
 receive. Each service holds a model key, and no service holds your provider's credential.
 
-## How to set it up
+## Set it up
 
 <!-- site: steps -->
 1. **Connect your endpoint.** Your operator binds an alias such as `default` to a model on any OpenAI-compatible
@@ -29,7 +26,7 @@ receive. Each service holds a model key, and no service holds your provider's cr
 4. **Read the call log.** Every call records its tokens, cost, latency and outcome. The log never stores the prompt or
    the answer text.
 
-## Trying it before you have a provider
+## Try without a provider
 
 You can try the platform without a provider or a key, because the release package includes a
 [test model](#the-test-model) that answers from fixed rules. When you are ready for a real endpoint, your operator binds

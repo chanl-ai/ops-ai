@@ -2,10 +2,10 @@
 
 Status: current.
 
-Your teams want an app that Ops AI does not ship with, such as a CRM or a document service, and someone has written a
-plugin for it. A plugin reaches a team in two steps, shown below. This page covers both
-steps, for the console and for a script, and how an installed plugin is updated. Writing a plugin is covered in
-[Building a plugin](plugins.md).
+If your teams want an app that Ops AI does not ship with, such as a CRM or a document service, and someone has written
+a plugin for it, this page shows how to install it and turn it on. A plugin reaches a team in two steps, shown below.
+This page covers both steps, for the console and for a script, and how an installed plugin is updated. Writing a plugin
+is covered in [Building a plugin](plugins.md).
 
 ## Install a plugin
 
@@ -69,7 +69,7 @@ To ship a newer plugin, run `make plugins-bump`, which writes the commit and the
 change between the two commits and rebuild the image. To bake the pinned plugins into a folder yourself, run
 `uv run python deploy/images/bake_plugins.py --into ./plugins`.
 
-### Keep a laptop and a cloud box on the same plugins
+### Match laptop and cloud box
 
 `deploy/plugins.json` is the one list of plugins for the image, a laptop and a cloud box. These commands keep the
 plugins folder equal to that list:

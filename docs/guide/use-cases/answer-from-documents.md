@@ -2,18 +2,14 @@
 
 Status: current.
 
-This guide shows you how to put a manual into a knowledge base and get answers that name the page they came from. It
-takes about ten minutes and you won't need an engineer. The steps run end to end in the console, the CLI and both SDKs.
+If branch staff ask questions whose answers sit in manuals nobody can search quickly (the ATM limit, who opens a night
+deposit bag, which form a payoff needs), this guide shows you how to put a manual into a knowledge base and get answers
+that name the page they came from. It takes about ten minutes and you won't need an engineer. The steps run end to end
+in the console, the CLI and both SDKs.
 
-## The answer is in a manual nobody can search
-
-Branch staff ask the same questions every day. They want to know the ATM limit, who opens a night deposit bag and
-which form a payoff needs. The answers sit in manuals that nobody can search quickly, so each question goes to
+You upload the manual once, and from then on an agent answers from it. Each answer cites the document, the section and
+the version it quoted, so a reviewer can check it against the page. Without a knowledge base, each question goes to
 whoever happens to remember, and two people can give two different answers.
-
-A knowledge base gives everyone one place to look. You upload the manual once, and from then on an agent answers from
-it. Each answer cites the document, the section and the version it quoted, so a reviewer can check it against the
-page.
 
 ## The plan
 
@@ -77,20 +73,20 @@ console.log(found.passages[0].text);
 
 Expected: the first passage that comes back quotes the page you wrote, "A night deposit bag is opened by two tellers before 9 am."
 
-## What success looks like
+## Expected result
 
 You'll know it worked when three things are true. The manual shows as **Indexed** on the **Documents** tab. The test
 sheet returns a passage with its section, version and page. And an agent you gave the base to answers the same
 question in chat and cites the same section. When someone asks a question the base has no answer for, the agent
 replies with the base's no-answer message instead of guessing.
 
-## What skipping it costs
+## Without a knowledge base
 
 Without a knowledge base, an agent answers from its instructions or from the model's general knowledge. There is no
 page a reviewer can open to check what it said. So if the agent gets a limit or a form wrong, the answer can reach a
 customer, and you have no source to trace the mistake back to.
 
-## Where documents can come from
+## Document sources
 
 | Source | Keeps itself current | Page |
 |---|---|---|
@@ -101,7 +97,7 @@ customer, and you have no source to trace the mistake back to.
 | Salesforce Knowledge | Yes, daily | [Salesforce](../integrations/salesforce.md) |
 | A website | Yes, from its sitemaps and links | [Website](../integrations/website.md) |
 
-## How answers stay grounded
+## Grounded answers
 
 An agent searches only the knowledge bases you gave it, and every answer it gives carries a citation, so you can
 always see where an answer came from.

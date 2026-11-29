@@ -2,9 +2,9 @@
 
 Status: current.
 
-Once Ops AI is installed, people depend on it. Someone on your team needs to know whether it is healthy, how to move it
+If you run an Ops AI install, this page is your checklist for day-to-day running: whether it is healthy, how to move it
 to a new release without losing work, how to recover it after a mistake, and how to change a key without locking
-everyone out. This page is the checklist for that person. Health checks, upgrades and backups each have their own page, with the
+everyone out. Health checks, upgrades and backups each have their own page, with the
 install script's commands first and the Compose and Kubernetes commands for installs made by hand after them.
 
 <!-- guide: include from "## Check the install" until "## Limits" -->

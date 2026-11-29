@@ -2,7 +2,7 @@
 
 Status: placeholder. The support contact is still to be named.
 
-When something goes wrong in an install, the fastest route to an answer is to give the person helping you the facts
+If something goes wrong in an install, give the person helping you the facts
 they would otherwise ask for one at a time. This page lists what to collect and where to send a report. A named support
 contact, with hours, has not been published yet, and this page will say so until it has.
 

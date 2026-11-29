@@ -2,18 +2,11 @@
 
 Status: current. Rows marked planned are designed and not built.
 
-## Why an agent needs your own procedures
+If your agents need to answer from your team's procedures, product sheets and handbooks, a knowledge base holds that content and keeps it in step with the place where it lives. The agent can then search it and name the page and section each answer came from. This page shows how to set one up, search it and keep it current.
 
-Your team's procedures, product sheets and handbooks change over time, but a model only knows what it learned when it
-was trained. An agent that answers from that memory can quote last year's cash limit with full confidence, and a
-customer may then act on the wrong figure. If a claims adjuster has to check every answer against the policy wording,
-the agent saves them no time.
+A model only knows what it learned when it was trained, so an agent that answers from that memory can quote last year's cash limit with full confidence.
 
-A knowledge base lets an agent answer from your own procedures instead. It holds your team's content and keeps it in
-step with the place where that content lives, so the agent can search it and name the page and section each answer came
-from. Without one, you are left choosing between an agent that guesses and a handbook nobody reads.
-
-## Setting up a knowledge base
+## Set up a knowledge base
 
 <!-- site: steps -->
 1. **Create a base** for one body of content, such as your branch policy or your claims wording.
@@ -41,7 +34,7 @@ found, each with its score and the page it came from. You can run the same searc
 To let an agent use the base, open the agent, add the base under **Knowledge** and publish the agent. From then on, its
 answers cite the base.
 
-## How a base keeps answers current
+## Keep answers current
 
 ```mermaid caption="How a knowledge base keeps answers current: sources are read and indexed, and an agent answers with a citation or says it has nothing"
 flowchart TD
@@ -86,7 +79,7 @@ pick a preset, it fills in all five sections at once.
 | Keep removed items | An item removed at the source stays and is flagged instead of deleted |
 | Alert on failure | A failing sync raises an alert; can be turned off |
 
-## What is not built yet
+## Not built yet
 
 - Per-item visibility, which sets who may see a single document, is stored but not enforced. Until it is, anyone who
   may search a base sees every item in it. Enforcement is planned.
@@ -95,7 +88,7 @@ pick a preset, it fills in all five sections at once.
   that both kinds of search were skipped.
 - Pages that need a browser to render, such as pages built with heavy JavaScript, are not read yet. Support is planned.
 
-## When it is working
+## Expected result
 
 When you search a base, you get passages with their scores and the page each one came from. An agent given the base
 cites those pages in its answers. When it finds nothing to cite, the base can withhold the answer and send its

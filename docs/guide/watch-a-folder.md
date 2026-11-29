@@ -2,9 +2,7 @@
 
 Status: current. Rows marked planned are designed and not built.
 
-Files that live in an app, such as a SharePoint library of policies or supplier invoices, change all the time, and
-copying them by hand means the copy goes stale. Watch a folder to have Files bring them in for you: one entry per file,
-and a new version each time the file changes in the app.
+If your files live in an app, such as a SharePoint library of policies or supplier invoices, watch a folder to have Files bring them in for you: one entry per file, and a new version each time the file changes in the app. Copying them by hand leaves the copy stale.
 
 ## Try it
 
@@ -62,7 +60,7 @@ folder is long. The next check carries on from there.
 Stopping is in the folder's row menu. Files never deletes a brought-in file because you stopped watching; delete a file
 from **All files** if you want it gone.
 
-## Who may do what
+## Permissions
 
 | Who | Can |
 |---|---|

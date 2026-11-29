@@ -2,8 +2,8 @@
 
 Status: current.
 
-Your network team, your security reviewers and your operations team will each want to know what an Ops AI install puts
-on your machines, which parts talk to which, and what each part stores. This page lists every container, what it does
+If you need to know what an Ops AI install puts
+on your machines, which parts talk to which, and what each part stores, this page lists every container, what it does
 and what it calls, and the rules every service follows. It is checked against the release's Compose file, images and
 services.
 

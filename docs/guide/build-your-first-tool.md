@@ -5,12 +5,8 @@ Status: current.
 This guide shows you how to build a REST tool on your own API, run it safely in Mock and then for real, and give it to
 an agent. It covers REST tools only. Code tools, which are functions an agent calls, can't be built in the console yet.
 
-## Your agent cannot reach your API yet
-
 A tool lets an agent act on one of your apps. Without one, the agent can describe what it would do but can't actually
-do it. That gap tempts your team to paste API keys into prompts to make it work.
-
-This page takes you from nothing to a REST tool an agent uses, in the order an API client works. You add an app that
+do it, and teams are tempted to paste API keys into prompts to make it work. This page takes you from nothing to a REST tool an agent uses, in the order an API client works. You add an app that
 signs in, write a request, run it in Mock, run it for real, and then hand it to the agent. The example is a payments
 API that takes a new customer as a form body and expects a Bearer key. [Apps](apps.md) explains the Apps menu that
 these steps start from.
@@ -53,13 +49,13 @@ these steps start from.
    the tool. If approvals are turned on for the team, the app or the tool, any action that changes data waits for
    someone to approve it.
 
-## What success looks like
+## Expected result
 
 When the tool works, the Real run shows the app's answer with a Real badge, and **Request sent** shows the request with
 the key hidden. An agent you give the tool to can call it. Any action that changes data waits for approval when
 approvals are on for the team, the app or the tool, and also whenever the call arrives over MCP.
 
-## What skipping it costs
+## Without the app
 
 If you don't put a tool on the app, every place that needs the key keeps its own copy. When the key is rotated, someone
 has to change it in each of those places. And if you never run a request in Mock, its first test is a change to live

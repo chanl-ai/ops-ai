@@ -13,7 +13,7 @@ targets: make docs-verify, pnpm -C apps/docs check:links, pnpm -C apps/docs buil
 A review returned `verdict: edit`, or a page is mostly right but reads as internal notes. A `verdict: rewrite` page
 goes back to `/ops-docs-write` instead.
 
-## Edits, with before and after
+## Before and after edits
 
 | Edit | Before | After |
 |---|---|---|
