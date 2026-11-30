@@ -89,11 +89,11 @@ To find the app's page, open its card on **Data Gateway › Apps**. You connect 
 
 ## Accounts and sign-in kinds
 
-These rules apply to every app, whether it ships with Ops AI or comes from a plugin ([Install a plugin](plugins-install.md)).
+This section is for developers who script the setup. The rules apply to every app, whether it ships with Ops AI or comes from a plugin ([Install a plugin](plugins-install.md)).
 
 ### Sign-in kinds
 
-The first time a team admin turns a plugin's app on, one call to the tools service creates the account, whatever kind of sign-in the plugin uses.
+The first time a team admin turns an app on, one call to the tools service creates the team's account, whatever kind of sign-in the app uses.
 The `kind` field picks one of the plugin's `connection.kinds` (the first when left out) and cannot change once the account exists (`kind_fixed`). `credentials`
 holds the kind's own fields. A key is stored sealed and is never sent back in a response. If a later turn-on sends only one part, only that part is
 replaced. Test connection reads the manifest's `health_check` for every kind.

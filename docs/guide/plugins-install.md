@@ -16,7 +16,7 @@ is covered in [Building a plugin](plugins.md).
 4. **Team admin → Tools service**: Turns the app on and sets its settings
 5. **Team admin → Tools service**: Signs in, and the account is kept for the team
 
-There are three ways to put a plugin in front of an install:
+You can make a plugin available to an install in three ways:
 
 | How | When to use it |
 |---|---|
@@ -47,8 +47,7 @@ Compose mounts the checkout's `plugins/` read-only at `/plugins` in the tools an
 The tools and kb services load every plugin when they start. A plugin that fails validation is left out and logged at
 start as `plugin_failed` with its error, and every other plugin still loads.
 
-To bake plugins into a release image, or to keep a laptop and a cloud box on the same list of plugins, see
-[Plugins in the image](../deploy/release.md#plugins-in-the-image).
+If you maintain Ops AI and cut releases, [Plugins in the image](../deploy/release.md#plugins-in-the-image) shows how a release image carries pinned plugins and how to keep a developer's machine on the same list.
 
 ## Turn a plugin on
 
@@ -62,8 +61,7 @@ Each team turns the app on in the console, in the app's Connect window, where it
 Every team that does not bring its own OAuth app uses Ops AI's own app for the plugin, and that app comes only from the
 install config. Register the app once with the vendor, then set its client in the deploy's secret store:
 `OPS_PLUGIN_CLIENTS='{"opsai.salesforce": {"id": "<client id>", "secret": "<client secret>"}}'`. The tools service reads
-it at start and never writes the secret to the database, and no route sets or shows it. A team's own client is kept once,
-and the accounts that sign in with it point at that row.
+it at start and never writes the secret to the database, and no route sets or shows it. If a team brings its own OAuth app, Ops AI stores it once for that team, and every account that signs in through it uses that one copy.
 
 | Who | Call | What it does |
 |---|---|---|

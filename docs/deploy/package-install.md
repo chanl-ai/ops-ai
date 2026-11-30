@@ -1,7 +1,7 @@
 # Install Ops AI from this package
 
-Status: current. Every command below runs from the unpacked package folder; nothing needs the source repository, a
-registry or the internet. The same steps are proven by `make release-proof` (see
+Status: current. Every install command below runs from the unpacked package folder; nothing needs the source repository, a
+registry or the internet. An upgrade needs one of the two routes in [Upgrade](#upgrade). The same steps are proven by `make release-proof` (see
 [Install offline from a release package](https://github.com/chanl-ai/ops-ai/blob/main/docs/deploy/release-package.md)).
 
 The install script (`install.sh`) is not in the package. It lives in the repository, so the package installs with
@@ -112,24 +112,27 @@ Then open the public address and sign in as the first admin.
 ## Upgrade
 
 The package holds the full schema of its own release in `db/postgres/`: `roles.sql`, `bundle.sql` and `grants.sql`. It
-holds no scripts that move an older database forward, so you get those from the schema job or from a clone of the
-repository.
+holds no scripts that move an older database forward. To upgrade you need either an install login that may change the
+schema, so the schema job does the work, or a clone of the repository where your DBA generates the scripts. The clone
+does not have to be on the Ops AI host.
 
 1. **Back up and stop.** Back up as the table above says, then run `$C stop`. Some upgrade steps move rows that the old
    release still writes.
 2. **Load the new images.** Unpack the next package beside this one and run `docker load -i` on its images file. Then
-   point `OPS_IMAGE_TAG` in `ops-ai.env` at the new version.
+   copy `ops-ai.env` into the new folder, set `OPS_IMAGE_TAG` in it to the new version, and run every later command from
+   the new folder.
 3. **Upgrade the database.** Choose one route.
 
    | Route | How |
    |---|---|
    | The schema job, when you gave the install a login that may change the schema | Set `OPS_DATABASE_URL` in `ops-ai.env` to that login, leave `compose/dba.yaml` out of `C`, and run `$C up -d migrate`. The job applies the upgrade before the services start |
-   | Your DBA, from a clone of the repository | In the clone, run `make db-upgrade-sql FROM=<your version tag> TO=<new version tag> OUT=<folder>`. Your DBA runs `upgrade-roles.sql` as a superuser, then `upgrade.sql` and the new package's `db/postgres/grants.sql` as `ops_migrator` |
+   | Your DBA, from a clone of the repository | In the clone, run `make db-upgrade-sql FROM=<your version tag> TO=<new version tag> OUT=<folder>`. Your DBA runs `upgrade-roles.sql` as a superuser (on Azure, see [Database](https://github.com/chanl-ai/ops-ai/blob/main/docs/deploy/database.md#upgrade)), then `upgrade.sql` and the new package's `db/postgres/grants.sql` as `ops_migrator` |
 
    Each step of `upgrade.sql` checks the version it starts from, so running it twice is refused before it changes
    anything. A database older than 1.0.0 may cross steps that cannot be written as SQL. The command refuses and names
    them, and [Database](https://github.com/chanl-ai/ops-ai/blob/main/docs/deploy/database.md#limits) says what to do.
-4. **Start the new version.** Run `$C up -d`.
+4. **Start the new version.** If you used the schema job, first remove `OPS_DATABASE_URL` from `ops-ai.env` and add
+   `compose/dba.yaml` back to `C`, so the services never hold a login that may change the schema. Then run `$C up -d`.
 
 To go back, restore the backup and set `OPS_IMAGE_TAG` to the old version. Every service refuses to start on a schema
 older than its build and names the upgrade that is missing.

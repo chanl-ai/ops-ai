@@ -18,14 +18,15 @@ do and where to look when something behaves differently after an upgrade. The Py
 
 Released 29 November 2026. Upgrade notes: [Upgrade to 1.2.2](upgrading.md#upgrade-to-122).
 
+- Upgrading deletes every account's model connections and aliases, so admins make them again; see the upgrade notes.
 - Every account can chat on the install's shared model until an admin picks its own. The install's address and key stay hidden.
 - Account admins make and re-point their own model aliases. Each account sees and calls only its own model connections and aliases.
-- A key check, a model list and the choice of chat model use your saved connection's address, such as a gateway.
+- When you check a key, list models or choose the chat model, Ops AI now uses your saved connection's address, such as your gateway, instead of the provider's default.
 - Knowledge keeps the last good version of a file while a new version waits for its scan.
-- Signing in just after a workflow step asks for it no longer leaves the run waiting for your next sign-in. A run that waits now says what it waits for and how it continues.
+- If you sign in right after a workflow step asks you to, the run now continues instead of waiting for your next sign-in. A run that is waiting now says what it waits for and how it continues.
 - A new workflow step joins the step you selected, and the canvas keys work again after you close a step.
-- A broken or unreadable file says why in plain words on the run page, and scans are read as they are in chat.
-- Evals show a case with no reply apart from failures.
+- When a file is broken or unreadable, the run page says why in plain words. Scanned files are read the same way as in chat.
+- Evals list a case that got no reply separately from cases that failed.
 - Only a team's admins, or a role given the Team settings permission, change the team's default agent.
 - Sending a chat message or an approval no longer fails with a server error.
 - Schedules read Not run yet until they have run once.
@@ -80,7 +81,7 @@ Released 25 November 2026. Upgrade notes: [Upgrade to 1.1.0](upgrading.md#upgrad
 - Workflows keep your changes until you publish, and tell you who saved first instead of replacing their work.
 - Roles can be given to groups, and a team's admin sets the team's approval rules.
 - Long lists search, sort and page on the server: teams, templates, memories, cases, roles, keys and tool calls.
-- SDK and command line: agent eval cases and runs in both SDKs, `opsai agents references`, `add-reference` and `publish-check`, `opsai runs redrive` and `bulk`, `opsai apps people` and `end-sign-in`, and `opsai memories list`.
+- SDK and command line: agent eval cases and runs in both SDKs, `opsai agents references`, `add-reference` and `publish-check`, `opsai runs redrive` and `bulk`, `opsai apps people` and `end-sign-in`, and `opsai memories list --search`.
 
 ### Version 1.0.0
 

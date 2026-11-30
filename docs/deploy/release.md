@@ -30,7 +30,7 @@ with a notice naming the branch, so the candidate on staging is not overwritten.
 
 ## Plugins in the image
 
-This section is for the maintainer who cuts a release. The release image carries the plugins pinned in the repository, and a laptop or a cloud box can follow the same list.
+This section is for the maintainer who cuts a release. The release image carries the plugins pinned in the repository, and a laptop or a cloud development machine can follow the same list.
 
 ### Pin a plugin in the image
 
@@ -54,9 +54,9 @@ To ship a newer plugin, run `make plugins-bump`, which writes the commit and the
 change between the two commits and rebuild the image. To bake the pinned plugins into a folder yourself, run
 `uv run python deploy/images/bake_plugins.py --into ./plugins`.
 
-### Match laptop and cloud box
+### Keep every machine on one list
 
-`deploy/plugins.json` is the one list of plugins for the image, a laptop and a cloud box. These commands keep the
+`deploy/plugins.json` is the one list of plugins for the image, a laptop and a cloud development machine (a box, started with `make box-up`). These commands keep the
 plugins folder equal to that list:
 
 | Command | What it does |

@@ -16,15 +16,16 @@ is affected and what to change. What each release adds is in the [changelog](cha
 
 ## Upgrade to 1.2.2
 
+Before you upgrade, write down each account's model connections and aliases. The upgrade deletes all of them, and you make them again afterwards.
+
 | Who | What changes | What to do |
 |---|---|---|
 | Admins of every account | The upgrade deletes every model connection and every alias. Provider keys stay. Calls that name an alias go to the install's shared alias of the same name where there is one | Make the connections and aliases again in Models, and check each agent's model |
 | Admins of every account | Account admins, not only the workspace owner, make and re-point their account's own aliases | Nothing |
 | Team admins | Only Admin, or a custom role given the Team settings permission, changes a team's default agent. Builders lose it, and every Admin role gets the permission | Give the permission to a custom role that needs it |
-| People who run the upgrade | An upgrade from 1.1 or older finishes when the database login that runs it owns the tables but is not a superuser. Steps that create roles still run as a superuser, in `upgrade-roles.sql` | Nothing |
-| Code that calls the models routes | The lists of connections, provider keys, aliases, alias versions and keys answer a page of 20 rows by default and 50 at most, where they answered one array | Follow `pagination.hasNext`, or ask with `ids` or `search`. The SDK nouns already page |
-| Code that makes aliases | A version's `inputPerMillion` and `outputPerMillion` go together or not at all. With neither, the model catalog's price applies, where an unpriced alias used to let every budget pass | Send both prices or neither |
-| Scripts that use a service token | The tools service's tool lookup, sign-in check, fence and abandon routes answer 403 `scope_required` without the `tools:view` scope | Add the scope to the token |
+| DBAs | An upgrade from 1.1 or older now completes with scripts run by a login that owns the tables but is not a superuser. Two steps create roles, so `upgrade-roles.sql` still needs a superuser, and the schema job needs one unless those roles exist | Run `upgrade-roles.sql` as a superuser first |
+| Code that makes aliases | A version's `inputPerMillion` and `outputPerMillion` go together or not at all. With neither, the model catalog's price applies. A model the catalog does not price is refused with 422 `price_required`, where an unpriced alias used to let every budget pass | Send both prices or neither |
+| Scripts that use a service token | The tools service's sign-in check, fence and abandon routes are refused with 403 `scope_required` without the `tools:view` scope | Add the scope to the token |
 
 ## Upgrade to 1.2.1
 
@@ -36,8 +37,8 @@ is affected and what to change. What each release adds is in the [changelog](cha
 
 | Who | What changes | What to do |
 |---|---|---|
-| Code that saves a schedule | A schedule with a field its kind does not have, such as `at` for `time`, answers an error that names the field and the ones allowed. Before, it saved with the default time | Use the field names the kind lists |
-| Code that connects models | A connection whose address is not a web address is refused. Adding one with `secrets` for a key another connection already signs in with answers 409 `key_ref_in_use` | Use a web address and a key name no other connection uses |
+| Code that saves a schedule | A schedule with a field its kind does not have, such as `at` for `time`, is refused with an error that names the field and the ones allowed. Before, it saved with the default time | Use the field names the kind lists |
+| Code that connects models | A connection whose address is not a web address is refused. Adding one with `secrets` for a key another connection already signs in with is refused with 409 `key_ref_in_use` | Use a web address and a key name no other connection uses |
 | Admins | In 1.2.0 only the workspace owner makes or re-points model aliases. 1.2.2 returns this to account admins | Move to 1.2.2 if your account admins need it |
 
 ## Upgrade to 1.1.1
@@ -57,11 +58,11 @@ is affected and what to change. What each release adds is in the [changelog](cha
 | Code that calls list routes | `GET /v1/teams`, `GET /v1/templates` and `GET /v1/me/memories` answer a page, where they answered one array | Follow `pagination.hasNext`, or ask with `ids` or `search` |
 | Code that looks up names | `GET /v1/team-names` needs `ids` and `GET /v1/people-names` needs `emails`, each with 1 to 1000 values. Before, they answered every team or person | Ask for the ones your page shows |
 | Code that reads runs and workflows | Reading runs, run events and workflows needs the `workflows.view` permission where a request acts for a person. A Chat user or a Security admin gets 403 `forbidden`. API keys are unchanged | Give the role the `workflows.view` permission |
-| Code that saves agents, skills or workflows | A save names the copy it was made on. Another save in between answers 409 `stale_base`. Python `agents.update(id, fields)` reads first and sends it for you | Send the `version` and `digest` you read, and on a 409 read again and repeat |
+| Code that saves agents, skills or workflows | A save names the copy it was made on. Another save in between is refused with 409 `stale_base`. Python `agents.update(id, fields)` reads first and sends it for you | Send the `version` and `digest` you read, and on a 409 read again and repeat |
 | Code that saves a workflow from the editor's copy | The route that made a version from the editor's copy is gone. The editor saves a working copy, and a publish makes the next version | Save the working copy, then publish naming its `baseVersion` and `baseDigest` |
 | Code that starts runs | A run's input is held to its trigger's schema, whichever way it starts. A value of the wrong type or a missing required field is refused, and a number typed as text is read as the number | Send values of the declared type |
 | Code that discovers tools | `POST /v1/tool-modules/discover` no longer answers the operations | Read them a page at a time from the discovery's operations route |
-| Code that creates skills | An `ownerTeam` that is not a team you may create skills in answers 400 `unknown_owner_team` | Send a team id from `ownerTeams`, or leave it out |
+| Code that creates skills | An `ownerTeam` that is not a team you may create skills in is refused with 400 `unknown_owner_team` | Send a team id from `ownerTeams`, or leave it out |
 
 ## Upgrade to 1.0.0
 
@@ -80,7 +81,7 @@ fallback, and four patterns cover almost every caller. The full list, route by r
 
 If you skip the list step, nothing fails. The script keeps running on the first 50 rows, so check it against a count in the console.
 
-### Lists answer a page of at most 50 rows
+### Lists return pages of 50
 
 Every list route answers `{data, pagination, facets}`, where `facets` counts rows per filter value. The default page is 20 rows and the largest is 50, and a larger
 `pageSize` is answered at 50.
@@ -122,10 +123,10 @@ for await (const agent of ops.agents.list({ search: 'support' })) rows.push(agen
 
 A list that pages by cursor (`GET /v1/tools/options`) answers `nextCursor`; `ops.agents.tool_options()` follows it.
 
-### A body with a field the API does not name is refused
+### Request bodies are closed
 
-Request bodies are typed and closed. A field that is not declared answers 400 `validation_failed` where it used to be
-ignored. Send the declared fields only; the nouns do.
+Request bodies are typed and closed. If you send a field the route does not declare, the request is refused with 400 `validation_failed`, where before the field was
+ignored. Send only the declared fields. The SDK nouns already do this for you.
 
 ```python
 # before: the extra field was dropped by the API
