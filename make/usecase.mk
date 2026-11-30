@@ -2,7 +2,7 @@
 # tests; these targets only call scripts/usecase.mjs, which runs one script per use case and layer. Scripts start the
 # agents service on the scripted model on their own ports, so no target here makes a real model call unless
 # APPROVED_REAL_CALLS=<n> is set.
-.PHONY: usecase-pick quarantine usecase-extract usecase-add usecase-update usecase-run usecase-index usecase-test usecase-report usecase-list usecase-show usecase-coverage usecase-new usecase-runner-test usecase-reset
+.PHONY: usecase-pick quarantine usecase-extract usecase-add usecase-update usecase-run usecase-index usecase-test usecase-report usecase-list usecase-show usecase-coverage usecase-new usecase-runner-test usecase-reset usecase-lint
 
 # Each run picks free ports and creates its own database (ops_usecase_r<pid>_<hex>), dropped when it ends, so runs
 # from different sessions never collide. OPS_USECASE_{AGENTS,TOOLS,MODELS,CONSOLE}_PORT and OPS_USECASE_DB set in the
@@ -38,6 +38,9 @@ usecase-coverage: ## Scripts per layer for a service: make usecase-coverage SERV
 
 usecase-new: ## Register a use case: make usecase-new SERVICE=<service> TITLE="<title>"
 	@$(USECASE) new $(SERVICE) "$(TITLE)"
+
+usecase-lint: ## Lint every use case: layout, doc-grade tabs, a check that can fail, red evidence (LEDGER=<ledger.json> adds it); DEPLOYED=1 lists which api scripts may run on staging
+	@python3 scripts/check_usecases.py $(if $(LEDGER),--ledger $(LEDGER)) $(if $(DEPLOYED),--deployed)
 
 usecase-reset: ## Drop runner-made use-case databases, including ones a killed run left (a pinned OPS_USECASE_DB is yours)
 	@printf '%s\n' "SELECT format('DROP DATABASE %I WITH (FORCE)', datname) FROM pg_database WHERE datname ~ '^ops_usecase(_isolated|_r[0-9]+_[0-9a-f]{6})?$$'" '\gexec' \
