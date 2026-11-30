@@ -80,7 +80,7 @@ await withUiStack(
       const originsMsg = 'Add the page origin, like https://intranet.bank.example.';
       await dialog.getByText(nameMsg).waitFor({ timeout: 15_000 }).catch(() => undefined);
       check('with nothing filled in, the name error sits under Name and the origin error under the origins, never one under the other', (await fieldOf('#widget-name').filter({ hasText: nameMsg }).count()) >= 1 && (await fieldOf('#widget-origins').filter({ hasText: nameMsg }).count()) === 0 && (await fieldOf('#widget-origins').filter({ hasText: originsMsg }).count()) >= 1 && (await nameField.getAttribute('aria-invalid')) === 'true');
-      await james.getByLabel('Name').fill('Intranet help');
+      await dialog.getByLabel('Name').fill('Intranet help');
       await dialog.getByTestId('widget-embed-create').click();
       const originsField = dialog.locator('#widget-origins');
       await dialog.getByText(originsMsg).waitFor({ timeout: 15_000 }).catch(() => undefined);

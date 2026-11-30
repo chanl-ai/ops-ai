@@ -20,7 +20,7 @@ export function EveryForm({ value, onChange, errors, disabled, idPrefix }: { val
   return (
     <div className="flex min-w-0 flex-col gap-4" data-testid="schedule-every-form">
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] gap-3">
-        <FormField id={id('every')} label="Every" error={errors.every} hint="Every hour unless you change it.">
+        <FormField id={id('every')} label="Every" error={errors.every} hint={value.every === '1' && value.unit === 'hours' ? 'Every hour unless you change it.' : undefined}>
           <Input id={id('every')} type="number" inputMode="numeric" min={1} value={value.every} disabled={disabled} aria-invalid={!!errors.every} onChange={(e) => set({ every: e.target.value })} />
         </FormField>
         <FormField id={id('unit')} label="Unit" error={errors.unit}>

@@ -20,7 +20,7 @@ A value the server refuses is shown beside its field, and what you typed stays: 
 interval ("At least 5 minutes on this install."), no day chosen, hours that end before they start, a time zone it does
 not know. A scheduled run carries only the time it was due, so the trigger's input may not require anything else.
 
-## What the panel tells you
+## Panel messages
 
 | You see | It means |
 |---|---|
@@ -47,7 +47,7 @@ workflow.
 The list shows only the workflows of teams you may view. An agent that is not live anywhere reads "Not live anywhere
 yet", with the three ways to put it to work.
 
-## Who can do what
+## Permissions
 
 Anyone who can view the workflow reads its schedule, next runs and last run. Saving or clearing a schedule needs the right to edit the workflow and the right to add deployments in its team (Builders
 and Admins have both); resuming a paused workflow needs only the right to edit it. A Member sees the schedule and no

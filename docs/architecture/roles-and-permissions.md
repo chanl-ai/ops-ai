@@ -30,7 +30,7 @@ The rules for both (CLAUDE.md "No hard coding"):
 | Admins can do everything | The built-in Admin role holds every cell in its team (migration `0016_admin_every_cell`). The exceptions are rows E02, E26 and E27 |
 | A refusal behind neither the grid nor a policy is a defect | Unless the [Exceptions register](#exceptions-register) records a decision for it |
 | Definitions are database records | Built-in workflows, roles and task types are seeded and editable through `can()`, never locked in code |
-| Security sits in the step that acts | Separation of duties is a step setting (`notDecidedBy`) and the team's two-person rule (`requesterMayDecide` off), never a lock on a definition |
+| Security sits in the step that acts | Separation of duties is a step setting (`notDecidedBy`) and the team's two-person rule (`requesterMayDecide` off), never a lock on a definition. A review step that names its deciding role (`reviewerRole`) is decided only by who holds that role in the run's team, checked by `can(role=)` as a chat review naming its reviewer is |
 
 Approvals follow the team's roles: the person who asked for, saved or started a decision may take it where their role
 holds the cell, and an Admin of the team always may. The two-person rule (`requesterMayDecide` off) is an advanced
@@ -87,7 +87,7 @@ attached by rule, never picked: Security admin and Owner.
 | Owner (attached) | (none) | Transfers, closes and restores the workspace (`workspace.manage`). Granted `install.manage` only in the install's own account: it changes the shared default model every account may call. Owners of accounts made by sign-up or the provisioner do not hold it (E59) | The workspace's one owner, moved only by a transfer (E42). One install serves one account, so the owner is the install admin: the install's first admin becomes it. In the dev seed it is the person the seed file names as `owner` (`services/platform-service/seed/people.json`), who signs in with the demo password, rather than the bootstrap's admin |
 
 Privileged cells (`PRIVILEGED`, `privileged_cells` in `catalogue.py`) are never given through a group: every `access`
-cell but `access.view` (which every member holds), `workspace.manage`, `install.manage` and the four Security-team actions; a secret's create, edit and delete are not among them, and a Builder given through a group holds them in every team but the Security team (the token names that role `builder@group`, `access_role` in `catalogue.py`), so an identity provider cannot move secret writes there when `securityTeamAddsSecrets` is on. A module's
+cell but `access.view` (which every member holds), `workspace.manage`, `install.manage` and the four Security-team actions; a secret's create, edit and delete are not among them, and a role given through a group holds them in every team but the Security team (the token names it `<role>@group`, `access_role` in `catalogue.py`), so an identity provider cannot move secret writes there when `securityTeamAddsSecrets` is on. A module's
 security review (`secrets_egress.decide`) counts only where it grants something, in the Security team or in every
 team, so a group may give Reviewer in an ordinary team. Giving a group a role that holds one is refused
 (`PrivilegedForGroupError`, `RoleStore.assign`; 409 `privileged_for_group` on `POST /v1/roles/{id}/holders`); a group's assignment whose role gains one later counts for nothing

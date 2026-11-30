@@ -279,16 +279,16 @@ PRIVILEGED = frozenset(
 _ONLY_IN_SECURITY_TEAM = frozenset({("secrets_egress", "decide")})
 
 # A team's secret writes. With `securityTeamAddsSecrets` on they are decided by the role held in the Security team, so
-# a Builder an identity provider's group puts there (or in every team) must not carry them into it: the token names
-# such a role `builder@group` (`access_role`), which holds Builder's cells everywhere but these in the Security team.
+# a role an identity provider's group puts there (or in every team) must not carry them into it: the token names such
+# a role `<role>@group` (`access_role`), which holds the role's cells everywhere but these in the Security team.
 SECRET_WRITES = frozenset(("secrets_egress", action) for action in ("create", "edit", "delete"))
 GROUP_SUFFIX = "@group"
 
 
 def access_role(role_id: str, via: str) -> str:
-    """The role id a token's `access` claim carries for an assignment: Builder given through a group is
-    `builder@group`, every other assignment its own id."""
-    return f"{role_id}{GROUP_SUFFIX}" if via == "group" and role_id == "builder" else role_id
+    """The role id a token's `access` claim carries for an assignment: a role given through a group is
+    `<role>@group`, every other assignment its own id."""
+    return f"{role_id}{GROUP_SUFFIX}" if via == "group" else role_id
 
 
 def base_role(role_id: str) -> str:

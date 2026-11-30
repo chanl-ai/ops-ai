@@ -2,12 +2,10 @@
 
 Status: current.
 
-Three of your agents handle returns, and each one carries its own copy of the return procedure. When the policy
-changes, you edit three sets of instructions, and sooner or later one of them is missed. A skill solves this. You
-write the procedure once, with a line that says when it applies, and attach it to every agent that should follow it.
-
-Without skills, the agents drift apart over time, and a reviewer cannot read the procedure in one place or see which
-version each agent follows. These examples write a skill, attach it to an agent and pick it for one reply.
+If several of your agents follow the same procedure, such as handling returns, a skill lets you write it once, with a
+line that says when it applies, and attach it to every agent that should follow it. A reviewer can then read the
+procedure in one place and see which version each agent follows. These examples write a skill, attach it to an agent and
+pick it for one reply.
 
 ## The plan
 
@@ -16,10 +14,10 @@ version each agent follows. These examples write a skill, attach it to an agent 
 2. **Attach it to an agent**, pinned to a version, and publish the agent again.
 3. **Pick it for one reply** when a person already knows which procedure they want.
 
-Connect first: see [Connect once, then copy any example](README.md#connect-once-then-copy-any-example). The examples
-use the agent from [Agent examples](agents.md#put-an-agent-your-team-can-chat-with-into-a-file).
+Connect first: see [Connect once](README.md#connect-once). The examples
+use the agent from [Agent examples](agents.md#define-an-agent-in-a-file).
 
-## What each surface can do
+## Surface support
 
 | Task | Python | TypeScript | Command line |
 |---|---|---|---|
@@ -31,9 +29,9 @@ use the agent from [Agent examples](agents.md#put-an-agent-your-team-can-chat-wi
 
 "By API operation name" means the SDKs have no short verb for attaching a skill with a version pin, so you call the
 operation under `ops.raw` with the name the API reference gives it. The first example below also writes the skill that
-way; [Manage skills with their own verbs](#manage-skills-with-their-own-verbs) shows the shorter calls.
+way; [Manage skills](#manage-skills) shows the shorter calls.
 
-## Write the return procedure once
+## Write a skill
 
 When several agents should handle a return the same way, copying the procedure into each agent's instructions means
 fixing it in several places later. Write it as a skill instead. A skill suits any procedure that more than one agent
@@ -82,7 +80,7 @@ const published = await ops.raw.agents.agents_request_skill_publish({ path: { sk
 console.log(skill.id, published.status, published.publishedVersion);
 ```
 
-On the command line, `opsai skills apply` creates a skill from a file, as shown under [Manage skills with their own verbs](#manage-skills-with-their-own-verbs). The commands below list and read skills.
+On the command line, `opsai skills apply` creates a skill from a file, as shown under [Manage skills](#manage-skills). The commands below list and read skills.
 
 ```bash
 opsai skills list --search "Return checklist"
@@ -101,7 +99,7 @@ opsai skills show "$SKILL"
 | `toolIds`, `knowledgeBases` | Tools and knowledge bases the skill needs |
 | `refusal` | What the agent says when the skill tells it to refuse |
 
-## Hand the procedure to an agent
+## Attach a skill to an agent
 
 A published skill does nothing until an agent holds it, so attach it once it is published. The agent keeps the
 version you attach, and a later version of the skill reaches the agent only when you attach that version. Attaching
@@ -133,7 +131,7 @@ console.log(held.limits);
 The answer lists the skills the agent holds and the limits: how many skills an agent may hold, how many it may load
 in one reply, and how much text they may add.
 
-## Start a known procedure from the chat
+## Pick a skill for one reply
 
 The agent loads a skill when it judges that the request matches. When a person already knows which procedure they
 want, they can pick it instead of relying on that judgement, and pass the values it needs. The pick applies to that
@@ -162,7 +160,7 @@ opsai chat say --agent "Returns helper" --skill "$SKILL" --input order_number=11
 Each reply records the skills it used. `how` is `picked` when a person chose the skill, and the record keeps the
 skill's version and the inputs it was given.
 
-## Manage skills with their own verbs
+## Manage skills
 
 Skills have their own verbs in both SDKs and on the command line, so you can keep a skill in a file and apply and
 publish it the way you do an agent.
@@ -195,19 +193,19 @@ opsai skills references <id> --search refund
 | `export` | Print a stored skill as a file `apply` reads |
 | `references` | Search what the skill's text may mention: tools, knowledge bases, other skills, agents and workflows |
 
-## What success looks like
+## Expected result
 
 The skill is published at version 1, and the agent holds it at that version. When you pick the skill in a chat, the
 reply records which skill and version ran and the inputs it was given, so a reviewer can see which procedure produced
 an answer.
 
 On a team that requires a review, `publishedVersion` stays empty until the publish is approved, so wait for that before you attach the skill. A reviewer approves it, as the `reviewer` profile from
-[Connect once, then copy any example](README.md#connect-once-then-copy-any-example).
+[Connect once](README.md#connect-once).
 
 If you skip the version pin, the agent keeps whatever version it was last attached to, and a reviewer cannot tell which one that is.
 
-## What to do next
+## Next
 
-- [Step-by-step skills](step-by-step-skills.md): numbered steps with checks, exits and sub-skills.
-- [Agent examples](agents.md): the agent these skills attach to.
-- [Workflow examples](workflows.md): fixed steps with a person's approval.
+- [Step-by-step skills](step-by-step-skills.md): Numbered steps with checks, exits and sub-skills.
+- [Agent examples](agents.md): The agent these skills attach to.
+- [Workflow examples](workflows.md): Fixed steps with a person's approval.

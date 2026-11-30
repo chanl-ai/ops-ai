@@ -99,6 +99,8 @@ export const filesOnService = false;
 export const queriesNeedTeam = false;
 // The embedded chat has no sign-in pages, so a tool that needs a person's own account shows as a failed call.
 export const personalSignIn = false;
+/** The generated SDK client (console lib/api/ops-sdk.ts) reads each service's address here; the widget talks only to its chat route. */
+export const serviceUrls: Partial<Record<'platform' | 'agents' | 'tools' | 'kb' | 'files' | 'documents', string>> = {};
 /** The bank page brands the widget itself; the console's demo brand never applies here. */
 export const brand: { name?: string; logo?: string } = {};
 

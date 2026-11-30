@@ -15,7 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useSaveAlias } from '@/hooks/model-queries';
 import { providerConnectionOptions, modelOptions } from '@/hooks/options-queries';
-import { aliasNameProblem, aliasSaveErrors, SENSITIVITIES, priceProblem } from '@/lib/model-forms';
+import { aliasNameProblem, aliasSaveErrors, aliasSaveMode, SENSITIVITIES, priceProblem } from '@/lib/model-forms';
 import type { CatalogModel, ModelAliasRow, ProviderConnection } from '@/lib/types/models';
 
 type Picked = { id: string; label: string };
@@ -28,6 +28,7 @@ type Errors = Partial<Record<'name' | 'connection' | 'model' | 'inputPerMillion'
  */
 export function AliasDialog({ open, onOpenChange, editing }: { open: boolean; onOpenChange: (open: boolean) => void; editing: ModelAliasRow | null }) {
   const save = useSaveAlias();
+  const mode = aliasSaveMode(editing);
   const [name, setName] = React.useState('');
   const [connection, setConnection] = React.useState<(Picked & { row?: ProviderConnection }) | null>(null);
   const [model, setModel] = React.useState<Picked | null>(null);
@@ -71,8 +72,8 @@ export function AliasDialog({ open, onOpenChange, editing }: { open: boolean; on
     const price = input.trim() ? { inputPerMillion: Number(input), outputPerMillion: Number(output) } : {};
     const body = { providerId: connection!.id, modelId: model!.id, clearedSensitivity: cleared, ...price };
     try {
-      const saved = await save.mutateAsync({ name: editing?.name ?? name.trim(), version: !!editing, input: body });
-      toast.success(editing ? `Saved ${saved.name} as version ${saved.version}` : `Made ${saved.name}`, { description: 'Builders can pick it on an agent.' });
+      const saved = await save.mutateAsync({ name: editing?.name ?? name.trim(), version: mode === 'version', input: body });
+      toast.success(mode === 'version' ? `Saved ${saved.name} as version ${saved.version}` : mode === 'team-copy' ? `Made ${saved.name} for your team` : `Made ${saved.name}`, { description: 'Builders can pick it on an agent.' });
       onOpenChange(false);
     } catch (e) {
       setErrors(aliasSaveErrors(e as { message: string; code?: string }, !!editing));
@@ -84,7 +85,7 @@ export function AliasDialog({ open, onOpenChange, editing }: { open: boolean; on
       open={open}
       onOpenChange={onOpenChange}
       size="lg"
-      title={editing ? `Edit ${editing.name}` : 'Make an alias'}
+      title={mode === 'new' ? 'Make an alias' : mode === 'team-copy' ? `Make your team's ${editing?.name}` : `Edit ${editing?.name}`}
       description="Only an account admin makes aliases."
       onSubmit={submit}
       footer={
@@ -93,19 +94,25 @@ export function AliasDialog({ open, onOpenChange, editing }: { open: boolean; on
             Cancel
           </Button>
           <LoadingButton type="submit" isLoading={save.isPending} loadingText="Saving…" data-testid="alias-save">
-            {editing ? 'Save version' : 'Make alias'}
+            {mode === 'version' ? 'Save version' : mode === 'team-copy' ? 'Make team copy' : 'Make alias'}
           </LoadingButton>
         </>
       }
     >
       <div className="flex flex-col gap-4">
-        {editing && (
+        {mode === 'team-copy' && editing && (
+          <Alert data-testid="alias-team-copy">
+            <AlertTitle>{editing.name} is shared by the whole install</AlertTitle>
+            <AlertDescription>Saving makes your team its own {editing.name}. Your team's agents use it instead of the shared one; other teams keep the shared one.</AlertDescription>
+          </Alert>
+        )}
+        {mode === 'version' && editing && (
           <Alert data-testid="alias-new-version">
             <AlertTitle>Saves as version {editing.version + 1}</AlertTitle>
             <AlertDescription>Agents on {editing.name} pick up the new model on their next run; versions already published keep working.</AlertDescription>
           </Alert>
         )}
-        <FormField id="al-name" label="Alias name" error={errors.name} hint={editing ? 'Fixed once made. A change saves as a new version under the same name.' : 'What builders see, such as careful-writer. Lowercase letters, digits and dashes.'}>
+        <FormField id="al-name" label="Alias name" error={errors.name} hint={editing ? 'Fixed once made. A change saves under the same name.' : 'What builders see, such as careful-writer. Lowercase letters, digits and dashes.'}>
           <Input id="al-name" value={name} readOnly={!!editing} onChange={(e) => (setName(e.target.value), setErrors({}))} placeholder="e.g. careful-writer" aria-invalid={!!errors.name} data-testid="alias-name" />
         </FormField>
         <FormField id="al-connection" label="Connection" error={errors.connection}>

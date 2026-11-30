@@ -288,6 +288,12 @@ async def test_a_system_record_is_changed_by_whoever_holds_manage_or_the_provisi
     assert ACCESS.can(svc, "agents", "edit", team="team_a", protection="system") == "all"
 
 
+async def test_a_role_given_through_a_group_still_holds_the_role_a_step_names() -> None:
+    group_builder = await person(access={"team_a": ["builder@group"]})
+    assert ACCESS.can(group_builder, "agents", "edit", team="team_a", role="builder") == "all"
+    refused("role_required", ACCESS.can, group_builder, "agents", "edit", team="team_a", role="approver")
+
+
 async def test_only_a_provisioner_sets_template_fields() -> None:
     refused("provisioner_only", require_provisioner, await person(access={"team_a": ["admin"]}), "agents")
     refused("provisioner_only", require_provisioner, await _provisioner(["agents:edit"]), "agents")

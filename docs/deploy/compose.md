@@ -75,7 +75,7 @@ $C up -d
 Each run prints one line, `OPS_MODELS_KEY=<secret>`, and shows it only once. If a key with that id already exists, the
 script says so and prints nothing to copy.
 
-Save your provider's key in the console, under Settings › Models › Connections, using the name you gave `--key-ref`.
+Save your provider's key in the console, under Settings › Workspace › Models › Connections, using the name you gave `--key-ref`.
 Outside development, Ops AI refuses a provider key in the settings file. Until a model is connected, the agents service
 reports itself as unhealthy.
 

@@ -4,7 +4,7 @@ description: Install the sample team (people, knowledge, agents, tools, workflow
 allowed-tools: Bash(make *) Bash(uv run *) Bash(python3 *) Read Grep Glob
 ---
 
-# ops-sample-team: install the sample team and walk the demo
+# ops-sample-team
 
 <!-- Generated from `docs/guide/skills/ops-sample-team.md` by `scripts/agent_skills.py`; change the page, not this file. -->
 

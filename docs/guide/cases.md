@@ -5,16 +5,13 @@ Status: current. Rows marked planned are designed and not built.
 When a piece of work takes days and passes between several people, your team needs one place where anyone can see
 where it stands. A case gives you that record, so the next person picks the work up where the last one left off.
 
-## Work that lasts days gets lost between people
+## Cases
 
 A court order on an account, a complaint, an insurance claim or a loan hardship request usually passes through several
-people and several runs. Without one shared record, each person has to read the whole email chain to learn what
-happened. Nobody can say what the work is waiting on or who owns it, and deadlines slip because no one can see the clock.
-
-A case is that shared record. It holds what the work is about, what it is waiting on, who owns it and everything that
+people and several runs. A case is the shared record for that work. It holds what the work is about, what it is waiting on, who owns it and everything that
 has happened to it. Use a case whenever someone on your team needs to pick up work that a colleague started.
 
-## How a case moves from open to closed
+## Case lifecycle
 
 <!-- site: steps -->
 1. **Name the kind of work.** A builder edits a case type, which sets the fields the case carries and the order they appear in.
@@ -61,7 +58,7 @@ A case holds everything a colleague needs to pick the work up.
 - **Waiting work in view**: The case lists the Human Tasks it waits on, along with linked files, runs, emails and other cases. When an action has been drafted, such as a hold waiting for approval, the case shows its progress. Someone approves it on its Human Task, where step-up and two-person rules apply.
 - **A versioned case type**: The case type names the fields and sets their order. Builders edit case types themselves, and no case type needs code.
 
-## Who can do what
+## Permissions
 
 | Action | Who | Where |
 |---|---|---|
@@ -70,19 +67,19 @@ A case holds everything a colleague needs to pick the work up.
 | Add a note | The same | The case, or `opsai cases note` |
 | Open a case | A workflow's **Open case** step, or another system through the API | Workflows, or the HTTP API |
 
-## What to expect today
+## Current limits
 
 - The console has no button for opening a case by hand, so a workflow or the API has to open it.
 - When a case is waiting on the customer, both clocks pause. Once the case leaves that status, both deadlines move on by the time it spent waiting.
 - A conversation tab for email cases is planned. For now, linked emails show as a list.
 
-## When cases are working well
+## Expected result
 
 A workflow opens each case with its fields already filled in. Anyone on your team with the Cases permission can find it,
 read its history in plain words, see the Human Tasks it waits on and add a note. Because the owner and the two clocks
 sit on the case page, a colleague who picks the work up on Monday knows what happened on Friday.
 
-## What happens without a case
+## Without a case
 
 Without a case, the state of the work is spread across email threads and run logs. The next person has to rebuild it by
 reading all of them, and a deadline belongs to whoever happens to remember it.
@@ -90,6 +87,6 @@ reading all of them, and a deadline belongs to whoever happens to remember it.
 ## Next
 
 <!-- site: cards -->
-- **[Human tasks and approvals](human-tasks.md)**: the decisions a case waits on.
-- **[Workflows](workflows.md)**: the steps that open and update a case.
-- **[How work flows](how-work-flows.md)**: an email that becomes cases, end to end.
+- **[Human tasks and approvals](human-tasks.md)**: The decisions a case waits on.
+- **[Workflows](workflows.md)**: The steps that open and update a case.
+- **[How work flows](how-work-flows.md)**: An email that becomes cases, end to end.

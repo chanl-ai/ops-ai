@@ -4,7 +4,7 @@ description: Before committing a fix, find every other place with the same fault
 agent: agent
 ---
 
-# ops-fix-the-class: fix every place with the same fault before committing
+# ops-fix-the-class
 
 <!-- Generated from `docs/guide/skills/ops-fix-the-class.md` by `scripts/agent_skills.py`; change the page, not this file. -->
 

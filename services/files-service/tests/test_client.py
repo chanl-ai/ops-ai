@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import functools
 from pathlib import Path
 
 import httpx
@@ -53,6 +54,22 @@ async def test_a_service_stores_reads_and_references_a_file(engine: AsyncEngine,
         tenant, "team_ops", PDF, name="b.pdf", mime="application/pdf", purpose="chat_attachment", uploaded_by="maya"
     )
     assert again.deduplicated and again.file.id == file_id
+    await files.aclose()
+
+
+async def test_a_written_file_takes_the_level_it_is_given_and_the_same_bytes_only_get_stricter(
+    engine: AsyncEngine, tmp_path: Path, tenant: str
+) -> None:
+    files = _client(engine, tmp_path, tenant)
+    write = functools.partial(files.write, tenant, "team_ops", mime="application/pdf", uploaded_by="documents")
+    plain = await write(PDF, name="a.pdf", purpose="chat_attachment")
+    assert plain.file.sensitivity == "confidential", "left out, the purpose's own level"
+    drawn = await write(PDF + b"%drawn", name="d.pdf", purpose="knowledge_rendition", sensitivity="confidential")
+    assert drawn.file.sensitivity == "confidential"
+    stricter = await write(PDF + b"%drawn", name="d.pdf", purpose="knowledge_rendition", sensitivity="restricted")
+    looser = await write(PDF + b"%drawn", name="d.pdf", purpose="knowledge_rendition", sensitivity="public")
+    assert stricter.deduplicated and stricter.file.id == drawn.file.id and stricter.file.sensitivity == "restricted"
+    assert looser.file.sensitivity == "restricted", "a looser upload of the same bytes never lowers it"
     await files.aclose()
 
 

@@ -55,7 +55,7 @@ managed cloud cluster.
    # again with purpose:documents
    ```
 
-   The agents pod is not ready yet, but `kubectl exec` works on a running pod. Save the provider's key in the console, under Settings › Models › Connections, with the name you gave `--key-ref`.
+   The agents pod is not ready yet, but `kubectl exec` works on a running pod. Save the provider's key in the console, under Settings › Workspace › Models › Connections, with the name you gave `--key-ref`.
 
 5. **Route traffic** from your ingress or load balancer, with TLS, to the Service `proxy` on port 8080. Sign in as the
    first admin.

@@ -38,7 +38,7 @@ END = "ops.flow.end"
 READ = "ai.extract"
 START = "workflow.start"
 REVIEW = "review.open"
-# Ports an Extract from file step leaves by with a read in its output; `unreadable` and `error` carry none.
+# Ports an Extract from file step leaves by with a read in its output; `unreadable` carries the reason instead.
 READ_PORTS = ("ok", "review")
 # Runs told per Start workflow step, as many as the step starts by default; the rest are counted, not told.
 MAX_CHILDREN = 50
@@ -817,6 +817,11 @@ def lines(
         if executor == READ and port in READ_PORTS:
             href = f"/files?file={o['fileId']}" if o.get("fileId") else page
             out.append(_line(finished, "automation", workflow, _read_text(o, names), href))
+        elif executor == READ and port == "unreadable":
+            href = f"/files?file={o['fileId']}" if o.get("fileId") else page
+            name = names.get(str(o.get("fileId") or "")) or "the document"
+            why = str(json_object(o.get("reason")).get("message") or "no page has text to read")
+            out.append(_line(finished, "automation", workflow, f"Could not read {name}: {why}", href))
         elif executor in AI_STEPS and not failed:
             said = first_text(output)
             if said:
