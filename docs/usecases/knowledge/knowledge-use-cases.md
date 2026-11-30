@@ -1,47 +1,61 @@
 # Knowledge use cases
 
-Status: current (design, 2026-11-12). Every use case that touches knowledge bases, their sources, documents and the
-files under them, with what each proves and where the SDK, MCP and console layers stand.
+Status: current (draft). Every use case about making a knowledge base, filling it, keeping it current, setting who reads
+it and citing what it says, with the jobs written so far, where each old id went, and what is left. Knowledge that only
+feeds another area's job (an agent's test reply, a chat bubble, a workflow step, a scanned file) belongs to that area's
+list and is named in the last table.
 
-Each page is written as: a short title; "In this example we will do X. It assumes Y and Z."; numbered steps through the
-SDK, the CLI or the console, using the shared steps in the use cases README. The SDK is the main connecting point: a
-console step is only written once the same step exists through the SDK.
+One boundary rule sorts every id: a use case is in this area when its subject is the knowledge base itself (its
+sources, its documents, its retrieval settings, who may read it, what a search or an answer quotes from it). It is in
+another area when knowledge only carries the thing under test. Each job page is written as the workflows area's pages
+are: a story, numbered steps in Python, TypeScript and the command line, an `ui.mjs` (and an `api.py` where the SDK has
+no call) beside it, and a named step that fails when the job breaks.
 
-## The list
+## The jobs
 
-| Id | Short title | What it proves | Layers | State |
+Written in batch 1 (job folders):
+
+| Id | Job | What it proves | Layers | Old ids it replaced |
 |---|---|---|---|---|
-| uc-080 | Cited answer from knowledge | An agent's answer cites the page and section it came from | api | api ok |
-| uc-399 | Read knowledge usage and refs | A person with the cell reads their team's usage, refs and search; a service with the scope reads tenant-wide | api | api ok |
-| uc-675 | Website source | A website source keeps a base current and answers cite it | api, sdk | ok |
-| uc-676 | Typed text and pushed items | Typed pages and pushed items are indexed, versioned and cited; the same push changes nothing | api, sdk, ui | ok |
-| uc-677 | Turn on rerank and rewrite | An owner turns them on and a hard question gets a better passage | api, sdk, cli, ui | sdk, cli and ui pass |
-| uc-678 | Take in SharePoint and Confluence | A team takes in libraries and spaces, kept current and cited | api, sdk, cli, ui | sdk, cli and ui pass |
-| uc-129 | Add files from Files | A builder adds files already in Files to a base | sdk, cli, ui | sdk, cli and ui pass |
-| uc-096 | Make, fill, ask and retire a base | A person creates a base, adds files and a page, tests a question and retires it | sdk, cli, ui | sdk, cli and ui pass |
-| uc-113 | Pick a base past the first hundred | The agent page's picker searches on the server | ui | ui ok |
-| uc-138 | Knowledge pages follow what the caller may do | Edit and delete controls follow the record's own flags | ui | ui ok |
-| uc-093 | Store a file once | A file is stored once, downloaded, held and deleted | api | not run |
-| uc-094 | Another team's file is missing | Another team's file answers 404 on every route | api, ui | not run |
-| uc-331 | Read a file with Detect | Detect runs from the Files page | api, ui | not run |
-| uc-629 | File preview | A file's page shows its preview or says why not | ui | not run |
-| uc-243 | Document types | Builders manage types, versions, samples and tests | ui | not run |
-| uc-672 | Read a scan with a document type | A scan, a half scan and a filled form are each read once | api, sdk | ok |
+| uc-676 | [Write and push knowledge](write-and-push-knowledge/page.md) | A written page is indexed and found at once, a pushed item sent twice changes nothing, new content under the same name is the next version, a file source refuses a push; the console adds a typed page | api, sdk, cli, ui | the old uc-676 sdk and cli scripts and the kb-service story page |
+| uc-096 | [Make, fill, ask and retire a knowledge base](make-fill-ask-and-retire-a-knowledge-base/page.md) | A base is made, a file and a page are added and indexed, a question finds the file's passage, the base is retired; the console also shows a scan that fails with its reason and the retire dialog | sdk, cli, ui | the old uc-096 page and console script |
+| uc-129 | [Add files from Files to a knowledge base](add-files-from-files-to-a-knowledge-base/page.md) | A file already in Files and a new upload are added in one call, read and indexed, and kept under a documents source; Files keeps both | sdk, cli, ui | the old uc-129 page and kb-service script |
 
-## Merged, dropped, kept
+Not written yet (the next batches, in this order):
 
-| Change | Why |
-|---|---|
-| uc-113 folds into uc-096 as a step ("attach a base to an agent from the picker") | It proves one control that uc-096 already walks; its own stack start costs more than the check |
-| uc-138 stays, limited to knowledge pages | The file sheet's flag belongs to the Files area list |
-| Files, Detect and Document types leave this list | They are the Files area; they are listed here only because the base reads them |
-| Nothing dropped as dead | Every listed script ran green or has not run; "not run" ones are in the Files area |
-
-## What the layers need
-
-| Layer | Today | Gap |
+| Job | Ids it takes in | State |
 |---|---|---|
-| SDK | `ops.knowledge.create/get/list/search`; sources and items through `ops.raw.kb` | No named SDK calls for sources and items; the shared step `addKnowledgeBase` wraps the raw ones |
-| CLI | Not checked for knowledge | A CLI command to create a base and push an item would let a use case run it |
-| MCP | The team address lists templates and skills | No knowledge search tool, so an assistant on the MCP address cannot ask a base a question |
-| Console | uc-096, 129, 676, 677, 678 | Step 11-13 of uc-676 and the others walk the pre-move addresses; re-check with `/data/knowledge` |
+| Keep a source in sync: a website, SharePoint libraries, Confluence spaces | uc-675 (api, sdk), uc-678 (api, sdk, cli, ui) | pages exist in the old layout (`sharepoint-and-confluence.md`); api scripts are not on `client()` yet (baselined) |
+| Cite the answer: page and section, in the console and from an agent | uc-080 (api), uc-075 (ui), uc-752 (api, sdk, ui) | uc-075 is the console layer of uc-080's job; one folder, one id kept |
+| Set how a base answers: rerank, query rewrite, a long document's pieces | uc-677 (api, sdk, cli, ui), uc-772 (api) | `rerank-and-rewrite.md` exists; uc-772 is `safe` in the api layer already |
+| Scope who reads what: knowledge pages follow the caller's cells, usage and refs on one route each | uc-138 (ui), uc-399 (api) | the knowledge half of uc-138; the file sheet's flag belongs to Files and documents |
+| Open a source document beside its text | uc-956 (api, cli, ui), uc-957 (api, cli, ui) | pages exist in the old layout only as story pages |
+
+## Where the old ids went
+
+Decided 2026-11-30. A deleted id's reason is one of: a job that is gone, or one that two use cases prove. Nothing is
+deleted in batch 1.
+
+| Old id | Fate |
+|---|---|
+| uc-676 | job written: [write and push knowledge](write-and-push-knowledge/page.md). `api.py` and `ui.mjs` are the old scripts moved; the old sdk and cli scripts are deleted because the page's tabs run the same calls (add base, add source, push, search) |
+| uc-096 | job written: [make, fill, ask and retire a knowledge base](make-fill-ask-and-retire-a-knowledge-base/page.md) |
+| uc-129 | job written: [add files from Files to a knowledge base](add-files-from-files-to-a-knowledge-base/page.md) |
+| uc-113 | stays as its own script in `console/scripts` until it is folded into the make-fill-ask job as the step "attach the base to an agent from the picker". Proposed delete after the fold, because uc-096 would then walk the same control; the manager records it |
+| uc-075 | proposed delete in the cite-the-answer batch, because it is the console layer of uc-080's job; its script becomes that job's `ui.mjs` |
+| uc-675, uc-678 | job: keep a source in sync (next batch) |
+| uc-677, uc-772 | job: set how a base answers (next batch) |
+| uc-138, uc-399 | job: scope who reads what (next batch) |
+| uc-080, uc-752 | job: cite the answer (next batch) |
+| uc-956, uc-957 | job: open a source document beside its text (next batch) |
+
+## Ids this lane did not touch
+
+| Ids | Where they belong | Why they stay |
+|---|---|---|
+| uc-093, uc-094, uc-331, uc-629, uc-243 | Files and documents | They store, hide, read and preview files and manage document types; knowledge only reads them |
+| uc-672 | Files and documents | A scan is read once by documents-service; its citation from a base is the cite-the-answer job's step |
+| uc-001, uc-074 | Chat | The answer is drawn in a thread |
+| uc-133, uc-764 | Agents | An agent's test reply and its page list the knowledge it uses |
+| uc-619, uc-140 | Start | A new team's assistant and the demo walk answer from the sample knowledge |
+| uc-756 | Workflows | The workflow only carries a knowledge step |

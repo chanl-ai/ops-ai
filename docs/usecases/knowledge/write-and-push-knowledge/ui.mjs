@@ -1,5 +1,5 @@
-// uc-676 typed text and pushed items become cited knowledge, ui layer: docs/usecases/kb-service/typed-text-and-pushed-
-// items.md, story S6. Signed in through platform-service as James, a builder adds a typed text source in Add source and
+// uc-676 typed text and pushed items become cited knowledge, ui layer: docs/usecases/knowledge/write-and-push-knowledge/
+// page.md, story S5. Signed in through platform-service as James, a builder adds a typed text source in Add source and
 // the agents' search returns the page.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

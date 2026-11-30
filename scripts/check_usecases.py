@@ -487,13 +487,28 @@ def marked_layers(row: dict[str, str]) -> list[str]:
 
 
 def page_text(root: Path, uc: str) -> str:
-    """The page whose use case table names `uc` (flat area pages), or ''."""
+    """The page whose use case table names `uc` (a flat area page or a job folder's page.md), or ''."""
     mark = f"| Id | `{uc}` |"
-    for page in sorted((root / USECASES).glob("*/*.md")):
+    for page in sorted((root / USECASES).glob("*/*.md")) + sorted((root / USECASES).glob("*/*/page.md")):
         text = page.read_text()
         if mark in text:
             return text
     return ""
+
+
+def layer_script(root: Path, uc: str, layer: str) -> Path | None:
+    """The api or ui script of `uc`: the old layout's `<service>/scripts/test-<uc>-<layer>` or, in a job folder, the
+    `api.py` or `ui.mjs` beside the page that names it."""
+    ext = {"api": "py", "ui": "mjs"}[layer]
+    old = sorted((root / USECASES).glob(f"*/scripts/test-{uc}-{layer}.{ext}"))
+    if old:
+        return old[0]
+    mark = f"| Id | `{uc}` |"
+    for page in sorted((root / USECASES).glob("*/*/page.md")):
+        own = page.parent / (f"{layer}.{ext}")
+        if own.exists() and mark in page.read_text():
+            return own
+    return None
 
 
 def layer_unsafe(root: Path, uc: str, layer: str) -> str | None:
@@ -501,12 +516,12 @@ def layer_unsafe(root: Path, uc: str, layer: str) -> str | None:
     sdk and cli tabs: no address of their own, and every name they create is listed in `Names it makes`. ui: the script
     takes its target from uiTarget and ends with its cleanUp."""
     if layer == "api":
-        scripts = sorted((root / USECASES).glob(f"*/scripts/test-{uc}-api.py"))
-        verdict = deployed_safe(scripts[0].read_text()) if scripts else ("local", "no api script")
+        script = layer_script(root, uc, "api")
+        verdict = deployed_safe(script.read_text()) if script else ("local", "no api script")
         return verdict[1] if verdict else None
     if layer == "ui":
-        scripts = sorted((root / USECASES).glob(f"*/scripts/test-{uc}-ui.mjs"))
-        text = scripts[0].read_text() if scripts else ""
+        script = layer_script(root, uc, "ui")
+        text = script.read_text() if script else ""
         if "uiTarget(" not in text or ".cleanUp()" not in text:
             return "its ui script does not take its target from uiTarget and end with cleanUp()"
         # A line that picks the shared local stack (OPS_UC445_SHARED) may name its address; no other line may.
@@ -536,11 +551,11 @@ def deployed_report(root: Path, write: bool) -> list[str]:
             ("retired", "deleted", "superseded")
         ):
             continue
-        scripts = sorted((root / USECASES).glob(f"*/scripts/test-{uc}-api.py"))
-        if not scripts:
+        script = layer_script(root, uc, "api")
+        if not script:
             local["no api script"] = local.get("no api script", 0) + 1
             continue
-        verdict = deployed_safe(scripts[0].read_text())
+        verdict = deployed_safe(script.read_text())
         if verdict is None:
             safe.append(uc)
         elif verdict[0] == "unsure":

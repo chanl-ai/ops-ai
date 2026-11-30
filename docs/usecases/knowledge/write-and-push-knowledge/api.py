@@ -1,7 +1,6 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
-"""uc-676 typed text and pushed items become cited knowledge, api layer: docs/usecases/kb-service/typed-text-and-pushed-
-items.md. The knowledge service on the target; no model is called. A source that takes its items from Files refusing a write is a service test (tests/test_written_sources.py)."""
+"""uc-676 typed text and pushed items become cited knowledge, api layer: docs/usecases/knowledge/write-and-push-knowledge/page.md. The knowledge service on the target; no model is called. A source that takes its items from Files refusing a write is a service test (tests/test_written_sources.py)."""
 
 from __future__ import annotations
 

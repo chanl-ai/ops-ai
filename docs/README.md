@@ -268,7 +268,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `console/mailbox-demo.md` | Runbook: `make up`, `make sample-team` then `make demo-walk`, and the console pages to show the emailed levy notice on |
 | `console/demo-script.md` | The demo, scenario by scenario: where to go, what to type and what the viewer sees, each proven by `make demo-walk` |
 | `usecases/use-case-areas.md` | Use cases tab landing (draft): how to read a use case page, how to run one, the areas |
-| `usecases/knowledge/written-and-pushed-knowledge.md` | uc-676 as a page (draft): written pages and pushed items become cited knowledge |
+| `usecases/knowledge/write-and-push-knowledge/page.md` | uc-676 as a job folder: written pages and pushed items become cited knowledge |
 | `usecases/agents/agents-use-cases.md` | Every agent use case with what it proves, layers, state, merges and the SDK, CLI and MCP gaps |
 | `usecases/knowledge/knowledge-use-cases.md` | Every knowledge use case with what it proves, layers, state, merges and the SDK, CLI and MCP gaps |
 | `usecases/tools-and-apps/tools-use-cases.md` | Every tools and apps use case with what it proves, layers, state, merges and the SDK, CLI and MCP gaps |
@@ -309,7 +309,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/tools-service/secrets.md` | uc-013: a tool's credential is a secret, sent at call time and never returned |
 | `usecases/tools-service/a-builder-adds-a-python-function-tool.md` | uc-531: a Python function tool runs sandboxed, reads bound tools through ops.call, hands a secret by name, and is stopped at an unbound tool, a socket, its time limit and its memory cap |
 | `usecases/console/tool-lifecycle-end-to-end.md` | uc-055: James imports the bank, Nadia reviews, James grants, the agent reads and holds, Maya approves in Reviews, on the shared stack |
-| `usecases/knowledge/knowledge-base-end-to-end.md` | uc-096: James creates a knowledge base, adds files and a page, watches them index (a scan fails with its reason), tests a question in the playground and retires the base |
+| `usecases/knowledge/make-fill-ask-and-retire-a-knowledge-base/page.md` | uc-096: James creates a knowledge base, adds files and a page, watches them index (a scan fails with its reason), tests a question in the playground and retires the base |
 | `usecases/console/new-row-shows-after-add.md` | uc-710: a Security admin adds a host to a full, sorted, searched Egress list and sees it first, marked New; a member reads the list |
 | `usecases/console/edit-an-operation.md` | uc-090: James edits an operation's input in a form (a wrong-typed default refused on its field, an optional field minor, a required one major), sets step-up and access, and sees the secrets it reads as set or not |
 | `usecases/agents/an-agent-with-three-tools.md` | uc-086: James stores the bank's keys as secrets, imports its OpenAPI document, Nadia approves it on the module page, a second version publishes, the agent reads and holds, Maya approves and the bank holds once; the call log names actor, approver and outcome |
@@ -431,7 +431,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/tools-service/an-agent-reads-a-team-file.md` | uc-613: An agent reads a team's file and a document's fields by its type, and never another team's |
 | `usecases/agents-service/agent-guardrails-blocked-topics.md` | uc-085: an agent refuses a blocked topic before answering, through a guardrail it pins by version |
 | `usecases/kb-service/knowledge-cited-answers.md` | uc-080: uploaded PDFs indexed by page and section; a granted agent cites them in chat; a replaced document leaves a change row |
-| `usecases/knowledge/add-documents-from-files.md` | uc-129: Add documents on a base uploads to Files or picks from it; both index and Files keeps them referenced |
+| `usecases/knowledge/add-files-from-files-to-a-knowledge-base/page.md` | uc-129: Add documents on a base uploads to Files or picks from it; both index and Files keeps them referenced |
 | `usecases/kb-service/people-and-services-read-knowledge-usage.md` | uc-399: People and services read knowledge usage, refs, search and workflow refs on one route each |
 | `usecases/files-service/file-lifecycle.md` | uc-093: James stores a PDF through files-service's proxy route; download waits for the scan hook; Priya holds it and delete is refused; released, it deletes |
 | `usecases/files-service/file-team-boundary.md` | uc-094: another team's admin gets 404 on every files-service route for a file it does not own; another tenant's service gets 404 |
@@ -643,7 +643,6 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/tools-service/a-person-adds-a-second-account-of-their-own.md` | uc-702: A person adds a second account of their own at their own address and makes it their default |
 | `usecases/tools-service/callers-from-before-several-accounts-keep-working.md` | uc-705: Callers from before several accounts keep working |
 | `usecases/tools-service/add-account-lives-on-the-accounts-tab.md` | uc-703: Add account is on the Accounts tab for whoever manages apps, and never for a member |
-| `usecases/kb-service/typed-text-and-pushed-items.md` | uc-676: Typed text and pushed items become cited knowledge |
 | `usecases/knowledge/rerank-and-rewrite.md` | uc-677: A knowledge owner turns on rerank and query rewrite |
 | `usecases/knowledge/sharepoint-and-confluence.md` | uc-678: A team takes in SharePoint libraries and Confluence spaces |
 | `usecases/agents-service/guardrail-names-per-team.md` | uc-731: Two teams keep a guardrail of the same name and one team cannot hold two |

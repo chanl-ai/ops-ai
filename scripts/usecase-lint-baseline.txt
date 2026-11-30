@@ -12,11 +12,8 @@ style docs/usecases/agents-service/start-from-a-template-sdk.md#comments: steps 
 style docs/usecases/agents-service/templates-over-mcp.md#comments: steps predate the why-comment rule; the use case writer adds one comment per step when the page next changes
 style docs/usecases/agents-service/update-an-opportunity-from-the-same-skill.md#comments: steps predate the why-comment rule; the use case writer adds one comment per step when the page next changes
 style docs/usecases/agents-service/update-an-opportunity-from-the-same-skill.md#harness: the step imports publishAgent from the runner's steps; it moves to a hidden fixture file when the page is migrated
-style docs/usecases/knowledge/add-documents-from-files.md#comments: steps predate the why-comment rule; the use case writer adds one comment per step when the page next changes
-style docs/usecases/knowledge/knowledge-base-end-to-end.md#comments: steps predate the why-comment rule; the use case writer adds one comment per step when the page next changes
 style docs/usecases/knowledge/rerank-and-rewrite.md#comments: steps predate the why-comment rule; the use case writer adds one comment per step when the page next changes
 style docs/usecases/knowledge/sharepoint-and-confluence.md#comments: steps predate the why-comment rule; the use case writer adds one comment per step when the page next changes
-style docs/usecases/knowledge/written-and-pushed-knowledge.md#comments: steps predate the why-comment rule; the use case writer adds one comment per step when the page next changes
 style docs/usecases/people-and-access/invite-change-roles-and-remove.md#comments: steps predate the why-comment rule; the use case writer adds one comment per step when the page next changes
 style docs/usecases/tools-and-apps/an-app-key-never-comes-back.md#comments: steps predate the why-comment rule; the use case writer adds one comment per step when the page next changes
 style docs/usecases/tools-service/per-person-sign-in.md#comments: steps predate the why-comment rule; the use case writer adds one comment per step when the page next changes

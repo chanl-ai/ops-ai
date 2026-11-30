@@ -35,18 +35,61 @@ def _listing(prefix: str, agents: Any, files: Any) -> tuple[list[dict[str, Any]]
     return flows, stored
 
 
+def _bases(prefix: str, kb: Any) -> list[dict[str, Any]]:
+    return _owned(prefix, _rows(kb.get("/v1/knowledge-bases", params={"pageSize": 200})), "name")
+
+
+def _items(kb: Any, source_id: str) -> list[dict[str, Any]]:
+    return _rows(kb.get(f"/v1/sources/{source_id}/items", params={"pageSize": 200}))
+
+
+def _sources_of(bases: list[dict[str, Any]], prefix: str, kb: Any) -> list[dict[str, Any]]:
+    """The sources the run made: one that carries the prefix itself, one a swept base uses, and one the service named
+    itself (a documents source) that outlived its base, found by the prefixed names of the files it holds."""
+    ids = {b["id"] for b in bases}
+    found: list[dict[str, Any]] = []
+    for src in _rows(kb.get("/v1/sources", params={"pageSize": 200})):
+        named = str(src.get("name") or "").startswith(prefix) or ids & set(src.get("usedByKbIds") or [])
+        if named or any(str(i.get("path") or i.get("title") or "").startswith(prefix) for i in _items(kb, src["id"])):
+            found.append(src)
+    return found
+
+
+def _items_files(sources: list[dict[str, Any]], kb: Any) -> list[str]:
+    """The files a source's items were read from. A page or a push writes its own file, named by the item and not by
+    the page, so the files are found through the items."""
+    found: list[str] = []
+    for src in sources:
+        for item in _items(kb, src["id"]):
+            found += [str(f) for f in (item.get("fileId"), item.get("externalId")) if str(f or "").startswith("fil_")]
+    return found
+
+
 def sweep(prefix: str) -> None:
     """Counts, deletes and counts again what the run made in the roles team: workflows, then files."""
-    with h.client("agents", "builder") as agents, h.client("files", "builder") as files:
+    with h.client("agents", "builder") as agents, h.client("files", "builder") as files, h.client("kb", "builder") as kb:
         flows, stored = _listing(prefix, agents, files)
+        bases = _bases(prefix, kb)
+        sources = _sources_of(bases, prefix, kb)
+        made_files = _items_files(sources, kb)
         # The tabs run in other processes, so their model spend is read from what they made: each run of a workflow with an
         # AI step is one model call or more.
         for f in flows:
             stored_flow = agents.get(f"/v1/workflows/definitions/{f['workflowId']}").json().get("data") or {}
             if "ops.ai." in json.dumps((stored_flow.get("definition") or {}).get("nodes") or []):
                 h._USED_MODEL_CALLS["count"] += len(_rows(agents.get(f"/v1/workflows/{f['workflowId']}/runs")))  # pyright: ignore[reportPrivateUsage]
-        print(f"SWEEP before: {len(flows)} workflow(s), {len(stored)} file(s) with prefix {prefix}", flush=True)
+        print(
+            f"SWEEP before: {len(flows)} workflow(s), {len(stored)} file(s), {len(bases)} base(s), {len(sources)} source(s) with prefix {prefix}",
+            flush=True,
+        )
         kept = 0
+        # A file a source still reads is refused (409), so the sources and bases go first, then the files they held.
+        for src in sources:
+            kb.delete(f"/v1/sources/{src['id']}")
+        for base in bases:
+            kb.delete(f"/v1/knowledge-bases/{base['id']}")
+        for file_id in made_files:
+            files.delete(f"/v1/files/{file_id}")
         for f in stored:
             files.delete(f"/v1/files/{f['id']}")
         for f in flows:
@@ -54,12 +97,18 @@ def sweep(prefix: str) -> None:
                 # It has run, so the product keeps it; archiving takes it out of every list.
                 kept += agents.post(f"/v1/workflows/definitions/{f['workflowId']}/archive").status_code == 200
         left_flows, left_files = _listing(prefix, agents, files)
+        left_bases = _bases(prefix, kb) + _sources_of([], prefix, kb)
+        left_made = [f for f in made_files if files.get(f"/v1/files/{f}").status_code == 200]
         print(
-            f"SWEEP after: {len(left_flows)} workflow(s), {len(left_files)} file(s) listed with prefix {prefix}"
+            f"SWEEP after: {len(left_flows)} workflow(s), {len(left_files) + len(left_made)} file(s), {len(left_bases)} base(s) or source(s) listed with prefix {prefix}"
             f" ({kept} archived because a workflow that has run cannot be deleted)",
             flush=True,
         )
-        h.check("everything the page made is deleted or archived", not left_flows and not left_files, left_flows[:3])
+        h.check(
+            "everything the page made is deleted or archived",
+            not (left_flows or left_files or left_made or left_bases),
+            (left_flows or left_files or left_made or left_bases)[:3],
+        )
 
 
 def main() -> None:

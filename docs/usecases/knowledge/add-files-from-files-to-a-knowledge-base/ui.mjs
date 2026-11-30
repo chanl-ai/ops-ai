@@ -1,5 +1,5 @@
 // uc-129 a builder adds documents to a knowledge base by uploading them or picking them from Files, ui layer:
-// docs/usecases/knowledge/add-documents-from-files.md. Signed in through platform-service as James; one PDF is put in
+// docs/usecases/knowledge/add-files-from-files-to-a-knowledge-base/page.md. Signed in through platform-service as James; one PDF is put in
 // Files first, then the console uploads a second and picks the first in one Add files dialog (Add data source → Files).
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';

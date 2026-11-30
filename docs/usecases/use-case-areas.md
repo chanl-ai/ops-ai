@@ -33,7 +33,7 @@ so a step on this site is a step that passed.
 | [Agents](agents/draft-publish-and-chat-with-an-agent.md) | Drafting, testing, publishing and chatting with agents; their tools, skills and limits |
 | [Workflows](workflows/validate-apply-and-test-run-a-workflow.md) | Writing, checking, publishing and running workflows; schedules, retries and replays |
 | [Human tasks and cases](../design/human-tasks/task-page.md) | Approvals, reviews, held writes and the case record |
-| [Knowledge](knowledge/written-and-pushed-knowledge.md) | Knowledge bases, their sources, search and citations |
+| [Knowledge](knowledge/knowledge-use-cases.md) | Knowledge bases, their sources, search and citations |
 | [Files and documents](../guide/data-and-database.md) | Uploads, document types and what is read from them |
 | [Tools and apps](tools-and-apps/an-app-key-never-comes-back.md) | Connecting apps and accounts, running tools, keys and the call log |
 | [Models](../guide/models.md) | Model aliases, providers and keys |

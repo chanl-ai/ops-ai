@@ -1,4 +1,4 @@
-// uc-096 knowledge bases work end to end from the console, ui layer: docs/usecases/knowledge/knowledge-base-end-to-end.md.
+// uc-096 knowledge bases work end to end from the console, ui layer: docs/usecases/knowledge/make-fill-ask-and-retire-a-knowledge-base/page.md.
 // Signed in through platform-service as James, every step clicked as a person would: create a base, add files and a
 // page, watch them index (one fails with its reason), ask the playground a question and see the passage by page and
 // section, retire the base. Each step is checked on its own, so one failing step still lets the later ones report.
