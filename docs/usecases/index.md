@@ -47,10 +47,10 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-060 | models-service | An alias reaches the fake OpenAI or the real one by its connection's base URL | api | `models-service/an-alias-reaches-the-fake-openai.md` |
 | uc-073 | console | Chat widgets draw by shape on the dev widget page | ui | `console/widgets-by-shape.md` |
 | uc-074 | console | The chat thread draws a cited answer and a tool call with AI Elements | ui | `console/chat-thread-blocks.md` |
-| uc-080 | kb-service | A banker asks an agent and gets an answer cited by page and section from uploaded PDFs | api | `kb-service/knowledge-cited-answers.md` |
+| uc-080 | kb-service | A banker's answer is cited by document, section and version, and by page from uploaded PDFs | api, ui | `(no doc)` |
 | uc-061 | console | Tool results draw as widgets by shape through chat | ui | `console/widgets-through-chat.md` |
 | uc-072 | console | A banker decides a drafted write inside the chat | ui | `console/chat-act-in-thread.md` |
-| uc-075 | console | A department's PDFs become a cited answer through the console on kb-service | ui | `console/knowledge-from-uploaded-pdfs.md` |
+| uc-075 | console | Deleted: it is the console layer of uc-080's job, so its script is that job's ui.mjs | none | `(no doc)` |
 | uc-078 | console | The advisor's helper answers about a customer and compares products | api, ui | `console/advisor-helper-answers.md` |
 | uc-079 | console | The branch policy agent answers from the manual or says it does not know | api, ui | `console/branch-policy-answers.md` |
 | uc-084 | agents-service | An agent finds a workflow with search_tools and runs it; its agent step answers by schema | api, ui | `agents-service/agent-runs-a-workflow-by-search.md` |
@@ -85,7 +85,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-107 | console | A Security admin manages every secret in one place: usage, rotation reaching every operation, refused delete, team scope | ui | `console/secrets-in-one-place.md` |
 | uc-111 | platform-service | A person stays signed in across make up: the database migrates in place, never wiped on a chain mismatch | ui | `platform-service/signed-in-across-make-up.md` |
 | uc-112 | console | A builder works the Files page on files-service: views, search, references, download, guarded delete, an admin's hold | ui | `console/files-page-on-files-service.md` |
-| uc-113 | console | A builder picks a knowledge base past the first hundred and a tool, searched on the server | ui | `console/pickers-search-the-server.md` |
+| uc-113 | console | Deleted: folded into uc-096 (step 5 and ui check 7); the picker is one control that job already walks. The tools half is uc-agents-1 | none | `(no doc)` |
 | uc-118 | platform-service | An admin reads the roles and their grids, what each person may do in shared teams, and a role change reaching the next token | api | `platform-service/roles-and-permissions.md` |
 | uc-115 | console | A run shows its workflow graph read-only with what passed, failed and was skipped | ui | `console/run-on-the-canvas.md` |
 | uc-114 | agents-service | An admin decides which publishes need a review: never publishes at once, always opens a review, a builder cannot change it | ui | `agents-service/publish-review-policy.md` |
@@ -252,7 +252,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-673 | agents-service | A scanned file attached in chat is read with OCR and reaches the agent whole | api, ui | `agents-service/scanned-chat-attachment.md` |
 | uc-674 | tools-service | An app's page shows one state and its next action | ui | `tools-service/app-page-one-state.md` |
 | uc-675 | kb-service | A website source keeps a knowledge base current, and answers cite it | api, sdk | `kb-service/a-website-source-keeps-a-knowledge.md` |
-| uc-676 | kb-service | Push knowledge from another system | api, ui | `kb-service/typed-text-and-pushed-items.md` |
+| uc-676 | kb-service | Push knowledge from another system | api, ui | `(no doc)` |
 | uc-677 | kb-service | Turn on rerank and query rewrite | api, ui | `(no doc)` |
 | uc-678 | kb-service | Take in SharePoint libraries and Confluence spaces | api, ui | `(no doc)` |
 | uc-691 | tools-service | A second live org signs in at its own address and a call naming it reaches it | api | `tools-service/a-second-org-signs-in-at-its-own-address.md` |

@@ -1,5 +1,5 @@
-// uc-075 a department's PDFs become a cited answer, through the console on kb-service, ui layer:
-// docs/usecases/console/knowledge-from-uploaded-pdfs.md. The ui harness's kb-service and the scripted model; signed in
+// uc-080 a department's PDFs become a cited answer, through the console on kb-service, ui layer:
+// docs/usecases/knowledge/cite-the-answer/page.md. The ui harness's kb-service and the scripted model; signed in
 // through platform-service as James. He creates a knowledge base, adds a Files source with the branch manual PDF in
 // three steps, creates and syncs it and watches it index, finds it by search, asks an agent granted only that base and opens the
 // citation's page and document; a second version of the PDF shows on Changes.
@@ -11,7 +11,7 @@ import { AGENTS_PORT, FILES_PORT, KB_PORT, PLATFORM_PORT, ROOT, check, chromium,
 import { saveAgent } from '../../lib/agent_save.mjs';
 
 // A failing check leaves a screenshot to look at.
-const EVIDENCE = evidenceDir('uc-075');
+const EVIDENCE = evidenceDir('uc-080');
 mkdirSync(EVIDENCE, { recursive: true });
 
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
@@ -91,7 +91,7 @@ await withUiStack(
           await page.reload({ waitUntil: 'domcontentloaded' });
         }
       }
-      if (!indexed) await page.screenshot({ path: join(EVIDENCE, 'uc-075-source.png'), fullPage: true });
+      if (!indexed) await page.screenshot({ path: join(EVIDENCE, 'uc-080-source.png'), fullPage: true });
       check('the PDF uploads to files-service, the source is created with it by id, and it indexes after the first sync', ticket?.status() === 201 && created?.status() === 201 && sentFiles?.length === 1 && viewed && indexed, { upload: ticket?.status(), created: created?.status(), sentFiles, viewed, indexed, sourceUrl, items: indexed ? undefined : (await page.locator('main').innerText().catch(() => '')).slice(-400) });
 
       // The list finds it by search.
@@ -108,7 +108,7 @@ await withUiStack(
       const grantRes = await (await saveAgent(agents, J, agent.id, { collections: [kbId] })).json();
       const granted = grantRes.data;
       if (!granted) throw new Error(`setup: grant the base: ${JSON.stringify(grantRes).slice(0, 400)}`);
-      await fetch(`${agents}/v1/agents/${agent.id}/publish-requests`, { method: 'POST', headers: J, body: JSON.stringify({ version: granted.version, note: 'uc-075' }) });
+      await fetch(`${agents}/v1/agents/${agent.id}/publish-requests`, { method: 'POST', headers: J, body: JSON.stringify({ version: granted.version, note: 'uc-080' }) });
       const thread = (await (await fetch(`${agents}/chat/threads`, { method: 'POST', headers: J, body: JSON.stringify({ agentId: agent.id, kbIds: [kbId] }) })).json()).data;
       await page.goto(`${consoleUrl}/chat/${thread.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       const box = page.getByRole('textbox', { name: 'Message' });
@@ -154,7 +154,7 @@ await withUiStack(
           await page.reload({ waitUntil: 'domcontentloaded' });
         }
       }
-      if (!listed) await page.screenshot({ path: join(EVIDENCE, 'uc-075-changes.png'), fullPage: true });
+      if (!listed) await page.screenshot({ path: join(EVIDENCE, 'uc-080-changes.png'), fullPage: true });
       check('a second version of the file shows on the Changes page', v2.status === 200 && synced.ok && listed, { upload: v2.status, sync: synced.status, listed });
 
       check('no knowledge call answered 404', unserved.length === 0, unserved);

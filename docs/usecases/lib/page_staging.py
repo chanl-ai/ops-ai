@@ -70,6 +70,7 @@ def sweep(prefix: str) -> None:
     with h.client("agents", "builder") as agents, h.client("files", "builder") as files, h.client("kb", "builder") as kb:
         flows, stored = _listing(prefix, agents, files)
         bases = _bases(prefix, kb)
+        made_agents = _owned(prefix, _rows(agents.get("/v1/agents", params={"pageSize": 200})), "name")
         sources = _sources_of(bases, prefix, kb)
         made_files = _items_files(sources, kb)
         # The tabs run in other processes, so their model spend is read from what they made: each run of a workflow with an
@@ -79,11 +80,13 @@ def sweep(prefix: str) -> None:
             if "ops.ai." in json.dumps((stored_flow.get("definition") or {}).get("nodes") or []):
                 h._USED_MODEL_CALLS["count"] += len(_rows(agents.get(f"/v1/workflows/{f['workflowId']}/runs")))  # pyright: ignore[reportPrivateUsage]
         print(
-            f"SWEEP before: {len(flows)} workflow(s), {len(stored)} file(s), {len(bases)} base(s), {len(sources)} source(s) with prefix {prefix}",
+            f"SWEEP before: {len(flows)} workflow(s), {len(stored)} file(s), {len(bases)} base(s), {len(sources)} source(s), {len(made_agents)} agent(s) with prefix {prefix}",
             flush=True,
         )
         kept = 0
         # A file a source still reads is refused (409), so the sources and bases go first, then the files they held.
+        for agent in made_agents:
+            agents.delete(f"/v1/agents/{agent['id']}")
         for src in sources:
             kb.delete(f"/v1/sources/{src['id']}")
         for base in bases:
@@ -97,10 +100,14 @@ def sweep(prefix: str) -> None:
                 # It has run, so the product keeps it; archiving takes it out of every list.
                 kept += agents.post(f"/v1/workflows/definitions/{f['workflowId']}/archive").status_code == 200
         left_flows, left_files = _listing(prefix, agents, files)
-        left_bases = _bases(prefix, kb) + _sources_of([], prefix, kb)
+        left_bases = (
+            _bases(prefix, kb)
+            + _sources_of([], prefix, kb)
+            + _owned(prefix, _rows(agents.get("/v1/agents", params={"pageSize": 200})), "name")
+        )
         left_made = [f for f in made_files if files.get(f"/v1/files/{f}").status_code == 200]
         print(
-            f"SWEEP after: {len(left_flows)} workflow(s), {len(left_files) + len(left_made)} file(s), {len(left_bases)} base(s) or source(s) listed with prefix {prefix}"
+            f"SWEEP after: {len(left_flows)} workflow(s), {len(left_files) + len(left_made)} file(s), {len(left_bases)} base(s), source(s) or agent(s) listed with prefix {prefix}"
             f" ({kept} archived because a workflow that has run cannot be deleted)",
             flush=True,
         )

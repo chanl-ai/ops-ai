@@ -16,7 +16,8 @@ In this example we will make a knowledge base for branch procedures, add a file 
 | # | Story | Layer | Steps | Proved by |
 |---|---|---|---|---|
 | S1 | A builder makes a base, adds a file and a written page, and each is indexed | sdk, cli | 1-3 | 2 |
-| S2 | A question finds the file's passage first, and a retired base is gone | sdk, cli | 4, 5 | 4 |
+| S2 | A question finds the file's passage first, an agent can be given the base from a searched picker, and a retired base is gone | sdk, cli | 4-6 | 4 |
+| S4 | In the console the agent page's knowledge picker finds the 118th of 120 bases by a server search, stores its id and shows its name after a reload | ui | | ui check 7 |
 | S3 | In the console the same job shows a scan that fails with its reason, the Playground's passage with its section and the retire dialog that names the agent citing the base | ui | | ui checks 1 to 6 |
 
 ## Who is in it
@@ -154,7 +155,43 @@ opsai kb search "$BRANCH" "What is the daily ATM withdrawal limit?" --json | jq 
 
 Expected: the first passage is from the manual and quotes the limit.
 
-### 5. Retire the base
+### 5. Attach it to an agent from the picker
+
+```python tab="Python" tab-group="language"
+# The picker asks the server for the typed name, so a base past the first hundred is still found.
+desk = ops.agents.apply({"name": "Branch desk", "role": "Answers branch questions"})
+hits = ops.agents.references("Branch procedures", for_agent=desk["id"], kind="knowledge")
+found = [i for g in hits["groups"] for i in g["items"] if i["id"] == branch["id"]]
+assert found and not found[0]["held"]
+
+ops.agents.add_reference(desk["id"], "knowledge", branch["id"])
+assert branch["id"] in ops.agents.get(desk["id"])["collections"]
+```
+
+```ts tab="TypeScript"
+// The picker asks the server for the typed name, so a base past the first hundred is still found.
+const desk: any = await ops.agents.apply({ name: 'Branch desk', role: 'Answers branch questions' });
+const hits: any = await ops.agents.references('Branch procedures', desk.id, { kind: 'knowledge' });
+const offered = hits.groups.flatMap((g: any) => g.items).filter((i: any) => i.id === branch.id);
+assert.ok(offered.length === 1 && !offered[0].held);
+
+await ops.agents.addReference(desk.id, 'knowledge', branch.id);
+assert.ok(((await ops.agents.get(desk.id)) as any).collections.includes(branch.id));
+```
+
+```bash tab="CLI"
+# The picker asks the server for the typed name, so a base past the first hundred is still found.
+echo '{"name": "Branch desk", "role": "Answers branch questions"}' > "$WORK/branch-desk.json"
+DESK=$(opsai agents apply "$WORK/branch-desk.json" --json | jq -r .id)
+opsai agents references "$DESK" --kind knowledge --search "Branch procedures" --json \
+  | jq -e --arg id "$BRANCH" 'any(.[]; .id == $id and .held == false)'
+opsai agents add-reference "$DESK" knowledge "$BRANCH" --json > /dev/null
+opsai agents export "$DESK" --json | jq -e --arg id "$BRANCH" '.collections | index($id) != null'
+```
+
+Expected: the base is offered to the agent, not yet held; after the grant the agent's draft lists it. In the console the same search finds the 118th of 120 bases (console check 7).
+
+### 6. Retire the base
 
 ```python tab="Python" tab-group="language"
 # Retiring a base removes it from every list, so nothing a team retired is still answered from.
@@ -218,6 +255,6 @@ clip is under 15 s and 2 MB.
 
 | | |
 |---|---|
-| Services the run starts | knowledge, files and documents services; no model is called |
-| Names it makes | `Branch procedures`, `branch-operations-manual.md`, `Night deposit` |
-| Replaces | the old uc-096 page and console script (moved as they were) |
+| Services the run starts | knowledge, files, documents and agents services on the scripted model; no provider is called |
+| Names it makes | `Branch procedures`, `branch-operations-manual.md`, `Night deposit`, `Branch desk` |
+| Replaces | the old uc-096 page and console script (moved as they were), and uc-113, whose knowledge picker check is step 5 and ui check 7 (its tools picker half is uc-agents-1) |

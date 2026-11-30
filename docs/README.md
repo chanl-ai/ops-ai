@@ -317,7 +317,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/console/chat-overrides-within-limits.md` | uc-091: the thread settings panel offers only what the agent allows; a switched-off tool is not offered; each turn records its settings; an attached PDF is cited by page |
 | `usecases/console/stale-grants-removed.md` | uc-056: a grant whose operation is no longer offered shows in the grant dialog and saving drops it |
 | `usecases/console/chat-act-in-thread.md` | uc-072: Maya gets a cited answer, approves a drafted wire hold in the thread after a step-up and rejects another with a reason |
-| `usecases/console/knowledge-from-uploaded-pdfs.md` | uc-075: James creates a knowledge base with its owner, uploads a PDF into a file source, watches it index, asks an agent granted only that base and opens the citation and document; a second version shows on Changes |
+| `usecases/knowledge/cite-the-answer/page.md` | uc-080: a banker's answer is cited by document, section and version; PDFs by page; a replaced policy is quoted at its next version; the console opens the cited page (uc-075 folded in) |
 | `usecases/console/advisor-helper-answers.md` | uc-078: the Advisor's Helper draws a customer's record and accounts, cites the product sheet by page and shows the comparison as a table |
 | `usecases/console/branch-policy-answers.md` | uc-079: the Branch Policy agent cites the manual and fee schedule by page, says when the answer is not in the knowledge base, and cites version 2 after a replacement |
 | `usecases/console/chat-thread-blocks.md` | uc-074: the chat thread draws a cited answer (citation button, no raw marker) and a tool card with AI Elements blocks |
@@ -328,7 +328,6 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/console/lists-page-on-the-server.md` | uc-098: James pages Guardrails and searches it, and each page and search is answered by agents-service |
 | `usecases/console/dialogs-save-on-enter.md` | uc-110: Sam adds a host and a secret with Enter; Cancel in Add host sends no request |
 | `usecases/console/files-page-on-files-service.md` | uc-112: James searches Files, sees what uses a file, downloads it and deletes an unused one; Priya places a legal hold |
-| `usecases/console/pickers-search-the-server.md` | uc-113: James searches the agent page's knowledge picker for the 118th base and grants a tool; the version stores their ids |
 | `usecases/console/viewer-sees-read-only-pages.md` | uc-099: Ravi, a viewer, sees no create button and opens an agent read-only; James, a builder, sees and edits them |
 | `usecases/console/console-matches-page-plan.md` | uc-100: the Overview shows only what waits on a person, Agents has no Templates, Chat reaches All chats, and roles say reviewer |
 | `usecases/console/lists-preview-and-versioned-saves.md` | uc-106: a 25-row list is one Tab stop per row; Settings shows Preview beside real services and Egress does not; Enter in Storage saves no version and the Save button does |
@@ -430,7 +429,6 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/agents-service/an-agent-finds-its-tool-by-search.md` | uc-610: An agent with many tools finds the one it needs by searching, and runs it through the same checks |
 | `usecases/tools-service/an-agent-reads-a-team-file.md` | uc-613: An agent reads a team's file and a document's fields by its type, and never another team's |
 | `usecases/agents-service/agent-guardrails-blocked-topics.md` | uc-085: an agent refuses a blocked topic before answering, through a guardrail it pins by version |
-| `usecases/kb-service/knowledge-cited-answers.md` | uc-080: uploaded PDFs indexed by page and section; a granted agent cites them in chat; a replaced document leaves a change row |
 | `usecases/knowledge/add-files-from-files-to-a-knowledge-base/page.md` | uc-129: Add documents on a base uploads to Files or picks from it; both index and Files keeps them referenced |
 | `usecases/kb-service/people-and-services-read-knowledge-usage.md` | uc-399: People and services read knowledge usage, refs, search and workflow refs on one route each |
 | `usecases/files-service/file-lifecycle.md` | uc-093: James stores a PDF through files-service's proxy route; download waits for the scan hook; Priya holds it and delete is refused; released, it deletes |

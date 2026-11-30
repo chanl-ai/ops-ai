@@ -2,3 +2,8 @@ make usecase-test UC=uc-096 LAYER=sdk OPS_PORT_OFFSET=37700
 (step 4 made to expect 900 dollars)
 FAIL Python step 4: Ask a question (docs/usecases/knowledge/make-fill-ask-and-retire-a-knowledge-base/page.md:136): AssertionError:  at docs/usecases/knowledge/make-fill-ask-and-retire-a-knowledge-base/page.md:141
 FAIL        uc-096 sdk  2 check(s) failed; 6 passed, 2 failed
+
+make usecase-test UC=uc-096 LAYER=sdk OPS_PORT_OFFSET=37700
+(step 5, the agent picker folded in from uc-113, made to expect the base already held)
+FAIL Python step 5: Attach it to an agent from the picker (docs/usecases/knowledge/make-fill-ask-and-retire-a-knowledge-base/page.md:158): AssertionError:  at docs/usecases/knowledge/make-fill-ask-and-retire-a-knowledge-base/page.md:165
+FAIL        uc-096 sdk  2 check(s) failed; 8 passed, 2 failed

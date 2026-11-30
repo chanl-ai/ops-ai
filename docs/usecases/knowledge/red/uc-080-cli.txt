@@ -1,0 +1,4 @@
+make usecase-test UC=uc-080 LAYER=cli OPS_PORT_OFFSET=37700
+(step 4 made to expect version 1 after the rewrite)
+FAIL CLI step 4: A rewritten policy is quoted at its next version only (docs/usecases/knowledge/cite-the-answer/page.md:137): exit 1 at docs/usecases/knowledge/cite-the-answer/page.md:165
+FAIL        uc-080 cli  1 check(s) failed; 3 passed, 1 failed

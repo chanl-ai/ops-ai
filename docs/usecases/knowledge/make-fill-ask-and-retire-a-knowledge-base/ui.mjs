@@ -224,6 +224,38 @@ await withUiStack(
         );
       });
 
+      // 7. The agent page's knowledge picker searches on the server, so the 118th of 120 bases is found by its name, picked,
+      // stored by id and shown by name after a reload. (The tools picker beside it is uc-agents-1.)
+      await step('7 James picks the 118th base on an agent page through a server search', async () => {
+        const J = { Authorization: `Bearer ${await tokenFor(JAMES)}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' };
+        const pick = (i) => `Picker ${TAG} ${String(i).padStart(3, '0')}`;
+        const bases = [];
+        for (let i = 0; i < 120; i++) bases.push((await (await fetch(`${kb}/v1/knowledge-bases`, { method: 'POST', headers: J, body: JSON.stringify({ name: pick(i), owner: 'Operations' }) })).json()).data);
+        const agent = (await (await fetch(`${agents}/v1/agents`, { method: 'POST', headers: J, body: JSON.stringify({ name: `Picker desk ${TAG}`, role: 'Answers from many bases' }) })).json()).data;
+        const asked = [];
+        page.on('request', (r) => /\/options\?/.test(r.url()) && asked.push(r.url()));
+        await page.goto(`${consoleUrl}/agents/${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.getByTestId('agent-knowledge-picker').getByRole('button', { name: 'Add', exact: true }).click({ timeout: 120_000 });
+        await page.getByPlaceholder('Search knowledge bases…').fill(pick(117));
+        const offered = page.getByRole('option', { name: new RegExp(pick(117)) });
+        await offered.waitFor({ timeout: 30_000 }).catch(() => undefined);
+        const searched = (await offered.count()) === 1 && asked.some((u) => u.startsWith(kb) && u.includes('knowledge-bases/options') && new URL(u).searchParams.get('search') === pick(117));
+        const saved = armed(page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(`/v1/agents/${agent.id}`), { timeout: 60_000 }));
+        await offered.click();
+        await page.keyboard.press('Escape');
+        await saved;
+        await page.getByTestId('agent-knowledge-rows').getByText(pick(117)).waitFor({ timeout: 15_000 }).catch(() => undefined);
+        await page.locator('[data-testid="save-state"][data-state="saved"]').first().waitFor({ timeout: 30_000 }).catch(() => undefined);
+        const stored = (await (await fetch(`${agents}/v1/agents/${agent.id}`, { headers: J })).json()).data;
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await page.getByTestId('agent-knowledge-rows').getByText(pick(117)).waitFor({ timeout: 60_000 }).catch(() => undefined);
+        check(
+          '7 James picks the 118th base on an agent page through a server search',
+          searched && stored.collections?.includes(bases[117].id) && (await page.getByTestId('agent-knowledge-rows').getByText(pick(117)).count()) === 1,
+          { searched, collections: stored.collections, asked: asked.slice(-3) },
+        );
+      });
+
       check('no page errors', errors.length === 0, errors);
       await context.close();
       videoToGif(videos, 'knowledge', 'uc-096-base-end-to-end', clipStart - recording, clipMs);

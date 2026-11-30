@@ -1,0 +1,4 @@
+make usecase-test UC=uc-080 LAYER=api OPS_PORT_OFFSET=37700
+(check 4 made to expect page 2)
+FAIL 4 a question cites the hardship policy by page and section: {'n': 1, 'documentId': 'itm_7dc34a6b394f', 'title': 'Mortgage Hardship Policy', 'section': '1 Eligibility', 'page': 1, 'version': 'v1', ...}
+FAIL        uc-080 api  1 check(s) failed; 18 passed, 1 failed

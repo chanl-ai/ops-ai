@@ -136,10 +136,10 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-060 | models-service | An alias reaches the fake OpenAI or the real one by its connection's base URL | api | passing |
 | uc-073 | console | Chat widgets draw by shape on the dev widget page | ui | passing |
 | uc-074 | console | The chat thread draws a cited answer and a tool call with AI Elements | ui | passing |
-| uc-080 | kb-service | A banker asks an agent and gets an answer cited by page and section from uploaded PDFs | api | passing |
+| uc-080 | kb-service | A banker's answer is cited by document, section and version, and by page from uploaded PDFs | api, sdk, cli, ui | passing | safe: sdk, cli |
 | uc-061 | console | Tool results draw as widgets by shape through chat | ui | passing |
 | uc-072 | console | A banker decides a drafted write inside the chat | ui | passing |
-| uc-075 | console | A department's PDFs become a cited answer through the console on kb-service | ui | passing |
+| uc-075 | console | Deleted: it is the console layer of uc-080's job, so its script is that job's ui.mjs | ui | deleted |
 | uc-078 | console | The advisor's helper answers about a customer and compares products | api, ui | passing |
 | uc-079 | console | The branch policy agent answers from the manual or says it does not know | api, ui | passing |
 | uc-084 | agents-service | An agent finds a workflow with search_tools and runs it; its agent step answers by schema | api, ui | passing |
@@ -174,7 +174,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-107 | console | A Security admin manages every secret in one place: usage, rotation reaching every operation, refused delete, team scope | ui | passing |
 | uc-111 | platform-service | A person stays signed in across make up: the database migrates in place, never wiped on a chain mismatch | ui | passing |
 | uc-112 | console | A builder works the Files page on files-service: views, search, references, download, guarded delete, an admin's hold | ui | passing |
-| uc-113 | console | A builder picks a knowledge base past the first hundred and a tool, searched on the server | ui | passing |
+| uc-113 | console | Deleted: folded into uc-096 (step 5 and ui check 7); the picker is one control that job already walks. The tools half is uc-agents-1 | ui | deleted |
 | uc-118 | platform-service | An admin reads the roles and their grids, what each person may do in shared teams, and a role change reaching the next token | api | passing |
 | uc-115 | console | A run shows its workflow graph read-only with what passed, failed and was skipped | ui | passing | safe |
 | uc-114 | agents-service | An admin decides which publishes need a review: never publishes at once, always opens a review, a builder cannot change it | ui | passing |

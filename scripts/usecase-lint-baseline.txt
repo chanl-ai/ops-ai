@@ -126,7 +126,6 @@ target docs/usecases/files-service/scripts/test-uc-093-api.py: not on the runner
 target docs/usecases/files-service/scripts/test-uc-094-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/files-service/scripts/test-uc-331-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/files-service/scripts/test-uc-779-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
-target docs/usecases/kb-service/scripts/test-uc-080-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/kb-service/scripts/test-uc-399-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/kb-service/scripts/test-uc-675-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/kb-service/scripts/test-uc-677-api.py: not on the runner's target yet (client and scratch); moves in its section's batch

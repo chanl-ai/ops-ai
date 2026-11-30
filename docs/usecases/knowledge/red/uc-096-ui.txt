@@ -2,3 +2,8 @@ make usecase-test UC=uc-096 LAYER=ui OPS_PORT_OFFSET=37700
 (check 3 made to expect two indexed documents)
 FAIL 3 the base shows each document indexed or failed with its reason, and the list counts them: {"indexed":1,"reason":true,...}
 FAIL        uc-096 ui   1 check(s) failed; 13 passed, 1 failed
+
+make usecase-test UC=uc-096 LAYER=ui OPS_PORT_OFFSET=37700
+(check 7, from uc-113, made to expect the 119th base stored)
+FAIL 7 James picks the 118th base on an agent page through a server search: {"searched":true,"collections":["kb_491ea56bfe96"],...}
+FAIL        uc-096 ui   1 check(s) failed; 14 passed, 1 failed

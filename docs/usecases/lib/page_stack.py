@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from usecase_harness import local_url, in_team, dev_user, ROOT, fake_openai, kb, models
+from usecase_harness import AGENTS_PORT, local_url, in_team, dev_user, ROOT, agents, fake_openai, kb, models
 
 RERANK_RULES = ROOT / "services/kb-service/tests/fixtures/rerank-and-rewrite-fake-openai"
 
@@ -390,6 +390,10 @@ def main() -> None:
             store = stack.enter_context(kb(Path(tmp) / "files", env=env))
             services["kb"] = str(store.base_url).rstrip("/")
             services["files"] = store.files_url.rstrip("/")
+            if "agents" in ns.services:
+                # A page that grants an agent a base or asks one a question, with the agents service on the scripted model.
+                stack.enter_context(agents(kb_url=services["kb"]))
+                services["agents"] = local_url(AGENTS_PORT)
         if "starters pack" in ns.services:
             from agents_stack import agents_stack
 

@@ -1,0 +1,4 @@
+make usecase-test UC=uc-080 LAYER=ui OPS_PORT_OFFSET=37700
+(the knowledge list search made to expect two rows)
+FAIL searching the knowledge bases list finds it: {"rows":1}
+FAIL        uc-080 ui   1 check(s) failed; 7 passed, 1 failed
