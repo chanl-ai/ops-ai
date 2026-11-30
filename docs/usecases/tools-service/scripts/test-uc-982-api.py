@@ -1,4 +1,4 @@
-"""uc-960, api layer: docs/usecases/tools-service/tools-outcomes-on-staging.md, job 3. The Apps list tells people the
+"""uc-982, api layer: docs/usecases/tools-service/tools-outcomes-on-staging.md, job 3. The Apps list tells people the
 truth about each app: an app shown as needing sign-in has no tool that answers through it, and an app whose test
 call is refused is not shown as connected. Runs on the staging app only: the roles team's admin reads the list and
 runs each team account's test call, and the builder tries one read tool of each app shown as needing sign-in."""

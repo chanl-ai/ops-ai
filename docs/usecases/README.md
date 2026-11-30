@@ -422,7 +422,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-954 | tools-service | Turning an app on again with each person signing in applies it | api | draft |
 | uc-956 | kb-service | Open a document beside the text read from it | api, cli, ui | passing |
 | uc-957 | kb-service | Open a deck or Word file as pages | api, cli, ui | passing |
-| uc-958 | tools-service | A builder finds a tool by describing its job | api | draft | safe |
-| uc-959 | tools-service | Re-importing an API shows what changed and updates the module | api | draft | safe |
-| uc-960 | tools-service | Each app shows the state its test call proves | api | draft | safe |
-| uc-961 | tools-service | An app on an address not yet allowed sends Security a request | api | draft | safe |
+| uc-980 | tools-service | A builder finds a tool by describing its job | api | draft | safe |
+| uc-981 | tools-service | Re-importing an API shows what changed and updates the module | api | draft | safe |
+| uc-982 | tools-service | Each app shows the state its test call proves | api | draft | safe |
+| uc-983 | tools-service | An app on an address not yet allowed sends Security a request | api | draft | safe |

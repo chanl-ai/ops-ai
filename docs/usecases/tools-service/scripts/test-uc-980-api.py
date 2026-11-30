@@ -1,4 +1,4 @@
-"""uc-958, api layer: docs/usecases/tools-service/tools-outcomes-on-staging.md, job 1. A builder looking for a tool
+"""uc-980, api layer: docs/usecases/tools-service/tools-outcomes-on-staging.md, job 1. A builder looking for a tool
 describes the job, not the tool's name, and the directory finds the tool whose description does that job. Runs on
 the staging app only, as the roles team's builder; it writes nothing. No model call."""
 

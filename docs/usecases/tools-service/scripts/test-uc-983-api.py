@@ -1,4 +1,4 @@
-"""uc-961, api layer: docs/usecases/tools-service/tools-outcomes-on-staging.md, job 4. A team admin adds an app on an
+"""uc-983, api layer: docs/usecases/tools-service/tools-outcomes-on-staging.md, job 4. A team admin adds an app on an
 address the workspace has not allowed yet: the refusal says Security must allow it, and Security has that request
 waiting, so nobody has to ask in another channel. Runs on the staging app only, as the roles team's admin; the app
 is refused, and is removed if it was made."""

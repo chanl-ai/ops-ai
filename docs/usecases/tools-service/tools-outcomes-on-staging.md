@@ -1,6 +1,6 @@
 # Tools do what a person expects, checked on staging
 
-Status: draft. Ids: `uc-958`, `uc-959`, `uc-960`, `uc-961`. Service: `tools-service`. Layers: api.
+Status: draft. Ids: `uc-980`, `uc-981`, `uc-982`, `uc-983`. Service: `tools-service`. Layers: api.
 
 The tools use cases that run on a local stack check that a route answers and returns the right shape. These four
 check the outcome a person needs, on the staging app, as the role accounts in the roles team: finding a tool by its
@@ -11,10 +11,10 @@ staging today; each red is the outcome check, after sign-in and setup passed.
 
 | # | Job | Id | Proved by | Today on staging |
 |---|---|---|---|---|
-| 1 | A builder describes a job ("how much money is in an account") and the directory lists the tool that does it | uc-958 | the tool's name is in the search result | red: one-word searches match, a sentence finds nothing |
-| 2 | A builder re-imports the API behind a module: each operation is marked new, changed or unchanged, and an unchanged import is not refused | uc-959 | every operation carries a change state; the import answers 200 | red: operations carry no change state; the import answers 409 |
-| 3 | An app shown as needing sign-in has no tool that answers through it, and an app whose test fails is not shown as connected | uc-960 | the shown state agrees with a test call and a read tool's try | red: the test bank is shown as needing sign-in while its search tool answers 200 |
-| 4 | A team admin adds an app on an address not yet allowed: the refusal names Security, and Security has a request waiting | uc-961 | the address is listed as requested on the egress page | red: the refusal names Security; no request is made |
+| 1 | A builder describes a job ("how much money is in an account") and the directory lists the tool that does it | uc-980 | the tool's name is in the search result | red: one-word searches match, a sentence finds nothing |
+| 2 | A builder re-imports the API behind a module: each operation is marked new, changed or unchanged, and an unchanged import is not refused | uc-981 | every operation carries a change state; the import answers 200 | red: operations carry no change state; the import answers 409 |
+| 3 | An app shown as needing sign-in has no tool that answers through it, and an app whose test fails is not shown as connected | uc-982 | the shown state agrees with a test call and a read tool's try | red: the test bank is shown as needing sign-in while its search tool answers 200 |
+| 4 | A team admin adds an app on an address not yet allowed: the refusal names Security, and Security has a request waiting | uc-983 | the address is listed as requested on the egress page | red: the refusal names Security; no request is made |
 
 ## Preconditions
 
@@ -26,10 +26,10 @@ staging today; each red is the outcome check, after sign-in and setup passed.
 
 ## Run
 
-`OPS_USECASE_BASE_URL=https://<host> OPS_USECASE_STAGING_HOST=<host> make usecase-test UC=uc-958 LAYER=api`
+`OPS_USECASE_BASE_URL=https://<host> OPS_USECASE_STAGING_HOST=<host> make usecase-test UC=uc-980 LAYER=api`
 
-The scripts write nothing except one discovery record (uc-959) and the test-call results the app keeps (uc-960).
-uc-961 removes the app if the add ever succeeds.
+The scripts write nothing except one discovery record (uc-981) and the test-call results the app keeps (uc-982).
+uc-983 removes the app if the add ever succeeds.
 
 ## Gaps
 
