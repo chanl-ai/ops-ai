@@ -8,6 +8,11 @@ the workflow or agent version it started on. The script takes a backup first and
 fails. Its upgrade, rollback and same-version rerun have been run end to end on one machine. A separate proof upgrades a database
 built from a schema older than 1.0.0 with the generated database scripts and compares the result with the current schema.
 
+## Upgrade path
+
+- Upgrade from 1.0.0 or later to any later release.
+- What each release needs from you is in [Upgrading](../sdk/upgrading.md).
+
 ## Upgrade with the script
 
 Fetch the release and run the upgrade from the checkout:
@@ -68,4 +73,3 @@ upgrade, the script does all of this for you. Restoring the backup drops anythin
 
 - On a table with more than about a million rows, an index that the upgrade adds holds writes while it builds. The
   upgrade names such indexes, so you can build them first with `CREATE INDEX CONCURRENTLY` and the upgrade then uses them.
-- Upgrades from the dated releases before 1.0.0 run through the schema job only, not through the DBA scripts.

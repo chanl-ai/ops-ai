@@ -2,67 +2,93 @@
 
 Status: current. The Python snippets on this page run in the SDK's own tests.
 
-If you run Ops AI, or call its API, SDKs or command line from your own code, this page lists what to do for each
-release from 1.0.0 to 1.2.2. Most releases need nothing from you. The ones that do are marked in the tables, with who
-is affected and what to change. What each release adds is in the [changelog](changelog.md).
+Each release section lists the version you upgrade from, the required actions, the upgrade steps and deprecations.
+What each release adds is in the [changelog](changelog.md).
 
 ## Upgrade a release
 
 <!-- site: steps -->
 1. **Back up.** Follow [Back up and restore](../deploy/backup-and-restore.md).
-2. **Read each section from your version to the one you move to.** Below, the newest release comes first.
-3. **Upgrade the install.** [Upgrade to a new release](../deploy/upgrade.md) has the script, the DBA path and the rollback.
-4. **Upgrade your code.** Install the same version of the Python or TypeScript SDK, then make the changes your sections list.
+2. **Upgrade the install.** Follow [Upgrade to a new release](../deploy/upgrade.md): the script, or your DBA's scripts.
+3. **Install the same SDK version.** Python `ops-ai` or TypeScript `@chanl-ai/ops-ai`.
+4. **Make the required actions** for each release between yours and the new one.
 
 ## Upgrade to 1.2.2
 
-Before you upgrade, write down each account's model connections and aliases. The upgrade deletes all of them, and you make them again afterwards.
+Upgrade from 1.0.0 or later.
 
-| Who | What changes | What to do |
-|---|---|---|
-| Admins of every account | The upgrade deletes every model connection and every alias. Provider keys stay. Calls that name an alias go to the install's shared alias of the same name where there is one | Make the connections and aliases again in Models, and check each agent's model |
-| Admins of every account | Account admins, not only the workspace owner, make and re-point their account's own aliases | Nothing |
-| Team admins | Only Admin, or a custom role given the Team settings permission, changes a team's default agent. Builders lose it, and every Admin role gets the permission | Give the permission to a custom role that needs it |
-| DBAs | An upgrade from 1.1 or older now completes with scripts run by a login that owns the tables but is not a superuser. Two steps create roles, so `upgrade-roles.sql` still needs a superuser, and the schema job needs one unless those roles exist | Run `upgrade-roles.sql` as a superuser first |
-| Code that makes aliases | A version's `inputPerMillion` and `outputPerMillion` go together or not at all. With neither, the model catalog's price applies. A model the catalog does not price is refused with 422 `price_required`, where an unpriced alias used to let every budget pass | Send both prices or neither |
-| Scripts that use a service token | The tools service's sign-in check, fence and abandon routes are refused with 403 `scope_required` without the `tools:view` scope | Add the scope to the token |
+**Required actions**
+
+- Admins: make the model connections and aliases again in Models, because the upgrade deletes all of them. Provider keys stay. Calls that name an alias go to the install's shared alias of the same name where there is one. Check each agent's model.
+- Team admins: give the Team settings permission to a custom role that changes the team's default agent. Builders lose it, and every Admin role gets it.
+- DBAs: run `upgrade-roles.sql` as a superuser first. Two steps create roles, and the schema job needs a superuser unless those roles exist.
+- API callers: send both `inputPerMillion` and `outputPerMillion` on an alias version, or neither. With neither, the model catalog's price applies, and a model it does not price is refused with 422 `price_required`.
+- Service token holders: add the `tools:view` scope for the sign-in check, fence and abandon routes. Without it they are refused with 403 `scope_required`.
+
+**Upgrade steps**: [the steps above](#upgrade-a-release).
+
+**Deprecations**: none.
 
 ## Upgrade to 1.2.1
 
-| Who | What changes | What to do |
-|---|---|---|
-| People who start workflows | A review step in a workflow you started waits in Human Tasks for your Approve click. | Approve from Human Tasks, or plan for the wait in scheduled work |
+Upgrade from 1.0.0 or later.
+
+**Required actions**
+
+- People who start workflows: approve a review step from Human Tasks. A review step in a workflow you started waits for your Approve click.
+
+**Upgrade steps**: [the steps above](#upgrade-a-release).
+
+**Deprecations**: none.
 
 ## Upgrade to 1.2.0
 
-| Who | What changes | What to do |
-|---|---|---|
-| Code that saves a schedule | A schedule with a field its kind does not have, such as `at` for `time`, is refused with an error that names the field and the ones allowed. Before, it saved with the default time | Use the field names the kind lists |
-| Code that connects models | A connection whose address is not a web address is refused. Adding one with `secrets` for a key another connection already signs in with is refused with 409 `key_ref_in_use` | Use a web address and a key name no other connection uses |
-| Admins | In 1.2.0 only the workspace owner makes or re-points model aliases. 1.2.2 returns this to account admins | Move to 1.2.2 if your account admins need it |
+Upgrade from 1.0.0 or later.
+
+**Required actions**
+
+- API callers: use the field names a schedule's kind lists. A field the kind does not have is refused with an error naming the field.
+- API callers: use a web address for a model connection, and a key name no other connection uses. A key another connection signs in with is refused with 409 `key_ref_in_use`.
+- Admins: from 1.2.0 only the workspace owner makes or re-points model aliases. Move to 1.2.2 to give this back to account admins.
+
+**Upgrade steps**: [the steps above](#upgrade-a-release).
+
+**Deprecations**: none.
 
 ## Upgrade to 1.1.1
 
-| Who | What changes | What to do |
-|---|---|---|
-| People who create API keys | The form offers Read and Write, the two scopes a key is checked against. Read looks things up. Write also starts runs and changes records | Pick the scope the key needs |
-| Scripts that read run pages or result downloads | Values named as an SSN, an account, a card or a tax ID, such as an SSN's last four, are masked there and in logs. In Human Tasks, people who may decide a task still see the real values | Read the real values from the source system |
+Upgrade from 1.0.0 or later.
+
+**Required actions**
+
+- API key creators: pick Read to look things up, or Write to also start runs and change records.
+- Script owners: read values named as an SSN, an account, a card or a tax ID from the source system. They are masked on run pages, in results downloads and in logs. People who may decide a Human Task still see the real values there.
+
+**Upgrade steps**: [the steps above](#upgrade-a-release).
+
+**Deprecations**: none.
 
 ## Upgrade to 1.1.0
 
-| Who | What changes | What to do |
-|---|---|---|
-| Team admins | People decide their own requests where their role lets them, and an admin always may | To require someone else, turn on the two-person rule under Approvals, Advanced |
-| Team admins | An app set to Each person signs in cannot be called by a run no person started, such as a schedule. The team login is no longer a backup | Set the app to Everyone uses the team's login, or have a person start the run |
-| Workspaces that sign in through a company provider | The members list marks a member who has no linked sign-in and no password | Send that member a new invite |
-| Code that calls list routes | `GET /v1/teams`, `GET /v1/templates` and `GET /v1/me/memories` answer a page, where they answered one array | Follow `pagination.hasNext`, or ask with `ids` or `search` |
-| Code that looks up names | `GET /v1/team-names` needs `ids` and `GET /v1/people-names` needs `emails`, each with 1 to 1000 values. Before, they answered every team or person | Ask for the ones your page shows |
-| Code that reads runs and workflows | Reading runs, run events and workflows needs the `workflows.view` permission where a request acts for a person. A Chat user or a Security admin gets 403 `forbidden`. API keys are unchanged | Give the role the `workflows.view` permission |
-| Code that saves agents, skills or workflows | A save names the copy it was made on. Another save in between is refused with 409 `stale_base`. Python `agents.update(id, fields)` reads first and sends it for you | Send the `version` and `digest` you read, and on a 409 read again and repeat |
-| Code that saves a workflow from the editor's copy | The route that made a version from the editor's copy is gone. The editor saves a working copy, and a publish makes the next version | Save the working copy, then publish naming its `baseVersion` and `baseDigest` |
-| Code that starts runs | A run's input is held to its trigger's schema, whichever way it starts. A value of the wrong type or a missing required field is refused, and a number typed as text is read as the number | Send values of the declared type |
-| Code that discovers tools | `POST /v1/tool-modules/discover` no longer answers the operations | Read them a page at a time from the discovery's operations route |
-| Code that creates skills | An `ownerTeam` that is not a team you may create skills in is refused with 400 `unknown_owner_team` | Send a team id from `ownerTeams`, or leave it out |
+Upgrade from 1.0.0 or later.
+
+**Required actions**
+
+- Team admins: turn on the two-person rule under Approvals, Advanced to require someone else to decide. People now decide their own requests where their role lets them.
+- Team admins: set an app to Everyone uses the team's login for scheduled work, or have a person start the run. A run no person started cannot call an app set to Each person signs in, and the team login is no longer a backup. `person_or_team` and `teamBackup: true` are refused.
+- Admins of workspaces that sign in through a company provider: send a new invite to each member the members list marks as having no linked sign-in and no password.
+- API callers: follow `pagination.hasNext` on `GET /v1/teams`, `GET /v1/templates` and `GET /v1/me/memories`.
+- API callers: send `ids` to `GET /v1/team-names` and `emails` to `GET /v1/people-names`, 1 to 1000 values each.
+- API callers: give the role the `workflows.view` permission to read runs, run events and workflows. A Chat user or a Security admin is refused with 403 `forbidden`. API keys are unchanged.
+- API callers: send the `version` and `digest` you read when you save an agent, skill or workflow. On a 409 `stale_base`, read again and repeat. Python `agents.update(id, fields)` does this for you.
+- API callers: save the workflow's working copy, then publish naming its `baseVersion` and `baseDigest`. The route that made a version from the editor's copy is removed.
+- API callers: send run inputs of the declared type. A number typed as text is read as the number.
+- API callers: read a tool discovery's operations a page at a time from its operations route.
+- API callers: send an `ownerTeam` from `ownerTeams`, or leave it out. Any other value is refused with 400 `unknown_owner_team`.
+
+**Upgrade steps**: [the steps above](#upgrade-a-release).
+
+**Deprecations**: none.
 
 ## Upgrade to 1.0.0
 
