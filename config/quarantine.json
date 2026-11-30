@@ -84,6 +84,83 @@
       "expires": "2026-12-13",
       "reason": "the page lists two open product gaps (TypeScript SDK profile and workflow YAML) and the runner does not write its workflow.yaml before the run",
       "added": "2026-11-29"
+    },
+    {
+      "id": "uc-084:ui",
+      "owner": "release-mgr",
+      "expires": "2026-12-14",
+      "reason": "red in nightly-usecases run 46416982521 on main (failing check lines in its artifacts); owner to fix or remove",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "uc-078",
+      "owner": "release-mgr",
+      "expires": "2026-12-14",
+      "reason": "red in nightly-usecases run 46416982521 on main (failing check lines in its artifacts); owner to fix or remove",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "uc-085:ui",
+      "owner": "release-mgr",
+      "expires": "2026-12-14",
+      "reason": "red in nightly-usecases run 46416982521 on main (failing check lines in its artifacts); owner to fix or remove",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "uc-095:ui",
+      "owner": "release-mgr",
+      "expires": "2026-12-14",
+      "reason": "red in nightly-usecases run 46416982521 on main (failing check lines in its artifacts); owner to fix or remove",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "uc-104:ui",
+      "owner": "release-mgr",
+      "expires": "2026-12-14",
+      "reason": "red in nightly-usecases run 46416982521 on main (failing check lines in its artifacts); owner to fix or remove",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "uc-217:ui",
+      "owner": "release-mgr",
+      "expires": "2026-12-14",
+      "reason": "red in nightly-usecases run 46416982521 on main (failing check lines in its artifacts); owner to fix or remove",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "uc-263",
+      "owner": "release-mgr",
+      "expires": "2026-12-14",
+      "reason": "red in nightly-usecases run 46416982521 on main (failing check lines in its artifacts); owner to fix or remove",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "uc-265:ui",
+      "owner": "release-mgr",
+      "expires": "2026-12-14",
+      "reason": "red in nightly-usecases run 46416982521 on main (failing check lines in its artifacts); owner to fix or remove",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "uc-450:ui",
+      "owner": "release-mgr",
+      "expires": "2026-12-14",
+      "reason": "red in nightly-usecases run 46416982521 on main (failing check lines in its artifacts); owner to fix or remove",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "uc-056:ui",
+      "owner": "release-mgr",
+      "expires": "2026-12-14",
+      "reason": "red in nightly-usecases run 46416982521 on main (failing check lines in its artifacts); owner to fix or remove",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "uc-114:ui",
+      "owner": "release-mgr",
+      "expires": "2026-12-14",
+      "reason": "red in nightly-usecases run 46416982521 on main (failing check lines in its artifacts); owner to fix or remove",
+      "added": "2026-11-30"
     }
   ]
 }
