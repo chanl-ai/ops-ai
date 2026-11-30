@@ -43,7 +43,7 @@ The Python SDK, the TypeScript SDK and `opsai` carry the product's version numbe
 - Sending a chat message or an approval no longer fails with a server error.
 - A schedule that never ran reads Not run yet.
 - A prompt containing `{{ }}` text cannot be saved, and a rule that reads a missing field fails the run.
-- The fresh-install demo model step no longer stops `make up`.
+- A fresh local install no longer stops at the demo model step.
 
 ### Version 1.2.1
 
