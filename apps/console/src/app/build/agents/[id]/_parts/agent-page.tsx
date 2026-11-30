@@ -249,6 +249,14 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
     };
   }, [testThreadId, chat]);
   const panelRef = React.useRef<HTMLDivElement>(null);
+  // Test from another tab first moves to Instructions, a new route whose content changes the page's height, so the
+  // panel is scrolled to once that tab has rendered rather than on the click.
+  const [panelWanted, setPanelWanted] = React.useState(false);
+  React.useEffect(() => {
+    if (!panelWanted || tab !== 'instructions') return;
+    setPanelWanted(false);
+    requestAnimationFrame(() => panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }, [panelWanted, tab]);
 
   // Pausing only means something once a version is published; before that no run can use the agent.
   const pausable = agent.publishedVersion !== null;
@@ -411,8 +419,8 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
                 <Button
                   variant="outline"
                   onClick={() => {
-                    setTab('instructions');
-                    requestAnimationFrame(() => panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+                    if (tab !== 'instructions') setTab('instructions');
+                    setPanelWanted(true);
                   }}
                   data-testid="test-agent-button"
                 >
