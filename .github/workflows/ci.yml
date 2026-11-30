@@ -484,6 +484,14 @@ jobs:
     # continue-on-error leaves the job's own check red when a use case fails, and reports its result to `ready` and
     # `ci-ok` (through `needs`) as success, so a failure shows on the run without holding the queue.
     continue-on-error: true
+    # The pick is split over four runners, each its own slice (ci_usecases.py pick --shard), so a wide change finishes
+    # inside the limit: a run takes about 50 seconds to boot a stack, on three slots per runner. A runner with no
+    # use case in its slice ends after the pick.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    name: usecases (${{ matrix.shard }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     services:
@@ -504,7 +512,7 @@ jobs:
         run: |
           set -o pipefail
           base=$(git merge-base "$BASE_SHA" HEAD)
-          ids=$(python3 scripts/ci_usecases.py pick --base "$base" | tr '\n' ' ' | xargs)
+          ids=$(python3 scripts/ci_usecases.py pick --base "$base" --shard "${{ matrix.shard }}/4" | tr '\n' ' ' | xargs)
           echo "ids=$ids" >> "$GITHUB_OUTPUT"
           echo "use cases: ${ids:-none}"
       - if: steps.pick.outputs.ids != ''
@@ -530,7 +538,7 @@ jobs:
       - if: always() && steps.pick.outputs.ids != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: usecase-logs
+          name: usecase-logs-${{ matrix.shard }}
           path: |
             .logs/usecases
             ${{ runner.temp }}/usecases.json
@@ -601,6 +609,14 @@ jobs:
         with:
           name: generated-patch
           path: ${{ runner.temp }}/patch
+      - name: The base revision's copy of the key action
+        # The checkout is the pull request's branch, and the action below runs with the deploy key: the pull request
+        # must not be able to edit it, so the base revision's copy replaces it first.
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch -q --depth=1 origin "$BASE"
+          git show "$BASE:.github/actions/push-key/action.yml" > .github/actions/push-key/action.yml
       - uses: ./.github/actions/push-key
         with:
           key: ${{ secrets.RELEASE_MAIN_DEPLOY_KEY }}
