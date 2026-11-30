@@ -181,7 +181,11 @@ so the tick stays in `api.py`.
 
 ## Gaps
 
-None open for steps 1 to 3.
+This page does not pass while a row here is open. Each row is a product change with its card to file.
+
+| Product fix | Step | Tab | What is missing | Where |
+|---|---|---|---|---|
+| Start a run with a run key and a delay from the command line (card: to file) | 4 | CLI | `opsai runs start` takes no run key or delay, so a scheduler's tick has no CLI tab | `sdk/python/src/ops_ai/_cli/runs.py:23` |
 
 ## What proves it
 

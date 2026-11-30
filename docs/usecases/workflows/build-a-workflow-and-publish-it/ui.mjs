@@ -3,7 +3,7 @@
 // tools-service as the gateway so the tool form lists real operations, publish requests left pending for a second
 // person, and workflow workers this script starts and stops. No model is called.
 import { AGENTS_PORT, PLATFORM_PORT, check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
-import { publishReviewOn, twoPersonRuleOn, versionFromEditor } from '../../lib/workflow_ui.mjs';
+import { publishReviewOn, twoPersonRuleOn } from '../../lib/workflow_ui.mjs';
 
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const PASSWORD = 'northfield-demo';
@@ -76,11 +76,12 @@ await withUiStack(
       await raw.fill(JSON.stringify({ ...JSON.parse(await raw.inputValue()), outcome: 'refunded', output: '$.input.amount' }, null, 2));
       await output.getByTestId('field-chip').waitFor({ timeout: 10_000 });
       await page.getByTestId('definition-problems').getByText(/No problems/).waitFor({ timeout: 30_000 }).catch(() => undefined);
-      const v2 = await versionFromEditor(page, id, { Authorization: `Bearer ${await tokenFor(JAMES)}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' });
+      // The editor saves the form into the workflow's working copy; the version is made when it is published.
+      await page.getByTestId('save-state').getByText(/Saved/).waitFor({ timeout: 60_000 });
       const stored = (await (await api(`/v1/workflows/definitions/${id}`)).json()).data;
-      const done = stored.definition.nodes.find((n) => n.id === 'done');
+      const done = (stored.workingCopy?.definition ?? stored.definition).nodes.find((n) => n.id === 'done');
       await page.waitForFunction(() => document.querySelector('[data-testid="definition-stage"]')?.getAttribute('data-stage') === 'draft', null, { timeout: 30_000 }).catch(() => undefined);
-      check('3 Save stores the form as version 2, a draft, with the outcome and a path as output', v2?.version === 2 && stored.stage === 'draft' && done?.parameters?.outcome === 'refunded' && done?.parameters?.output === '$.input.amount', { v2, stage: stored.stage, done: done?.parameters });
+      check('3 Save stores the form in the working copy of a draft, with the outcome and a path as output', stored.stage === 'draft' && done?.parameters?.outcome === 'refunded' && done?.parameters?.output === '$.input.amount', { stage: stored.stage, copy: !!stored.workingCopy, done: done?.parameters });
 
       // 4. Non-vacuous half: a draft starts no live run, from the API or the editor.
       const early = await api('/v1/runs', { method: 'POST', body: JSON.stringify({ workflowId: id, input: { amount: 42 } }) });

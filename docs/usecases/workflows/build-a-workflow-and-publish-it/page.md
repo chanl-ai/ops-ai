@@ -164,14 +164,18 @@ same start through (check 4). The Python SDK can resume a workflow; the TypeScri
 so pause and resume stay in `api.py` and the console.
 
 The ui layer is `ui.mjs`, checks 1 to 10. It makes the workflow from New workflow, edits every built step type in its
-generated form, edits the End step, saves version 2 as a draft and checks that a live run of it is refused. James asks
+generated form, edits the End step, saves it in the working copy and checks that a live run of it is refused. James asks
 for a review; the workflow shows In review and James cannot approve his own request. Maya approves; version 2 is live
 and a live run shows 42 as its result on the run page. Pause then refuses live starts and resume allows them, and a
 queued run is cancelled from its page and no worker runs a step of it.
 
 ## Gaps
 
-None open for steps 1 to 3.
+This page does not pass while a row here is open. Each row is a product change with its card to file.
+
+| Product fix | Step | Tab | What is missing | Where |
+|---|---|---|---|---|
+| Resume a paused workflow from the TypeScript SDK and the command line (card: to file) | not a step yet | TypeScript, CLI | `workflows.resume` and `opsai workflows resume` do not exist; Python has `resume` | `sdk/typescript/src/workflows.ts:162`, `sdk/python/src/ops_ai/_cli/workflows.py:76` |
 
 ## What proves it
 

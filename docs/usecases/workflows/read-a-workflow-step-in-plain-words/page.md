@@ -155,7 +155,12 @@ Delete and no picker. The command line has no way to read this sheet yet, so the
 
 ## Gaps
 
-None open for steps 1 to 3.
+This page does not pass while a row here is open. Each row is a product change with its card to file.
+
+| Product fix | Step | Tab | What is missing | Where |
+|---|---|---|---|---|
+| Read a step's sample from the command line (card: to file) | 1-3 | CLI | No `opsai` command reads what a step receives, so there is no CLI tab | `sdk/python/src/ops_ai/_cli/workflows.py:44` |
+| A named SDK call for a step's sample (card: to file) | 1-3 | Python, TypeScript | The tabs call the generated `workflows_definition_sample` through `raw` | `sdk/python/src/ops_ai/_workflows.py` |
 
 ## What proves it
 

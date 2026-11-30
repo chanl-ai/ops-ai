@@ -173,7 +173,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-113 | console | A builder picks a knowledge base past the first hundred and a tool, searched on the server | ui | passing |
 | uc-118 | platform-service | An admin reads the roles and their grids, what each person may do in shared teams, and a role change reaching the next token | api | passing |
 | uc-115 | console | A run shows its workflow graph read-only with what passed, failed and was skipped | ui | passing |
-| uc-114 | agents-service | An admin decides which publishes need a review: never publishes at once, always opens a review, a builder cannot change it | api, ui | passing |
+| uc-114 | agents-service | An admin decides which publishes need a review: never publishes at once, always opens a review, a builder cannot change it | api, ui | passing | safe |
 | uc-121 | console | A builder designs a workflow on a canvas that fills the page at a readable zoom | ui | passing |
 | uc-122 | console | A builder edits steps in a side sheet and adds them from a tabbed panel | ui | passing |
 | uc-123 | console | Run and review controls show only to roles that can use them | ui | passing |
