@@ -1,4 +1,6 @@
-# usecase: list, add, update and run the stories a person can do
+# usecase
+
+List, add, update and run the stories a person can do.
 
 Status: current. Proven by `make skills-proof`.
 
@@ -35,7 +37,7 @@ Scripts start services with `docs/usecases/lib/usecase_harness.py` (api, sdk, cl
 `packages/usecase-runner` runs them and reads the PASS and FAIL lines. Use what is there before writing anything new.
 Then run the new use case once with `/usecase run`; the stub fails until its steps are written.
 
-## Reading a run
+## Read a run
 
 - `passed` is a step whose check passed. `FAILED` shows the check name and its detail. `not run` means the script
   stopped before that step. `open` marks a step the product cannot do yet.

@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_agents.activities.gateway import GatewayClient
+from ops_agents.api.app import PUBLIC_SCOPES
 from ops_agents.api.fencing import ToolsFence
 from ops_agents.store.graphs import GraphStore
 from ops_agents.store.leases import Leases
@@ -49,7 +50,14 @@ async def thread_row(engine: AsyncEngine, thread_id: str) -> GraphStore:
 
 def fence(gateway: Gateway, engine: AsyncEngine, client: httpx.AsyncClient | None = None) -> ToolsFence:
     gc = GatewayClient(
-        ServiceClient(client or gateway.client, dev_service_signer(), "agents", "tools", tenant=lambda: "local")
+        ServiceClient(
+            client or gateway.client,
+            dev_service_signer(),
+            "agents",
+            "tools",
+            scopes=PUBLIC_SCOPES["tools"],
+            tenant=lambda: "local",
+        )
     )
     return ToolsFence(gc, GraphStore(engine))
 

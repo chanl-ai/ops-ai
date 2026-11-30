@@ -2,13 +2,7 @@
 
 Status: current.
 
-## Why a terminal helps once a team grows
-
-A console is the right place to look at a run. It is the wrong place to keep forty agent definitions, apply the same
-change to staging and production, or let a pipeline publish after a review. Without a command line, every change is a
-sequence of clicks that nobody can compare, repeat or hand to a colleague, and the definitions live only in the
-database. With one, you can script your team's agents, workflows, knowledge, apps and tasks from a terminal and keep
-them in version control.
+If you manage many agent definitions, apply the same change to staging and production, or let a pipeline publish after a review, the Ops AI command line lets you script your team's agents, workflows, knowledge, apps and tasks from a terminal and keep them in version control. The console is the place to look at a run.
 
 The `opsai` command line works against an Ops AI install that someone else runs. It installs on its own, without the
 platform. It needs only Python 3.11 or newer and two small packages, so you can also install it through a company
@@ -112,7 +106,7 @@ opsai --help
 To build the folder for other operating systems or Python versions than the one you are on, or to upload it to a Nexus
 hosted repository, see [Install from a company registry](../deploy/install.md#install-from-a-company-registry).
 
-## What success looks like
+## Expected result
 
 `opsai --help` prints the areas, and `opsai people me` prints you and your team. From then on a definition is a file:
 validate it, apply it, and review the change in your repository like any other.
@@ -120,7 +114,7 @@ validate it, apply it, and review the change in your repository like any other.
 ## Next
 
 <!-- site: cards -->
-- **[Quickstart](quickstart.md)**: build and run a first workflow with the command line.
-- **[Build an agent](use-cases/build-an-agent.md)**: write, test and publish an agent from a file.
-- **[Agents](agents.md)**: see the agent commands.
-- **[Workflows](workflows.md)**: see the workflow commands.
+- **[Quickstart](quickstart.md)**: Build and run a first workflow with the command line.
+- **[Build an agent](use-cases/build-an-agent.md)**: Write, test and publish an agent from a file.
+- **[Agents](agents.md)**: See the agent commands.
+- **[Workflows](workflows.md)**: See the workflow commands.

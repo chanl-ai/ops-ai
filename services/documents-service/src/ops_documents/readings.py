@@ -13,6 +13,7 @@ carries on from the next page. A reading ends done or failed with a reason, and 
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from collections.abc import Callable, Sequence
 from contextlib import ExitStack
@@ -21,6 +22,7 @@ from datetime import UTC, datetime, timedelta
 
 from ops_documents.errors import FileMissingError, FileNotReadyError, PolicyUnreadError
 from ops_documents.files import Files, Who
+from ops_documents.models import reading_words
 from ops_documents.pending import Pending
 from ops_documents.picture_reading import (
     BUDGET,
@@ -31,6 +33,7 @@ from ops_documents.picture_reading import (
     stricter,
     wants_picture,
 )
+from ops_documents.renditions import DRAWN, Renditions, RenditionWaiting, on_pages, page_texts, undrawn
 from ops_documents.store.readings import PENDING, ReadingRow, ReadingsStore
 from ops_files_client import FileInfo
 from ops_ingest.reading import (
@@ -49,6 +52,9 @@ from ops_service_kit.logging import get_logger
 from ops_store import background, isolation
 
 log = get_logger("ops_documents.readings")
+# A reason can name the file or its place on disk, which logs must not carry.
+_PATH = re.compile(r"(?:[A-Za-z]:)?(?:[\\/][^\s\\/:]+)+[\\/]?")
+_FILE_NAME = re.compile(r"[\w.()-]+\.[A-Za-z][A-Za-z0-9]{1,4}\b")
 
 # A file up to this size and page count, with no page to OCR, is read inside the request that asks for it.
 SYNC_PAGES = 5
@@ -74,6 +80,8 @@ def settings_of(ocr: str | bool | None, language: str | None = None) -> ReadingS
 # part of the reading's key, so a reading made while the team's policy was off, or for another sensitivity, is not
 # served once that changes.
 PICTURES_OFF = "p-off"
+# The key part of a Word file or deck read with the converter on: its pages come from the drawn PDF.
+DRAWN_PART = "d"
 # Kept on a finished reading with a page whose picture was refused for a reason that passes. The reading is served as
 # it is; an ask once the wait is over describes those pages again in the background, alone, keeping every other page.
 # The model busy waits RETRY_AFTER and counts a retry; today's spend limit waits for the next day (UTC, when
@@ -116,12 +124,19 @@ POLICY_CHANGED = "policy_changed"
 POLICY_CHANGED_SAID = "The team's page picture policy changed while the file was being read. Ask again."
 
 
-def reading_key(settings: ReadingSettings, pictures: str | None, allowed: bool) -> str:
+def reading_key(settings: ReadingSettings, pictures: str | None, allowed: bool, *, drawn: bool = False) -> str:
     """The stored reading's key: the OCR settings, then whether pictures were asked for, allowed, and at what
-    sensitivity."""
+    sensitivity, then `d` when a Word file or deck is drawn as pages (DRAWN_PART), so turning the converter on reads
+    it again."""
     if pictures is None:
         return settings.key
-    return f"{settings.key}:{f'p-{pictures}' if allowed else PICTURES_OFF}"
+    key = f"{settings.key}:{f'p-{pictures}' if allowed else PICTURES_OFF}"
+    return f"{key}:{DRAWN_PART}" if drawn else key
+
+
+def drawn_key(key: str) -> bool:
+    """Whether the reading under `key` draws its file as pages."""
+    return key.split(":")[3:4] == [DRAWN_PART]
 
 
 def key_parts(key: str) -> tuple[ReadingSettings, bool, str | None]:
@@ -161,6 +176,7 @@ def answer_of(row: ReadingRow, file_id: str, pages: Sequence[Page] | None = None
     if row.status == "done":
         out["facts"] = row.facts
         out["durationMs"] = row.duration_ms
+        out["renditionId"] = row.rendition_id
         if pages is not None:
             out["pages"] = [p.model_dump(mode="json", by_alias=True) for p in pages]
     return out
@@ -170,16 +186,20 @@ def _identity(row: ReadingRow) -> tuple[str, ...]:
     return (row.tenant_id, row.team, row.digest, row.version, row.key)
 
 
-def _read_now(data: bytes, file: FileInfo, settings: ReadingSettings, *, pictures: bool = False) -> Reading | None:
+def _read_now(
+    data: bytes, file: FileInfo, settings: ReadingSettings, *, pictures: bool = False, drawn: bool = False
+) -> Reading | None:
     """The whole reading when the file is small enough and needs no OCR, else None (it is queued instead). With
     picture reading on, a file with a page a model could describe is queued too, since a model call does not belong
-    inside the request."""
+    inside the request. A file drawn as pages is always queued: the converter takes seconds."""
+    if drawn:
+        return None
     with open_file(data, filename=file.name, mime_type=file.mime, settings=settings) as reader:
         count = reader.facts.page_count
         if count > SYNC_PAGES or any(reader.needs_ocr(n) for n in range(1, count + 1)):
             return None
         started = time.perf_counter()
-        pages = [reader.page(n) for n in range(1, count + 1)]
+        pages = [undrawn(reader.facts.mime_type, reader.page(n)) for n in range(1, count + 1)]
         if pictures and any(wants_picture(p, reader.facts.mime_type) for p in pages):
             return None
         took = round((time.perf_counter() - started) * 1000)
@@ -195,6 +215,8 @@ class Readings:
     page_timeout_s: float = PAGE_TIMEOUT_S
     # Describes pages that came out with no text; None reads text and OCR only.
     pictures: PictureReading | None = None
+    # Draws Word files and decks as pages for a knowledge read; None reads them as text only.
+    renditions: Renditions | None = None
     _queued: list[ReadingRow] = field(default_factory=list[ReadingRow])
     _running: dict[tuple[str, ...], str] = field(default_factory=dict[tuple[str, ...], str])
     _pending: Pending = field(default_factory=Pending)
@@ -210,7 +232,8 @@ class Readings:
         file = await self.files.readable(who, file_id)
         digest = self._digest(file)
         level = None if pictures is None else stricter(file.sensitivity, pictures)
-        key, kept = await self._key_kept(who, settings, level)
+        drawn = self._draws(file)
+        key, kept = await self._key_kept(who, settings, level, drawn=drawn)
         # A stored reading is found on the kept policy; one about to be made asks the policy again (`fresh`).
         for fresh in (False, True):
             if key is None:
@@ -226,7 +249,7 @@ class Readings:
                 return 200, answer_of(row, file_id, pages)
             if row is not None and row.status in PENDING:
                 return 202, answer_of(row, file_id)
-            live = key if fresh or not kept else await self._key(who, settings, level, fresh=True)
+            live = key if fresh or not kept else await self._key(who, settings, level, fresh=True, drawn=drawn)
             if live == key:
                 break
             key = live
@@ -235,7 +258,9 @@ class Readings:
         if file.size <= SYNC_BYTES:
             data = await self.files.read(who, file)
             try:
-                made = await asyncio.to_thread(_read_now, data, file, settings, pictures=key != settings.key)
+                made = await asyncio.to_thread(
+                    _read_now, data, file, settings, pictures=key != settings.key, drawn=drawn_key(key)
+                )
             except ReadingError as e:
                 async with isolation.request_transaction():
                     failed = await self._failed_now(who, file, key, e)
@@ -262,7 +287,7 @@ class Readings:
         file = await self.files.readable(who, file_id)
         digest = self._digest(file)
         level = None if pictures is None else stricter(file.sensitivity, pictures)
-        key = await self._key(who, settings, level)
+        key = await self._key(who, settings, level, drawn=self._draws(file))
         if key is None:
             return await self._without_policy(who, file, settings, level, page=page)
         row = await self.store.get(who.team, digest, READER_VERSION, key)
@@ -319,18 +344,27 @@ class Readings:
             raise FileNotReadyError(f"{file.id} has no content digest yet")
         return file.digest
 
-    async def _key(self, who: Who, settings: ReadingSettings, level: str | None, *, fresh: bool = False) -> str | None:
+    def _draws(self, file: FileInfo) -> bool:
+        """Whether a knowledge read of the file draws it as pages: a Word file or deck, with a converter."""
+        return self.renditions is not None and file.mime in DRAWN
+
+    async def _key(
+        self, who: Who, settings: ReadingSettings, level: str | None, *, fresh: bool = False, drawn: bool = False
+    ) -> str | None:
         """The reading's key; None when pictures were asked for and the team's policy cannot be read."""
-        return (await self._key_kept(who, settings, level, fresh=fresh))[0]
+        return (await self._key_kept(who, settings, level, fresh=fresh, drawn=drawn))[0]
 
     async def _key_kept(
-        self, who: Who, settings: ReadingSettings, level: str | None, *, fresh: bool = False
+        self, who: Who, settings: ReadingSettings, level: str | None, *, fresh: bool = False, drawn: bool = False
     ) -> tuple[str | None, bool]:
         """`_key`, and whether it rests on the policy as kept rather than read now."""
-        if level is None or self.pictures is None:
+        if level is None:
             return settings.key, False
+        if self.pictures is None:
+            # No model key: nothing is described, but a Word file or deck is still drawn for the document view.
+            return (reading_key(settings, level, False, drawn=True) if drawn else settings.key), False
         allowed, kept = await self.pictures.answer(who.tenant_id, who.team, fresh=fresh)
-        return (None if allowed is None else reading_key(settings, level, allowed)), kept
+        return (None if allowed is None else reading_key(settings, level, allowed, drawn=drawn)), kept
 
     async def _without_policy(
         self, who: Who, file: FileInfo, settings: ReadingSettings, level: str | None, *, page: int | None = None
@@ -339,7 +373,7 @@ class Readings:
         kept, so an outage of platform-service never makes a second reading."""
         digest = self._digest(file)
         for allowed in (True, False):
-            key = reading_key(settings, level, allowed)
+            key = reading_key(settings, level, allowed, drawn=self._draws(file))
             async with isolation.request_transaction():
                 row = await self.store.get(who.team, digest, READER_VERSION, key)
                 if row is not None and row.status == "done":
@@ -379,7 +413,7 @@ class Readings:
             digest, READER_VERSION, key, file_id=file.id, team=who.team, actor=who.actor, at=self.clock()
         )
         await self.store.start(row, at=self.clock())
-        await self.store.finish(row, status="failed", at=self.clock(), error_code=e.code, error=str(e))
+        await self._fail(row, e.code, str(e), name=file.name)
         found = await self.store.get(who.team, digest, READER_VERSION, key)
         assert found is not None
         return found
@@ -439,30 +473,40 @@ class Readings:
     async def _run(self, row: ReadingRow) -> None:
         tries = await self.store.start(row, at=self.clock())
         if tries > MAX_TRIES:
-            await self.store.finish(
-                row, status="failed", at=self.clock(), error_code="too_many_tries", error=TOO_MANY_TRIES
-            )
+            await self._fail(row, "too_many_tries", TOO_MANY_TRIES)
             return
         who = Who(tenant_id=row.tenant_id, team=row.team, actor=row.actor)
         try:
             file = await self.files.readable(who, row.file_id)
             data = await self.files.read(who, file)
         except (FileMissingError, FileNotReadyError) as e:
-            await self.store.finish(row, status="failed", at=self.clock(), error_code="file_unavailable", error=str(e))
+            await self._fail(row, "file_unavailable", str(e))
             return
         settings, wanted, sensitivity = key_parts(row.key)
         started = time.perf_counter()
         stack = ExitStack()
         try:
             reader = await asyncio.to_thread(self._open, stack, data, file, settings)
-            total = reader.facts.page_count
-            await self.store.opened(row, pages_total=total, facts=reader.facts.model_dump(mode="json", by_alias=True))
+            facts, mime = reader.facts, reader.facts.mime_type
+            drawn = await self._drawn(who, row, file, data, reader) if drawn_key(row.key) else None
+            seen, total = (data, mime), facts.page_count
+            if drawn is not None:
+                pdf, pages_drawn = drawn
+                seen, total = (pdf, "application/pdf"), len(pages_drawn)
+                facts = facts.model_copy(update={"page_count": total, "paged": True})
+            await self.store.opened(row, pages_total=total, facts=facts.model_dump(mode="json", by_alias=True))
             described = await self._described_so_far(row)
             waits: set[str] = set()
             sends: bool | None = None  # the policy as it is now, asked before the first picture leaves
             for number in range(row.pages_done + 1, total + 1):
                 try:
-                    page = await asyncio.wait_for(asyncio.to_thread(reader.page, number), self.page_timeout_s)
+                    page = (
+                        drawn[1][number - 1]
+                        if drawn is not None
+                        else await asyncio.wait_for(asyncio.to_thread(reader.page, number), self.page_timeout_s)
+                    )
+                    if drawn is None:
+                        page = undrawn(mime, page)
                 except TimeoutError:
                     page = Page(
                         number=number,
@@ -474,7 +518,7 @@ class Readings:
                     stack = ExitStack()
                     reader = await asyncio.to_thread(self._open, stack, data, file, settings)
                 wait: str | None = None
-                if self.pictures is not None and wanted and wants_picture(page, reader.facts.mime_type):
+                if self.pictures is not None and wanted and wants_picture(page, seen[1]):
                     # The key says the policy was on when the reading was asked for; it may have been turned off since.
                     if sends is None:
                         on = sensitivity is None or await self.pictures.allowed(row.tenant_id, row.team, fresh=True)
@@ -487,7 +531,7 @@ class Readings:
                     try:
                         page, wait = await asyncio.wait_for(
                             self.pictures.describe(
-                                page, data=data, mime=reader.facts.mime_type, used=described, sensitivity=sensitivity,
+                                page, data=seen[0], mime=seen[1], used=described, sensitivity=sensitivity,
                                 tenant=row.tenant_id, run=f"reading:{row.digest[:24]}",
                             ),
                             self.page_timeout_s,
@@ -508,12 +552,25 @@ class Readings:
                 error_code=retry_code(waits),
             )
         except ReadingError as e:
-            await self.store.finish(row, status="failed", at=self.clock(), error_code=e.code, error=str(e))
+            await self._fail(row, e.code, str(e), name=file.name)
+        except RenditionWaiting as e:
+            # Still reading to its asker; tried again for the scan's verdict, up to MAX_TRIES, drawing nothing new.
+            if tries >= MAX_TRIES:
+                log.warning(
+                    "reading_stopped", team=row.team, digest=row.digest[:12], error=_scrubbed(str(e), file.name)
+                )
+                await self.store.finish(
+                    row,
+                    status="failed",
+                    at=self.clock(),
+                    error_code="rendition_waiting",
+                    error=TOO_MANY_TRIES,
+                )
+            elif (again := await self.store.get(row.team, row.digest, row.version, row.key)) is not None:
+                self._queued.append(again)
         except Exception as e:
             if tries >= MAX_TRIES:
-                await self.store.finish(
-                    row, status="failed", at=self.clock(), error_code="too_many_tries", error=f"{TOO_MANY_TRIES}: {e}"
-                )
+                await self._fail(row, "too_many_tries", f"{TOO_MANY_TRIES}: {e}")
             else:
                 again = await self.store.get(row.team, row.digest, row.version, row.key)
                 if again is not None:
@@ -521,6 +578,31 @@ class Readings:
             raise
         finally:
             stack.close()
+
+    async def _drawn(
+        self, who: Who, row: ReadingRow, file: FileInfo, data: bytes, reader: FileReader
+    ) -> tuple[bytes, list[Page]] | None:
+        """The file drawn as a PDF (made once per content digest for the team, else the one already kept) and its
+        reading's pages as drawn; None when it cannot be drawn, so the reading goes on as text only."""
+        if self.renditions is None or reader.facts.mime_type not in DRAWN:
+            return None
+        kept = await self.store.rendition(row.team, row.digest)
+        if kept is None or await self.renditions.gone(who, kept):
+            made = await self.renditions.make(who, file, data, row.digest, replacing=kept)
+            if made is None:
+                return None
+            # Named before the scan is waited on, so a reading tried again waits for this file and draws nothing.
+            await self.store.set_rendition(row, made, replacing=kept)
+            kept = made
+        else:
+            await self.store.set_rendition(row, kept)
+        pdf = await self.renditions.scanned(who, kept)
+        texts = None if pdf is None else await asyncio.to_thread(page_texts, pdf)
+        if pdf is None or texts is None:
+            await self.store.set_rendition(row, None)
+            return None
+        pages = [reader.page(n) for n in range(1, reader.facts.page_count + 1)]
+        return pdf, on_pages(reader.facts.mime_type, pages, texts)
 
     async def _retry(self, row: ReadingRow) -> None:
         """Describes again only the pages whose picture was refused for a reason that passes; every other page is kept.
@@ -540,6 +622,12 @@ class Readings:
             return
         level = stricter(level, file.sensitivity)
         mime = FileFacts.model_validate(row.facts).mime_type
+        if row.rendition_id and self.renditions is not None:
+            # A drawn file's pages are drawn from its PDF, as the first reading drew them.
+            data = await self.renditions.read(who, row.rendition_id)
+            if data is None:
+                return  # kept as it is; an ask after the next wait tries again
+            mime = "application/pdf"
         described, waiting = await self.store.pages_to_retry(row)
         redone: list[tuple[Page, int | None]] = []
         waits: set[str] = set()
@@ -571,6 +659,19 @@ class Readings:
         pages = await self.store.pages(row.team, row.digest, row.version, row.key)
         return sum(p.source == "model" for p in pages)
 
+    async def _fail(self, row: ReadingRow, code: str, error: str, *, name: str | None = None) -> None:
+        """A reading ended failed: kept with the fixed words for its code, and logged with the reader's own detail,
+        with the file's name and any path in it replaced, so an operator sees why without the file named."""
+        await self.store.finish(row, status="failed", at=self.clock(), error_code=code, error=reading_words(code))
+        log.warning("reading_failed", team=row.team, digest=row.digest[:12], code=code, error=_scrubbed(error, name))
+
     @staticmethod
     def _open(stack: ExitStack, data: bytes, file: FileInfo, settings: ReadingSettings) -> FileReader:
         return stack.enter_context(open_file(data, filename=file.name, mime_type=file.mime, settings=settings))
+
+
+def _scrubbed(error: str, name: str | None) -> str:
+    """The reason with the file's name and any path or file name in it replaced, so it can be logged."""
+    if name:
+        error = error.replace(name, "<file>")
+    return _FILE_NAME.sub("<file>", _PATH.sub("<path>", error))

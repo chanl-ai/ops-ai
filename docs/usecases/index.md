@@ -193,7 +193,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-445 | console | Start a run opens the chosen workflow's form at once, names fields by their titles, offers choices as selects, and uploads or picks a file | ui | `console/start-run-form.md` |
 | uc-466 | console | Start run draws the trigger's start form: a test email runs as a mailbox email does and reaches a Human Task; Files starts a workflow with a file; sub-workflows are not offered; a re-upload under another purpose reuses the file | ui | `console/start-from-the-trigger.md` |
 | uc-469 | console | A person lands on Chat's home, asks what needs them, approves a Human Task from its card and sees the run move on | ui | `console/chat-home.md` |
-| uc-460 | console | A reviewer works Human Tasks grouped by case, decides beside a fixed decision panel with step-up and options, moves to the case's next task, reassigns, and every old task link opens there | ui | `console/human-tasks-queue.md` |
+| uc-460 | console | A reviewer works Human Tasks grouped by case, decides beside a fixed decision panel with step-up and options, moves to the case's next task, reassigns, and every old task link opens there; each task says its step in words, the approvals it needs and what the reader may do, and search runs on the server | api, ui | `console/human-tasks-queue.md` |
 | uc-477 | console | An email-started run's page tells the email, the read beside the document and a row per run it started, named, with its case and Human Task; an unmatched debtor gets a No customer matched case and task | ui | `console/follow-an-email-run.md` |
 | uc-500 | console | A case says what is left, on whom and by when, how its work began (form, email or by hand), one timer, and one feed of what happened in the run page's sentences | ui | `console/case-story.md` |
 | uc-508 | console | Activity, a Human Task's write preview, the case list's first response and the run page read a step in the API's words: no tool, node or workflow id, the outcome in words | ui | `console/steps-in-sentences.md` |
@@ -304,6 +304,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-756 | agents-service | A shared form filled in signed out starts a workflow with knowledge and a tool, a person approves a step, and the run finishes with a record | api, ui | `agents-service/a-shared-form-filled-in-signed.md` |
 | uc-757 | agents-service | A builder writes a skill with steps and an agent brief, and a chat follows the steps | api, sdk, cli, ui | `agents-service/a-builder-writes-a-skill-with.md` |
 | uc-948 | agents-service | A builder edits an agent's brief and what it uses on one page | api, sdk, cli, ui | `agents-service/agent-page-in-one-editor.md` |
+| uc-949 | platform-service | A new workspace chats and writes with no extra setup; the first admin connects a model key | api, sdk, ui | `platform-service/a-new-workspace-chats-and-writes.md` |
 | uc-761 | console | A builder edits a workflow that saves itself, publishes it past its problems and compares its versions | sdk, cli, ui | `console/workflow-drafts-and-versions.md` |
 | uc-762 | agents-service | A builder tries one path of a skill: reads run, a write is planned and sent once only when confirmed, and nothing is stored | api, ui | `agents-service/a-builder-tries-one-skill-path.md` |
 | uc-763 | agents-service | A run outlives a killed worker and redrives from its failed step | api | `agents-service/a-run-outlives-a-killed-worker.md` |
@@ -324,4 +325,9 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-791 | models-service | A provider type added as a file shows in the add list | api, ui | `models-service/a-provider-type-added-as-a.md` |
 | uc-792 | models-service | An admin connects Anthropic and an agent's model settings reach its chat | api, ui | `models-service/an-admin-connects-anthropic-and-an.md` |
 | uc-agents-1 | agents-service | An agent's tools are chosen by app: searched, opened, all of an app's tools added in one save, and listed by app with counts | api, ui | `(no doc)` |
-| uc-950 | kb-service | Open a document beside the text read from it | api, cli, ui | `kb-service/open-a-document-beside-the-text.md` |
+| uc-952 | models-service | Every account chats on the install's shared default model | api, sdk, ui | `models-service/every-account-chats-on-the-install.md` |
+| uc-953 | models-service | Only the install's holder changes the shared default model | api | `models-service/only-the-install-s-holder-changes.md` |
+| uc-955 | models-service | A key at its spending cap refuses the call that could pass it | api | `models-service/a-key-at-its-spending-cap.md` |
+| uc-954 | tools-service | Turning an app on again with each person signing in applies it | api | `tools-service/turning-an-app-on-again-with.md` |
+| uc-956 | kb-service | Open a document beside the text read from it | api, cli, ui | `kb-service/open-a-document-beside-the-text.md` |
+| uc-957 | kb-service | Open a deck or Word file as pages | api, cli, ui | `kb-service/open-a-deck-or-word-file-as-pages.md` |

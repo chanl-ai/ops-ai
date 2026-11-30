@@ -188,6 +188,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `deploy/demo-mailbox.md` | A demo mailbox on Fly: the Stalwart mail server, its DNS records, secrets, sending a test, rotating the password and the cost |
 | `deploy/docs-site.md` | The docs site (`apps/docs`) on Vercel: project settings, the static build under `/docs`, and serving it at a path of another host |
 | `deploy/release.md` | Releasing with gitflow: `release/X.Y.Z` cut from develop, tested on staging, merged into main with a merge commit, tagged and merged back; hotfixes; what each push or tag starts; the checks after; the branch protection to set |
+| `deploy/converter.md` | The converter worker that draws Word files and decks as PDF pages: what it is, why it has no network access, turning it on in Compose and in the dev stack, the limits and the licence |
 | `deploy/release-package.md` | The release package a client team installs from: `make release-package`, what it holds, the proof from the tarball alone, the facts that shape it and what pushing the images would need |
 | `deploy/security-scanning.md` | Every security scan (CodeQL, Scorecard, the dependency check, the release image scan), the SBOM, signatures and build provenance on each release, the settings the owner switches on, and how to verify a release |
 | `deploy/upgrade.md` | Upgrade an install to a new release with the script or by hand, how the schema check behaves, and roll back |
@@ -208,10 +209,10 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `guide/agents.md` | Author, publish and chat with agents from the SDK and `opsai agents` |
 | `guide/examples/README.md` | Examples for builders: who each page is for, how to connect, and how to read the examples |
 | `guide/examples/agents.md` | Agent examples per surface: create and publish, chat, knowledge, tools, test a draft, run modes, scoring with cases |
-| `guide/examples/skills.md` | Skill examples per surface: write and publish, attach to an agent, pick for one reply; skill verbs marked upcoming |
+| `guide/examples/skills.md` | Skill examples per surface: write and publish, attach to an agent, pick for one reply, and the skill verbs |
 | `guide/examples/workflows.md` | Workflow examples per surface: check, publish and run, a person's decision, an agent step, reading a run, refused starts |
-| `guide/examples/step-by-step-skills.md` | Upcoming: skills with numbered steps, rule checks, exits, approvals and sub-skills |
-| `guide/examples/coming-from-other-frameworks.md` | 22 agent patterns from LangChain and LangGraph, the OpenAI Agents SDK and Strands, each with the Ops AI way and the upcoming features |
+| `guide/examples/step-by-step-skills.md` | Skills with numbered steps, rule checks, exits, approvals and sub-skills, and the skill written as text |
+| `guide/examples/coming-from-other-frameworks.md` | 22 agent patterns from LangChain and LangGraph, the OpenAI Agents SDK and Strands, each with the Ops AI way and the features that are still upcoming |
 | `guide/workflow-example-coverage.md` | Generated: every built node type and the Example that teaches it |
 | `guide/agent-example-coverage.md` | Generated: every Agent Example and the capabilities it teaches |
 | `guide/developer-surface-coverage.md` | Generated: API, Python, TypeScript, CLI and UI proof per lifecycle operation |
@@ -442,7 +443,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/platform-service/oidc-sign-in-creates-a-chat-user.md` | uc-161: a first OIDC sign-in makes one chat-only member; the console offers SSO for the email |
 | `usecases/platform-service/saml-sign-in-and-step-up.md` | uc-162: SAML sign-in, and a step-up at the same provider that must ask again |
 | `usecases/platform-service/saml-group-grants-and-removal.md` | uc-711: leaving a provider group ends only the membership that group gave |
-| `usecases/platform-service/a-new-workspace-chats-and-writes.md` | uc-751: a new workspace chats and writes with no extra setup; the first admin is asked for a model key |
+| `usecases/platform-service/a-new-workspace-chats-and-writes.md` | uc-949: a new workspace chats and writes with no extra setup; the first admin is asked for a model key |
 | `usecases/platform-service/company-sign-in-required-and-break-glass.md` | uc-712: company sign-in required, with a break-glass Security admin |
 | `usecases/platform-service/saml-test-sign-in.md` | uc-713: an admin tests a company provider before anyone signs in through it |
 | `usecases/platform-service/mcp-company-sign-in.md` | uc-733: a person connects an assistant to a team's MCP address with their company sign-in; a console token, another address and a person who left the team are refused |
@@ -522,7 +523,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `architecture/dependencies.md` | Every third-party Python package in the lock, and each service's, with version, licence, native code and network behaviour (generated by `make sbom`, checked by `make verify`) |
 | `diagrams/README.md` | The architecture diagrams: one YAML data file each, the SVG exported from it for GitHub, and the data format the docs site draws them from |
 | `architecture/make.md` | How make is organised: root orchestration, fragments by concern, the service verb set, env names, ports, one stack per machine and `make review`, the daily commands |
-| `architecture/cloud-boxes.md` | Warm cloud boxes: one Fly Sprite with its own checkout and stack behind one address; the box-up, box-check, box-sleep, box-stop and box-reset commands |
+| `architecture/cloud-boxes.md` | Warm cloud boxes: a pool of two Fly Sprites (ops-ai-box-1, ops-ai-try), each with its own checkout and stack behind one address; the box-up, box-check, box-sleep, box-stop and box-reset commands, and box-base, box-branch and box-usecases, which bring any branch up from a saved base checkpoint and run use cases in a box |
 | `architecture/embedded-chat.md` | Embedded chat for customers: the design, the identity options and the recommendation |
 | `services/README.md` | The eight services as cards, the sections every service page holds, and the commands that work in every service folder |
 | `services/agents-service/overview.md` | Agents service: what it owns, ports, isolation, secrets, calls and events; how to run it alone; graphs, cases, activity, channels, memory and attachments; where it differs from the specs |
@@ -589,6 +590,10 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `guide/use-cases/answer-from-documents.md` | Use case: put a manual into a knowledge base and get cited answers, in the console, CLI and SDK |
 | `guide/use-cases/approve-a-write.md` | Use case: make an app's writes wait for the person in the chat or a reviewer; the settings and the rules that always hold |
 | `guide/use-cases/connect-an-app.md` | Use case: turn Salesforce on, give its tools to an agent, and work a case in chat |
+| `guide/use-cases/workflow-with-agent-and-review.md` | Use case: build a workflow in the console with an agent step, an If and a human review, publish it and decide the review |
+| `guide/use-cases/invite-people-and-run-a-team.md` | Use case: create a team, invite people, change their roles and remove them |
+| `guide/use-cases/tune-and-retire-a-knowledge-base.md` | Use case: turn on rerank and question rewrite, read the trace, and retire a knowledge base |
+| `guide/use-cases/read-the-tool-call-log.md` | Use case: read the tool call log and a tool's activity, refusals included |
 | `guide/integrations/overview.md` | Integrations: the apps Ops AI ships with and the sign-in kinds |
 | `guide/integrations/salesforce.md` | Salesforce: turn it on, what it brings, settings, permissions asked, sign-in errors, limits |
 | `guide/integrations/github.md` | GitHub: turn it on, what it brings, settings, permissions asked, sign-in errors, limits |
@@ -680,4 +685,11 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/files-service/a-watched-folder-brings-files-in.md` | uc-779: A watched folder brings files in |
 | `usecases/models-service/a-provider-type-added-as-a.md` | uc-791: A provider type added as a file shows in the add list |
 | `usecases/models-service/an-admin-connects-anthropic-and-an.md` | uc-792: An admin connects Anthropic and an agent's model settings reach its chat |
-| `usecases/kb-service/open-a-document-beside-the-text.md` | uc-950: Open a document beside the text read from it |
+| `usecases/agents-service/a-workflow-stops-on-a-value.md` | uc-950: A workflow stops on a value that never arrives and a review names its deciding role |
+| `usecases/agents-service/a-builder-adds-steps-that-join.md` | uc-951: A builder adds steps that join the selected one and keys act only on the canvas |
+| `usecases/models-service/every-account-chats-on-the-install.md` | uc-952: Every account chats on the install's shared default model |
+| `usecases/models-service/only-the-install-s-holder-changes.md` | uc-953: Only the install's holder changes the shared default model |
+| `usecases/models-service/a-key-at-its-spending-cap.md` | uc-955: A key at its spending cap refuses the call that could pass it |
+| `usecases/tools-service/turning-an-app-on-again-with.md` | uc-954: Turning an app on again with each person signing in applies it |
+| `usecases/kb-service/open-a-document-beside-the-text.md` | uc-956: Open a document beside the text read from it |
+| `usecases/kb-service/open-a-deck-or-word-file-as-pages.md` | uc-957: Open a deck or Word file as pages |

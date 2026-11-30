@@ -3,6 +3,8 @@
 Status: current. Plugins load from the install's plugins folder, with no switch. What is not built yet is listed at
 the end. Installing a plugin and turning it on for a team are in [Install and turn on a plugin](plugins-install.md).
 
+If your team needs a system that Ops AI does not ship with, this page shows how to write a plugin for it.
+
 A plugin brings one outside system to Ops AI as a single installable package: how a team signs in to it, the tools
 agents may call on it, the knowledge it can feed into a knowledge base, and agent templates that use those tools. It is
 a Python package holding a manifest file. Most plugins are only that file: the tools service runs each tool from
@@ -132,7 +134,7 @@ uv run opsai plugin test ../ticketdesk
 
 `validate` prints `OK acme.ticketdesk 0.1.0: 1 tools, 0 knowledge sources, 0 templates` and `test` prints `1 passed`.
 The test runner sends the key as a bearer token whatever `connection.api_key` names, so assert the key's header on a
-local stack ([Try a plugin on a local stack](#try-a-plugin-on-a-local-stack)), not in the test. To see it in the console, install it ([Install a plugin](plugins-install.md#install-a-plugin))
+local stack ([Try a plugin on a local stack](#try-a-plugin-locally)), not in the test. To see it in the console, install it ([Install a plugin](plugins-install.md#install-a-plugin))
 and connect it from Apps. Salesforce and GitHub in the plugins repository are the fuller examples: OAuth sign-in,
 paging, knowledge sources and templates.
 
@@ -183,7 +185,7 @@ A listing tool says how it reaches its next page in `request.paging`, with one o
 
 | Rule | Fields | Example |
 |---|---|---|
-| `link` | `next`: the answer field holding the next page's address | Salesforce's `nextRecordsUrl`, Graph's `@odata.nextLink` |
+| `link` | `next`: the answer field holding the next page's address; a key starting with `@` is one name even where it holds a dot, and an address with no host joins under the endpoint's path unless it already starts with it | Salesforce's `nextRecordsUrl`, Graph's `@odata.nextLink`, Confluence's `_links.next` |
 | `link_header` | none: the next page's address is the answer's `Link` header, `rel="next"` | GitHub, GitLab |
 | `token` | `next`: the answer field holding a token; `param`: the parameter it is sent back as | Salesforce UI API's `nextPageToken`, sent as `pageToken` |
 | `offset` | `items`: the answer's list; `limit`: the page size; `offset_param` and `limit_param` when not `offset` and `limit` | Salesforce's `parameterizedSearch`, with `limit_param: overallLimit` |
@@ -206,9 +208,21 @@ input's value, checked and written in by its format. An input a query template u
 |---|---|---|
 | `soql_string` | Text | Escaped so it cannot leave its quotes; the template writes the quotes (`'{{subject}}'`), and validate refuses one without them |
 | `sosl_term` | Text | SOSL's reserved characters escaped, so a term cannot close `FIND {...}` and add a clause |
+| `jql_string` | Text | For Jira: a backslash and a double quote escaped with a backslash; the template writes the double quotes (`text ~ "{{q}}"`) |
+| `cql_string` | Text | For Confluence, escaped as `jql_string`; between double quotes |
+| `kql_phrase` | Text | For Microsoft Search and SharePoint: a double quote becomes a space, since KQL has no escape inside a phrase, and a single quote is doubled, so `O'Brien` stays inside SharePoint's `querytext='"{{q}}"'`; between double quotes, where `AND`, `OR` and `author:` are read as words |
+| `odata_string` | Text | For Microsoft Graph and Dynamics `$filter`: a single quote doubled; between single quotes (`name eq '{{q}}'`) |
 | `salesforce_id` | 15 or 18 letters and digits | As given |
 | `date-time` | A date and time, any offset | UTC, `2026-10-01T09:00:00Z` |
 | `date` | A date | `2026-10-01` |
+
+Every quoted format must sit inside one quoted string of its kind in the template; `opsai plugin validate` refuses
+`{{q}}` bare, between two strings (`"a"{{q}}"b"`), after an escaped quote (`''{{q}}''`) or in a string that never closes
+(`'{{q}}`). A quote of the other kind inside a string is text (`summary ~ '"' AND text ~ "{{q}}"` passes), and a
+`kql_phrase` may sit inside a single-quoted literal (`querytext='"{{q}}"'`). Formats apply only in `request.query`: a
+body or form sends an input as it is, so validate refuses a text format on an input no query uses. A plugin written in
+Python that builds one of these queries itself calls the same function: `soql_string`, `jql_string`, `cql_string`,
+`kql_phrase` or `odata_string` from `ops_plugin_sdk.formats`.
 
 An enum's values are written as the manifest gives them, and may hold only letters, digits, space, `_`, `-` and `.`.
 An array input renders its checked items joined by commas. Inputs nest as `type: object` with `properties` and
@@ -259,7 +273,7 @@ and `:`. The team admin's own sign-in sets or replaces the value; a person's own
 and one that reaches a different site is refused as "signed in to another site", so one person cannot point the team's
 calls at another tenant. That rule is `settle_at_sign_in` in tools-service's `plugins/host.py`, the one place it lives.
 
-## Where a team signs in, and what a refused sign-in says
+## Team sign-in and refusals
 
 A setting with `choices` takes only one of them, or, with `other`, a host the person types: `other.value` is the
 setting's value with `{host}` where the host goes, and the host must end in one of `other.hosts`. tools-service refuses
@@ -359,7 +373,7 @@ settings:
 
 `opsai plugin validate` refuses `asked` on a setting the sign-in fills (`from_token` or `after_sign_in`).
 
-## Writing a Python tool
+## Write a Python tool
 
 A function receives a `Context` and its inputs as keyword arguments, and returns what the tool answers. Every
 parameter after `ctx` is declared under the tool's `input`, since tools-service checks each call against the declared
@@ -512,7 +526,7 @@ Fake(client, token))`, where `client` is an `httpx.Client` bound to a fake of th
 which wins a name they share. A paged tool answers one page and a `next_cursor` that is the page state as plain JSON,
 which a test passes back as `{"cursor": ...}`.
 
-## Try a plugin on a local stack
+## Try a plugin locally
 
 A local stack calls a plugin's system the way it calls any outside system: over https on port 443, to a host on the
 workspace's egress list. To point it at a fake of the system instead, serve the fake over https on this machine's
@@ -558,7 +572,7 @@ limit to Stripe in test mode.
 | Gap | Today |
 |---|---|
 | A console page for the install's plugins and locked settings | Install config only (`OPS_PLUGINS_DIR`, `OPS_PLUGIN_LOCKED`); the team's switch and sign-in are the App's Connect window |
-| An end-to-end use case in a plugin's own repository | A plugin repository has `opsai plugin test`; end-to-end proof is ops-ai's use cases above, or a walk through [Try a plugin on a local stack](#try-a-plugin-on-a-local-stack) |
+| An end-to-end use case in a plugin's own repository | A plugin repository has `opsai plugin test`; end-to-end proof is ops-ai's use cases above, or a walk through [Try a plugin on a local stack](#try-a-plugin-locally) |
 | Per-person access lists | Stored on the binding, not enforced |
 | Adding a plugin knowledge source from the console | kb-service API only; the source page syncs and shows it |
 | Plugins running out of process | Python tools run inside tools-service |

@@ -39,6 +39,7 @@ Purpose = Literal[
     "document_type_sample",
     "email_body",
     "knowledge_snapshot",
+    "knowledge_rendition",
     "test_import",
     "evidence_bundle",
     "export",
@@ -168,10 +169,14 @@ class FilesClient:
         purpose: Purpose,
         uploaded_by: str,
         idempotency_key: str | None = None,
+        sensitivity: str | None = None,
     ) -> StoredFile:
         """Stores `data` as a new file of `team`, or returns the team's file with the same bytes (`deduplicated`).
-        A retry with the same `idempotency_key` returns the file the first call stored."""
+        A retry with the same `idempotency_key` returns the file the first call stored. A file made from another one
+        passes that file's `sensitivity`; left out, files-service gives it `internal`."""
         params = {"name": name, "purpose": purpose, "uploadedBy": uploaded_by}
+        if sensitivity is not None:
+            params["sensitivity"] = sensitivity
         headers = {**self._files.headers(tenant=tenant, team=team), "Content-Type": mime}
         if idempotency_key is not None:
             headers["Idempotency-Key"] = idempotency_key

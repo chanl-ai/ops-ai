@@ -38,6 +38,7 @@ from ops_agents.api.auth import caller_of, require_builder
 from ops_agents.api.auth import principal as agents_principal
 from ops_agents.api.chat_budget import _may as chat_may  # pyright: ignore[reportPrivateUsage]
 from ops_agents.api.chat_threads import may_read
+from ops_agents.api.routers.chat import require_default_agent_changer
 from ops_agents.api.routers.memories import require_memory_access
 from ops_documents.app import who as documents_who
 from ops_files.app import storage_admin
@@ -156,6 +157,11 @@ def chat_budget_admin(p: Principal) -> Scope | None:
     # chat_budget.answer and run_api_answer: who may raise a spent chat's or run thread's budget.
     me = run(agents_principal(p))
     return yes(chat_may(me, "manage", str(p.team_id)))
+
+
+def default_agent_changer(p: Principal) -> Scope | None:
+    me = run(agents_principal(p))
+    return yes(passes(lambda: require_default_agent_changer(me)))
 
 
 def case_route(action: str) -> Verdict:
@@ -392,11 +398,14 @@ TODAY: dict[tuple[str, str], Verdict] = {
             "workspace",
             "watches",
             "install",
+            "team",
         )
     },
     ("chat", "view"): chat_owner,
     ("memory", "edit"): memory_editor,
     ("chat", "manage"): chat_budget_admin,
+    # GET and PUT /v1/chat/default-agent: who may change where the team's new chats start.
+    ("team", "manage"): default_agent_changer,
     ("cases", "decide"): chat_budget_admin,
     # publishReview is set through platform-service's PUT /v1/policies, on its reviews.manage cell.
     ("reviews", "manage"): platform_admin("reviews", "manage"),

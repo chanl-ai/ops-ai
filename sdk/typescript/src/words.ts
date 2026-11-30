@@ -36,8 +36,8 @@ const call = (raw: Raw, service: 'tools' | 'agents' | 'documents' | 'kb' | 'plat
 
 const at = (app: string, account: string) => ({ app_id: app, account_id: account });
 
-function picked(found: Obj, names?: string[]): Obj[] {
-  const ops = (found.operations ?? []) as Obj[];
+// Discovery stores a document's operations and answers only their id and total; a pick reads them from its names.
+function picked(ops: Obj[], names?: string[]): Obj[] {
   if (!names) return ops;
   const missing = names.filter((n) => !ops.some((o) => o.name === n));
   // A typo would otherwise import less than the builder ticked.
@@ -378,7 +378,8 @@ export class Tools {
   async importOpenapi(module: string, specUrl: string, operations?: string[], { connectionId }: { connectionId?: string } = {}): Promise<Obj> {
     const source = sourceOf(specUrl, connectionId);
     const found = await call(this.raw, 'tools', 'tool_modules_discover', { body: source });
-    return call(this.raw, 'tools', 'tool_modules_import_operations', { path: { module_id: module }, body: { source, operations: picked(found, operations) } });
+    const names = await call(this.raw, 'tools', 'tool_modules_list_discovered_names', { path: { discovery_id: found.id } });
+    return call(this.raw, 'tools', 'tool_modules_import_operations', { path: { module_id: module }, body: { source, operations: picked((names.data ?? []) as Obj[], operations) } });
   }
 
   /** Asks the Security team to review the module's draft. */

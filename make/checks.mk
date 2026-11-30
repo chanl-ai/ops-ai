@@ -29,8 +29,8 @@ CHECKS = \
   isolation-markings isolation-sites \
   store-inventory roles-matrix sbom k8s-base \
   ratchet-history lint-imports sdk-drift api-changelog api-changes-gap changelog-entries console-standards known-traps \
-  downgrades migration-heads token-lifetime cross-service standards service-standards service-standards-self-test list-routes gateway-routes \
-  ci-steps ci-steps-self-test ci-local-self-test new-migration-self-test builder-watch-self-test usecase-outputs \
+  downgrades owner-fills migration-heads token-lifetime cross-service standards service-standards service-standards-self-test list-routes gateway-routes \
+  release-doctor ci-trivial-self-test ci-steps ci-steps-self-test ci-local-self-test new-migration-self-test builder-watch-self-test usecase-outputs usecase-lint usecase-lint-self-test \
   staging-hold-tests quarantine quarantine-self-test ci-usecases-self-test pr-flow-self-test lane-self-test md-images md-images-self-test
 
 # Access decided outside can(), the exceptions each lane may still hold, and the trailer a new line needs.
@@ -124,12 +124,22 @@ check-paths.known-traps = (^|/)CLAUDE\.md$$|^scripts/check-known-traps\.mjs$$
 # A migration whose downgrade() does nothing, beyond scripts/downgrades-waiting.txt, which only shrinks.
 check-run.downgrades = $(PY) scripts/check_downgrades.py --all
 check-paths.downgrades = /migrations/versions/.*\.py$$|^scripts/(check_downgrades\.py|downgrades-waiting\.txt)$$
+# A migration that switches row_security off for a fill, which PostgreSQL refuses for a migrator that owns a FORCEd
+# table but is no superuser; beyond scripts/row-security-off-waiting.txt (revisions before the upgrade floor), which only shrinks.
+check-run.owner-fills = $(PY) scripts/check_owner_fills.py
+check-paths.owner-fills = /migrations/versions/.*\.py$$|^scripts/(check_owner_fills\.py|row-security-off-waiting\.txt)$$
 # A migration chain with two heads (two revisions after the same one), which Alembic refuses at the deploy.
 check-run.migration-heads = $(PY) scripts/check_migration_heads.py
 check-paths.migration-heads = /migrations/versions/.*\.py$$|^scripts/check_migration_heads\.py$$
 # A use-case script that writes outside the one output root (evidenceDir / evidence_dir, or a temp dir).
 check-run.usecase-outputs = $(PY) scripts/check_usecase_outputs.py
 check-paths.usecase-outputs = ^docs/usecases/.*\.(mjs|js|ts|py|sh)$$|^scripts/check_usecase_outputs\.py$$
+# Use cases: layout, doc-grade tabs, a check that can fail, red evidence (only where the private ledger is given); beyond
+# scripts/usecase-lint-baseline.txt, which only shrinks. The self-test plants one fault per rule.
+check-run.usecase-lint = $(PY) scripts/check_usecases.py
+check-paths.usecase-lint = ^docs/usecases/|^scripts/(check_usecases\.py|usecase-lint-baseline\.txt)$$
+check-run.usecase-lint-self-test = $(PY) scripts/check_usecases.py --self-test
+check-paths.usecase-lint-self-test = ^scripts/check_usecases\.py$$
 # A test that mints a short-lived person token flakes under load; a service that imports another service, or that
 # describes a shape services send each other differently from its ops_contracts class.
 check-run.token-lifetime = $(PYTEST) scripts/tests/test_test_token_lifetime.py
@@ -209,6 +219,12 @@ check-paths.ci-local-self-test = ^scripts/ci_local\.py$$|^\.github/workflows/ci\
 
 check-run.new-migration-self-test = $(PY) scripts/new_migration.py --self-test
 check-paths.new-migration-self-test = ^scripts/new_migration\.py$$
+# The release is one flow (docs/deploy/release.md): no stale mention of the old ones, matching versions, the page lists
+# the targets that exist. `make release-doctor LIVE=1` adds the checks that read GitHub.
+check-run.release-doctor = $(PY) scripts/release_doctor.py
+check-paths.release-doctor = ^(docs/deploy/release\.md|make/release\.mk|scripts/release.*|deploy/release/version|sdk/typescript/package\.json|sdk/python/pyproject\.toml|sdk/python/src/ops_ai/__init__\.py|uv\.lock|\.github/workflows/.*)$$
+check-run.ci-trivial-self-test = $(PY) scripts/ci_trivial.py --self-test
+check-paths.ci-trivial-self-test = ^scripts/ci_trivial\.py$$
 check-run.pr-flow-self-test = $(PY) scripts/pr_flow.py --self-test
 check-paths.pr-flow-self-test = ^scripts/pr_flow\.py$$
 check-run.lane-self-test = bash scripts/lane.sh --self-test

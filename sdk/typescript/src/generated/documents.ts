@@ -1199,6 +1199,7 @@ export interface components {
             } | null;
             /** Readpages */
             readPages?: number | null;
+            reason?: components["schemas"]["ExtractionError"] | null;
             /** Records */
             records?: {
                 [key: string]: components["schemas"]["JsonValue"];
@@ -1380,6 +1381,8 @@ export interface components {
             pagesTotal: number | null;
             /** Readerversion */
             readerVersion: string;
+            /** Renditionid */
+            renditionId?: string | null;
             settings: components["schemas"]["ReadingSettingsOut"];
             /**
              * Status

@@ -22,6 +22,7 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from .flags import Flags
 from .flags import check as check_flags
+from .tenancy import reserved_problem
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 # Each service's dev seed lives in its own seed/ folder. A running service reads no tests/ path
@@ -78,6 +79,10 @@ class Endpoint(BaseModel):
         return str(self.url).rstrip("/")
 
 
+# How long models-service waits for a provider's whole answer before it refuses the call as provider_timeout.
+PROVIDER_WAIT_S = 60.0
+
+
 class ModelsEndpoint(Endpoint):
     """models-service: one call waits for a model's whole answer (an extraction reads a document), so its default
     timeout is a model's, not a quick read's."""
@@ -90,6 +95,13 @@ class FilesEndpoint(Endpoint):
     before it answers, so its default timeout is longer than a JSON call's."""
 
     timeout_s: float = Field(default=30.0, gt=0)
+
+
+class ConverterEndpoint(Endpoint):
+    """The converter worker (deploy/images/converter): drawing a long Word file as a PDF takes seconds, and the worker
+    stops its own conversion at 90, so one call waits longer than that."""
+
+    timeout_s: float = Field(default=120.0, gt=0)
 
 
 class RunnerWaits(BaseModel):
@@ -114,7 +126,17 @@ class PoolSettings(BaseModel):
 
 # The services a process reaches through an Endpoint. Each is set whole as OPS_<NAME>__URL (with __TIMEOUT_S and
 # __RETRIES beside it), or by its address alone as OPS_<NAME>_URL.
-ENDPOINTS = ("agents", "tools", "kb", "files", "documents", "models", "platform", "platform_internal")
+ENDPOINTS = (
+    "agents",
+    "tools",
+    "kb",
+    "files",
+    "documents",
+    "documents_converter",
+    "models",
+    "platform",
+    "platform_internal",
+)
 
 
 class Settings(BaseSettings):
@@ -147,6 +169,8 @@ class Settings(BaseSettings):
     kb: Endpoint | None = None
     files: FilesEndpoint | None = None
     documents: Endpoint | None = None
+    # The converter worker documents-service draws Word files and decks with (OPS_DOCUMENTS_CONVERTER_URL).
+    documents_converter: ConverterEndpoint | None = None
     # models-service (OPS_MODELS_URL), and platform-service's public port (OPS_PLATFORM_URL: floors, policies).
     models: ModelsEndpoint | None = None
     platform: Endpoint | None = None
@@ -175,6 +199,11 @@ class Settings(BaseSettings):
     # With the flag tool_search on, an agent with more granted tools than this searches for its tools instead
     # of being sent every schema; 0 means always, None the agent kernel's default (TOOL_SEARCH_ABOVE, 20).
     tool_search_above: int | None = Field(default=None, ge=0)
+    # The most tokens a document read may ask the model to write (OPS_EXTRACT_OUTPUT_TOKENS), sent on every read.
+    # 8,000 is about 50 line items of five fields; the sample reads need under 1,500. Writing 8,000 inside
+    # models-service's wait for a provider (PROVIDER_WAIT_S, 60 seconds) needs about 133 tokens a second, so on a
+    # slower model a long read ends as model_late, not reply_cut_off; lower this for such a model.
+    extract_output_tokens: int = Field(default=8000, ge=256)
     anthropic_api_key: SecretStr | None = Field(default=None, validation_alias=AliasChoices("ANTHROPIC_API_KEY"))
     openai_api_key: SecretStr | None = Field(default=None, validation_alias=AliasChoices("OPENAI_API_KEY"))
     # Read here only so the agents kernel's direct path can refuse an Azure key; models-service reads and checks
@@ -329,6 +358,8 @@ class Settings(BaseSettings):
     # documents-service: what is read from a file, beside files-service, which keeps the bytes.
     documents_port: int = 8760
     documents_url: str | None = None
+    # The converter worker that draws Word files and decks as PDF (deploy/images/converter); unset reads them as text.
+    documents_converter_url: str | None = None
     # The OCR mode files are read with for a knowledge source and for a chat attachment or read_file: "auto" reads
     # scanned pages and the picture parts of mixed pages, "off" reads text layers only, "always" OCRs every page.
     # A server without Tesseract reports OCR as missing in documents-service's /health and fails each scanned page.
@@ -477,6 +508,10 @@ class Settings(BaseSettings):
     # the dev seed's `local`) or many on one deployment (`multi`, created by the provisioner). Every code path
     # and isolation rule is the same in both; single only refuses creating any other tenant, 409 single_tenant.
     tenancy_mode: Literal["single", "multi"] = "single"
+    # Strangers may make their own accounts (the hosted install). Off on a company's own install, with one account or
+    # many; refused in single mode and with no mail provider. While off, every account may call the install's shared
+    # default model (`shared_default_on`); while on, each account brings its own.
+    public_signup: bool = False
     bootstrap_team_name: str | None = None
     bootstrap_admin_email: str | None = None
     bootstrap_admin_name: str | None = None
@@ -557,7 +592,8 @@ class Settings(BaseSettings):
             # cells the person it calls for holds (mcp_tools.py). workflows:run: an MCP link starts a workflow's live
             # version for the signed-in person, held only when that person holds it, with their acting-for token.
             # agents:view: the alias list says how many agents name each alias (GET /v1/model-alias-uses).
-            "models": ["agents:view"],
+            # audit:create: its relay writes changes to the shared default model to the install account's audit log.
+            "models": ["agents:view", "audit:create"],
             "tools": [
                 "agents:view",
                 "knowledge:view",
@@ -588,7 +624,15 @@ class Settings(BaseSettings):
             # events:emit: it reports a person's correction as a service event, which saves it on the file.
             # tools:view: it reads the document type templates of the plugins on for the caller's team.
             # workflows:view: before a document type is deleted it asks agents-service which workflows read it.
-            "documents": ["files:view", "files:edit", "settings:view", "events:emit", "tools:view", "workflows:view"],
+            "documents": [
+                "files:view",
+                "files:create",
+                "files:edit",
+                "settings:view",
+                "events:emit",
+                "tools:view",
+                "workflows:view",
+            ],
             # workflows:view: it reads a team's runs in progress and live workflows before the team is deleted or its
             # workspace closed. connections:delete: a member removed from a team has their own accounts on its
             # apps deleted in tools-service. tools:create, agents:create: a new team's defaults are written
@@ -707,6 +751,8 @@ class Settings(BaseSettings):
             raise ValueError("credential_store 'memory' is for dev and test only; its values are lost on restart")
         if self.environment != "dev" and self.signin_fetch_local:
             raise ValueError("signin_fetch_local is for dev only; elsewhere provider fetches reach public https only")
+        if self.environment != "dev" and self.models_fake_openai_url:
+            raise ValueError("models_fake_openai_url is for dev only; elsewhere model calls go to the real provider")
         if self.environment != "dev" and self.egress_resolve:
             raise ValueError("egress_resolve is for dev only; outside dev, names resolve through DNS")
         faults = self.engine_fault_kill_after_node is not None or self.engine_fault_ignore_recorded
@@ -754,6 +800,16 @@ class Settings(BaseSettings):
         """Whether this install has any plugin: one in the plugins folder, a developer's plugin path, or an installed
         plugin package. With none, no plugin is read, no plugin route is mounted and kb-service calls no tool."""
         return bool(self.plugin_folders) or _installed_plugins()
+
+    @model_validator(mode="after")
+    def _signup_and_reserved_tenant(self) -> Settings:
+        if self.public_signup and self.tenancy_mode == "single":
+            raise ValueError("public_signup is on, but tenancy_mode is single: sign-up makes accounts, set multi")
+        if self.public_signup and self.mail_provider == "none":
+            raise ValueError("public_signup is on, but mail_provider is none: sign-up mails a code, set a provider")
+        if problem := reserved_problem(self.bootstrap_tenant_id, "bootstrap_tenant_id"):
+            raise ValueError(problem)
+        return self
 
     @model_validator(mode="after")
     def _plugin_scopes(self) -> Settings:
@@ -875,3 +931,9 @@ def isolate_from_stack() -> None:
     for name in STACK_SERVICE_ENV:
         os.environ.pop(name, None)
     os.environ.setdefault("OPS_AUTH_MODE", "dev")
+
+
+def shared_default_on(settings: Settings) -> bool:
+    """Whether every account may call the install's shared default model: on a company's own install, off when public
+    sign-up is on (hosted), where each account brings its own key. The one owner of the fact is the sign-up setting."""
+    return not settings.public_signup

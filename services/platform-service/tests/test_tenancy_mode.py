@@ -61,4 +61,10 @@ def test_only_tenant_creation_reads_the_mode() -> None:
             for node in ast.walk(ast.parse(path.read_text())):
                 if isinstance(node, ast.Attribute) and node.attr == "tenancy_mode":
                     readers.add(path.relative_to(ROOT).as_posix())
-    assert readers == {"services/platform-service/src/ops_platform/tenants.py"}
+    # Two more readers, neither on a request path: settings refuses public sign-up on a single-tenant install at
+    # start-up, and models-service names the install's account the same way tenants.py does, to write its audit there.
+    assert readers == {
+        "services/platform-service/src/ops_platform/tenants.py",
+        "packages/ops_service_kit/src/ops_service_kit/settings.py",
+        "services/models-service/src/ops_models/shared_default.py",
+    }

@@ -126,6 +126,8 @@ class Extraction(Out):
     asked: list[dict[str, JsonValue]] | None = Field(default=None, alias="schema")
     # How many pages an unreadable file has; a full-text read's pages, each {number, text, tables}.
     pages: int | list[dict[str, JsonValue]] | None = None
+    # Why an unreadable file could not be read: {code, message}, such as a broken PDF or a file with no text.
+    reason: ExtractionError | None = None
     # A full-text read's text, page after page in reading order.
     text: str | None = None
     # A proposed read's fields in the document type's shape and a suggested name.
@@ -445,6 +447,22 @@ class ReadingError(Out):
     message: str
 
 
+# What a person reads for each reason a file cannot be read. The reader's own text carries the uploaded file's name
+# and the parsing library's wording, so it stays in the log and never reaches a run page or an answer.
+READING_WORDS: dict[str, str] = {
+    "unsupported_format": "No reader handles this kind of file.",
+    "legacy_format": "This is an old file format no reader handles. Save it in a current format and upload it again.",
+    "too_large": "The file is larger than the reader accepts.",
+    "too_many_pages": "The file has more pages than the reader accepts.",
+    "ocr_unavailable": "A page needs text recognition and it is not available.",
+    "unreadable_file": "The file could not be opened as a PDF or image.",
+}
+
+
+def reading_words(code: str) -> str:
+    return READING_WORDS.get(code, "The file could not be read.")
+
+
 # A reading's parts as this service answers them: the same fields as ops_ingest's reading models, owned here so the
 # reply is an `Out` (frozen, extra forbidden) and the contract does not move when the reader's models do.
 Box = list[float]
@@ -548,6 +566,9 @@ class FileReading(Out):
     facts: FileFacts | None = None
     duration_ms: int | None = None
     pages: list[ReadingPage] | None = None
+    # The PDF a Word file or deck was drawn into for the document view (a files-service file of the team); None when
+    # it is not drawn: another format, the converter off, or the drawing failed.
+    rendition_id: str | None = None
 
 
 class PurgeIn(In):

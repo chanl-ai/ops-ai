@@ -1627,6 +1627,16 @@
             ],
             "title": "Readpages"
           },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExtractionError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "records": {
             "anyOf": [
               {
@@ -2200,6 +2210,17 @@
           "readerVersion": {
             "title": "Readerversion",
             "type": "string"
+          },
+          "renditionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Renditionid"
           },
           "settings": {
             "$ref": "#/components/schemas/ReadingSettingsOut"

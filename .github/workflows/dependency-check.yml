@@ -33,6 +33,20 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      - name: The base revision's copy of the audit
+        # The next step holds the OSS Index token, and a pull request must not be able to edit what runs with it: the
+        # whole scripts/ folder (the audit imports its neighbours) comes from the base revision, with the pull
+        # request's lock files and baseline as the data it reads.
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch -q --depth=1 origin "$BASE"
+          mkdir -p "$RUNNER_TEMP/base/deploy/mirror-test"
+          git archive "$BASE" scripts | tar -x -C "$RUNNER_TEMP/base"
+          cp uv.lock pnpm-lock.yaml "$RUNNER_TEMP/base/"
+          cp deploy/mirror-test/audit-baseline.txt "$RUNNER_TEMP/base/deploy/mirror-test/"
+          echo "AUDIT=$RUNNER_TEMP/base/scripts/deps_audit.py" >> "$GITHUB_ENV"
       - name: OSV and Sonatype OSS Index
         env:
           # OSS Index answers only signed-in requests: the account's email and its API token. Without them the OSS
@@ -41,4 +55,5 @@ jobs:
           OSSINDEX_TOKEN: ${{ secrets.OSSINDEX_TOKEN }}
           # The scanner image by digest, so a moved tag cannot change what runs here.
           OPS_OSV_IMAGE: ghcr.io/google/osv-scanner:v2.7.0@sha256:4f3b7e2c64b9d38a5febc5a7e4a3dfef1d1362f726dea7a2ef4762b46469fcd0
-        run: python3 scripts/deps_audit.py vulns
+        # Isolated: no PYTHON* variable and no checkout folder on the import path.
+        run: python3 -I "${AUDIT:-scripts/deps_audit.py}" vulns

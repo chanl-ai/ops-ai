@@ -63,6 +63,7 @@ def test_every_table_holding_sign_in_material_is_isolated_by_the_database() -> N
 TENANT_COLUMNS_IN_SYSTEM_TABLES: dict[str, str] = {
     "service_outbox": "tools-service's outbox: the relay reads every tenant's events to deliver them",
     "platform_outbox": "platform-service's outbox: the relay delivers events across tenants",
+    "models_outbox": "models-service's outbox: the relay delivers events across tenants",
     "oauth_clients": "a registered OAuth client has no tenant until a person allows it",
 }
 

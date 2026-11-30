@@ -1,4 +1,6 @@
-# ops-tool-module: add a tool module, its secret and its host
+# ops-tool-module
+
+Add a tool module, its secret and its host.
 
 Status: current. Proven by `make skills-proof`.
 

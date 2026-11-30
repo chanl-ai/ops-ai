@@ -107,8 +107,10 @@ def staged_names(tmp_path: Path, *paths: str) -> list[str]:
 
 def test_staged_runs_a_check_only_when_a_staged_path_can_change_it(tmp_path: Path) -> None:
     # A markdown file can hold an image the docs site must load, so only the image check starts for it.
-    assert staged_names(tmp_path, "docs/usecases/README.md") == ["md-images"]
-    assert staged_names(tmp_path, "docs/usecases/notes.txt") == []
+    assert staged_names(tmp_path, "docs/guide/models.md") == ["md-images"]
+    assert staged_names(tmp_path, "docs/guide/notes.txt") == []
+    # A use case page is also linted, so both start for it.
+    assert set(staged_names(tmp_path, "docs/usecases/README.md")) == {"md-images", "usecase-lint"}
     names = staged_names(tmp_path, "services/kb-service/src/ops_kb/app.py")
     assert {"typed-boundaries", "config-literals", "access-exceptions", "lint-imports"} <= set(names), names
     assert "sdk-drift" not in names and "changelog-entries" not in names, names
@@ -143,16 +145,13 @@ def test_the_both_database_run_and_the_release_proof_are_required_with_their_tri
     assert "pull_request" in TRIGGERS
     # On every change to a service, a package or the database scripts (ci-plan.sh's mssql), and on every full plan;
     # the run names SQL Server and fails on a skip.
-    # (a pull request leaves the run to the merge queue: heavy is false there, except when the diff touches a store)
-    assert jobs["store-mssql"]["if"] == (
-        "needs.plan.outputs.mssql == 'true' && "
-        "(needs.plan.outputs.heavy == 'true' || needs.plan.outputs.store == 'true')"
-    )
+    # (a pull request leaves the run to the merge queue: heavy is false there, a store change included)
+    assert jobs["store-mssql"]["if"] == ("needs.plan.outputs.mssql == 'true' && needs.plan.outputs.heavy == 'true'")
     steps = "\n".join(str(step.get("run", "")) for step in jobs["store-mssql"]["steps"])
     assert "OPS_MSSQL_SERVER" in steps and "mssql/server:2025-latest@sha256:" in steps and "SKIPPED" in steps
-    for package in ("ops_store", "ops_service_kit", "ops_identity", "models-service", "documents-service"):
+    for package in ("ops_store", "ops_service_kit", "ops_identity"):
         assert package in steps
-    assert "files-service" in steps and "SQL Server passed" in steps
+    assert "SQL Server passed" in steps
     # A pull request into main is a release.
     proof_if = jobs["release-proof"]["if"]
     assert "github.event_name == 'pull_request'" in proof_if

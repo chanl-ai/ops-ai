@@ -73,14 +73,17 @@
           "inputPerMillion": {
             "anyOf": [
               {
+                "minimum": 0.0,
                 "type": "number"
               },
               {
                 "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                 "type": "string"
+              },
+              {
+                "type": "null"
               }
             ],
-            "default": "0",
             "title": "Inputpermillion"
           },
           "kind": {
@@ -101,14 +104,17 @@
           "outputPerMillion": {
             "anyOf": [
               {
+                "minimum": 0.0,
                 "type": "number"
               },
               {
                 "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                 "type": "string"
+              },
+              {
+                "type": "null"
               }
             ],
-            "default": "0",
             "title": "Outputpermillion"
           },
           "providerId": {
@@ -195,6 +201,11 @@
             ],
             "title": "Reasoningeffort"
           },
+          "shared": {
+            "default": false,
+            "title": "Shared",
+            "type": "boolean"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -264,14 +275,17 @@
           "inputPerMillion": {
             "anyOf": [
               {
+                "minimum": 0.0,
                 "type": "number"
               },
               {
                 "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                 "type": "string"
+              },
+              {
+                "type": "null"
               }
             ],
-            "default": "0",
             "title": "Inputpermillion"
           },
           "modelId": {
@@ -281,14 +295,17 @@
           "outputPerMillion": {
             "anyOf": [
               {
+                "minimum": 0.0,
                 "type": "number"
               },
               {
                 "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
                 "type": "string"
+              },
+              {
+                "type": "null"
               }
             ],
-            "default": "0",
             "title": "Outputpermillion"
           },
           "providerId": {
@@ -561,6 +578,11 @@
             ],
             "title": "Runid"
           },
+          "servedByShared": {
+            "default": false,
+            "title": "Servedbyshared",
+            "type": "boolean"
+          },
           "stepId": {
             "anyOf": [
               {
@@ -738,7 +760,9 @@
           "finish_reason": {
             "enum": [
               "stop",
-              "tool_calls"
+              "tool_calls",
+              "length",
+              "content_filter"
             ],
             "title": "Finish Reason",
             "type": "string"
@@ -859,6 +883,17 @@
             ],
             "title": "Content"
           },
+          "refusal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refusal"
+          },
           "role": {
             "const": "assistant",
             "title": "Role",
@@ -915,6 +950,22 @@
             ],
             "title": "Endpoint"
           },
+          "inputPerMillion": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inputpermillion"
+          },
           "keyName": {
             "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$",
             "title": "Keyname",
@@ -925,6 +976,22 @@
             "minLength": 1,
             "title": "Model",
             "type": "string"
+          },
+          "outputPerMillion": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outputpermillion"
           },
           "provider": {
             "enum": [
@@ -1400,6 +1467,25 @@
           "data"
         ],
         "title": "Envelope[ProviderOut]",
+        "type": "object"
+      },
+      "Envelope_SharedDefaultOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SharedDefaultOut"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[SharedDefaultOut]",
         "type": "object"
       },
       "Envelope_list_CatalogModelOut__": {
@@ -2440,6 +2526,122 @@
         "title": "RotateIn",
         "type": "object"
       },
+      "SharedAliasOut": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ownServes": {
+            "title": "Ownserves",
+            "type": "boolean"
+          },
+          "priced": {
+            "title": "Priced",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "ownServes",
+          "priced"
+        ],
+        "title": "SharedAliasOut",
+        "type": "object"
+      },
+      "SharedDefaultOut": {
+        "additionalProperties": false,
+        "description": "The install's shared default model as an account sees it: its type, model and aliases. The endpoint, key name\nand region are a holder of install.manage's alone (`SharedDefaultDetail`).",
+        "properties": {
+          "aliases": {
+            "items": {
+              "$ref": "#/components/schemas/SharedAliasOut"
+            },
+            "title": "Aliases",
+            "type": "array"
+          },
+          "apiVersion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apiversion"
+          },
+          "baseUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseurl"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "keyRef": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keyref"
+          },
+          "modelId": {
+            "title": "Modelid",
+            "type": "string"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region"
+          },
+          "status": {
+            "enum": [
+              "in_use",
+              "replaced"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "modelId",
+          "aliases",
+          "status"
+        ],
+        "title": "SharedDefaultOut",
+        "type": "object"
+      },
       "ToolCall": {
         "additionalProperties": false,
         "description": "One tool call in OpenAI's reply format.",
@@ -2681,7 +2883,7 @@
     },
     "/v1/models/aliases": {
       "get": {
-        "description": "Each alias's serving version, by name. `search` matches the name, the kind or the model; `ids` names\naliases by name. `usedBy`: how many agents name the alias, for a person; null for a service or when\nagents-service did not answer.",
+        "description": "Each alias's serving version, by name. `search` matches the name, the kind or the model; `ids` names\naliases by name. `usedBy`: how many agents name the alias, for a person; null for a service or when\nagents-service did not answer. The install's shared aliases no own alias of the same name shadows are listed\nwith `shared` true, while the install offers its shared default.",
         "operationId": "aliases_list_aliases",
         "parameters": [
           {
@@ -2952,8 +3154,28 @@
         "x-ops-public": "sdk"
       },
       "post": {
+        "description": "Version 1 of a new alias on one of the account's own connections (404 `provider_not_found` for any other,\nthe install's shared connection included); with ?scope=install, of a shared alias.",
         "operationId": "aliases_create_alias",
         "parameters": [
+          {
+            "description": "install: act on the install's shared default model, for a holder of install.manage",
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "install",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "install: act on the install's shared default model, for a holder of install.manage",
+              "title": "Scope"
+            }
+          },
           {
             "in": "header",
             "name": "authorization",
@@ -3132,6 +3354,187 @@
           }
         },
         "summary": "Create Alias",
+        "tags": [
+          "aliases"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/models/aliases/{name}": {
+      "delete": {
+        "description": "Deletes every version of the account's own alias, so its calls go back to the install's shared alias of\nthat name when there is one. Never a shared alias. 409 `alias_in_use` when the account's agents name it and\nno shared alias would answer them; when agents-service gives no count, the delete is refused the same way.",
+        "operationId": "aliases_delete_alias",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not an account admin"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The account has no alias of that name"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The account's agents name the alias and no shared alias of that name answers"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Delete Alias",
         "tags": [
           "aliases"
         ],
@@ -3328,7 +3731,7 @@
     },
     "/v1/models/aliases/{name}/versions": {
       "get": {
-        "description": "The alias's versions, oldest first. `search` matches the model or the status; `ids` names versions by\nnumber. 404 when there is no such alias.",
+        "description": "The alias's versions, oldest first. `search` matches the model or the status; `ids` names versions by\nnumber; a shared alias's when the account has no alias of that name. 404 when there is no such alias.",
         "operationId": "aliases_list_versions",
         "parameters": [
           {
@@ -3617,6 +4020,25 @@
             "schema": {
               "title": "Name",
               "type": "string"
+            }
+          },
+          {
+            "description": "install: act on the install's shared default model, for a holder of install.manage",
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "install",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "install: act on the install's shared default model, for a holder of install.manage",
+              "title": "Scope"
             }
           },
           {
@@ -3981,6 +4403,54 @@
               ],
               "title": "Authorization"
             }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
           }
         ],
         "responses": {
@@ -4089,12 +4559,12 @@
         "tags": [
           "calls"
         ],
-        "x-ops-public": "internal"
+        "x-ops-public": "sdk"
       }
     },
     "/v1/models/chat-model": {
       "put": {
-        "description": "Points chat (the runtime's `default` alias and the team assistant's) at `model` on the provider the saved key\nbelongs to. One connection per provider is kept and moved on a later choice; each alias gets a new version, or\nversion 1 on a fresh install, where no chat alias exists yet. The chat aliases are the install's, so this\nalso needs `install.manage` (403 `install_admin_only`).",
+        "description": "Points chat (the runtime's `default` alias and the team assistant's) at `model` on the provider the saved key\nbelongs to. One connection per provider is kept and moved on a later choice; each alias gets a new version, or\nversion 1 on a fresh install, where no chat alias exists yet. The chat aliases are the account's, written\nas any alias is (`settings.manage`, 403 `admin_only`).",
         "operationId": "providers_set_chat_model",
         "parameters": [
           {
@@ -4241,7 +4711,7 @@
                 }
               }
             },
-            "description": "The endpoint is refused"
+            "description": "The endpoint is refused, or the chat model has no known price"
           },
           "429": {
             "content": {
@@ -5574,6 +6044,25 @@
             }
           },
           {
+            "description": "install: act on the install's shared default model, for a holder of install.manage",
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "install",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "install: act on the install's shared default model, for a holder of install.manage",
+              "title": "Scope"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -5750,6 +6239,25 @@
         "description": "Adds a connection of a registry type; 400 naming the field its type refuses (an Azure OpenAI connection\nneeds its endpoint and api-version; a Bedrock one its region). `secrets` are saved as the account's provider\nkey `keyRef` names, one value for a type with one secret field, else a JSON object of them.",
         "operationId": "providers_create_provider",
         "parameters": [
+          {
+            "description": "install: act on the install's shared default model, for a holder of install.manage",
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "install",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "install: act on the install's shared default model, for a holder of install.manage",
+              "title": "Scope"
+            }
+          },
           {
             "in": "header",
             "name": "authorization",
@@ -5934,6 +6442,185 @@
         "x-ops-public": "sdk"
       }
     },
+    "/v1/models/providers/shared": {
+      "get": {
+        "description": "The install's shared default model as this account sees it: its type and model, each shared alias with\nwhether an alias of the account's own of that name serves instead and whether it is priced, and `replaced`\nonce the account's own aliases serve every name. Its endpoint, api-version, region and key name only for a\nholder of install.manage in the install's own account. 404 `shared_default_off` while public sign-up is on,\n`shared_default_missing` when none is stored.",
+        "operationId": "providers_shared_default",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_SharedDefaultOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not an account admin"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The install offers no shared default model, or none is stored"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Shared Default",
+        "tags": [
+          "providers"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
     "/v1/models/providers/{provider_id}": {
       "put": {
         "description": "Points a connection at another endpoint, credential name, api-version and region. Every alias version bound\nto it follows on its next call, which is how one alias moves between a fake and the real provider without a\nnew version.",
@@ -5946,6 +6633,25 @@
             "schema": {
               "title": "Provider Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "install: act on the install's shared default model, for a holder of install.manage",
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "install",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "install: act on the install's shared default model, for a holder of install.manage",
+              "title": "Scope"
             }
           },
           {
@@ -6144,6 +6850,25 @@
             "schema": {
               "title": "Provider Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "install: act on the install's shared default model, for a holder of install.manage",
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "install",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "install: act on the install's shared default model, for a holder of install.manage",
+              "title": "Scope"
             }
           },
           {
@@ -6420,6 +7145,25 @@
             }
           },
           {
+            "description": "install: act on the install's shared default model, for a holder of install.manage",
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "install",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "install: act on the install's shared default model, for a holder of install.manage",
+              "title": "Scope"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -6609,6 +7353,25 @@
             }
           },
           {
+            "description": "install: act on the install's shared default model, for a holder of install.manage",
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "install",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "install: act on the install's shared default model, for a holder of install.manage",
+              "title": "Scope"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -6786,6 +7549,25 @@
               "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$",
               "title": "Name",
               "type": "string"
+            }
+          },
+          {
+            "description": "install: act on the install's shared default model, for a holder of install.manage",
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "install",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "install: act on the install's shared default model, for a holder of install.manage",
+              "title": "Scope"
             }
           },
           {
@@ -6974,7 +7756,7 @@
     },
     "/v1/provider-keys/{name}/check": {
       "post": {
-        "description": "Asks the provider for what the saved key reaches: ok with how many models or deployments, or not ok with\nthe provider's reason. Nothing is called with the key otherwise.",
+        "description": "Asks the provider for what the saved key reaches: ok with how many models or deployments, or not ok with\nthe provider's reason. Nothing is called with the key otherwise. With ?scope=install only the address the\nshared connection saved is tested, whatever the body names.",
         "operationId": "provider_keys_check_provider_key",
         "parameters": [
           {
@@ -6985,6 +7767,25 @@
               "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$",
               "title": "Name",
               "type": "string"
+            }
+          },
+          {
+            "description": "install: act on the install's shared default model, for a holder of install.manage",
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "install",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "install: act on the install's shared default model, for a holder of install.manage",
+              "title": "Scope"
             }
           },
           {
@@ -7173,7 +7974,7 @@
     },
     "/v1/provider-keys/{name}/models": {
       "get": {
-        "description": "The models (OpenAI, Anthropic, Gemini, Bedrock) or deployments (Azure OpenAI) the saved key reaches, for\nchoosing which one an alias uses; 422 key_refused with the provider's reason.",
+        "description": "The models (OpenAI, Anthropic, Gemini, Bedrock) or deployments (Azure OpenAI) the saved key reaches, for\nchoosing which one an alias uses; 422 key_refused with the provider's reason. With ?scope=install only the\naddress the shared connection saved is asked.",
         "operationId": "provider_keys_list_provider_models",
         "parameters": [
           {
@@ -7246,6 +8047,25 @@
                 }
               ],
               "title": "Region"
+            }
+          },
+          {
+            "description": "install: act on the install's shared default model, for a holder of install.manage",
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "install",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "install: act on the install's shared default model, for a holder of install.manage",
+              "title": "Scope"
             }
           },
           {

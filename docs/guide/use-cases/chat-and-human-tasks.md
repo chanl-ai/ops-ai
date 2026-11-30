@@ -2,16 +2,12 @@
 
 Status: current.
 
-This guide shows you how to open the chat home, ask what needs you, and decide each waiting task without leaving the chat.
+If you work in operations and your approvals, case notes and handbook sit in different tools, this guide shows you how
+to open the chat home, ask what needs you, and decide each waiting task without leaving the chat.
 
-## Your morning is spread across several tools
-
-If you work in operations, your morning is probably spread across several tools. Approvals sit in one queue, case
-notes in another and the handbook in a third, and you still have to ask a colleague what happened to yesterday's run.
-The approvals that block a customer wait the longest, because nobody knows they are waiting.
-
-The chat home brings all of this into one place. You ask one question to see what needs you, and each answer is one
-click from done. The same chat also answers questions from the handbook and follows up on a run for you.
+You ask one question to see what needs you, and each answer is one click from done. The same chat also answers
+questions from the handbook and follows up on a run for you. The approvals that block a customer wait the longest when
+nobody knows they are waiting, and the chat home lists them first.
 
 ## The plan
 
@@ -23,8 +19,16 @@ click from done. The same chat also answers questions from the handbook and foll
 2. **Ask what needs you.** Press **What needs me today** (or the waiting-task hint), or type the question yourself. The
    assistant lists your Human Tasks as cards, oldest first, and each card has **Approve** and **Reject**.
 3. **Decide in the chat.** A decision you make here goes through the same review as one made on the **Human Tasks**
-   page, under the same rules. A payment asks you to sign in again before it approves, and a second approver is needed
-   wherever the policy says so.
+   page, under the same rules.
+
+<!-- site: annotated caption="A waiting task as a card in the chat, with the rules that still apply to a decision made there" -->
+- **Human task · Approve a credit**: Listed by What needs me today, oldest first
+- **Actions**: Approve, Reject
+  - The same review as the Human Tasks page, under the same rules.
+- **Payment**: Asks you to sign in again before it approves
+  - A payment needs a fresh sign-in, as it does on the Human Tasks page.
+- **Second approver**: Needed wherever the policy says so
+  - The task stays open until that second person approves it.
 4. **Ask about the work.** You might ask, "What does the handbook say about debit disputes after 60 days?" Your
    team's agents answer from the knowledge bases they are given, and each answer cites the section it came from.
 5. **Follow up on a run.** Press **What happened to a run** and name the run you mean. The assistant reads it and tells
@@ -37,13 +41,13 @@ start a task with [Card disputes](card-disputes.md) first so that you have somet
 
 ![The chat home: Good morning, Maya; a message box; four starting points (What needs me today, Find a case, Start a workflow, What happened to a run); and your waiting work below](https://opsai.chanl.ai/docs/guide/use-cases/images/chat-home-light.png)
 
-## What success looks like
+## Expected result
 
 You see every task that is waiting on you, each listed once. When you decide a task it leaves the list, and the
 **Human Tasks** page shows the same decision with who made it and when. When you ask a question about policy, the
 answer comes back with the section it came from.
 
-## What skipping it costs
+## Without the chat home
 
 Without one place to start, an approval can sit in a queue that nobody has opened, and the customer behind it waits
 too. When the approver finally gets to it, they decide from a queue instead of from the question that created the
@@ -97,6 +101,6 @@ opsai tasks approve wfrun_... --reason "Checked against the handbook."
 ## Next
 
 <!-- site: cards -->
-- [Hold a write for approval](approve-a-write.md): what makes a task wait for you.
-- [Answer questions from your documents](answer-from-documents.md): give the agent a handbook to cite.
-- [Chat](../ops-assistant.md): everything the chat can do.
+- [Hold a write for approval](approve-a-write.md): What makes a task wait for you.
+- [Answer questions from your documents](answer-from-documents.md): Give the agent a handbook to cite.
+- [Chat](../ops-assistant.md): Everything the chat can do.

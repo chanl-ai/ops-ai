@@ -305,6 +305,8 @@ class PluginAccounts:
             )
         elif body.enabled and ("credential_id" in body.model_fields_set or body.credentials or body.kind or own):
             await self.keys(who, plugin, str(connection_id), settings, body, own=own)
+        if body.enabled and not accountless and body.sign_in and before and connection_id == before.connection_id:
+            await self._sign_in_again(who, plugin, str(connection_id), body.sign_in)
         await self.host.bindings.put(
             who.tenant_id,
             who.team.id,
@@ -322,6 +324,20 @@ class PluginAccounts:
             await self.host.take_installed(who.tenant_id, who.team.id, plugin)
         if body.enabled and not accountless and not (before and before.connection_id) and body.credential_id is None:
             await self._fix_first_place(who, plugin, own)
+
+    async def _sign_in_again(self, who: Caller, plugin: Plugin, connection_id: str, sign_in: str) -> None:
+        """Who signs in to the app's existing account, when a later turn-on names another: the first turn-on's choice
+        sticks to the account, so a save that names a different one changes it on the account, as the account's own
+        edit does (an admin's, so the same refusals apply)."""
+        c = plugin.manifest.connection
+        if sign_in not in c.sign_in:
+            raise ValidationFailed(
+                f"{plugin.manifest.title} signs in with {', '.join(c.sign_in)}.", code="sign_in_not_offered"
+            )
+        conn = await self.connections.store.get(who.tenant_id, connection_id)
+        if conn is None or (conn.sign_in or "team") == sign_in or not kind_of(str(conn.auth_kind)).per_person:
+            return
+        await self.connections.change(who, connection_id, {"revision": int(conn.revision), "sign_in": sign_in})
 
     async def _fix_first_place(self, who: Caller, plugin: Plugin, own: Json) -> None:
         """The first turn-on on Ops AI's app: where it signs in (the plugin's `asked: config` values the window asked)

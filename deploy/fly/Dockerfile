@@ -63,6 +63,7 @@ ENV NEXT_PUBLIC_AUTH_PROVIDER=platform \
 # The version What's new shows (next.config.ts): the build has no .git, so stg_deploy.sh passes the tag and commit.
 ARG OPS_VERSION=
 ARG OPS_COMMIT=
+ARG OPS_BRANCH=
 RUN pnpm --filter @ops-ai/console exec next build
 
 # The portable console: every URL variable the console reads is set to its placeholder (console-build.ts), so the
@@ -81,6 +82,7 @@ ENV NEXT_PUBLIC_AUTH_PROVIDER=platform \
     OPS_CONSOLE_STANDALONE=1
 ARG OPS_VERSION=
 ARG OPS_COMMIT=
+ARG OPS_BRANCH=
 RUN pnpm --filter @ops-ai/console exec next build
 
 FROM node-image AS console
@@ -188,6 +190,28 @@ FROM service AS runner
 EXPOSE 8770
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=3 CMD ["python", "/app/deploy/images/healthcheck.py", "http://127.0.0.1:8770/health"]
 CMD ["python", "-m", "ops_runner"]
+
+# The converter worker: draws Word files and decks as PDF with LibreOffice (MPL-2.0) for documents-service. It opens
+# untrusted files, so it carries no service code or keys and runs with no network out (docs/deploy/converter.md).
+# Packages are pinned to what the base image's digest resolves; raise them together with the digest, since Debian
+# drops a superseded security version from its mirror. Carlito and Caladea are metric-compatible with Calibri and
+# Cambria, so a Word file keeps its line breaks and pages.
+FROM ${IMAGE_REGISTRY}python:3.12-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df AS converter
+ARG APT_MIRROR=
+RUN if [ -n "$APT_MIRROR" ]; then sed -i "s|http://deb.debian.org|$APT_MIRROR|g; s|http://security.debian.org|$APT_MIRROR|g" /etc/apt/sources.list.d/debian.sources; fi \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends libreoffice-writer=4:7.4.7-1+deb12u14 \
+      libreoffice-impress=4:7.4.7-1+deb12u14 fonts-liberation=1:1.07.4-11 fonts-dejavu-core=2.37-6 \
+      fonts-crosextra-carlito=20220224-1 fonts-crosextra-caladea=20200211-1 fonts-noto-core=20201225-1 \
+ && apt-get clean && find /var/lib/apt/lists -type f -delete
+RUN useradd --system --uid 10001 --home-dir /home/ops --create-home ops
+COPY deploy/images/converter/server.py deploy/images/converter/relay.py /app/
+USER 10001
+WORKDIR /app
+ENV OPS_CONVERTER_PORT=8770 OPS_CONVERTER_HOST=0.0.0.0
+EXPOSE 8770
+HEALTHCHECK --interval=15s --timeout=3s --start-period=5s CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8770/health', timeout=2).status == 200 else 1)"]
+CMD ["python", "/app/server.py"]
 
 # tools-service's policy engine with its policy built in, so an install needs no copy of the repo.
 FROM opa-image AS opa

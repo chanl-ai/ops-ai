@@ -30,7 +30,10 @@ from ops_documents.store.extractions import service_outbox as documents_outbox
 from ops_documents.store.metadata import ROLE as DOCUMENTS_ROLE
 from ops_documents.store.metadata import SYSTEM_ROLE as DOCUMENTS_SYSTEM
 from ops_files.store import files as files_store
+from ops_models.store.audit import outbox_relay as models_relay
+from ops_models.store.tables import models_outbox
 from ops_store import isolation
+from ops_store.audit import AUDIT_EVENT
 from ops_store.outbox import Relay, add
 from ops_tools.store.connections import ROLE as TOOLS_ROLE
 from ops_tools.store.connections import connection_tokens
@@ -126,7 +129,8 @@ def _as_staging_made_it(scratch: URL) -> None:
     """Each login as a roles.sql older than files_0011 left it: a non-superuser login with its tables and no roles."""
     for s in SERVICES:
         statements = [
-            f"DO $$ BEGIN CREATE ROLE {s.login} LOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$",
+            f"DO $$ BEGIN CREATE ROLE {s.login} LOGIN; "
+            f"EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$",
             f"ALTER ROLE {s.login} LOGIN PASSWORD '{PASSWORD}' NOSUPERUSER NOBYPASSRLS INHERIT",
             f"REVOKE {', '.join(sorted(s.roles))} FROM {s.login}",
         ]
@@ -248,3 +252,53 @@ def test_a_dba_upgrade_grants_the_membership_in_the_superuser_script(service: Se
         f"GRANT {role} TO {login}" for role in (service.step_grants or service.roles)
     )
     assert f"TO {login}" not in body
+
+
+class _Platform:
+    """platform-service's audit intake as models-service's relay posts to it."""
+
+    def __init__(self) -> None:
+        self.tenants: list[str] = []
+
+    async def post(self, path: str, body: Any, /, *, tenant: str, team: str) -> Any:
+        self.tenants.append(tenant)
+        return {"id": body["key"], "written": True}
+
+
+def test_the_models_relay_drains_its_outbox_as_a_login_made_before_the_outbox(scratch: URL) -> None:
+    """An install whose models login was made before models_outbox existed: roles.sql's table grants miss the outbox,
+    so the relay must read, mark and prune it as a role a migration grants it to."""
+    login = runtime_role("models")
+    _migrate(scratch, "models", "20261128_0015_conn_per_account")
+    asyncio.run(
+        _admin(
+            scratch.set(database="postgres"),
+            f"DO $$ BEGIN CREATE ROLE {login} LOGIN; "
+            f"EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$",
+            f"ALTER ROLE {login} LOGIN PASSWORD '{PASSWORD}' NOSUPERUSER NOBYPASSRLS INHERIT",
+        )
+    )
+    asyncio.run(
+        _admin(
+            scratch,
+            f"GRANT USAGE ON SCHEMA public TO {login}",
+            f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {login}",
+        )
+    )
+    _migrate(scratch, "models")
+    tenant = f"t_{uuid.uuid4().hex[:10]}"
+
+    async def drain() -> list[str]:
+        admin = create_async_engine(scratch)
+        engine = create_async_engine(scratch.set(username=login, password=PASSWORD))
+        platform = _Platform()
+        try:
+            async with admin.begin() as c:
+                await add(c, models_outbox, tenant_id=tenant, team_id="t", name=AUDIT_EVENT, key=tenant, payload={})
+            await models_relay(engine, platform).once()
+            return platform.tenants
+        finally:
+            await engine.dispose()
+            await admin.dispose()
+
+    assert asyncio.run(drain()) == [tenant]

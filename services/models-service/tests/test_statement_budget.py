@@ -15,12 +15,17 @@ from fastapi import FastAPI
 
 from ops_identity.fastapi import current_principal
 from ops_models.app import create_models_app
+from ops_models.connection_settings import ModelConnectionSettings
+from ops_models.shared_default import write_shared_default
+from ops_models.store import ProviderKeyStore
 from ops_service_kit.contract import response_checker
+from ops_service_kit.credentials import credential_store
 from ops_service_kit.public_address import PublicFetch
 from ops_service_kit.request_timing import current
+from ops_service_kit.settings import Settings
 from ops_service_kit.testing import Seeded, SeedTeam, StatementBudget, budget_check
 
-from .conftest import SERVICE, Models
+from .conftest import ADMIN, PRICE, SERVICE, Models
 from .test_provider_key_check import Resolver
 from .test_provider_keys import people
 
@@ -78,19 +83,30 @@ def seed_team(app: FastAPI, client: httpx.AsyncClient, models: Models) -> SeedTe
     on_app = Models(http, models.engine, app)
 
     async def seed(n: int) -> Seeded:
-        version = {"providerId": "prov_scripted", "modelId": "scripted-standard", "clearedSensitivity": "internal"}
+        # The install's shared default, so its route and the alias list's merge are measured with rows to read.
+        settings = Settings()
+        shared = ModelConnectionSettings(OPENAI_API_BASE="http://up/v1", OPS_PROVIDER_MODEL_ID="shared-model")  # pyright: ignore[reportCallIssue]
+        await write_shared_default(
+            models.engine, settings, shared, ProviderKeyStore(models.engine, credential_store(settings))
+        )
+        version = {
+            "providerId": "prov_scripted",
+            "modelId": "scripted-standard",
+            "clearedSensitivity": "internal",
+            **PRICE,
+        }
         if (await http.get(f"/v1/models/aliases/{name}/versions", headers=SERVICE)).status_code == 404:
-            made = await http.post("/v1/models/aliases", json={"name": name, **version}, headers=SERVICE)
+            made = await http.post("/v1/models/aliases", json={"name": name, **version}, headers=ADMIN)
             assert made.status_code == 201, made.text
         assert (await http.put(f"/v1/provider-keys/{name}", json={"value": KEY})).status_code == 200
         _, secret = await on_app.key(budget="100")
         for i in range(n):
             tag = f"{name}-{n}-{i}"
             conn = {"name": tag, "type": "openai-compatible", "baseUrl": "http://up/v1"}
-            assert (await http.post("/v1/models/providers", json=conn, headers=SERVICE)).status_code == 201
+            assert (await http.post("/v1/models/providers", json=conn, headers=ADMIN)).status_code == 201
             alias = {"name": tag, **version}
-            assert (await http.post("/v1/models/aliases", json=alias, headers=SERVICE)).status_code == 201
-            added = await http.post(f"/v1/models/aliases/{name}/versions", json=version, headers=SERVICE)
+            assert (await http.post("/v1/models/aliases", json=alias, headers=ADMIN)).status_code == 201
+            added = await http.post(f"/v1/models/aliases/{name}/versions", json=version, headers=ADMIN)
             assert added.status_code == 201, added.text
             await on_app.key()
             assert (await on_app.complete(secret)).status_code == 200

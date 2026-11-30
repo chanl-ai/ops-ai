@@ -32,7 +32,7 @@ import type { DefinitionValidation, EngineDefinition, EngineNode, EngineNodeType
 import { CanvasControls } from '../canvas-controls';
 import { MIN_ZOOM, readableFit, wholeFit } from './canvas-view';
 import { type DefinitionFlowNode, definitionNodeTypes } from './definition-node';
-import { connectionId, definitionNodeData, inPorts, indexTypes, outPorts, typeKey, uniqueNodeId } from './graph';
+import { attachAfter, connectionId, definitionNodeData, inPorts, indexTypes, outPorts, typeKey, uniqueNodeId } from './graph';
 import { RoutedLines, routedEdgeTypes } from './routed-edge';
 import { useLayout } from '../layout/use-layout';
 import { applyLayout, layoutDefinition } from '../layout/definition-layout';
@@ -278,8 +278,11 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
     const centre = rect ? flow.screenToFlowPosition({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }) : { x: 0, y: 0 };
     const offset = (def.nodes.length % 5) * 24;
     const id = uniqueNodeId(type.id, def.nodes);
-    const node: EngineNode = { id, type: type.id, typeVersion: type.version, name: type.label, position: { x: Math.round(centre.x - 120 + offset), y: Math.round(centre.y - 40 + offset) } };
-    change((d) => ({ ...d, nodes: [...d.nodes, node] }));
+    const node: EngineNode = { id, type: type.id, typeVersion: type.version, name: type.label };
+    const fallback = { x: Math.round(centre.x - 120 + offset), y: Math.round(centre.y - 40 + offset) };
+    const picked = def.nodes.find((n) => n.id === selectedId);
+    const pickedType = picked ? typeOf(picked) : undefined;
+    change((d) => attachAfter(d, node, type, picked && pickedType ? { node: picked, type: pickedType } : null, fallback));
     setSelectedId(id);
     setSheetId(id);
   };
@@ -356,6 +359,8 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
     if (measured && !fitted.current) {
       fitted.current = true;
       readableFit(flow, canvasRef.current, triggerId);
+      // The canvas opens with focus, so its keys work at once; a field the page already focused keeps it.
+      if (document.activeElement === document.body) canvasRef.current?.focus({ preventScroll: true });
     }
   }, [measured, flow, triggerId]);
 
@@ -373,6 +378,9 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
         return;
       }
       if (typing(e)) return;
+      // Letters act only while the canvas has focus (a click on it or Tab into it): typed elsewhere on the page they
+      // added steps and zoomed the canvas.
+      if (!canvasRef.current?.contains(document.activeElement)) return;
       const key = e.key.toLowerCase();
       if (key === 'f') setFullscreen((f) => !f);
       else if (key === '1') fit();
@@ -424,6 +432,11 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
   const canvas = (
     <div
       ref={canvasRef}
+      tabIndex={-1}
+      onMouseDown={(e) => {
+        // A click on the canvas gives it focus, so its keys work; a click on a control inside keeps the control's.
+        if (!(e.target as HTMLElement).closest('input, textarea, select, button, a, [contenteditable="true"]')) canvasRef.current?.focus({ preventScroll: true });
+      }}
       className={cn('relative min-h-[28rem] min-w-0 flex-1 overflow-hidden rounded-xl border bg-muted/30', fullscreen && 'fixed inset-0 z-40 min-h-0 rounded-none border-0 bg-background')}
       data-testid="definition-canvas"
       data-fullscreen={fullscreen ? 'true' : undefined}
@@ -537,6 +550,9 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
         readOnly={readOnly}
         savedDigest={savedDigest}
         onClose={() => setSheetId(null)}
+        // The step that opened the sheet may have re-rendered away, so the canvas takes focus and its keys (N, S, Enter)
+        // keep working after Esc.
+        onClosedFocus={() => canvasRef.current?.focus({ preventScroll: true })}
         onMove={selectNode}
         onChange={(patch) => opened && change((d) => patchNode(d, opened.id, patch, typeOf(opened)))}
         onDelete={() => opened && removeNodes(new Set([opened.id]))}

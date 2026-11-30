@@ -44,3 +44,18 @@ async def test_a_judge_that_cannot_answer_fails_the_check_with_a_reason(respond:
     assert draft["status"] == CHECK_STATUS_FAIL
     assert check["status"] == CHECK_STATUS_FAIL
     assert str(check["reason"]).startswith("The judge did not answer")
+
+
+async def test_a_case_whose_turn_got_no_reply_is_no_reply_with_its_error_and_not_a_regression() -> None:
+    """Failure mode: a turn that failed before answering scored every check as failed, hid the error, and on a
+    version whose live one passed counted as a regression."""
+
+    async def failed(message: str, collections: tuple[str, ...]) -> Json:
+        return {"reply": "", "toolCalls": [], "tookMs": 3, "model": "default", "error": "the model call timed out"}
+
+    cases = parse_cases([{"name": "payee", "input": "Hi", "checks": [{"type": "reply_contains", "text": "payee"}]}])
+    run = await run_eval("ag_x", cases, failed, live_turn=_turn)
+    row = json_object(json_list(run["results"])[0])
+    draft = json_object(row["draft"])
+    assert (draft["status"], draft["error"], draft["checks"]) == ("no_reply", "the model call timed out", [])
+    assert row["regression"] is False

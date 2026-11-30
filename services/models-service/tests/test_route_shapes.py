@@ -5,10 +5,11 @@ from __future__ import annotations
 
 from uuid import uuid4
 
-from .conftest import SERVICE, Models
+from .conftest import ADMIN, PRICE, SERVICE, Models
 
 ALIAS_KEYS = {
     "providerName",
+    "shared",
     "usedBy",
     "name",
     "version",
@@ -26,11 +27,11 @@ ALIAS_KEYS = {
 
 async def test_the_alias_list_holds_each_aliases_serving_version_only(models: Models) -> None:
     name = f"shape-{uuid4().hex[:8]}"
-    version = {"providerId": "prov_scripted", "modelId": "m-1", "clearedSensitivity": "internal"}
-    made = await models.client.post("/v1/models/aliases", json={**version, "name": name}, headers=SERVICE)
+    version = {"providerId": "prov_scripted", "modelId": "m-1", "clearedSensitivity": "internal", **PRICE}
+    made = await models.client.post("/v1/models/aliases", json={**version, "name": name}, headers=ADMIN)
     assert made.status_code == 201, made.text
-    again = {**version, "modelId": "m-2", "inputPerMillion": "1.5"}
-    added = await models.client.post(f"/v1/models/aliases/{name}/versions", json=again, headers=SERVICE)
+    again = {**version, "modelId": "m-2", "inputPerMillion": "1.5", "outputPerMillion": "0"}
+    added = await models.client.post(f"/v1/models/aliases/{name}/versions", json=again, headers=ADMIN)
     assert added.json()["data"] == {"name": name, "version": 2}
 
     r = await models.client.get("/v1/models/aliases", params={"ids": name}, headers=SERVICE)
@@ -53,6 +54,8 @@ async def test_the_alias_list_holds_each_aliases_serving_version_only(models: Mo
             "providerName": "scripted",
             # A service reads the list without counts.
             "usedBy": None,
+            # The account's own alias; a shared one not shadowed by it is listed with shared true.
+            "shared": False,
         }
     ]
     names = [a["name"] for a in r.json()["data"]["data"]]

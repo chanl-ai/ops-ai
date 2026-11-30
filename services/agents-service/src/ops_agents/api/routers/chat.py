@@ -365,18 +365,24 @@ async def get_default_agent(rt: Rt, me: Me, _: Tx) -> JSONResponse:
     agent_id = await TeamDefaults(rt.db).agent(me.team_id)
     agent = await live_agent(rt, agent_id) if agent_id else None
     try:
-        can(caller_of(me), "chat", "manage", team=me.team_id, what="the team's default agent")
+        require_default_agent_changer(me)
         may = True
     except Forbidden:
         may = False
     return ok(TeamDefaultAgent(agent_id=agent_id, agent_name=agent.name if agent else None, can_change=may).wire())
 
 
+def require_default_agent_changer(me: Principal) -> None:
+    """`team.manage` in the caller's team (its Admin by default): the default decides where every member's new chat
+    starts, a team setting builders do not change (D59). Raises Forbidden otherwise."""
+    can(caller_of(me), "team", "manage", team=me.team_id, what="the team's default agent")
+
+
 @router.put("/default-agent", response_model=Envelope[TeamDefaultAgent])
 async def set_default_agent(rt: Rt, me: Me, body: TeamDefaultAgentInput, _: Tx) -> JSONResponse:
-    """chat.manage (team admins): the default changes where every member's new chat starts. Provisioning sets
-    a team's first one through this route; the agent must be live and belong to the team, or to no team."""
-    can(caller_of(me), "chat", "manage", team=me.team_id, what="the team's default agent")
+    """`team.manage` (team admins): the default changes where every member's new chat starts. The sample team sets
+    a team's first one through this route as its admin; the agent must be live and belong to the team, or to no team."""
+    require_default_agent_changer(me)
     team = await agent_team(rt, body.agent_id)
     agent = rt.catalog.agent(body.agent_id)
     if agent is None:
@@ -646,6 +652,9 @@ def _frame(event: ChatStreamEvent) -> dict[str, str]:
     return {"data": json.dumps(event.wire(), ensure_ascii=False)}
 
 
+START_FAILED = "The reply could not start. Send the message again."
+
+
 async def _start_run(rt: Runtime, thread_id: str, graph_input: Json) -> tuple[str, Json, Any, Work]:
     """Takes the thread's lease, records the run, as POST /v1/threads/{id}/runs/stream does, and queues the reply as
     a turn this process claims (chat_turns.py): a worker continues it if this process dies."""
@@ -669,8 +678,17 @@ async def _start_run(rt: Runtime, thread_id: str, graph_input: Json) -> tuple[st
     if not await store.start_run(run_id, thread_id, "input", now_iso(), {"input": graph_input}, generation=generation):
         await rt.leases.release(thread_id, run_id)
         raise Conflict("That run id is already in use.", code="run_active")
-    await store.set_thread_status(thread_id, "busy", now_iso(), generation=generation)
-    work = await chat_turns.enqueue(rt, thread_id, str(row["team_id"]), run_id)
+    try:
+        await store.set_thread_status(thread_id, "busy", now_iso(), generation=generation)
+        work = await chat_turns.enqueue(rt, thread_id, str(row["team_id"]), run_id)
+    except BaseException:
+        # The run is recorded but nothing will run it: end it and let the thread go, or every message after this one
+        # is refused as `run_active` until the lease lapses.
+        ended: list[Json] = [{"event": "error", "runId": run_id, "seq": 0, "data": {"message": START_FAILED}}]
+        await store.finish_run(run_id, "error", ended, now_iso(), generation=generation)
+        await store.set_thread_status(thread_id, "idle", now_iso(), generation=generation)
+        await rt.leases.release(thread_id, run_id)
+        raise
     return run_id, row, graph, work
 
 

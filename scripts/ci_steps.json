@@ -5,7 +5,7 @@
       {"step": "Plan the jobs", "no_local_twin": "Picks which jobs a pull request runs; `bash scripts/ci-plan.sh <base>` prints that plan and a local run always takes every twin."}
     ],
     "checks": [
-      {"step": "Lint and format the changed Python", "twin": "base=$(git merge-base \"${BASE_SHA:-origin/main}\" HEAD); files=$(git diff --name-only --diff-filter=ACMR \"$base\" HEAD -- '*.py'); [ -z \"$files\" ] || { uv run ruff format --check $files && uv run ruff check $files; }"},
+      {"step": "Lint and format the changed Python", "twin": "base=$(git merge-base \"${BASE_SHA:-origin/develop}\" HEAD); files=$(git diff --name-only --diff-filter=ACMR \"$base\" HEAD -- '*.py'); [ -z \"$files\" ] || { uv run ruff format --check $files && uv run ruff check $files; }"},
       {"step": "Types of the packages", "twin": "uv run python scripts/check_tests_typecheck.py packages"},
       {"step": "make -s checks", "twin": "make -s checks"},
       {"step": "Script tests", "twin": "uv run pytest -q -n auto --dist loadfile scripts/tests"}
@@ -14,10 +14,11 @@
       {"step": "case \"$PART\" in", "twin": "make python-verify"}
     ],
     "package": [
-      {"step": "uv run python scripts/test_db.py \"$OPS_TEST_DATABASE_URL\"", "twin": "make test"}
+      {"step": "failed=\"\"", "twin": "make test"}
     ],
     "console": [
-      {"step": "pnpm verify", "twin": "pnpm verify"}
+      {"step": "pnpm verify", "twin": "pnpm verify"},
+      {"step": "Embed bundle holds no console client", "twin": "pnpm -C apps/embed check:bundle"}
     ],
     "docs": [
       {"step": "make -s docs-verify", "twin": "make -s docs-verify"}
@@ -28,7 +29,7 @@
     "store-mssql": [
       {"step": "SQL Server", "no_local_twin": "Starts a SQL Server container and the ODBC driver; nearest proof is `make mssql-remote-up` then `make mssql-remote-test`."},
       {"step": "The both-database suites", "no_local_twin": "Needs the SQL Server container; nearest proof is `make mssql-remote-test PKG=packages/ops_store T=<files>`."},
-      {"step": "The services' store tests on both databases", "no_local_twin": "Needs the SQL Server container; nearest proof is `make mssql-remote-test PKG=services/<svc> T=<files>`."}
+      {"step": "The service's store tests on both databases", "no_local_twin": "Needs the SQL Server container; nearest proof is `make mssql-remote-test PKG=services/<svc> T=<files>`."}
     ],
     "usecases": [
       {"step": "Pick the use cases", "twin": "python3 scripts/ci_usecases.py pick --base \"$(git merge-base \"${BASE_SHA:-origin/develop}\" HEAD)\""},
@@ -36,7 +37,8 @@
     ],
     "release-proof": [
       {"step": "The version file matches the branch", "no_local_twin": "Reads the branch name GitHub gives the run; run `BRANCH=release/X.Y.Z python3 scripts/release.py check-version` by hand."},
-      {"step": "The upgrade from the last release", "no_local_twin": "Needs Docker and the release tags; run `make db-scripts-proof FROM=<last tag>` by hand."},
+      {"step": "The upgrade from the offline floor", "no_local_twin": "Needs Docker; run `make db-scripts-proof FROM=<the FLOOR in deploy/database/proof.sh>` by hand."},
+      {"step": "The upgrade from the latest release", "no_local_twin": "Needs Docker and the release tags; run `make db-scripts-proof FROM=$(python3 scripts/release.py latest)` by hand."},
       {"step": "A fresh install", "no_local_twin": "Builds the commit's images into a local registry and installs through ./install.sh; run `make install-proof BUILD=1` by hand."}
     ],
     "maintainer-review": [
@@ -48,13 +50,18 @@
       {"step": "Regenerate the OpenAPI documents and the SDKs", "twin": "make -s openapi && git diff --exit-code -- 'services/*/openapi.json' sdk"}
     ],
     "generated-commit": [
+      {"step": "The base revision's copy of the key action", "no_local_twin": "Takes the base revision's push-key action before the deploy key is used on GitHub."},
       {"step": "Commit the generated files to the branch", "no_local_twin": "Pushes the regenerated files to the pull request's branch; locally `make openapi` and a commit do the same."}
     ],
     "ready": [
-      {"step": "Ready for the queue", "no_local_twin": "Reads the other jobs' results, CodeQL's check runs and the distance from develop on GitHub; `python3 scripts/pr_flow.py --self-test` proves the decisions."}
+      {"step": "The base revision's copy of the gate", "no_local_twin": "Takes develop's scripts/pr_flow.py inside the merge queue's run on GitHub."},
+      {"step": "Ready for the queue", "no_local_twin": "Reads the other jobs' results, CodeQL's check runs on GitHub; `python3 scripts/pr_flow.py --self-test` proves the decisions."}
     ],
     "staging-scan": [
       {"step": "ZAP baseline scan of staging", "no_local_twin": "Scans the staging app after a release or hotfix branch's deploy; the same docker command runs against any origin."}
+    ],
+    "release-gate": [
+      {"step": "Wait for the push run of this commit and read its release-proof and staging deploy", "no_local_twin": "Reads the push run of a release branch on GitHub; `make release-doctor LIVE=1` reports the same verdict."}
     ],
     "ci-ok": [
       {"step": "if grep -qE '\"result\": \"(failure|cancelled)\"' <<<\"$NEEDS\"; then echo \"$NEEDS\"; exit 1; fi", "no_local_twin": "Reads the other jobs' results on GitHub."}

@@ -42,6 +42,8 @@ export interface StepSheetProps {
   /** The digest of the working copy as last saved: What it receives is read again once a save lands. */
   savedDigest?: string;
   onClose: () => void;
+  /** Takes focus back once the sheet has closed, so the canvas keys keep working. */
+  onClosedFocus?: () => void;
   onMove: (id: string) => void;
   onChange: (patch: Partial<Pick<EngineNode, 'name' | 'parameters'>>) => void;
   onDelete: () => void;
@@ -64,7 +66,7 @@ function fixField(nodeId: string, field: string) {
  * What it gives, and Try step for a tool step. The sheet is not modal, so the canvas stays usable and clicking another
  * step moves the sheet to it. Edits change the editor's draft as they are made; the working copy saves itself.
  */
-export function StepSheet({ node, type, workflowId, steps, checks, order, readOnly, savedDigest = '', onClose, onMove, onChange, onDelete }: StepSheetProps) {
+export function StepSheet({ node, type, workflowId, steps, checks, order, readOnly, savedDigest = '', onClose, onClosedFocus, onMove, onChange, onDelete }: StepSheetProps) {
   const index = node ? order.indexOf(node.id) : -1;
   const errors = checks.filter((c) => c.level === 'error');
   // Under its own field a problem drops the step's name that opens it in the lists of problems.
@@ -91,6 +93,7 @@ export function StepSheet({ node, type, workflowId, steps, checks, order, readOn
       open={!!node}
       onOpenChange={(o) => !o && onClose()}
       modal={false}
+      onClosedFocus={onClosedFocus}
       // Starts at the canvas's top edge (--step-sheet-top, set by the editor) so Save version and Test run stay in view.
       // It sits inside the console panel (8px in from the window's right and bottom edge, rounded like it), and keeps the
       // page's 16px margin on a phone. The canvas pads 16px, so the sheet does too.

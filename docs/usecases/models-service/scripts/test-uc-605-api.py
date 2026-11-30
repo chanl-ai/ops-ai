@@ -5,7 +5,7 @@ docs/usecases/models-service/a-team-connects-azure-openai.md, steps 1-6.
 
 The run's own models-service and the fake Azure (services/models-service/scripts/fake_openai), which answers only the
 key in FAKE_OPENAI_API_KEY, sent in `api-key` on the deployment path, with an api-version, and says it runs in Sweden
-Central. models-service holds the key as the dev stack's provider key `AZURE_UC605`; calls use agents-service's dev
+Central. the account saves the key as its provider key `AZURE_UC605`; calls use agents-service's dev
 model key."""
 
 from __future__ import annotations
@@ -17,12 +17,16 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from usecase_harness import check, every_page, fake_openai, finish, models, service_headers
+from usecase_harness import TEAM, check, every_page, fake_openai, finish, models, service_headers
 
 KEY = "azure-uc605-key-0123456789"
 os.environ["FAKE_OPENAI_API_KEY"] = KEY
 os.environ["FAKE_AZURE_REGION"] = "Sweden Central"
 S = service_headers("models")
+# Connections, aliases and keys are an account admin's (settings.manage); no service holds that right.
+ADMIN = TEAM
+# An Azure deployment name is the customer's own, so the catalog never prices it: the admin gives the price.
+PRICE = {"inputPerMillion": "2.5", "outputPerMillion": "10"}
 CALLER = {"Authorization": "Bearer mk_dev_agents", "X-Tenant-Id": "local"}
 
 
@@ -40,18 +44,20 @@ def data(r: httpx.Response) -> Any:
 with fake_openai(Path(tempfile.mkdtemp(prefix="uc605-fake-"))) as fake_v1:
     endpoint = fake_v1.removesuffix("/v1")
     with (
-        models({"OPS_MODEL_PROVIDER_KEYS": json.dumps({"AZURE_UC605": KEY})}) as base,
+        models() as base,
         httpx.Client(base_url=base, timeout=30) as m,
     ):
+        # The account's own key: the dev stack's settings keys answer only the install's shared model.
+        data(m.put("/v1/provider-keys/AZURE_UC605", json={"value": KEY}, headers=ADMIN))
 
         def connect(name: str, **fields: str) -> str:
             body = {"name": name, "type": "azure-openai", "baseUrl": endpoint, "keyRef": "AZURE_UC605"}
             body |= {"apiVersion": "2024-10-21", "region": "swedencentral"} | fields
-            return data(m.post("/v1/models/providers", json=body, headers=S))["id"]
+            return data(m.post("/v1/models/providers", json=body, headers=ADMIN))["id"]
 
         def alias(name: str, provider_id: str) -> str:
-            v = {"name": name, "providerId": provider_id, "modelId": "claims-gpt4o", "clearedSensitivity": "internal"}
-            data(m.post("/v1/models/aliases", json=v, headers=S))
+            v = {"name": name, "providerId": provider_id, "modelId": "claims-gpt4o", "clearedSensitivity": "internal", **PRICE}
+            data(m.post("/v1/models/aliases", json=v, headers=ADMIN))
             return name
 
         def call(name: str, *, stream: bool = False, tools: bool = False) -> httpx.Response:
@@ -65,7 +71,7 @@ with fake_openai(Path(tempfile.mkdtemp(prefix="uc605-fake-"))) as fake_v1:
             return every_page(m, "/v1/models/calls", headers=S, alias=name)
 
         def connection(pid: str) -> dict[str, Any]:
-            return data(m.get("/v1/models/providers", params={"ids": pid}, headers=S))["data"][0]
+            return data(m.get("/v1/models/providers", params={"ids": pid}, headers=ADMIN))["data"][0]
 
         dated = connect("claims-azure")
         claims = alias("uc605-claims", dated)
@@ -98,7 +104,7 @@ with fake_openai(Path(tempfile.mkdtemp(prefix="uc605-fake-"))) as fake_v1:
         v1 = call(alias("uc605-claims-v1", connect("claims-azure-v1", apiVersion="v1")))
         check("3 an alias on a v1 connection answers through Azure's v1 path", v1.status_code == 200, v1.text[:300])
 
-        moved = m.put(f"/v1/models/providers/{dated}", json={"baseUrl": endpoint, "keyRef": "AZURE_UC605"}, headers=S)
+        moved = m.put(f"/v1/models/providers/{dated}", json={"baseUrl": endpoint, "keyRef": "AZURE_UC605"}, headers=ADMIN)
         kept = connection(dated)
         check(
             "4 a rebind naming only the base URL and key keeps the api-version and region",
@@ -123,17 +129,17 @@ with fake_openai(Path(tempfile.mkdtemp(prefix="uc605-fake-"))) as fake_v1:
         no_region = m.post(
             "/v1/models/providers",
             json={"name": "uc605-no-version", "type": "azure-openai", "baseUrl": endpoint, "region": "eastus"},
-            headers=S,
+            headers=ADMIN,
         )
         too_old = m.post(
             "/v1/models/providers",
             json={"name": "uc605-old", "type": "azure-openai", "baseUrl": endpoint, "apiVersion": "2024-02-01"}
             | {"region": "swedencentral"},
-            headers=S,
+            headers=ADMIN,
         )
         seen = " ".join(
             [
-                json.dumps(every_page(m, "/v1/models/providers", headers=S)),
+                json.dumps(every_page(m, "/v1/models/providers", headers=ADMIN)),
                 json.dumps(calls(claims)),
                 *(r.text for r in (wrong, no_region, too_old, plain, streamed)),
             ]

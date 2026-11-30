@@ -84,10 +84,16 @@ const CATALOG: CatalogModel[] = [
   { id: 'o4-mini', name: 'o4-mini', context: 200000, output: 100000, reasoning: true, images: true, inputPerMillion: 1.1, outputPerMillion: 4.4, knobs: ['max_tokens', 'reasoning_effort'] },
 ];
 
+/** The aliases start-up writes for the install's shared default model. */
+const SHARED_ALIASES = ['default', 'assistant'];
+
 /** Sample connections for a console with no models-service; nothing outlives a reload. */
-export function createMockProviderConnections(keys: ProviderKeysApi): ProviderConnectionsApi {
+export function createMockProviderConnections(keys: ProviderKeysApi, ownAliasNames: () => string[] = () => []): ProviderConnectionsApi & { catalogModels: (providerId: string) => CatalogModel[] } {
   let rows = structuredClone(SEED);
+  // Only a catalogued type has models in the catalog; a URL's models are listed by its key, not here.
+  const catalogModels = (providerId: string) => (rows.find((r) => r.id === providerId && TYPES.find((t) => t.id === r.type)?.catalogued) ? CATALOG : []);
   return {
+    catalogModels,
     list: async (p) => list(rows, p, { text: (c) => `${c.name} ${c.type}`, value: () => '', facetKeys: [], id: (c) => c.id }, 'normal'),
     create: async (input) => {
       // The secrets a connection is made with are saved as its key, as models-service does in the same request.
@@ -97,8 +103,14 @@ export function createMockProviderConnections(keys: ProviderKeysApi): ProviderCo
       rows = [...rows, row].sort((a, b) => a.name.localeCompare(b.name));
       return { id: row.id, name: row.name, type: row.type };
     },
+    // The install's shared default as an account admin outside the install account sees it: no endpoint or key.
+    shared: () =>
+      respond(() => {
+        const own = new Set(ownAliasNames());
+        const aliases = SHARED_ALIASES.map((name) => ({ name, ownServes: own.has(name), priced: true }));
+        return { type: 'azure-openai', modelId: 'gpt-4.1-mini', aliases, status: aliases.every((a) => a.ownServes) ? ('replaced' as const) : ('in_use' as const) };
+      }),
     types: () => respond(() => TYPES),
-    // Only a catalogued type has models in the catalog; a URL's models are listed by its key, not here.
-    catalog: (providerId) => respond(() => (rows.find((r) => r.id === providerId && TYPES.find((t) => t.id === r.type)?.catalogued) ? CATALOG : [])),
+    catalog: (providerId) => respond(() => catalogModels(providerId)),
   };
 }

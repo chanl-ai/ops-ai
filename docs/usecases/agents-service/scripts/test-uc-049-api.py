@@ -82,7 +82,8 @@ with (
     gw.post("/v1/egress/hosts", json={"value": HOST, "note": "uc-049 fake bank"})
     gw.post("/v1/egress/ranges", json={"value": bank.range, "note": "uc-049 fake bank network"})
     module_id = published_module(gw)
-    policy = data(gw.get(f"/v1/tools/{WRITE}", headers=service_headers("tools")))["approval"]
+    # The read needs the tools:view scope, which agents-service's token carries for it.
+    policy = data(gw.get(f"/v1/tools/{WRITE}", headers=service_headers("tools", scopes=["tools:view"])))["approval"]
     check("tools-service answers the published policy: two approvers", policy.get("approvers") == 2, policy)
 
     time.sleep(31)  # agents-service keeps each tenant's tool list for 30 seconds

@@ -62,6 +62,7 @@ def models_main(argv: list[str]) -> int:
     common = [verb_options()]
     sub.add_parser("aliases", parents=common, help="the chat aliases an agent may name, with their prices")
     sub.add_parser("providers", parents=common, help="the provider connections (account admins)")
+    sub.add_parser("shared", parents=common, help="the install's shared default model as this account sees it")
     sub.add_parser("provider-types", parents=common, help="the provider types a connection can be made of")
     catalog = sub.add_parser("catalog", parents=common, help="the catalogued models of one provider connection")
     catalog.add_argument("provider", help="the connection's id")
@@ -84,7 +85,11 @@ def models_main(argv: list[str]) -> int:
 
 def _models(ns: argparse.Namespace, ops: OpsAI) -> int:
     if ns.verb == "aliases":
-        return table(ns, ops.models.aliases(), "name", "clearedSensitivity", "inputPerMillion", "outputPerMillion")
+        return table(
+            ns, ops.models.aliases(), "name", "shared", "clearedSensitivity", "inputPerMillion", "outputPerMillion"
+        )
+    if ns.verb == "shared":
+        return emit(ns, ops.models.shared_default())
     if ns.verb == "providers":
         return table(ns, ops.models.providers(), "id", "type", "baseUrl", "keyRef", "region")
     if ns.verb == "provider-types":

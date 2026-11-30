@@ -95,7 +95,8 @@ async def bootstrap(database_url: str, admin: FirstAdmin, *, iterations: int) ->
                 }
             ],
         }
-        await write_seed(db, seed, security_team=admin.team_id)
+        # The bootstrap tenant is the install's own account (`tenants.install_account`), so its Owner holds the install.
+        await write_seed(db, seed, security_team=admin.team_id, install_account=admin.tenant_id)
         # The team is the workspace's security team and the one people join when nothing else names one.
         await WorkspaceStore(db).set(
             admin.tenant_id,

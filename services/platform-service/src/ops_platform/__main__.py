@@ -9,6 +9,7 @@ from pathlib import Path
 
 import httpx
 import uvicorn
+from pydantic import ValidationError
 
 from ops_email import EmailProviders
 from ops_identity import ServiceAuth, ServiceClient, service_verifiers
@@ -30,8 +31,10 @@ from .store.holders import HolderStore
 from .store.identity import IdentityStore
 from .store.lifecycle import LifecycleStore
 from .store.relay import SCOPES, platform_relay
+from .store.roles import RoleStore
 from .store.signin import SignInStore
 from .store.workspace import WorkspaceStore
+from .tenants import install_account
 from .workspace_lifecycle import WorkspacePurge
 
 # This service's own migration chain: it starts only on a database that records the chain's head.
@@ -45,8 +48,13 @@ async def serve(settings: Settings) -> None:
             settings.platform_seed_file,
             security_team=settings.security_team_id,
             everyone_admin=settings.seed_everyone_admin,
+            install=install_account(settings),
         )
     store = IdentityStore.open(settings.database_url)
+    # The install's own account's Owner alone holds install.manage (roles page, E59); an account seeded or bootstrapped
+    # before this boot gains it here. A multi-tenant install with no bootstrap tenant has no install holder.
+    if (install := install_account(settings)) is not None:
+        await RoleStore(store.db).grant_install_right(install, by="platform-service", request_id="boot")
     # Reset links go out through the configured mail provider; with none, a reset request says it is not set up.
     mail = EmailProviders.from_settings(settings).sender() if settings.mail_provider != "none" else None
     public = create_public_app(
@@ -119,7 +127,11 @@ async def serve(settings: Settings) -> None:
 
 def main() -> None:
     configure_logging(service="platform-service")
-    settings = Settings()
+    try:
+        settings = Settings()
+    except ValidationError as e:
+        # A reserved bootstrap tenant id among them: the start stops naming the setting rather than with a traceback.
+        raise SystemExit(f"platform-service: {'; '.join(str(err['msg']) for err in e.errors())}") from e
     # agents-service says what a team still runs before the team is deleted or its workspace closed.
     settings.require("agents")
     # The workspaces' sign-in secrets are sealed under it (store/signin_secrets.py).
