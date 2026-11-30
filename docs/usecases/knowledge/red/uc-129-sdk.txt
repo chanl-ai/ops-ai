@@ -1,0 +1,4 @@
+make usecase-test UC=uc-129 LAYER=sdk OPS_PORT_OFFSET=37700
+(step 3 made to expect three indexed items)
+FAIL Python step 3: The base keeps a documents source with both (docs/usecases/knowledge/add-files-from-files-to-a-knowledge-base/page.md:126): AssertionError:  at docs/usecases/knowledge/add-files-from-files-to-a-knowledge-base/page.md:131
+FAIL        uc-129 sdk  2 check(s) failed; 4 passed, 2 failed

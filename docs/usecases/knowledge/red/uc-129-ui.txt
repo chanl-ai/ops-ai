@@ -1,0 +1,4 @@
+make usecase-test UC=uc-129 LAYER=ui OPS_PORT_OFFSET=37700
+(the item count check made to expect three)
+FAIL the source counts its two items, not their pieces: {"itemCount":2}
+FAIL        uc-129 ui   1 check(s) failed; 13 passed, 1 failed

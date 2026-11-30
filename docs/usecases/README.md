@@ -155,7 +155,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-095 | console | An agent fills a pinned widget and lays out its own in chat | ui | passing |
 | uc-093 | files-service | A member stores a file once and it is downloaded, held and deleted under its rules | api | passing |
 | uc-094 | files-service | Another team's file is missing on every files-service route | api, ui | passing |
-| uc-096 | console | Make, fill, ask and retire a knowledge base | sdk, cli, ui | passing |
+| uc-096 | console | Make, fill, ask and retire a knowledge base | sdk, cli, ui | passing | safe: sdk, cli |
 | uc-097 | console | A builder saves create dialogs and account settings with Enter, and Cancel never saves | ui | passing |
 | uc-098 | console | A builder pages and searches a growing list on the server | ui | passing |
 | uc-099 | console | A viewer sees the team's records read-only | api, ui | passing |
@@ -200,7 +200,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-141 | console | The one Activity page lists a run by name, filters by kind on the server, narrows to a source, and opens the run | ui | passing |
 | uc-142 | console | Channels on real data: the hub, tab dots and an email landing match /v1/channels; Deployments lands on Channels; an embed's version changes in its row | ui | passing |
 | uc-143 | console | Access › Tool access lists every workflow's tool access by view, counted on the server | ui | passing |
-| uc-129 | kb-service | Add files from Files to a knowledge base | sdk, cli, ui | passing |
+| uc-129 | kb-service | Add files from Files to a knowledge base | sdk, cli, ui | passing | safe: sdk, cli |
 | uc-160 | platform-service | A person resets their password by a mailed link and signs in with it; the demo password stops working for them | api, ui | passing |
 | uc-161 | platform-service | A first OIDC sign-in creates a chat-only member once, and the console offers SSO for that email | api, ui | passing |
 | uc-162 | platform-service | A person signs in through SAML and steps up at the same provider, which must ask again | api | passing |
@@ -341,7 +341,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-673 | agents-service | A scanned file attached in chat is read with OCR and reaches the agent whole | api, ui | passing |
 | uc-674 | tools-service | An app's page shows one state and its next action | ui | current |
 | uc-675 | kb-service | A website source keeps a knowledge base current, and answers cite it | api, sdk | passing |
-| uc-676 | kb-service | Push knowledge from another system | api, sdk, cli, ui | passing | safe: api |
+| uc-676 | kb-service | Push knowledge from another system | api, sdk, cli, ui | passing | safe: api, sdk, cli |
 | uc-677 | kb-service | Turn on rerank and query rewrite | api, sdk, cli, ui | passing |
 | uc-678 | kb-service | Take in SharePoint libraries and Confluence spaces | api, sdk, cli, ui | passing |
 | uc-691 | tools-service | A second live org signs in at its own address and a call naming it reaches it | api | current |

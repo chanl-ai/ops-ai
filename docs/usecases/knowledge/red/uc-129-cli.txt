@@ -1,0 +1,4 @@
+make usecase-test UC=uc-129 LAYER=cli OPS_PORT_OFFSET=37700
+(step 3 made to expect three indexed items)
+FAIL CLI step 3: The base keeps a documents source with both (docs/usecases/knowledge/add-files-from-files-to-a-knowledge-base/page.md:126): exit 1 at docs/usecases/knowledge/add-files-from-files-to-a-knowledge-base/page.md:143
+FAIL        uc-129 cli  1 check(s) failed; 2 passed, 1 failed

@@ -1,0 +1,4 @@
+make usecase-test UC=uc-676 LAYER=cli OPS_PORT_OFFSET=37700
+(step 3 made to expect created for the repeated push)
+FAIL CLI step 3: The policy system pushes the same item twice (docs/usecases/knowledge/write-and-push-knowledge/page.md:114): exit 1 at docs/usecases/knowledge/write-and-push-knowledge/page.md:143
+FAIL        uc-676 cli  1 check(s) failed; 2 passed, 1 failed

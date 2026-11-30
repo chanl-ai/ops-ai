@@ -1,0 +1,9 @@
+make usecase-test UC=uc-676 LAYER=api OPS_PORT_OFFSET=37700
+(check 4 made to expect created twice)
+FAIL 4 a pushed item sent twice is unchanged the second time and starts no sync: {'first': 'created', 'again': 'unchanged', 'runs': [1, 1]}
+FAIL        uc-676 api  1 check(s) failed; 8 passed, 1 failed
+
+make usecase-test UC=uc-676 LAYER=api OPS_PORT_OFFSET=37700
+(check 19 run with the script's file delete removed: the items' files outlive the base and its sources)
+FAIL 19 and none is left once it has: ['fil_30c825820f3f456889ba6539054a9128', 'fil_d88fbf988b1749cfaedb49c0ef5983b5', 'fil_4766a8f9450d4084861a69f1b9dd53a2', 'fil_f49f4466a49a438db36eae1384f020bd']
+FAIL        uc-676 api  1 check(s) failed; 11 passed, 1 failed

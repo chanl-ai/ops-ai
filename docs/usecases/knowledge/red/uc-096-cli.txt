@@ -1,0 +1,4 @@
+make usecase-test UC=uc-096 LAYER=cli OPS_PORT_OFFSET=37700
+(step 4 made to expect 900 dollars)
+FAIL CLI step 4: Ask a question (docs/usecases/knowledge/make-fill-ask-and-retire-a-knowledge-base/page.md:136): exit 1 at docs/usecases/knowledge/make-fill-ask-and-retire-a-knowledge-base/page.md:152
+FAIL        uc-096 cli  1 check(s) failed; 3 passed, 1 failed

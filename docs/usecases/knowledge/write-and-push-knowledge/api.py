@@ -23,8 +23,14 @@ def search(k: Any, kb_id: str, question: str) -> list[dict[str, Any]]:
     ) or []
 
 
+def gone(files: Any, ids: list[str]) -> list[str]:
+    """The files of `ids` Files still holds."""
+    return [i for i in ids if files.get(f"/v1/files/{i}").status_code == 200]
+
+
 def main() -> None:
-    with scratch() as run, client("kb", "builder", run) as k:
+    made: list[str] = []  # the files the items were read into: the base and its sources go, the files stay
+    with scratch() as run, client("files", "builder", run) as files, client("kb", "builder", run) as k:
         kinds = data(k.get("/v1/knowledge/source-kinds")) or []
         check(
             "1 Add source lists typed text and push beside files, each starting with a manual schedule",
@@ -35,6 +41,7 @@ def main() -> None:
         base = data(k.post("/v1/knowledge-bases", json={"name": run.name("mortgage-servicing"), "owner": person("builder")}))
         text = data(k.post("/v1/sources", json={"type": "text", "name": "Servicing notes", "kbIds": [base["id"]]}))
         page = data(k.post(f"/v1/sources/{text['id']}/items", json=ESCROW))
+        made.append(page["item"]["fileId"])
         check(
             "2 a typed page is stored as a file and indexed at once",
             page["outcome"] == "created" and page["item"]["status"] == "indexed" and page["item"]["fileId"],
@@ -53,6 +60,7 @@ def main() -> None:
             "text": "The thirty-year fixed rate is 6.1 percent.",
         }
         first = data(k.post(f"/v1/sources/{push['id']}/items", json=rate))
+        made.append(first["item"]["fileId"])
         runs = (data(k.get(f"/v1/sources/{push['id']}/runs")) or {}).get("pagination", {}).get("total")
         again = data(k.post(f"/v1/sources/{push['id']}/items", json=rate))
         runs_after = (data(k.get(f"/v1/sources/{push['id']}/runs")) or {}).get("pagination", {}).get("total")
@@ -68,6 +76,7 @@ def main() -> None:
                 f"/v1/sources/{push['id']}/items", json={**rate, "text": "The thirty-year fixed rate is 5.9 percent."}
             )
         )
+        made.append(moved["item"]["fileId"])  # each version of an item is its own file
         found = search(k, base["id"], "thirty-year fixed rate")
         check(
             "5 the same name with new content is its next version, and search quotes the new text",
@@ -94,6 +103,7 @@ def main() -> None:
             sheet and sheet["item"]["status"] == "indexed" and sheet["item"].get("pageCount", 0) >= 1,
             sheet,
         )
+        # Not added to `made`: Files stores identical bytes once, so this is the demo sheet other records use too.
         address = "https://help.harborpine.example/chequing/questions"
         web = data(
             k.post(
@@ -116,6 +126,14 @@ def main() -> None:
             and found[0].get("url") == address,
             {"item": (web or {}).get("item", {}).get("url"), "found": [(p["title"], p.get("url")) for p in found[:2]]},
         )
+        made.append(web["item"]["fileId"])
+        # The sources and the base go first: a file a source still reads is refused (409).
+        run.cleanup(only=k)
+        left = gone(files, made)
+        check("18 the files the items were read into are listed until the run deletes them", len(left) == len(made), left)
+        for file_id in made:
+            files.delete(f"/v1/files/{file_id}")
+        check("19 and none is left once it has", not gone(files, made), gone(files, made))
     finish()
 
 

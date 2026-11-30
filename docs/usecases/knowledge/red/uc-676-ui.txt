@@ -1,0 +1,4 @@
+make usecase-test UC=uc-676 LAYER=ui OPS_PORT_OFFSET=37700
+(check 13 made to look for three tellers)
+FAIL 13 the base’s search returns the typed page: [{"kbId":"kb_eabde5d3f213","itemId":"itm_e4f4f41f0fb7","version":"v1","title":"Night deposit",...}]
+FAIL        uc-676 ui   1 check(s) failed; 10 passed, 1 failed

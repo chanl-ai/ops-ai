@@ -1,0 +1,4 @@
+make usecase-test UC=uc-676 LAYER=sdk OPS_PORT_OFFSET=37700
+(step 3 made to expect created for the repeated push in the Python and TypeScript tabs)
+FAIL Python step 3: The policy system pushes the same item twice (docs/usecases/knowledge/write-and-push-knowledge/page.md:114): AssertionError:  at docs/usecases/knowledge/write-and-push-knowledge/page.md:125
+FAIL        uc-676 sdk  2 check(s) failed; 4 passed, 2 failed
