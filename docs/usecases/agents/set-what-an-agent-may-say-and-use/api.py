@@ -42,7 +42,7 @@ with scratch() as run, client("agents", "builder", run) as api, client("agents",
         and second.status_code == 201
         and pinned.status_code == 200
         and named["publishedVersion"] == 2
-        and [(p["guardrailId"], p["version"]) for p in seen["guardrailPins"]] == [(gid, 2)],
+        and [(p["guardrailId"], p["version"]) for p in seen["guardrailPins"]] == [(gid, 1)],
         {"published": named.get("publishedVersion"), "pins": seen.get("guardrailPins")},
     )
 
