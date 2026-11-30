@@ -1,0 +1,4 @@
+make usecase-test UC=uc-567 LAYER=sdk OPS_PORT_OFFSET=40300
+(step 3 of the Python and TypeScript tabs made to expect Retry to be accepted on a cancelled run)
+FAIL Python step 3: Retry is for a Stuck run only (docs/usecases/workflows/a-run-always-ends-with-a-clear-outcome/page.md:179): Conflict: 409 run_not_stuck: This run is no longer stuck, so there is nothing to retry. (request req_17e88ed84322) at docs/usecases/workflows/a-run-always-ends-with-a-clear-outcome/page.md:183
+FAIL TypeScript step 3: Retry is for a Stuck run only (docs/usecases/workflows/a-run-always-ends-with-a-clear-outcome/page.md:179): 409 run_not_stuck: This run is no longer stuck, so there is nothing to retry. (request req_b1467518b787) at docs/usecases/workflows/a-run-always-ends-with-a-clear-outcome/page.md:188
