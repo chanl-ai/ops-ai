@@ -1,0 +1,103 @@
+"""The target a use case page runs against on staging (packages/usecase-runner/src/page.ts, in place of page_stack.py).
+Starts nothing: signs each profile on the page in as that role's staging account through the harness's own sign-in
+(usecase_harness.client's source), writes a saved sign-in file with the staging address and the role's session, prints
+READY and the run's scratch prefix, and when the runner closes stdin deletes everything under the prefix in the roles
+team. A workflow that has run cannot be deleted (409), so it is archived and the listing is checked instead."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+import usecase_harness as h
+from deployed_guard import host_refusal, use_case_refusal
+
+ROLES = {"admin", "builder", "approver", "viewer", "chat_user"}
+
+
+def _rows(res: Any) -> list[dict[str, Any]]:
+    body = res.json().get("data") if res.status_code == 200 else None
+    if isinstance(body, dict):
+        body = body.get("data") or body.get("items") or []
+    return [r for r in (body or []) if isinstance(r, dict)]
+
+
+def _owned(prefix: str, items: list[dict[str, Any]], key: str) -> list[dict[str, Any]]:
+    return [r for r in items if str(r.get(key) or "").startswith(prefix)]
+
+
+def _listing(prefix: str, agents: Any, files: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    flows = _owned(prefix, _rows(agents.get("/v1/workflows/definitions", params={"pageSize": 200})), "workflowId")
+    stored = _owned(prefix, _rows(files.get("/v1/files", params={"pageSize": 200})), "name")
+    return flows, stored
+
+
+def sweep(prefix: str) -> None:
+    """Counts, deletes and counts again what the run made in the roles team: workflows, then files."""
+    with h.client("agents", "builder") as agents, h.client("files", "builder") as files:
+        flows, stored = _listing(prefix, agents, files)
+        # The tabs run in other processes, so their model spend is read from what they made: each run of a workflow with an
+        # AI step is one model call or more.
+        for f in flows:
+            stored_flow = agents.get(f"/v1/workflows/definitions/{f['workflowId']}").json().get("data") or {}
+            if "ops.ai." in json.dumps((stored_flow.get("definition") or {}).get("nodes") or []):
+                h._USED_MODEL_CALLS["count"] += len(_rows(agents.get(f"/v1/workflows/{f['workflowId']}/runs")))  # pyright: ignore[reportPrivateUsage]
+        print(f"SWEEP before: {len(flows)} workflow(s), {len(stored)} file(s) with prefix {prefix}", flush=True)
+        kept = 0
+        for f in stored:
+            files.delete(f"/v1/files/{f['id']}")
+        for f in flows:
+            if agents.delete(f"/v1/workflows/definitions/{f['workflowId']}").status_code not in (200, 204, 404):
+                # It has run, so the product keeps it; archiving takes it out of every list.
+                kept += agents.post(f"/v1/workflows/definitions/{f['workflowId']}/archive").status_code == 200
+        left_flows, left_files = _listing(prefix, agents, files)
+        print(
+            f"SWEEP after: {len(left_flows)} workflow(s), {len(left_files)} file(s) listed with prefix {prefix}"
+            f" ({kept} archived because a workflow that has run cannot be deleted)",
+            flush=True,
+        )
+        h.check("everything the page made is deleted or archived", not left_flows and not left_files, left_flows[:3])
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--config", required=True)
+    ap.add_argument("--profiles", required=True)
+    ap.add_argument("--uc", required=True)
+    ap.add_argument("--layer", required=True)
+    ns = ap.parse_args()
+    # The same refusals as an api script's: the staging host, then the use case marked safe for this layer.
+    reason = host_refusal(h.BASE_URL, h.os.environ.get(h.STAGING_HOST_VAR)) or use_case_refusal(
+        ns.uc, ns.layer, (h.USECASES / "README.md").read_text()
+    )
+    if reason or h.OPS_ENV != "staging":
+        raise SystemExit(f"FAIL refused by the deployed-host guard: {reason or 'OPS_ENV is not staging'}")
+    h._GUARDED = True  # pyright: ignore[reportPrivateUsage]  # this process is the guard's subject, not a test script
+    names = [n for n in ns.profiles.split(",") if n]
+    bad = [n for n in names if n not in ROLES]
+    if bad:
+        raise SystemExit(f"FAIL no staging account for the profile {', '.join(bad)} (roles: {', '.join(sorted(ROLES))})")
+    run = h.Scratch()
+    services = {s: h.service_url(s) for s in sorted(h.ROUTED)}
+    profiles: dict[str, Any] = {}
+    for name in names:
+        headers = h._role_headers(name, None)  # pyright: ignore[reportPrivateUsage]
+        profiles[name] = {
+            "baseUrl": services["platform"],
+            "team": headers["X-Team-Id"],
+            "services": services,
+            "accessToken": headers["Authorization"].split(" ", 1)[1],
+        }
+    Path(ns.config).write_text(json.dumps({"profiles": profiles, "current": names[0]}))
+    Path(ns.config).chmod(0o600)
+    print(f"READY {run.prefix}", flush=True)
+    sys.stdin.read()
+    sweep(run.prefix)
+    h.os.remove(ns.config)
+
+
+if __name__ == "__main__":
+    main()

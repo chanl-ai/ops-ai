@@ -36,8 +36,9 @@ def host_refusal(base_url: str, allowed: str | None) -> str | None:
     return None
 
 
-def deployed_use_cases(registry: str) -> set[str]:
-    """The ids of the registry rows whose Deployed column says `safe`; a use case with no mark is not safe."""
+def safe_layers(registry: str) -> dict[str, set[str]]:
+    """The registry rows whose Deployed column says `safe`, each with the layers its row lists; a use case with no
+    mark is not safe."""
     rows = [line for line in registry.splitlines() if line.strip().startswith("|")]
     # The README holds other tables before the registry; the registry's is the one whose header has Id and Deployed.
     start = next(
@@ -49,25 +50,32 @@ def deployed_use_cases(registry: str) -> set[str]:
         None,
     )
     if start is None:
-        return set()
+        return {}
     head = [c.strip().lower() for c in rows[start].strip().strip("|").split("|")]
-    col = head.index("deployed")
-    rows = rows[start:]
-    safe: set[str] = set()
-    for row in rows[2:]:
+    col, layers_col = head.index("deployed"), head.index("layers")
+    safe: dict[str, set[str]] = {}
+    for row in rows[start + 2 :]:
         cells = [c.strip().strip("`") for c in row.strip().strip("|").split("|")]
         if len(cells) > col and cells[col].lower() == "safe":
-            safe.add(cells[0])
+            safe[cells[0]] = {layer.strip() for layer in cells[layers_col].split(",") if layer.strip()}
     return safe
+
+
+def deployed_use_cases(registry: str) -> set[str]:
+    """The ids of the registry rows whose Deployed column says `safe`; a use case with no mark is not safe."""
+    return set(safe_layers(registry))
+
+
+def use_case_refusal(uc: str, layer: str, registry: str) -> str | None:
+    """The same rule for every layer (api, sdk, cli, ui): the use case is marked safe and lists the layer."""
+    layers = safe_layers(registry).get(uc)
+    if layers is None or layer not in layers:
+        return f"{uc} is not marked safe for a deployed host (the Deployed column of docs/usecases/README.md)"
+    return None
 
 
 def script_refusal(script: str | None, registry: str) -> str | None:
     match = SCRIPT_NAME.match(Path(script).name) if script else None
     if not match:
         return f"{script or 'this process'} is not a use case script (test-uc-NNN-api.py)"
-    uc, layer = match.groups()
-    if layer != "api":
-        return f"{uc} {layer} is not an api script; only the api layer runs on a deployed host"
-    if uc not in deployed_use_cases(registry):
-        return f"{uc} is not marked safe for a deployed host (the Deployed column of docs/usecases/README.md)"
-    return None
+    return use_case_refusal(*match.groups(), registry)

@@ -432,10 +432,10 @@ for (const host of ['https://example.com', 'https://other-web.fly.dev', 'https:/
   });
 }
 
-test('a deployed run refuses a layer other than api, and a use case not marked safe', async () => {
-  assert.deepEqual(await deployedRun(STAGING, 'uc-002', 'ui'), { code: EXIT.usage, ran: false });
-  assert.deepEqual(await deployedRun(STAGING, 'uc-001', undefined), { code: EXIT.usage, ran: false });
-  assert.deepEqual(await deployedRun(STAGING, 'uc-002', 'api'), { code: EXIT.usage, ran: false });
+test('a deployed run refuses the same way on every layer: a use case not marked safe, or a layer its row does not list', async () => {
+  for (const layer of ['api', 'sdk', 'cli', 'ui']) assert.deepEqual(await deployedRun(STAGING, 'uc-002', layer), { code: EXIT.usage, ran: false }, layer);
+  for (const layer of ['sdk', 'cli', 'ui']) assert.deepEqual(await deployedRun(STAGING, 'uc-001', layer), { code: EXIT.usage, ran: false }, layer);
+  assert.deepEqual(await deployedRun(STAGING, 'uc-001', undefined), { code: EXIT.ok, ran: true });
 });
 
 test('a deployed run is refused when the staging host is unset or is a pattern', async () => {
