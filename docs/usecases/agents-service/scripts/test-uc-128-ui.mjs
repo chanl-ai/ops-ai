@@ -73,7 +73,7 @@ await withUiStack(
       check('4 @ hands the chat over, with Back', /talking to Card Dispute Resolver/.test(noticeText) && /Back to Branch Concierge/.test(noticeText), { thread: thread?.id, noticeText });
 
       // Step 5: the reply is credited to the specialist, and Back ends the handover.
-      const sent = armed(priya.waitForResponse((r) => r.request().method() === 'POST' && /\/messages$/.test(r.url()), { timeout: 120_000 }));
+      const sent = armed(priya.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 }));
       await box.fill('Can I dispute a charge?');
       await priya.getByRole('button', { name: 'Send', exact: true }).click();
       await replyDone(await sent, 60_000);

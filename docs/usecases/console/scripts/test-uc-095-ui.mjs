@@ -87,7 +87,7 @@ await withUiStack(
       check('the agent fills Hold review: payee, amount, badge, buttons and the widget named in its footer', (await hold.getAttribute('data-template')) === 'hold-review' && holdText.includes('Acme Supplies Ltd') && holdText.includes('12,500') && holdText.includes('Hold review · v1') && (await hold.getByRole('button', { name: 'Look up the account' }).count()) === 1, holdText.slice(0, 300));
 
       // Step 3: a button sends its reply, naming its action, and the agent calls that granted tool once.
-      const acted = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/messages$/.test(r.url()), { timeout: 120_000 }));
+      const acted = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 }));
       await hold.getByRole('button', { name: 'Look up the account' }).click();
       const reply = page.getByText('Look up this account. (action: lookup_account, query: CHQ-2219)').first();
       const replied = await reply.waitFor({ timeout: 60_000 }).then(() => true, () => false);

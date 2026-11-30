@@ -30,7 +30,7 @@ await withUiStack(
       const made = await askInTest(james, consoleUrl, QUESTION);
       const thread = made ? await made.json().catch(() => ({})) : {};
       const sent = made ? JSON.parse(made.request().postData() ?? '{}') : {};
-      check('1 James asks in the test panel, and the thread it starts is marked test', made?.status() === 201 && sent.test === true && thread.data?.test === true, { status: made?.status(), sent, test: thread.data?.test });
+      check('1 James asks in the test panel, and the thread it starts is marked test', made?.status() === 201 && sent.chat?.test === true && thread.data?.test === true, { status: made?.status(), sent, test: thread.data?.test });
 
       const panel = james.getByTestId('agent-test-panel');
       const asked = await panel.getByText(QUESTION).first().waitFor({ timeout: 60_000 }).then(() => true, () => false);
