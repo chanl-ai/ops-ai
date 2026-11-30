@@ -601,6 +601,14 @@ jobs:
         with:
           name: generated-patch
           path: ${{ runner.temp }}/patch
+      - name: The base revision's copy of the key action
+        # The checkout is the pull request's branch, and the action below runs with the deploy key: the pull request
+        # must not be able to edit it, so the base revision's copy replaces it first.
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch -q --depth=1 origin "$BASE"
+          git show "$BASE:.github/actions/push-key/action.yml" > .github/actions/push-key/action.yml
       - uses: ./.github/actions/push-key
         with:
           key: ${{ secrets.RELEASE_MAIN_DEPLOY_KEY }}
