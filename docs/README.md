@@ -345,7 +345,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/agents-service/start-a-workflow-per-item.md` | uc-209: a Start workflow step starts a child workflow for each item of a list |
 | `usecases/agents-service/levy-on-the-runner.md` | uc-210: a court order notice runs on the workflow runner from its mailbox |
 | `usecases/agents-service/mailed-documents-become-cases.md` | uc-223: documents emailed to a team mailbox become cases, and the sender gets a reply |
-| `usecases/agents-service/team-default-agent.md` | uc-128: chat starts on the team's default agent, which asks specialists |
+| `usecases/agents/the-default-agent-asks-specialists/page.md` | uc-128: chat starts on the team's default agent, which asks specialists; an @ hands the chat over and back |
 | `usecases/agents-service/agent-remembers-each-person.md` | uc-134: an agent remembers each person, who lists, corrects, exports and forgets what it keeps |
 | `usecases/agents-service/people-manage-agent-memory.md` | uc-135: people see, correct, forget and export what an agent remembers, from the chat |
 | `usecases/console/publish-review-applies-at-once.md` | uc-137: a changed publish review setting applies to the next tool module publish |
