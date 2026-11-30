@@ -270,6 +270,10 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/use-case-areas.md` | Use cases tab landing (draft): how to read a use case page, how to run one, the areas |
 | `usecases/knowledge/written-and-pushed-knowledge.md` | uc-676 as a page (draft): written pages and pushed items become cited knowledge |
 | `usecases/agents/agents-use-cases.md` | Every agent use case with what it proves, layers, state, merges and the SDK, CLI and MCP gaps |
+| `usecases/workflows/see-a-workflow-on-a-full-page-canvas/page.md` | uc-121: a workflow's canvas fills the page at a readable zoom |
+| `usecases/workflows/edit-a-workflow-step-in-a-side-sheet/page.md` | uc-122: edit a step in a side sheet and add steps from a tabbed panel |
+| `usecases/workflows/see-workflow-steps-laid-out-cleanly/page.md` | uc-486: steps laid out with no overlap and no line through a step |
+| `usecases/workflows/archive-and-restore-a-workflow/page.md` | uc-252: archive a workflow and restore it; api and ui |
 | `usecases/workflows/workflows-use-cases.md` | Every workflows use case: the five jobs written, the checks that moved to service tests, and where each other id belongs |
 | `usecases/workflows/test-run-a-workflow-and-read-why-it-failed/page.md` | uc-623 (with uc-workflows-2): test-run a workflow from a file, be refused a request without its email by the field, and read why a failed test run failed; on api, sdk, cli and ui |
 | `usecases/workflows/build-a-workflow-and-publish-it/page.md` | uc-092: build a workflow, be told of a wiring mistake, publish it through a second person's review and watch a live run end with its output; on api, sdk, cli and ui |
@@ -397,9 +401,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/console/settings-tree-live.md` | uc-152: settings has its own sidebar with Find, and each moved page answers at its new route while the old route redirects |
 | `usecases/console/policies-page.md` | uc-170: Govern > Policies lists the workspace policies from platform-service; a Security admin saves one, a builder is refused in the server's words |
 | `usecases/console/run-on-the-canvas.md` | uc-115: a run opens on its workflow's canvas with each step marked passed, failed or skipped, and a step's input and output one click away |
-| `usecases/console/workflow-canvas.md` | uc-121: the workflow editor's canvas fills the page with the sidebar collapsed, at a readable zoom, with floating controls, checks and minimap |
 | `usecases/console/workflow-drafts-and-versions.md` | uc-761: the workflow editor saves a working copy with no version, publishes past listed problems, and compares and restores versions |
-| `usecases/console/edit-steps-in-a-sheet.md` | uc-122: a workflow step and the trigger open in a sheet beside the canvas, and steps are added from a panel with a tab per group and a search |
 | `usecases/console/start-run-form.md` | uc-445: Start a run opens the chosen workflow's form at once, names fields by their titles, offers choices as selects, and uploads or picks a file |
 | `usecases/console/start-from-the-trigger.md` | uc-466: Start run draws the trigger's start form; a test email runs as a mailbox email does; Files starts a workflow with a file |
 | `usecases/console/follow-an-email-run.md` | uc-477: an email-started run's page tells the email, the read beside the document and a row per run it started with its case and Human Task |
@@ -407,7 +409,6 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/console/steps-in-sentences.md` | uc-508: Activity, a Human Task, the case list and the run page read a hold's steps in sentences, by name, with the outcome in words |
 | `usecases/console/real-pages-not-mocks.md` | uc-517: the console has no preview mock pages; the pieces they drew that the real pages lacked are built |
 | `usecases/console/wait-for-long-work.md` | uc-525: a workflow waits for long-running work and carries on when it finishes |
-| `usecases/console/workflow-canvas-layout.md` | uc-486: workflow steps laid out with gaps and port order, lines routed around steps and again on drop |
 | `usecases/console/screen-speed.md` | uc-560: each request's http.request line, and with OPS_REQUEST_TIMING on its Server-Timing, one request id across services and in the error envelope; screens open from saved data, wiped on sign-out and team switch |
 | `usecases/console/connect-every-system.md` | uc-580, superseded by uc-607: kept for the record; its steps moved to uc-607 |
 | `usecases/console/connect-apps.md` | uc-607: a team connects apps from one catalog; a catalog of apps, Connect in a small window, and an app's page where a person connects their own account |
@@ -470,7 +471,6 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/agents-service/a-hold-on-a-customer-s.md` | uc-248: A hold on a customer's account: matched, worked out, approved in time or by a supervisor after the deadline, placed, noted on a case, and the outside system told |
 | `usecases/agents-service/a-complaint-email-is-triaged-attachments.md` | uc-249: A complaint email: each attachment recognised and its read kept, the complaint read and triaged by an agent, a case by urgency, a hold started, and an approved reply |
 | `usecases/agents-service/a-case-reads-assembled.md` | uc-251: A case reads assembled: typed fields in its case type's order, what it waits on and the drafted action, its run, workflow and file; decided on the task page, the action reads decided |
-| `usecases/agents-service/archive-a-workflow.md` | uc-252: A builder archives a workflow: it starts no run and leaves both lists, its run kept; restored, it serves its live version again |
 | `usecases/agents-service/branches-join.md` | uc-400: A workflow's branches join before the next step, the step after the Join running once |
 | `usecases/agents-service/step-output-shapes.md` | uc-401: A workflow's step outputs are known before it runs, and a misspelt mapping is warned |
 | `usecases/agents-service/wait-for-children.md` | uc-402: A workflow waits for its children and uses their results |

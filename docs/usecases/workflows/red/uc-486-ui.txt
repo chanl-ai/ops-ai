@@ -1,0 +1,3 @@
+make usecase-test UC=uc-486 LAYER=ui OPS_PORT_OFFSET=40300
+(moved as it was; fails today, a run page canvas never shows)
+FAIL levy_case: a version made from the saved working copy keeps the dragged layout, and Tidy up lays it out exactly as the baked seed: {}

@@ -85,8 +85,8 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-118 | platform-service | An admin reads the roles and their grids, what each person may do in shared teams, and a role change reaching the next token | api | `platform-service/roles-and-permissions.md` |
 | uc-115 | console | A run shows its workflow graph read-only with what passed, failed and was skipped | ui | `console/run-on-the-canvas.md` |
 | uc-114 | agents-service | An admin decides which publishes need a review: never publishes at once, always opens a review, a builder cannot change it | api, ui | `(no doc)` |
-| uc-121 | console | A builder designs a workflow on a canvas that fills the page at a readable zoom | ui | `console/workflow-canvas.md` |
-| uc-122 | console | A builder edits steps in a side sheet and adds them from a tabbed panel | ui | `console/edit-steps-in-a-sheet.md` |
+| uc-121 | console | A builder designs a workflow on a canvas that fills the page at a readable zoom | ui | `(no doc)` |
+| uc-122 | console | A builder edits steps in a side sheet and adds them from a tabbed panel | ui | `(no doc)` |
 | uc-123 | console | Run and review controls show only to roles that can use them | ui | `console/role-hidden-run-and-review-controls.md` |
 | uc-125 | console | A page on sample data says so and cannot be saved, while a live setting persists | ui | `console/sample-data-pages-say-so.md` |
 | uc-127 | console | The live console's fields are lighter than the page, widget columns resize, tab labels fit, record lists select and show ids | ui | `console/layout-rules-sweep.md` |
@@ -167,7 +167,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-249 | agents-service | A complaint email: each attachment recognised and its read kept, the complaint read and triaged by an agent, a case by urgency, a hold started, and an approved reply | ui | `agents-service/a-complaint-email-is-triaged-attachments.md` |
 | uc-250 | documents-service | Every fixture of four document types is read end to end | api | `documents-service/every-fixture-is-read-end-to-end.md` |
 | uc-251 | agents-service | A case reads assembled: typed fields in its case type's order, what it waits on and the drafted action, its run, workflow and file; decided on the task page, the action reads decided | api, ui | `agents-service/a-case-reads-assembled.md` |
-| uc-252 | agents-service | A builder archives a workflow: it starts no run and leaves both lists, its run kept; restored, it serves its live version again | api, ui | `agents-service/archive-a-workflow.md` |
+| uc-252 | agents-service | A builder archives a workflow: it starts no run and leaves both lists, its run kept; restored, it serves its live version again | api, ui | `(no doc)` |
 | uc-400 | agents-service | A workflow forks into two checks and a Join: the step after it runs once with both by the step they came from; a skipped branch is null; a fork meeting at a plain step is warned | api, ui | `agents-service/branches-join.md` |
 | uc-401 | agents-service | A never-run workflow's steps list their output fields by port, from type, settings, answer or operation; a misspelt mapping is warned on save | api | `agents-service/step-output-shapes.md` |
 | uc-512 | agents-service | A builder reads a workflow step in plain words and picks values from earlier steps by name | api, ui | `(no doc)` |
@@ -188,7 +188,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-508 | console | Activity, a Human Task's write preview, the case list's first response and the run page read a step in the API's words: no tool, node or workflow id, the outcome in words | ui | `console/steps-in-sentences.md` |
 | uc-517 | console | The console has no preview mock pages: an agent's ID to copy, an allowed host added in place from a tool, and every former preview route answers 404 but human-tasks | ui | `console/real-pages-not-mocks.md` |
 | uc-525 | console | A workflow waits for long-running work: Extract from file parks on a long read and resumes on extraction.finished, a Wait for step resumes on its signed callback or times out by its own port | ui | `console/wait-for-long-work.md` |
-| uc-486 | console | Workflow steps are laid out with gaps and port order and lines go around steps, re-routed when a step is dropped, in the preview, the step editor (Tidy up and Undo) and a run's canvas | ui | `console/workflow-canvas-layout.md` |
+| uc-486 | console | Workflow steps are laid out with gaps and port order and lines go around steps, re-routed when a step is dropped, in the preview, the step editor (Tidy up and Undo) and a run's canvas | ui | `(no doc)` |
 | uc-505 | console | Pages wait for the person's team after sign-in: a remembered team they do not hold gives way to theirs, and a record in another team says not found, or in another team, with a switch | ui | `console/pages-wait-for-the-team.md` |
 | uc-510 | console | What's new lists the changelog newest first in plain words with a Coming next tab, and its unread dot clears once opened | ui | `console/whats-new.md` |
 | uc-516 | agents-service | An account admin sees every background process and what it did; a builder is told the page is not theirs; a stopped worker reads late then stopped; a team sees only its own background jobs in Activity | ui | `agents-service/an-account-admin-sees-every-background-process.md` |

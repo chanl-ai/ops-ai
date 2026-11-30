@@ -1,4 +1,4 @@
-// uc-486 every workflow lays itself out cleanly, ui layer: docs/usecases/console/workflow-canvas-layout.md.
+// uc-486 every workflow lays itself out cleanly, ui layer: docs/usecases/workflows/see-workflow-steps-laid-out-cleanly/page.md.
 // The definition editor and the run canvas, signed in as James: the four demo workflows, the complaint triage seed (the
 // widest), fifty steps saved with no positions, a workflow created with no positions, a dragged step and its reroute
 // time, Tidy up and its Undo, a position-only save and publish, and a run's canvas. (The design mock this was

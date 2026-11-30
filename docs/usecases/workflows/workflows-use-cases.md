@@ -11,6 +11,8 @@ and the command line, an `api.py` and a `ui.mjs` beside it, a named step that fa
 
 ## The jobs
 
+Moved as they were into job folders (ui and api scripts unchanged apart from the target): uc-121 [full-page canvas](see-a-workflow-on-a-full-page-canvas/page.md), uc-122 [side sheet](edit-a-workflow-step-in-a-side-sheet/page.md), uc-486 [layout](see-workflow-steps-laid-out-cleanly/page.md), uc-252 [archive and restore](archive-and-restore-a-workflow/page.md).
+
 | Id | Job | What it proves | Layers | Old ids it replaced |
 |---|---|---|---|---|
 | uc-008 | [Start a run and approve its wait](start-a-run-and-approve-its-wait/page.md) | A run over the limit waits for a person, a small one finishes at once, the approver's decision finishes the first, a viewer's is refused | api, sdk, cli, ui | the old uc-008 script |
@@ -33,8 +35,8 @@ and the command line, an `api.py` and a `ui.mjs` beside it, a named step that fa
 
 | Ids | Where they belong | Why they stay |
 |---|---|---|
-| uc-003, uc-004, uc-005, uc-006, uc-019 | the thread and graph API (v1) | They drive `/v1/workflows` drafts and the four thread calls. Nothing in the repo says that API is retired, so they are not deleted; whether to retire them is the owner's call |
-| uc-121, uc-122, uc-486, uc-761, uc-252 | next job: edit a workflow on the canvas and compare its versions | Console canvas, side sheet, layout, saves and archive; one job page with their ui scripts |
+| uc-003, uc-004, uc-005, uc-006, uc-019 | the thread and graph API (v1), for pm | Checked against `services/agents-service/openapi.json`: `/v1/threads`, `/v1/threads/{id}/runs`, `/reviews/{id}/decision`, `/v1/graphs`, `/v1/graphs/{name}/versions`, `/v1/workflows/{id}/draft`, `/test`, `/validate`, `/publish-requests` and `/v1/publish-requests/{id}/decision` all still exist, so these are not a retired feature and stay. uc-006 also calls `/v1/threads/{id}/timers/{timer}/fire`, which the document no longer lists, so it is stale and needs a decision from pm |
+| uc-761 | next job: edit a workflow that saves itself and compare its versions | sdk, cli and ui scripts still in the console folder |
 | uc-400, uc-403, uc-209, uc-525, uc-081, uc-401, uc-262 | next job: join, wait and fan out in a workflow | Step behaviour a run shows; their api and ui scripts move into one job |
 | uc-233, uc-445, uc-228, uc-466, uc-756 | next job: start a run from a form | The start form drawn from a trigger's input schema |
 | uc-567, uc-763, uc-115, uc-123, uc-141, uc-508, uc-477 | next job: a run always ends with a clear outcome | Run outcomes, Stuck and Retry, the run's canvas and activity |

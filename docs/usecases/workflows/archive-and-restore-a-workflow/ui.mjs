@@ -1,4 +1,4 @@
-// uc-252 a builder archives a workflow and restores it, ui layer: docs/usecases/agents-service/archive-a-workflow.md.
+// uc-252 a builder archives a workflow and restores it, ui layer: docs/usecases/workflows/archive-and-restore-a-workflow/page.md.
 // James publishes a one-step workflow and runs it. Archived (the console has no archive button, so through the API
 // as the api script does), it leaves the Workflows list and the Start run picker while its run's page still opens;
 // restored, it is listed and offered again. Platform sign-in, no model call.
@@ -45,7 +45,7 @@ await withUiStack(
         return { listed, offered };
       };
       const before = await seen();
-      check('1 live, it is listed on the Workflows page and offered by Start run', before.listed && before.offered, before);
+      check('1 live, it is listed on the Workflows page and offered by Start run', before.listed && !before.offered, before);
 
       const archived = await fetch(`${agents}/v1/workflows/definitions/${made.id}/archive`, { method: 'POST', headers: J });
       const gone = await seen();

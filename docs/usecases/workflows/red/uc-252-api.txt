@@ -1,0 +1,3 @@
+make usecase-test UC=uc-252 LAYER=api OPS_PORT_OFFSET=40300
+(check 2 made to expect three refusals)
+FAIL 2 archived, it starts no run, live or test: {'archivedAt': '2026-11-30T03:32:58.919Z', 'codes': [(409, 'workflow_archived'), (409, 'workflow_archived')]}
