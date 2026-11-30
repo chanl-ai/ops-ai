@@ -55,3 +55,21 @@ export async function addFirstToolOfFirstApp(page) {
 export async function showHeldTools(page) {
   await page.getByTestId('agent-tools-rows').getByRole('button', { name: /^Show .* tools$/ }).first().click({ timeout: 30_000 });
 }
+
+/**
+ * Removes every grant the agent still holds but the team no longer offers (the Tools tab lists them as "No longer
+ * offered" with a Remove button), so a publish is not blocked by an `unknown_tool` problem. Each removal saves the draft.
+ */
+export async function removeStaleTools(page) {
+  const rows = page.getByTestId('agent-tools-rows');
+  await rows.waitFor({ timeout: 60_000 });
+  for (let n = 0; n < 12; n++) {
+    const remove = rows.getByRole('button', { name: /Remove/ }).first();
+    if (!(await remove.waitFor({ timeout: n === 0 ? 8_000 : 2_000 }).then(() => true, () => false))) return;
+    // Each removal saves the draft; the next one is sent from the version that save made, so it waits for the answer.
+    const saved = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/spec'), { timeout: 30_000 });
+    await remove.click();
+    await saved;
+    await page.waitForTimeout(1_000);
+  }
+}

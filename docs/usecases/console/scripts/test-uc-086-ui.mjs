@@ -8,7 +8,8 @@ import { PEOPLE, allowBank, authHeaders, securityAdminOn, setWriteApprovals, set
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { grantTools, openHeldChatWrite } from '../../lib/workflow_ui.mjs';
+import { grantTools, openHeldChatWrite, twoPersonRuleOn } from '../../lib/workflow_ui.mjs';
+import { removeStaleTools } from '../../lib/tools_picker.mjs';
 
 const tools = `http://127.0.0.1:${TOOLS_PORT}`;
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
@@ -102,12 +103,13 @@ await withUiStack(
     const james = await signIn(browser, consoleUrl, JAMES, errors);
 
     // 2. The bank's two keys go in as secrets; no response, list or page shows a value again.
-    // A secret belongs to the team that uses it, and that team's builders add it: James, for Operations.
-    await step('2 James adds the bank keys as Operations secrets in Settings', async () => {
-      const builder = await signIn(browser, consoleUrl, JAMES, errors);
+    // A secret belongs to the team that uses it, and only a Security admin of that team adds one (Settings, Secrets shows
+    // Add secret to secrets_egress create): Priya, for Operations. A builder is not offered it.
+    await step('2 Priya adds the bank keys as Operations secrets', async () => {
+      const builder = await signIn(browser, consoleUrl, PEOPLE.priya, errors);
       const made = [];
       for (const name of ['BANK_API_KEY', 'STATEMENTS_API_KEY']) {
-        await builder.goto(`${consoleUrl}/settings/secrets`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await builder.goto(`${consoleUrl}/data/secrets?tab=secrets`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         // The page header and the empty list both offer Add secret; either opens the same dialog.
         await builder.getByRole('button', { name: 'Add secret' }).first().click({ timeout: 120_000 });
         const dialog = builder.getByRole('dialog', { name: 'Add a secret' });
@@ -120,7 +122,7 @@ await withUiStack(
       }
       await builder.getByText('STATEMENTS_API_KEY').first().waitFor({ timeout: 30_000 });
       const page = await builder.locator('main').innerText();
-      check('2 James adds the bank keys as Operations secrets in Settings', made.every((m) => m.status === 201 && !m.leaked) && !page.includes(BANK_KEY), made);
+      check('2 Priya adds the bank keys as Operations secrets', made.every((m) => m.status === 201 && !m.leaked) && !page.includes(BANK_KEY), made);
     });
 
     // 3. Import: reads preselected, the write opt-in, the statement left for a later version; each operation
@@ -250,9 +252,13 @@ await withUiStack(
       // Approvals are off by default (2026-11-01): steps 9-11 prove a held chat write, so the team turns tool write
       // approvals on before the agent is granted the write.
       await setWriteApprovals(samInOps, true);
-      await james.goto(`${consoleUrl}/agents/${AGENT}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      // The agent page saves each edit into its draft by itself; the save after the last grant holds every tool.
+      // A write is held for a second person only while the two-person rule is on; James then cannot approve his own.
+      await twoPersonRuleOn();
+      await james.goto(`${consoleUrl}/build/agents/${AGENT}/tools`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      // Tools are granted on the agent's Tools tab; the page saves each edit into its draft by itself; the save after the last grant holds every tool.
       const patched = armed(james.waitForResponse((r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/agents/${AGENT}/spec` && ['get_account', 'get_statement', 'place_hold'].every((op) => (r.request().postData() ?? '').includes(`"${op}"`)), { timeout: 60_000 }));
+      // The demo agent holds two tools this stack's directory does not offer; a publish is refused while it does.
+      await removeStaleTools(james);
       await grantTools(james, ['get_account', 'get_statement', 'place_hold'], JAMES);
       const patchRes = await patched;
       const saved = patchRes ? (await patchRes.json()).data : undefined;
@@ -263,7 +269,7 @@ await withUiStack(
       await publish.getByRole('button', { name: /^(Request publish|Publish)$/ }).click();
       const pubRes = await requested;
       const review = pubRes ? (await pubRes.json()).data : undefined;
-      const held = saved?.toolIds ?? [];
+      const held = saved?.spec?.toolIds ?? saved?.toolIds ?? [];
       check('7 James grants the operations to Branch Concierge and publishes it', patchRes?.status() === 200 && ['get_account', 'get_statement', 'place_hold'].every((t) => held.includes(t)) && pubRes?.status() === 201 && review?.status === 'approved', { patch: patchRes?.status(), toolIds: held, publish: pubRes?.status(), review: review?.status });
     });
 
@@ -292,9 +298,10 @@ await withUiStack(
     // 10. An approver on the module's team decides it in Reviews; the write reaches the bank once.
     await step('10 Maya approves the held write in Reviews and the bank holds it once', async () => {
       const maya = await signIn(browser, consoleUrl, MAYA, errors);
-      const form = await openHeldChatWrite(maya, consoleUrl, thread);
+      await openHeldChatWrite(maya, consoleUrl, thread);
       const decided = armed(maya.waitForResponse((r) => r.request().method() === 'POST' && /\/decision$/.test(r.url()), { timeout: 60_000 }));
-      await form.getByRole('button', { name: 'Approve', exact: true }).click();
+      // Approve and Reject sit in the task bar above the form, not inside it.
+      await maya.getByTestId('task-bar-decide').getByRole('button', { name: 'Approve', exact: true }).click();
       const res = await decided;
       // The approval resumes the conversation, which then makes the call; give it a moment to land.
       let ran = [];
@@ -349,8 +356,8 @@ await withUiStack(
       await page.goto(`${consoleUrl}/build/agents`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await page.getByText('Branch Concierge').first().waitFor({ timeout: 60_000 });
       await page.waitForTimeout(1200);
-      await page.goto(`${consoleUrl}/agents/${AGENT}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      await page.getByText('place_hold').first().waitFor({ timeout: 60_000 });
+      await page.goto(`${consoleUrl}/build/agents/${AGENT}/tools`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await page.getByTestId('agent-tools-rows').waitFor({ timeout: 60_000 });
       await page.waitForTimeout(1500);
       await page.goto(`${consoleUrl}/tools/${moduleId}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await page.getByRole('tab', { name: /^Activity/ }).click({ timeout: 60_000 });

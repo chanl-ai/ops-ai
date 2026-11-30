@@ -272,6 +272,8 @@ def _bank_stack(stack: ExitStack, names: list[str]) -> dict[str, dict[str, Any]]
         "builder": ("j.richardson@harborpine.example", "team_ops"),
         "approver": ("m.okafor@harborpine.example", "team_ops"),
         "security": ("s.adeyemi@harborpine.example", "team_security"),
+        # Only a Security admin or an Admin of the team stores its secrets; Priya is the team's admin.
+        "priya": ("p.shah@harborpine.example", "team_ops"),
     }
     auth = {
         "OPS_AUTH_MODE": "platform",

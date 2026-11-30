@@ -147,6 +147,58 @@ await withUiStack(async (consoleUrl) => {
     const stored = (await (await fetch(`${agents}/v1/threads/${threadId}`, { headers: TEAM })).json()).data ?? {};
     const rating = (stored.messages ?? []).filter((m) => m.role === 'assistant').at(-1)?.feedback?.rating;
     check('after a reload the conversation keeps its new title, its pin and its rating', shownTitle === RENAMED && stored.title === RENAMED && stored.pinned === true && rating === 'up', { shownTitle, title: stored.title, pinned: stored.pinned, rating });
+    // A second way in: the chat builder's Upload spec takes the file the command line applies, then the same page edits,
+    // tests and publishes it.
+    const UPLOADED = `Payee Desk ${Math.random().toString(36).slice(2, 6)}`;
+    const SPEC = { name: 'payee-desk.yaml', mimeType: 'application/yaml', buffer: Buffer.from(`apiVersion: ops.ai/v2\nname: ${UPLOADED}\nrole: Checks new payees\ninstructions: Look up the account before you answer.\ntoolIds:\n  - lookup_account\n`) };
+    await page.goto(`${consoleUrl}/build/agents`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+    await page.getByTestId('create-agent-button').click({ timeout: 120_000 });
+    await page.getByTestId('builder-upload').click({ timeout: 120_000 });
+    await page.getByTestId('upload-spec').waitFor({ timeout: 30_000 });
+    await page.getByTestId('upload-input').setInputFiles(SPEC);
+    const ready = await page.getByTestId('upload-file').getByText('Ready to create').waitFor({ timeout: 30_000 }).then(() => true, () => false);
+    check('the spec file is checked and ready to create', ready, ready ? undefined : await page.getByTestId('upload-spec').innerText().catch(() => ''));
+    const posted = page.waitForResponse((r) => r.request().method() === 'POST' && r.url() === `${agents}/v1/agents`, { timeout: 60_000 });
+    await page.getByTestId('upload-create').click();
+    const upRes = await posted;
+    const up = (await upRes.json()).data;
+    await page.waitForURL(/\/build\/agents\/[^/]+\/instructions/, { timeout: 60_000 });
+    check('Upload spec creates the agent from the file, a draft that holds its tool', upRes.status() === 201 && up?.name === UPLOADED && up?.availability === 'not_published' && JSON.stringify(up?.toolIds) === '["lookup_account"]', { status: upRes.status(), name: up?.name, toolIds: up?.toolIds });
+
+    // Edit the spec: the page saves the change by itself into the same draft.
+    const brief = page.getByTestId('agent-brief');
+    await brief.waitFor({ timeout: 120_000 });
+    await brief.getByText('Look up the account before you answer.').click({ timeout: 60_000 });
+    await page.keyboard.press('End');
+    const edited = armed(page.waitForResponse((r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/agents/${up?.id}/spec`, { timeout: 60_000 }));
+    await page.keyboard.type(' Say which payee you checked.', { delay: 25 });
+    const editRes = await edited;
+    check('editing the spec saves the brief into the draft with no dialog', editRes?.status() === 200 && (editRes.request().postData() ?? '').includes('Say which payee you checked.') && (await page.getByRole('dialog').count()) === 0, { status: editRes?.status() });
+
+    // Test chat in the editor: the panel beside the brief answers on the draft, and the reply shows the tool ran.
+    const panel = page.getByTestId('agent-test-panel');
+    await panel.waitFor({ timeout: 60_000 });
+    await panel.getByRole('textbox').first().fill('Look up account CHQ-2219');
+    await panel.getByRole('button', { name: 'Send', exact: true }).click();
+    const tested = await panel.getByText('Here is what I found.').first().waitFor({ timeout: 120_000 }).then(() => true, () => false);
+    check('the test chat beside the editor answers on the draft after its tool ran', tested && (await panel.getByText('I could not find that.').count()) === 0);
+
+    // Publish: the product may open a review for another publisher, so what it opened is recorded and asserted by kind.
+    await page.getByTestId('request-agent-publish').click({ timeout: 60_000 });
+    const dialog = page.getByRole('dialog', { name: /^(Request publish of|Publish) v/ });
+    await dialog.getByLabel('What changed').fill('Uploaded from a spec');
+    const asked = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/v1/agents/${up?.id}/publish-requests`), { timeout: 60_000 });
+    await dialog.getByRole('button', { name: /^(Request publish|Publish)$/ }).click();
+    const askRes = await asked;
+    const ask = (await askRes.json()).data;
+    check('publishing the uploaded agent opens an agent_publish review', askRes.status() === 201 && ask?.kind === 'agent_publish' && ['approved', 'pending'].includes(ask?.status), { status: askRes.status(), kind: ask?.kind, state: ask?.status });
+
+    // The editor at phone width: the brief and the test panel are reachable and the page does not scroll sideways.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${consoleUrl}/build/agents/${up?.id}`, { waitUntil: 'networkidle', timeout: 120_000 });
+    const phoneBrief = await page.getByTestId('agent-brief').innerText({ timeout: 60_000 });
+    const sideways = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+    check('at 390 the uploaded agent shows its edited brief and the page does not scroll sideways', phoneBrief.includes('Say which payee you checked.') && !sideways, { sideways, brief: phoneBrief.slice(-120) });
     check('the console called no private /chat route', privateChat.length === 0, privateChat);
     check('no page errors', errors.length === 0, errors);
   } finally {
