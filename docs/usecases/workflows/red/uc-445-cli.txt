@@ -1,0 +1,3 @@
+make usecase-test UC=uc-445 LAYER=cli OPS_PORT_OFFSET=40300
+(step 2 of the CLI tab made to expect the raw digits, which a stored run masks as [SSN])
+FAIL CLI step 2: The run receives the choice by its value (docs/usecases/workflows/start-a-run-from-a-form/page.md:149): exit 1 at docs/usecases/workflows/start-a-run-from-a-form/page.md:183

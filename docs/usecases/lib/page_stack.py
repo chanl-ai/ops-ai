@@ -305,13 +305,16 @@ def _bank_stack(stack: ExitStack, names: list[str]) -> dict[str, dict[str, Any]]
     return out
 
 
-def _platform_stack(stack: ExitStack, names: list[str], worker: bool = False) -> dict[str, dict[str, Any]]:
+def _platform_stack(
+    stack: ExitStack, names: list[str], worker: bool = False, with_files: bool = False
+) -> dict[str, dict[str, Any]]:
     """The services the real stack runs, for a page whose row names no stack of its own: platform-service signing the
     page's people in, models-service, tools-service and agents-service (on the scripted model, gateway to that
     tools-service), each verifying platform tokens. A ui script gets the same from the harness
     (packages/usecase-runner/src/harness.ts resolveStack). Each profile is a dev role or a seeded person
     (scripts/api_as.py email_for), acting in that person's own team with their own tokens."""
     sys.path.insert(0, str(ROOT / "scripts"))
+    import usecase_harness
     from api_as import Refused, email_for, team_of  # scripts/ is on the path only from here
     from usecase_harness import (
         AGENTS_PORT,
@@ -320,6 +323,7 @@ def _platform_stack(stack: ExitStack, names: list[str], worker: bool = False) ->
         PLATFORM_PORT,
         TOOLS_PORT,
         agents,
+        files,
         models,
         platform,
         signed_in,
@@ -349,6 +353,12 @@ def _platform_stack(stack: ExitStack, names: list[str], worker: bool = False) ->
         "tools": gateway,
         "agents": local_url(AGENTS_PORT),
     }
+    if with_files:
+        # agents() already runs a files service for its knowledge, on the dev sign-in and the run's files port; a page
+        # that uploads as a signed-in person needs one that verifies platform tokens, on a port of its own.
+        usecase_harness.FILES_PORT = 0
+        objects = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="usecase-files-")))
+        services["files"] = str(stack.enter_context(files(objects, scanning="off")).base_url).rstrip("/")
     out: dict[str, dict[str, Any]] = {}
     for name, email in emails.items():
         session = signed_in(api, email)
@@ -416,7 +426,9 @@ def main() -> None:
             sys.stdin.read()
             return
         if not services:
-            profiles = _platform_stack(stack, ns.profiles.split(","), "workflow worker" in ns.services)
+            profiles = _platform_stack(
+                stack, ns.profiles.split(","), "workflow worker" in ns.services, "files service" in ns.services
+            )
             Path(ns.config).write_text(json.dumps({"profiles": profiles, "current": next(iter(profiles))}))
             print("READY", flush=True)
             sys.stdin.read()

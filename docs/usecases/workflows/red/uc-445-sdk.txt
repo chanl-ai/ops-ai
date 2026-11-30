@@ -1,0 +1,4 @@
+make usecase-test UC=uc-445 LAYER=sdk OPS_PORT_OFFSET=40300
+(step 2 of the Python and TypeScript tabs made to expect the raw digits, which a stored run masks as [SSN])
+FAIL Python step 2: The run receives the choice by its value (docs/usecases/workflows/start-a-run-from-a-form/page.md:149): AssertionError:  at docs/usecases/workflows/start-a-run-from-a-form/page.md:162
+FAIL TypeScript step 2: The run receives the choice by its value (docs/usecases/workflows/start-a-run-from-a-form/page.md:149): Expected values to be strictly equal: '[SSN]' !== '5555'  at docs/usecases/workflows/start-a-run-from-a-form/page.md:175
