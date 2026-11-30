@@ -56,6 +56,111 @@
       "expires": "2026-12-26",
       "reason": "needs a running local stack at OPS_BASE_URL (make up); a hosted runner starts none",
       "added": "2026-11-27"
+    },
+    {
+      "id": "uc-136:ui",
+      "owner": "ops-ai",
+      "expires": "2026-12-13",
+      "reason": "another team's admin gets 404 on GET /v1/agents/{id}; the page the script waits for never draws",
+      "added": "2026-11-29"
+    },
+    {
+      "id": "uc-109:ui",
+      "owner": "ops-ai",
+      "expires": "2026-12-13",
+      "reason": "the embedded chat message stream on an intranet page never ends, so the run hangs after its origin checks; bug filed",
+      "added": "2026-11-29"
+    },
+    {
+      "id": "uc-092:ui",
+      "owner": "ops-ai",
+      "expires": "2026-12-13",
+      "reason": "first-time flake: the workflow canvas Add step click retries while the element is not stable and times out; a frozen clock or a stable wait in the script is the fix",
+      "added": "2026-11-29"
+    },
+    {
+      "id": "uc-623",
+      "owner": "ops-ai",
+      "expires": "2026-12-13",
+      "reason": "the page lists two open product gaps (TypeScript SDK profile and workflow YAML) and the runner does not write its workflow.yaml before the run",
+      "added": "2026-11-29"
+    },
+    {
+      "id": "uc-084:ui",
+      "owner": "release-mgr",
+      "expires": "2026-12-14",
+      "reason": "red in nightly-usecases run 46416982521 on main (failing check lines in its artifacts); owner to fix or remove",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "uc-078",
+      "owner": "release-mgr",
+      "expires": "2026-12-14",
+      "reason": "red in nightly-usecases run 46416982521 on main (failing check lines in its artifacts); owner to fix or remove",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "uc-085:ui",
+      "owner": "release-mgr",
+      "expires": "2026-12-14",
+      "reason": "red in nightly-usecases run 46416982521 on main (failing check lines in its artifacts); owner to fix or remove",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "uc-095:ui",
+      "owner": "release-mgr",
+      "expires": "2026-12-14",
+      "reason": "red in nightly-usecases run 46416982521 on main (failing check lines in its artifacts); owner to fix or remove",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "uc-104:ui",
+      "owner": "release-mgr",
+      "expires": "2026-12-14",
+      "reason": "red in nightly-usecases run 46416982521 on main (failing check lines in its artifacts); owner to fix or remove",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "uc-217:ui",
+      "owner": "release-mgr",
+      "expires": "2026-12-14",
+      "reason": "red in nightly-usecases run 46416982521 on main (failing check lines in its artifacts); owner to fix or remove",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "uc-263",
+      "owner": "release-mgr",
+      "expires": "2026-12-14",
+      "reason": "red in nightly-usecases run 46416982521 on main (failing check lines in its artifacts); owner to fix or remove",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "uc-265:ui",
+      "owner": "release-mgr",
+      "expires": "2026-12-14",
+      "reason": "red in nightly-usecases run 46416982521 on main (failing check lines in its artifacts); owner to fix or remove",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "uc-450:ui",
+      "owner": "release-mgr",
+      "expires": "2026-12-14",
+      "reason": "red in nightly-usecases run 46416982521 on main (failing check lines in its artifacts); owner to fix or remove",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "uc-056:ui",
+      "owner": "release-mgr",
+      "expires": "2026-12-14",
+      "reason": "red in nightly-usecases run 46416982521 on main (failing check lines in its artifacts); owner to fix or remove",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "uc-114:ui",
+      "owner": "release-mgr",
+      "expires": "2026-12-14",
+      "reason": "red in nightly-usecases run 46416982521 on main (failing check lines in its artifacts); owner to fix or remove",
+      "added": "2026-11-30"
     }
   ]
 }

@@ -2,10 +2,10 @@
 
 Status: current.
 
-An agent can only use a system after a team admin has turned that system's app on and someone has signed in to it. While an app's card shows **Needs sign-in** or **Available**, any agent that depends on it fails or waits, and people are left asking in a chat why nothing happened. This page is for team admins. It shows you how to turn an app on, sign it in, bring your own OAuth app and turn the app off again. To learn what apps, tools and accounts are, see [Tools
+This page is for team admins. An agent can only use a system after you turn that system's app on and someone signs in to it, and while an app's card shows **Needs sign-in** or **Available**, any agent that depends on it fails or waits. The page shows you how to turn an app on, sign it in, bring your own OAuth app and turn the app off again. To learn what apps, tools and accounts are, see [Tools
 and apps](apps.md).
 
-## Get an app working for your team
+## Get an app working
 
 <!-- site: steps -->
 1. **Turn the app on.** Press **Turn on** on its card and answer the questions the window asks.
@@ -13,7 +13,7 @@ and apps](apps.md).
 3. **Check the state.** The card reads **Connected** once an account has signed in and its test has passed.
 4. **Fix what the card names.** Every other state has one next action, listed below.
 
-## An app's state
+## App states
 
 Every app card shows one state, both on the **Apps** page and at the top of the app's own page. The app's **Settings** tab shows the same state, and each state has one next action.
 
@@ -75,7 +75,7 @@ app's page.
 
 After turning the app on, a team admin connects the team's accounts. You can press **Add account** even before the app has any account, and the first account you add becomes the default.
 
-### The first time a team turns on a plugin's app
+### Turn on a plugin's app
 
 An app that a plugin brings (see the [plugins guide](plugins.md)) needs two things before its card offers Connect, and its first Connect window asks for more than the steps above.
 
@@ -122,6 +122,6 @@ On the app's **Settings** tab, **Turn off** stops the app's tools for your team.
 ## Next
 
 <!-- site: cards -->
-- **[Tools and apps](apps.md)**: apps, tools, accounts and approvals.
-- **[Install and turn on a plugin](plugins-install.md)**: add an app that the catalog does not have yet.
-- **[Human tasks and approvals](human-tasks.md)**: make an app's writes wait for a person.
+- **[Tools and apps](apps.md)**: Apps, tools, accounts and approvals.
+- **[Install and turn on a plugin](plugins-install.md)**: Add an app that the catalog does not have yet.
+- **[Human tasks and approvals](human-tasks.md)**: Make an app's writes wait for a person.

@@ -81,7 +81,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-112 | console | A builder works the Files page on files-service: views, search, references, download, guarded delete, an admin's hold | ui | `console/files-page-on-files-service.md` |
 | uc-113 | console | A builder picks a knowledge base past the first hundred and a tool, searched on the server | ui | `console/pickers-search-the-server.md` |
 | uc-118 | platform-service | An admin reads the roles and their grids, what each person may do in shared teams, and a role change reaching the next token | api | `platform-service/roles-and-permissions.md` |
-| uc-115 | console | A run shows its workflow graph read-only with what passed, failed and was skipped | ui | `(no doc)` |
+| uc-115 | workflows/read-a-run-on-its-canvas | A run shows its workflow graph read-only with what passed, failed and was skipped | ui | `(no doc)` |
 | uc-114 | agents-service | An admin decides which publishes need a review: never publishes at once, always opens a review, a builder cannot change it | api, ui | `(no doc)` |
 | uc-121 | console | A builder designs a workflow on a canvas that fills the page at a readable zoom | ui | `(no doc)` |
 | uc-122 | console | A builder edits steps in a side sheet and adds them from a tabbed panel | ui | `(no doc)` |

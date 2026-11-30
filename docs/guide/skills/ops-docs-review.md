@@ -1,4 +1,6 @@
-# ops-docs-review: review a docs page as its readers would
+# ops-docs-review
+
+Review a docs page as its readers would.
 
 Status: current. Proven by `make skills-proof`.
 

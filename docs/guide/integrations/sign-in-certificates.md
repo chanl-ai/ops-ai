@@ -1,13 +1,13 @@
-# Sign in with a certificate
+# Certificates
 
 Status: current.
 
-Banks often forbid shared client secrets. An app registration has to prove itself with a certificate whose private key the
-bank controls, and some APIs also require mutual TLS. If the only choice were a client secret, a bank's security team
-would block the integration. Ops AI supports three certificate sign-ins and keeps the key sealed, so no person, tool or
-model can read it back.
+If an app registration has to prove itself with a certificate whose private key you control, or an API requires mutual
+TLS, this page shows how to set up certificate sign-in. Banks often forbid shared client secrets, and a security team
+would block an integration that offered only a client secret. Ops AI supports three certificate sign-ins and keeps the
+key sealed, so no person, tool or model can read it back.
 
-## Set it up
+## Set up certificate sign-in
 
 You need the certificate and its private key as PEM text, from your certificate authority or security team, and the matching
 public certificate registered at the app.
@@ -20,7 +20,7 @@ public certificate registered at the app.
 4. **Check the account.** The account's API record carries the certificate's SHA-256 thumbprint, its subject, its expiry and a flag for expiry within
    30 days. The console does not show these yet, and it never shows the key.
 
-## The options
+## Options
 
 <!-- site: compare caption="The three certificate sign-ins, and what each one proves" -->
 - **OAuth app with a certificate**: Under **More settings**, set **How the client is sent** to private_key_jwt.
@@ -44,7 +44,7 @@ The account reads **Connected**. The API record shows the thumbprint and expiry 
 days before it expires. Once it expires, every call from that account stops until someone pastes a new pair, so
 put the renewal date in the calendar of whoever owns the certificate.
 
-## What fails, and how it reads
+## Failures
 
 | Case | What happens |
 |---|---|
@@ -60,5 +60,5 @@ put the renewal date in the calendar of whoever owns the certificate.
 ## Next
 
 <!-- site: cards -->
-- [Sign in with OAuth](sign-in-oauth.md): team and personal sign-in, and your own OAuth app.
-- [SharePoint and OneDrive](sharepoint.md): an Entra app that can use a certificate.
+- [Sign in with OAuth](sign-in-oauth.md): Team and personal sign-in, and your own OAuth app.
+- [SharePoint and OneDrive](sharepoint.md): An Entra app that can use a certificate.

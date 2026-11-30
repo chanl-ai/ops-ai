@@ -88,10 +88,15 @@ def _keys(
     }
 
 
-def _picked(found: dict[str, Any], names: list[str] | None) -> list[dict[str, Any]]:
+def _listed(names: Any) -> list[dict[str, Any]]:
+    """The operations (name and access) of a discovery's names answer: discovery stores a document's operations and
+    answers only their id and total, so a pick reads them from there."""
+    return list(cast(dict[str, Any], names).get("data") or [])
+
+
+def _picked(ops: list[dict[str, Any]], names: list[str] | None) -> list[dict[str, Any]]:
     """The discovered operations to import: the named ones, or all; a name the document lacks is refused rather than
     skipped, because a typo would import less than the builder ticked."""
-    ops = list(found.get("operations") or [])
     if names is None:
         return ops
     missing = [n for n in names if not any(o.get("name") == n for o in ops)]
@@ -438,7 +443,8 @@ class Tools:
         draft; it is published by a security review and `publish_version`."""
         source = _source(spec_url, connection_id)
         found = cast(dict[str, Any], self._raw.tools.tool_modules_discover(source))
-        body = {"source": source, "operations": _picked(found, operations)}
+        listed = _listed(self._raw.tools.tool_modules_list_discovered_names(found["id"]))
+        body = {"source": source, "operations": _picked(listed, operations)}
         return cast(dict[str, Any], self._raw.tools.tool_modules_import_operations(module, body))
 
     def request_review(self, module: str, note: str = "") -> dict[str, Any]:
@@ -752,7 +758,8 @@ class AsyncTools:
         draft; it is published by a security review and `publish_version`."""
         source = _source(spec_url, connection_id)
         found = cast(dict[str, Any], await self._raw.tools.tool_modules_discover(source))
-        body = {"source": source, "operations": _picked(found, operations)}
+        listed = _listed(await self._raw.tools.tool_modules_list_discovered_names(found["id"]))
+        body = {"source": source, "operations": _picked(listed, operations)}
         return cast(dict[str, Any], await self._raw.tools.tool_modules_import_operations(module, body))
 
     async def request_review(self, module: str, note: str = "") -> dict[str, Any]:
