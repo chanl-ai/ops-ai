@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 # A host whose name says production is refused even when it is the allowed one.
 PRODUCTION = re.compile(r"(^|[-.])(prod|production|prd|live)([-.]|$)", re.IGNORECASE)
+JOB_ID = re.compile(r"^\| Id \| `(uc-(?:\d{3}|[a-z]+-\d+))` \|", re.M)
 SCRIPT_NAME = re.compile(r"^test-(uc-(?:\d{3}|[a-z]+-\d+))-([a-z]+)\.")
 
 
@@ -63,9 +64,15 @@ def deployed_use_cases(registry: str) -> set[str]:
 
 def script_refusal(script: str | None, registry: str) -> str | None:
     match = SCRIPT_NAME.match(Path(script).name) if script else None
-    if not match:
-        return f"{script or 'this process'} is not a use case script (test-uc-NNN-api.py)"
-    uc, layer = match.groups()
+    if match:
+        uc, layer = match.groups()
+    else:
+        # A job folder's script is <job>/api.py or ui.mjs; its id is the one in the page beside it.
+        page = Path(script).parent / "page.md" if script else None
+        row = JOB_ID.search(page.read_text()) if page and page.name == "page.md" and page.exists() else None
+        if not row or Path(script).stem not in ("api", "ui"):
+            return f"{script or 'this process'} is not a use case script (test-uc-NNN-api.py or <job>/api.py)"
+        uc, layer = row.group(1), Path(script).stem
     if layer != "api":
         return f"{uc} {layer} is not an api script; only the api layer runs on a deployed host"
     if uc not in deployed_use_cases(registry):
