@@ -270,12 +270,16 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/use-case-areas.md` | Use cases tab landing (draft): how to read a use case page, how to run one, the areas |
 | `usecases/knowledge/written-and-pushed-knowledge.md` | uc-676 as a page (draft): written pages and pushed items become cited knowledge |
 | `usecases/agents/agents-use-cases.md` | Every agent use case with what it proves, layers, state, merges and the SDK, CLI and MCP gaps |
+| `usecases/workflows/workflows-use-cases.md` | Every workflows use case: the five jobs written, the checks that moved to service tests, and where each other id belongs |
+| `usecases/workflows/test-run-a-workflow-and-read-why-it-failed/page.md` | uc-623 (with uc-workflows-2): test-run a workflow from a file, be refused a request without its email by the field, and read why a failed test run failed; on api, sdk, cli and ui |
+| `usecases/workflows/build-a-workflow-and-publish-it/page.md` | uc-092: build a workflow, be told of a wiring mistake, publish it through a second person's review and watch a live run end with its output; on api, sdk, cli and ui |
+| `usecases/workflows/start-a-workflow-on-a-schedule/page.md` | uc-workflows-1: read a schedule rule in words, save and clear it, and a scheduler's tick starts one run per key; on api, sdk, cli and ui |
+| `usecases/workflows/read-a-workflow-step-in-plain-words/page.md` | uc-512: read what a workflow step receives in plain words with the last run's values, and pick a field by name; on api, sdk and ui |
 | `usecases/workflows/start-a-run-and-approve-its-wait/page.md` | uc-008: a run over the limit waits for a person, the approver approves it in Human Tasks and it finishes; on api, sdk, cli and ui |
 | `usecases/knowledge/knowledge-use-cases.md` | Every knowledge use case with what it proves, layers, state, merges and the SDK, CLI and MCP gaps |
 | `usecases/tools-and-apps/tools-use-cases.md` | Every tools and apps use case with what it proves, layers, state, merges and the SDK, CLI and MCP gaps |
 | `usecases/tools-and-apps/an-app-key-never-comes-back.md` | uc-013 as a page (draft): an app's key reaches the system it calls and never comes back |
 | `usecases/agents/build-and-chat-with-an-agent/page.md` | uc-018 (with uc-028): build an agent, test it, publish it and have a colleague chat with it, on the model its publisher chose; on api, sdk, cli and ui |
-| `usecases/workflows/validate-apply-and-test-run-a-workflow.md` | uc-623 as a page (draft): check, save and test-run a workflow from a file |
 | `usecases/people-and-access/invite-change-roles-and-remove.md` | uc-023 as a page (draft): invite people, change their roles, remove them |
 | `usecases/README.md` | Use case registry: how to run, rules (scripted model only, PASS needs evidence), layout, exit codes |
 | `usecases/index.md` | Generated index of every use case: id, area, short title, layers, doc (`make usecase-index`) |
@@ -454,7 +458,6 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/platform-service/roles-and-permissions.md` | uc-118: an admin reads the built-in roles and their grids, what a person may do in shared teams, and a role change reaching the next token |
 | `usecases/tools-service/workflow-approvals-use-agents-service-workflows.md` | uc-041: Workflow approvals use agents-service workflows |
 | `usecases/models-service/an-alias-reaches-the-fake-openai.md` | uc-060: An alias reaches the fake OpenAI or the real one by its connection's base URL |
-| `usecases/agents-service/workflow-lifecycle-and-forms.md` | uc-092: a builder edits every built step type in its form, publishes through review, runs live to the End output, pauses, resumes and cancels a run |
 | `usecases/agents/get-a-publish-reviewed/page.md` | uc-114: an admin decides which publishes need review; a reviewer decides a builder's request and edits no agent |
 | `usecases/agents-service/a-person-corrects-a-document-read.md` | uc-224: A person corrects a document read in Human Tasks and sees the reply and cases |
 | `usecases/agents-service/a-file-is-extracted-and-purged.md` | uc-244: Extract on a file saves what was read, and deleting the file purges it |
@@ -470,7 +473,6 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/agents-service/archive-a-workflow.md` | uc-252: A builder archives a workflow: it starts no run and leaves both lists, its run kept; restored, it serves its live version again |
 | `usecases/agents-service/branches-join.md` | uc-400: A workflow's branches join before the next step, the step after the Join running once |
 | `usecases/agents-service/step-output-shapes.md` | uc-401: A workflow's step outputs are known before it runs, and a misspelt mapping is warned |
-| `usecases/agents-service/step-sheet-plain-words.md` | uc-512: A workflow step reads in plain words, with what it receives and a field picker |
 | `usecases/agents-service/wait-for-children.md` | uc-402: A workflow waits for its children and uses their results |
 | `usecases/agents-service/wait-and-reminders.md` | uc-403: A workflow waits for a time or date and reminds a person |
 | `usecases/agents-service/an-account-admin-sees-every-background-process.md` | uc-516: An account admin sees every background process and what it did |
@@ -594,8 +596,6 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/agents-service/any-file-a-workflow-or-chat.md` | uc-620: Any file a workflow or chat reads ends read or with a reason |
 | `usecases/agents-service/a-builder-runs-the-three.md` | uc-621: A builder runs the three foundation Examples |
 | `usecases/agents-service/a-builder-asks-the-first-three.md` | uc-622: A builder asks the first three published agents |
-| `usecases/agents-service/a-builder-validates-applies-and-test.md` | uc-623: A builder validates, applies and test-runs the three-node workflow |
-| `usecases/agents-service/a-builder-reads-why-a-test-run-failed.md` | uc-workflows-2: A builder reads why a test run failed, at the API, the SDK and the CLI |
 | `usecases/agents-service/a-builder-runs-the-two-composition.md` | uc-624: A builder runs the two composition Examples |
 | `usecases/tools-service/sign-in-return-any-window.md` | uc-625: Connect comes back Connected in any window, for every sign-in app |
 | `usecases/tools-service/apps-screens-for-each-role.md` | uc-626: Apps screens offer only what you may do, in plain words |
@@ -639,7 +639,6 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/agents-service/a-reply-over-the-skill-budget-is-refused.md` | uc-748: A pick past the reply's skill cap is refused before the model is called |
 | `usecases/agents-service/a-skill-needing-a-tool-the-agent-lacks.md` | uc-749: A part naming a tool the agent lacks is locked and refused |
 | `usecases/agents-service/an-admin-limits-the-menu.md` | uc-750: An agent's menu setting limits which skills a member can pick |
-| `usecases/agents-service/a-schedule-starts-a-run-once.md` | uc-workflows-1: A Schedule trigger starts one run per tick key |
 | `usecases/platform-service/team-usage-guards-team-deletion.md` | uc-platform-1: A team's running work is counted for that team only and stops its deletion |
 | `usecases/agents-service/evals-keep-saved-cases-and-runs.md` | uc-751: Evals keep saved cases and runs for the team |
 | `usecases/agents-service/an-agent-answers-from-a-knowledge.md` | uc-752: An agent answers from a knowledge source with a citation, in mock and real mode |

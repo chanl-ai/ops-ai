@@ -1,0 +1,3 @@
+make usecase-test UC=uc-512 LAYER=api OPS_PORT_OFFSET=40300
+(check 2 made to expect the amount 43)
+FAIL 2 after a run each field shows the run's value and the customer's email is masked: {'ended': True, 'run': {'id': 'wfrun_2aba828e219c', 'version': 1, 'createdAt': '2026-11-30T02:55:39.289385Z'}, 'fields': {'amount': {'name': 'amount', 'label': 'Amount', 'path': '$.nodes.fields.out.amount', 'sample': '42'}, 'contact': {'name': 'contact', 'label': 'Contact', 'path': '$.nodes.fields.out.contact',

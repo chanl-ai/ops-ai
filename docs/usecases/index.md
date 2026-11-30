@@ -13,7 +13,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-005 | agents-service | A pause survives a restart | api | `agents-service/pause-survives-restart.md` |
 | uc-006 | agents-service | SLA timer breach escalates | api | `agents-service/sla-breach-escalates.md` |
 | uc-007 | tools-service | A tool write without a token is refused | api | `tools-service/write-without-token-refused.md` |
-| uc-008 | agents-service | A paused workflow is decided from the console | api | `agents-service/decide-paused-workflow.md` |
+| uc-008 | agents-service | A run over the limit waits for a person, the approver approves it and it finishes | api, ui | `(no doc)` |
 | uc-009 | agents-service | Self-approval is refused | api | `agents-service/self-approval-refused.md` |
 | uc-010 | tools-service | A builder manages a tool module | api, ui | `tools-service/manage-tool-modules.md` |
 | uc-011 | tools-service | A tool call runs through the registry and is logged with its caller | api | `tools-service/calls-through-the-registry.md` |
@@ -59,7 +59,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-089 | console | An agent shows a table and a figure in chat with no tool behind them | ui | `console/agent-presents-widgets.md` |
 | uc-090 | console | A builder edits an operation's input, access and approval policy and sees its secrets | ui | `console/edit-an-operation.md` |
 | uc-091 | console | A banker narrows the agent for a thread within its limits and attaches a file it cites by page | ui | `console/chat-overrides-within-limits.md` |
-| uc-092 | agents-service | A builder designs a workflow in forms, publishes it through review, pauses, resumes and cancels a run | sdk, ui | `agents-service/workflow-lifecycle-and-forms.md` |
+| uc-092 | agents-service | A builder builds a workflow, is told of a mistake, publishes it through review and a live run ends with its output | api, ui | `(no doc)` |
 | uc-095 | console | An agent fills a pinned widget and lays out its own in chat | ui | `console/agent-fills-widgets.md` |
 | uc-093 | files-service | A member stores a file once and it is downloaded, held and deleted under its rules | api | `files-service/file-lifecycle.md` |
 | uc-094 | files-service | Another team's file is missing on every files-service route | api, ui | `files-service/file-team-boundary.md` |
@@ -170,7 +170,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-252 | agents-service | A builder archives a workflow: it starts no run and leaves both lists, its run kept; restored, it serves its live version again | api, ui | `agents-service/archive-a-workflow.md` |
 | uc-400 | agents-service | A workflow forks into two checks and a Join: the step after it runs once with both by the step they came from; a skipped branch is null; a fork meeting at a plain step is warned | api, ui | `agents-service/branches-join.md` |
 | uc-401 | agents-service | A never-run workflow's steps list their output fields by port, from type, settings, answer or operation; a misspelt mapping is warned on save | api | `agents-service/step-output-shapes.md` |
-| uc-512 | agents-service | A builder reads a workflow step in plain words, sees what it receives with the last run values, and picks a field by name that the next run reads | api, sdk, ui | `agents-service/step-sheet-plain-words.md` |
+| uc-512 | agents-service | A builder reads a workflow step in plain words and picks values from earlier steps by name | api, ui | `(no doc)` |
 | uc-402 | agents-service | A parent reads three attachments in children two at a time, one fails, and goes on once with every result in item order | api, ui | `agents-service/wait-for-children.md` |
 | uc-403 | agents-service | A workflow waits two seconds, waits until a date or goes on when it is past or not a date, and a waiting review is reminded in Activity until decided | api, ui | `agents-service/wait-and-reminders.md` |
 | uc-331 | files-service | A file is read with Detect from the Files page | api, ui | `files-service/a-file-is-read-with-detect.md` |
@@ -226,7 +226,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-620 | agents-service | Any file a workflow or chat reads ends read or with a reason | api, ui | `agents-service/any-file-a-workflow-or-chat.md` |
 | uc-621 | agents-service | A builder runs the three foundation Examples | sdk | `agents-service/a-builder-runs-the-three.md` |
 | uc-622 | agents-service | A builder asks the first three published agents | sdk | `agents-service/a-builder-asks-the-first-three.md` |
-| uc-623 | agents-service | Test-run a workflow from a file | none | `agents-service/a-builder-validates-applies-and-test.md` |
+| uc-623 | agents-service | A builder test-runs a workflow, is refused a request without its email, and reads why a test run failed | api, ui | `(no doc)` |
 | uc-624 | agents-service | A builder runs the two composition Examples | sdk | `agents-service/a-builder-runs-the-two-composition.md` |
 | uc-625 | tools-service | Connect comes back Connected in any window, for every sign-in app | ui | `tools-service/sign-in-return-any-window.md` |
 | uc-626 | tools-service | Apps screens offer only what you may do, in plain words | api, ui | `tools-service/apps-screens-for-each-role.md` |
@@ -280,8 +280,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-750 | agents-service | An admin limits what the menu offers | api | `(no doc)` |
 | uc-723 | console | The console lists every area as an open sidebar section, offered only by what the person may open: admin, builder, reviewer, viewer, a chat-only person and a person in two teams; with the area_tabs flag on, the area tabs come back | ui | `console/console-areas.md` |
 | uc-722 | console | The areas rest on server facts: the seeded people hold the cells the areas are built from, and the tool-call list shows one call by its id | api | `console/console-areas-server-facts.md` |
-| uc-workflows-1 | agents-service | A Schedule trigger starts one run when its tick is due and once per key, and a saved schedule starts one run at each slot from the worker's clock | api, sdk, cli, ui | `(no doc)` |
-| uc-workflows-2 | agents-service | A builder reads why a test run failed: its kind, code, the failed step, a sentence for an end user and the End it stopped at | api, sdk, cli | `(no doc)` |
+| uc-workflows-1 | agents-service | A workflow starts on a schedule: a rule is read in words, saved and cleared, and a tick starts one run per key | api, ui | `(no doc)` |
 | uc-platform-1 | platform-service | A team's running work is counted for that team only, and the delete check names it and stops the deletion | api | `(no doc)` |
 | uc-751 | agents-service | Evals keep saved cases and runs for the team | api, sdk, cli, ui | `agents-service/evals-keep-saved-cases-and-runs.md` |
 | uc-752 | agents-service | An agent answers from a knowledge source with a citation, in mock and real mode | api, sdk, ui | `agents-service/an-agent-answers-from-a-knowledge.md` |

@@ -1,0 +1,3 @@
+make usecase-test UC=uc-workflows-1 LAYER=cli OPS_PORT_OFFSET=40300
+(step 1 of the CLI tab made to expect Every 20 minutes)
+FAIL CLI step 1: Read a rule in words before saving it (docs/usecases/workflows/start-a-workflow-on-a-schedule/page.md:89): exit 1 at docs/usecases/workflows/start-a-workflow-on-a-schedule/page.md:108

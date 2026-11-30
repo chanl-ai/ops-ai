@@ -1,0 +1,3 @@
+make usecase-test UC=uc-workflows-1 LAYER=ui OPS_PORT_OFFSET=40300
+(check 21 made to expect Every 20 minutes)
+FAIL 21 Next runs lists three times in the chosen zone and the words equal the preview route's: {"listed":["Nov 30, 07:00","Nov 30, 07:15","Nov 30, 07:30"],"expected":["Nov 30, 07:00","Nov 30, 07:15","Nov 30, 07:30"],"words":"Every 15 minutes from 07:00, Europe/London"}

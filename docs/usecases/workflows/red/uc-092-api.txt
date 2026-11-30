@@ -1,0 +1,3 @@
+make usecase-test UC=uc-092 LAYER=api OPS_PORT_OFFSET=40300
+(check 3 made to expect the output 43)
+FAIL 3 the published version's live run ends refunded with its output, 42: {'publish': 201, 'run': {'status': 'succeeded', 'outcome': 'refunded', 'output': 42, 'error': None}}

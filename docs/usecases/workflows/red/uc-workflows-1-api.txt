@@ -1,0 +1,3 @@
+make usecase-test UC=uc-workflows-1 LAYER=api OPS_PORT_OFFSET=40300
+(check 1 made to expect Every 20 minutes)
+FAIL 1 a rule is read in words with three next runs, saved on the live trigger, and shown back unchanged: {'preview': 'Every 15 minutes from 07:00, Europe/London', 'saved': 'Every 15 minutes from 07:00, Europe/London', 'shown': 'Every 15 minutes from 07:00, Europe/London'}

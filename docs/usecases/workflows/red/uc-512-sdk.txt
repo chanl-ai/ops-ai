@@ -1,0 +1,4 @@
+make usecase-test UC=uc-512 LAYER=sdk OPS_PORT_OFFSET=40300
+(step 2 of the Python and TypeScript tabs made to expect the amount 43)
+FAIL Python step 2: After a run each field shows the run's value, masked (docs/usecases/workflows/read-a-workflow-step-in-plain-words/page.md:108): AssertionError:  at docs/usecases/workflows/read-a-workflow-step-in-plain-words/page.md:116
+FAIL TypeScript step 2: After a run each field shows the run's value, masked (docs/usecases/workflows/read-a-workflow-step-in-plain-words/page.md:108): Expected values to be strictly equal: '42' !== '43'  at docs/usecases/workflows/read-a-workflow-step-in-plain-words/page.md:126

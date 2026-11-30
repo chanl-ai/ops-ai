@@ -103,7 +103,7 @@ from pathlib import Path
 from usecase_harness import check, finish
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "sdk" / "python" / "src"))
-from ops_ai import OpsAI  # noqa: E402,F401  (see test-uc-092-sdk.py for connecting to this run's services)
+from ops_ai import OpsAI  # noqa: E402,F401  (see the sdk tabs of docs/usecases/workflows/build-a-workflow-and-publish-it/page.md for connecting to this run's services)
 
 check("1 script written", False, "${id} has no steps yet")
 finish()

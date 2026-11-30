@@ -1,0 +1,4 @@
+make usecase-test UC=uc-092 LAYER=ui OPS_PORT_OFFSET=40300
+(check 8 made to expect the output 43)
+FAIL 3 Save stores the form as version 2, a draft, with the outcome and a path as output: {"stage":"draft","done":{"outcome":"done"}}
+FAIL 8 the live run ends at Done and the page shows its output, 42, as the result: {"liveChosen":"checked","shown":true,"outcome":"refunded","resultText":"42\nRaw","ended":2}

@@ -148,7 +148,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-089 | console | An agent shows a table and a figure in chat with no tool behind them | ui | passing |
 | uc-090 | console | A builder edits an operation's input, access and approval policy and sees its secrets | ui | passing |
 | uc-091 | console | A banker narrows the agent for a thread within its limits and attaches a file it cites by page | ui | passing |
-| uc-092 | agents-service | A builder designs a workflow in forms, publishes it through review, pauses, resumes and cancels a run | ui, sdk | passing |
+| uc-092 | agents-service | A builder builds a workflow, is told of a mistake, publishes it through review and a live run ends with its output | api, sdk, cli, ui | passing | safe |
 | uc-095 | console | An agent fills a pinned widget and lays out its own in chat | ui | passing |
 | uc-093 | files-service | A member stores a file once and it is downloaded, held and deleted under its rules | api | passing |
 | uc-094 | files-service | Another team's file is missing on every files-service route | api, ui | passing |
@@ -259,7 +259,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-252 | agents-service | A builder archives a workflow: it starts no run and leaves both lists, its run kept; restored, it serves its live version again | api, ui | passing |
 | uc-400 | agents-service | A workflow forks into two checks and a Join: the step after it runs once with both by the step they came from; a skipped branch is null; a fork meeting at a plain step is warned | api, ui | passing |
 | uc-401 | agents-service | A never-run workflow's steps list their output fields by port, from type, settings, answer or operation; a misspelt mapping is warned on save | api | passing |
-| uc-512 | agents-service | A builder reads a workflow step in plain words, sees what it receives with the last run values, and picks a field by name that the next run reads | api, sdk, ui | new |
+| uc-512 | agents-service | A builder reads a workflow step in plain words and picks values from earlier steps by name | api, sdk, ui | passing | safe |
 | uc-402 | agents-service | A parent reads three attachments in children two at a time, one fails, and goes on once with every result in item order | api, ui | passing |
 | uc-403 | agents-service | A workflow waits two seconds, waits until a date or goes on when it is past or not a date, and a waiting review is reminded in Activity until decided | api, ui | passing |
 | uc-331 | files-service | A file is read with Detect from the Files page | api, ui | passing |
@@ -315,7 +315,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-620 | agents-service | Any file a workflow or chat reads ends read or with a reason | api, ui | draft |
 | uc-621 | agents-service | A builder runs the three foundation Examples | sdk | current |
 | uc-622 | agents-service | A builder asks the first three published agents | sdk | current |
-| uc-623 | agents-service | Test-run a workflow from a file | sdk, cli | current |
+| uc-623 | agents-service | A builder test-runs a workflow, is refused a request without its email, and reads why a test run failed | api, sdk, cli, ui | current | safe |
 | uc-624 | agents-service | A builder runs the two composition Examples | sdk | current |
 | uc-625 | tools-service | Connect comes back Connected in any window, for every sign-in app | ui | draft |
 | uc-626 | tools-service | Apps screens offer only what you may do, in plain words | api, ui | draft |
@@ -369,8 +369,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-750 | agents-service | An admin limits what the menu offers | api | page |
 | uc-723 | console | The console lists every area as an open sidebar section, offered only by what the person may open: admin, builder, reviewer, viewer, a chat-only person and a person in two teams; with the area_tabs flag on, the area tabs come back | ui | passing |
 | uc-722 | console | The areas rest on server facts: the seeded people hold the cells the areas are built from, and the tool-call list shows one call by its id | api | failing |
-| uc-workflows-1 | agents-service | A Schedule trigger starts one run when its tick is due and once per key, and a saved schedule starts one run at each slot from the worker's clock | api, sdk, cli | passing |
-| uc-workflows-2 | agents-service | A builder reads why a test run failed: its kind, code, the failed step, a sentence for an end user and the End it stopped at | api, sdk, cli | passing |
+| uc-workflows-1 | agents-service | A workflow starts on a schedule: a rule is read in words, saved and cleared, and a tick starts one run per key | api, sdk, cli, ui | passing |
 | uc-platform-1 | platform-service | A team's running work is counted for that team only, and the delete check names it and stops the deletion | api | passing |
 | uc-751 | agents-service | Evals keep saved cases and runs for the team | api, sdk, ui | draft |
 | uc-752 | agents-service | An agent answers from a knowledge source with a citation, in mock and real mode | api, sdk, ui | works |

@@ -31,7 +31,7 @@ so a step on this site is a step that passed.
 |---|---|
 | [Chat](../guide/ops-assistant.md) | Asking the assistant, threads, files in chat, decisions inside a chat |
 | [Agents](agents/draft-publish-and-chat-with-an-agent.md) | Drafting, testing, publishing and chatting with agents; their tools, skills and limits |
-| [Workflows](workflows/validate-apply-and-test-run-a-workflow.md) | Writing, checking, publishing and running workflows; schedules, retries and replays |
+| [Workflows](workflows/workflows-use-cases.md) | Writing, checking, publishing and running workflows; schedules, retries and replays |
 | [Human tasks and cases](../design/human-tasks/task-page.md) | Approvals, reviews, held writes and the case record |
 | [Knowledge](knowledge/written-and-pushed-knowledge.md) | Knowledge bases, their sources, search and citations |
 | [Files and documents](../guide/data-and-database.md) | Uploads, document types and what is read from them |

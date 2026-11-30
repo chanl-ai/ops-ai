@@ -1,0 +1,4 @@
+make usecase-test UC=uc-623 LAYER=sdk OPS_PORT_OFFSET=40300
+(step 3 of the Python and TypeScript tabs made to expect the outcome rejected)
+FAIL Python step 3: Test-run a request from the billing app (docs/usecases/workflows/test-run-a-workflow-and-read-why-it-failed/page.md:130): AssertionError:  at docs/usecases/workflows/test-run-a-workflow-and-read-why-it-failed/page.md:136
+FAIL TypeScript step 3: Test-run a request from the billing app (docs/usecases/workflows/test-run-a-workflow-and-read-why-it-failed/page.md:130): Expected values to be strictly deep-equal: + actual - expected [ 'succeeded', +   'accepted' -   'rejected' ]  at docs/usecases/workflows/test-run-a-workflow-and-read-why-it-failed/page.md:143

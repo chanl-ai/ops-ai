@@ -1,0 +1,4 @@
+make usecase-test UC=uc-workflows-1 LAYER=sdk OPS_PORT_OFFSET=40300
+(step 1 of the Python and TypeScript tabs made to expect Every 20 minutes)
+FAIL Python step 1: Read a rule in words before saving it (docs/usecases/workflows/start-a-workflow-on-a-schedule/page.md:89): AssertionError:  at docs/usecases/workflows/start-a-workflow-on-a-schedule/page.md:94
+FAIL TypeScript step 1: Read a rule in words before saving it (docs/usecases/workflows/start-a-workflow-on-a-schedule/page.md:89): Expected values to be strictly equal: + actual - expected + 'Every 15 minutes from 07:00, Europe/London' - 'Every 20 minutes from 07:00, Europe/London'  at docs/usecases/workflows/start-a-workflow-on-a-schedule/page.md:101

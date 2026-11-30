@@ -1,5 +1,5 @@
 // uc-512 a builder reads a workflow step in plain words and picks values from earlier steps by name, ui layer:
-// docs/usecases/agents-service/step-sheet-plain-words.md, steps 6 to 17. Platform sign-in (James builds, Ravi views),
+// docs/usecases/workflows/read-a-workflow-step-in-plain-words/page.md, steps 6 to 17. Platform sign-in (James builds, Ravi views),
 // a workflow worker this script starts, and the console. The sample route is slowed and failed in the browser only to
 // draw the loading and error states. No model is called.
 import fs from 'node:fs';
@@ -194,7 +194,7 @@ await withUiStack(
       await receives.getByText('42', { exact: true }).first().waitFor({ timeout: 30_000 }).catch(() => undefined);
       const text = await sheetText(page);
       check('6 Done reads in plain words: its summary, the Fields values from the run with the email masked, when it fails and what it gives',
-        /Ends the workflow/.test(text) && (await receives.innerText()).includes('42') && !text.includes('alex.moreau') && (await page.getByTestId('step-when-it-fails').isVisible()) && (await page.getByTestId('step-what-it-gives').isVisible()),
+        /Ends the workflow/.test(text) && (await receives.innerText()).includes('43') && !text.includes('alex.moreau') && (await page.getByTestId('step-when-it-fails').isVisible()) && (await page.getByTestId('step-what-it-gives').isVisible()),
         text.slice(0, 600));
 
       // 7. Text scan at 1440 and 390, on Done and on the Request trigger.

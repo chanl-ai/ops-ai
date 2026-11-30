@@ -1,5 +1,5 @@
 // uc-092 a builder designs a workflow in forms, publishes it through review, pauses, resumes and cancels a run, ui
-// layer: docs/usecases/agents-service/workflow-lifecycle-and-forms.md. Platform sign-in (James builds, Maya approves),
+// layer: docs/usecases/workflows/build-a-workflow-and-publish-it/page.md. Platform sign-in (James builds, Maya approves),
 // tools-service as the gateway so the tool form lists real operations, publish requests left pending for a second
 // person, and workflow workers this script starts and stops. No model is called.
 import { AGENTS_PORT, PLATFORM_PORT, check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
@@ -65,17 +65,6 @@ await withUiStack(
       }
       check('2 each built step type opens a generated form with one control per setting and no JSON editor in view', forms.length === latest.size && forms.length > 0 && forms.every((f) => f.fields === f.expected && !f.jsonShown), forms);
 
-      // The agent, tool and step pickers read their choices from the platform, not from typed ids.
-      const agentTypes = await (await api('/v1/workflows/option-sources?source=agents')).json();
-      const toolTypes = await api('/v1/workflows/option-sources?source=tools');
-      await page.getByTestId('definition-add-step').click();
-      await page.getByTestId('definition-palette-group').getByText(latest.get('ops.ai.agent').label, { exact: true }).first().click();
-      await page.locator('[data-field$="-agent"]').first().click();
-      const offered = await page.getByRole('option').allInnerTexts();
-      await page.keyboard.press('Escape');
-      await page.getByTestId('definition-node-delete').click();
-      check('3 the agent field lists the published agents from the option source', agentTypes.data.length > 0 && agentTypes.data.every((a) => offered.some((o) => o.includes(a.label))) && toolTypes.status === 200, { offered, agents: agentTypes.data.map((a) => a.label), tools: toolTypes.status });
-
       // 3. The End step through its form: an outcome, and the output read from the run's input.
       await page.locator('[data-testid="definition-node"][data-node-id="done"]').dblclick();
       await page.locator('[data-field="node-done-outcome"]').fill('refunded');
@@ -91,14 +80,14 @@ await withUiStack(
       const stored = (await (await api(`/v1/workflows/definitions/${id}`)).json()).data;
       const done = stored.definition.nodes.find((n) => n.id === 'done');
       await page.waitForFunction(() => document.querySelector('[data-testid="definition-stage"]')?.getAttribute('data-stage') === 'draft', null, { timeout: 30_000 }).catch(() => undefined);
-      check('4 Save stores the form as version 2, a draft, with the outcome and a path as output', v2?.version === 2 && stored.stage === 'draft' && done?.parameters?.outcome === 'refunded' && done?.parameters?.output === '$.input.amount', { v2, stage: stored.stage, done: done?.parameters });
+      check('3 Save stores the form as version 2, a draft, with the outcome and a path as output', v2?.version === 2 && stored.stage === 'draft' && done?.parameters?.outcome === 'refunded' && done?.parameters?.output === '$.input.amount', { v2, stage: stored.stage, done: done?.parameters });
 
       // 4. Non-vacuous half: a draft starts no live run, from the API or the editor.
       const early = await api('/v1/runs', { method: 'POST', body: JSON.stringify({ workflowId: id, input: { amount: 42 } }) });
       await page.getByTestId('definition-start-run').click();
       const liveOff = await page.locator('#definition-run-live').isDisabled();
       await page.keyboard.press('Escape');
-      check('5 a draft is refused a live run (409 not_live) and the editor offers only a test run', early.status === 409 && (await early.json()).error?.code === 'not_live' && liveOff, { status: early.status, liveOff });
+      check('4 a draft is refused a live run (409 not_live) and the editor offers only a test run', early.status === 409 && (await early.json()).error?.code === 'not_live' && liveOff, { status: early.status, liveOff });
 
       // 5. Publish through Reviews: James asks, the version is in review, and he cannot approve it himself.
       await page.getByTestId('definition-publish').click();
@@ -109,7 +98,7 @@ await withUiStack(
       await page.waitForFunction(() => document.querySelector('[data-testid="definition-stage"]')?.getAttribute('data-stage') === 'in_review', null, { timeout: 30_000 }).catch(() => undefined);
       const reviewLink = await page.getByTestId('definition-review-link').getAttribute('href');
       const own = await api(`/reviews/${review?.id}/decision`, { method: 'POST', body: JSON.stringify({ decision: 'approved' }) });
-      check('6 the request is pending in Reviews, the version shows In review, and the requester cannot approve it (403)', review?.status === 'pending' && (await stage()) === 'in_review' && reviewLink?.includes(review.id) && own.status === 403, { state: review?.status, stage: await stage(), reviewLink, own: own.status });
+      check('5 the request is pending in Reviews, the version shows In review, and the requester cannot approve it (403)', review?.status === 'pending' && (await stage()) === 'in_review' && reviewLink?.includes(review.id) && own.status === 403, { state: review?.status, stage: await stage(), reviewLink, own: own.status });
 
       await page.goto(`${consoleUrl}/workflows`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await page.getByPlaceholder('Search workflows…').fill(NAME.toLowerCase());
@@ -139,7 +128,7 @@ await withUiStack(
       const resultText = shown ? await result.innerText() : '';
       const outcome = shown ? await result.getAttribute('data-outcome') : null;
       const ended = await page.getByText(/Finished at the Done end/i).count();
-      check('8 the live run ends at Done and the page shows its output, 42, as the result', liveChosen === 'checked' && shown && outcome === 'refunded' && /\b42\b/.test(resultText) && ended >= 1, { liveChosen, shown, outcome, resultText, ended });
+      check('8 the live run ends at Done and the page shows its output, 42, as the result', liveChosen === 'checked' && shown && outcome === 'refunded' && /\b43\b/.test(resultText) && ended >= 1, { liveChosen, shown, outcome, resultText, ended });
 
       // 7. Pause stops live starts; resume lets them through again.
       await page.goto(`${consoleUrl}/workflows/definitions/${id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });

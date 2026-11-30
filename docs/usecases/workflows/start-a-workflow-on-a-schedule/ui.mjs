@@ -1,5 +1,5 @@
-// uc-workflows-1 a saved schedule starts a run once, ui layer: docs/usecases/agents-service/a-schedule-starts-a-run-once.md,
-// steps 20 to 31. Platform sign-in (James builds, Ravi views) and the console on the live stack. A schedule saved through
+// uc-workflows-1 a saved schedule starts a run once, ui layer: docs/usecases/workflows/start-a-workflow-on-a-schedule/page.md,
+// checks 20 to 34. Platform sign-in (James builds, Ravi views) and the console on the live stack. A schedule saved through
 // the API opens on the Schedule trigger's sheet; James changes it, is refused beside the field, pauses and resumes, clears
 // it, and schedules an agent from its Channels tab. Ravi reads it and sees no control. No model is called.
 import fs from 'node:fs';
@@ -90,7 +90,7 @@ await withUiStack(
       const expected = await Promise.all(previewed.nextRuns.map(wall));
       const listed = await james.getByTestId('schedule-next-runs').locator('li').allInnerTexts();
       const words = await james.getByTestId('schedule-words').innerText();
-      check('21 Next runs lists three times in the chosen zone and the words equal the preview route\'s', listed.length === 3 && JSON.stringify(listed) === JSON.stringify(expected) && words === previewed.words && words === 'Every 15 minutes from 07:00, Europe/London', { listed, expected, words });
+      check('21 Next runs lists three times in the chosen zone and the words equal the preview route\'s', listed.length === 3 && JSON.stringify(listed) === JSON.stringify(expected) && words === previewed.words && words === 'Every 20 minutes from 07:00, Europe/London', { listed, expected, words });
 
       // 22. Saving by James applies at once and changes who changed it; a timeout here fails the step.
       await james.getByLabel('Every', { exact: true }).fill('30');

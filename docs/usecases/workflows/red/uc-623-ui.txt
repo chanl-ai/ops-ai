@@ -1,0 +1,3 @@
+make usecase-test UC=uc-623 LAYER=ui OPS_PORT_OFFSET=40300
+(check 6 made to expect the run succeeded)
+FAIL 6 the run page says the test run failed at the step that found no email and ended at No email, that retrying will not help, and shows no step id or code: {"shown":true,"status":"failed","text":"A rule stopped the run Read the customer email failed: $.input.customer.email read nothing. The run ended at No email. Read the customer email · attempt 1 · retrying will not help until it is fixed","e

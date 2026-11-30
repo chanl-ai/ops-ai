@@ -1,0 +1,4 @@
+make usecase-test UC=uc-092 LAYER=sdk OPS_PORT_OFFSET=40300
+(step 3 of the Python and TypeScript tabs made to expect the output 43)
+FAIL Python step 3: Publish it and a live run ends with its output (docs/usecases/workflows/build-a-workflow-and-publish-it/page.md:133): AssertionError:  at docs/usecases/workflows/build-a-workflow-and-publish-it/page.md:140
+FAIL TypeScript step 3: Publish it and a live run ends with its output (docs/usecases/workflows/build-a-workflow-and-publish-it/page.md:133): Expected values to be strictly deep-equal: + actual - expected [ 'succeeded', 'refunded', +   42 -   43 ]  at docs/usecases/workflows/build-a-workflow-and-publish-it/page.md:148

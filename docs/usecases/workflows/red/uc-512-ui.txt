@@ -1,0 +1,3 @@
+make usecase-test UC=uc-512 LAYER=ui OPS_PORT_OFFSET=40300
+(check 6 made to expect the amount 43)
+FAIL 6 Done reads in plain words: its summary, the Fields values from the run with the email masked, when it fails and what it gives: Done Ends the workflow with an outcome you name. End · Controls the flow Learn more What it receives Fields from earlier steps, with your team's last run values. Refund asked AMOUNT 42 CUSTOMER [email] Fields AMOUNT 42 CONTACT [email] Settings Name (optional) Outcom
