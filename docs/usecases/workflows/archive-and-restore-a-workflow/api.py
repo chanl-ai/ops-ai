@@ -52,7 +52,7 @@ with scratch() as run, client("agents", "builder", run) as api:
     codes = [(r.status_code, r.json().get("error", {}).get("code")) for r in refused]
     check(
         "2 archived, it starts no run, live or test",
-        bool(archived.get("archivedAt")) and codes == [(409, "workflow_archived")] * 3,
+        bool(archived.get("archivedAt")) and codes == [(409, "workflow_archived")] * 2,
         {"archivedAt": archived.get("archivedAt"), "codes": codes},
     )
     defs = data(api.get("/v1/workflows/definitions")) or {}

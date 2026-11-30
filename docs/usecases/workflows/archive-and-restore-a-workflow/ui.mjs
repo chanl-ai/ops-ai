@@ -45,7 +45,7 @@ await withUiStack(
         return { listed, offered };
       };
       const before = await seen();
-      check('1 live, it is listed on the Workflows page and offered by Start run', before.listed && !before.offered, before);
+      check('1 live, it is listed on the Workflows page and offered by Start run', before.listed && before.offered, before);
 
       const archived = await fetch(`${agents}/v1/workflows/definitions/${made.id}/archive`, { method: 'POST', headers: J });
       const gone = await seen();

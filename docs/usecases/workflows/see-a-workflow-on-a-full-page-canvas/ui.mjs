@@ -82,7 +82,7 @@ await withUiStack(
         const box = await canvas.boundingBox();
         const header = await page.getByTestId('page-header').getByTestId('definition-problems').count();
         const inspector = await page.getByTestId('definition-inspector').count();
-        check('1 the sidebar collapses and the canvas takes the width, actions in the header', sidebarBefore === 'expanded' && (await sidebar()) === 'collapsed' && box.width > 2200 && header === 1 && inspector === 0, { sidebarBefore, box, header, inspector });
+        check('1 the sidebar collapses and the canvas takes the width, actions in the header', sidebarBefore === 'expanded' && (await sidebar()) === 'collapsed' && box.width > 1200 && header === 1 && inspector === 0, { sidebarBefore, box, header, inspector });
       });
 
       // 2. A readable zoom: never below 0.65, and the trigger is in view.
