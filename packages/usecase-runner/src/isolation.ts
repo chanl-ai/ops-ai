@@ -30,7 +30,26 @@ export function pgUrl(db: string, driver = 'postgresql+asyncpg', env: NodeJS.Pro
 const STACK_VARS = ['OPS_CONSOLE_PORT', 'OPS_CONSOLE_RUNTIME_PORT', 'OPS_AGENTS_PORT', 'OPS_TOOLS_PORT', 'OPS_KB_PORT', 'OPS_OPA_PORT', 'OPS_PG_PORT', 'OPS_PLATFORM_PORT', 'OPS_PLATFORM_INTERNAL_PORT', 'OPS_FILES_PORT', 'OPS_DOCUMENTS_PORT'];
 const STACK_DEFAULTS = [3016, 3017, 8700, 8720, 8740, 8181, 5477, 8710, 8711, 8750, 8760];
 
+/** Each slot of scripts/at-most.py owns 1000 ports from 20000 (below the OS's ephemeral range), so runs side by side
+ * never pick the same one between choosing and binding it. */
+const SLOT_PORTS = 1000;
+const SLOT_BASE = 20000;
+
+function slotPort(slot: number): Promise<number> {
+  const tryPort = (left: number): Promise<number> =>
+    new Promise((done, fail) => {
+      if (left === 0) return fail(new Error(`no free port in slot ${slot}'s range`));
+      const port = SLOT_BASE + slot * SLOT_PORTS + Math.floor(Math.random() * SLOT_PORTS);
+      const s = createServer();
+      s.once('error', () => done(tryPort(left - 1)));
+      s.listen(port, '127.0.0.1', () => s.close(() => done(port)));
+    });
+  return tryPort(100);
+}
+
 function freePort(): Promise<number> {
+  const slot = Number(process.env.OPS_SLOT_INDEX);
+  if (process.env.OPS_SLOT_INDEX && Number.isInteger(slot) && slot >= 0 && slot < 10) return slotPort(slot);
   return new Promise((done, fail) => {
     const s = createServer();
     s.once('error', fail);
