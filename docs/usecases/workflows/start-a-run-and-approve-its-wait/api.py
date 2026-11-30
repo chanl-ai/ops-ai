@@ -85,7 +85,7 @@ with (
     after = until(lambda: (r := data(builder.get(f"/v1/runs/{big.get('runId')}")) or {}) and r.get("status") == "succeeded" and r)
     check(
         "4 the approver's decision finishes the run as approved",
-        decided.status_code == 200 and bool(after) and after.get("outcome") == "declined",
+        decided.status_code == 200 and bool(after) and after.get("outcome") == "approved",
         {"decision": decided.status_code, "body": decided.text[:200], "run": after},
     )
 

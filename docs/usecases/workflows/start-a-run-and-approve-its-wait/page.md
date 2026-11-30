@@ -191,20 +191,20 @@ Expected: succeeded with the outcome `auto_approved`.
 # The approver signs in as themselves; the decision, not the builder, finishes the run.
 approver.tasks.decide(waiting["taskId"], "approve", reason="Inside the quarter's budget.")
 finished = builder.runs.wait(started["runId"])
-assert (finished["status"], finished["outcome"]) == ("succeeded", "declined")
+assert (finished["status"], finished["outcome"]) == ("succeeded", "approved")
 ```
 
 ```ts tab="TypeScript"
 // The approver signs in as themselves; the decision, not the builder, finishes the run.
 await approver.tasks.decide(waiting.taskId, 'approve', { reason: "Inside the quarter's budget." });
 const finished = await builder.runs.wait(started.runId);
-assert.deepEqual([finished.status, finished.outcome], ['succeeded', 'declined']);
+assert.deepEqual([finished.status, finished.outcome], ['succeeded', 'approved']);
 ```
 
 ```bash tab="CLI"
 # The approver signs in as themselves; the decision, not the builder, finishes the run.
 opsai tasks decide "$TASK" approve --reason "Inside the quarter's budget." --profile approver --json > /dev/null
-opsai runs list --json | jq -e --arg id "$RUN_ID" 'any(.[]; .id == $id and .status == "succeeded" and .outcome == "declined")'
+opsai runs list --json | jq -e --arg id "$RUN_ID" 'any(.[]; .id == $id and .status == "succeeded" and .outcome == "approved")'
 ```
 
 Expected: the run finished with the outcome `approved`.

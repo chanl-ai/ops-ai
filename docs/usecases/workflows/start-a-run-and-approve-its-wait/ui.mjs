@@ -65,7 +65,7 @@ await withUiStack(
       const status = (await builder.getByTestId('run-status').innerText().catch(() => '')).toLowerCase();
       check(
         '6 the run waits for a person, the approver approves the task in Human Tasks, and the run page says it succeeded as approved',
-        /waiting/.test(waitingText) && question.length > 0 && outcome === 'declined' && /succeeded/.test(status) && errors.length === 0,
+        /waiting/.test(waitingText) && question.length > 0 && outcome === 'approved' && /succeeded/.test(status) && errors.length === 0,
         { waitingText, question, outcome, status, errors },
       );
     } finally {
