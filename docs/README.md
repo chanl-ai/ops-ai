@@ -298,7 +298,6 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/agents-service/simple-workflow.md` | uc-003: simple workflow through the four thread calls |
 | `usecases/agents-service/complex-workflow.md` | uc-004: complex workflow with fan-out, grade loop, review pause and send |
 | `usecases/agents-service/pause-survives-restart.md` | uc-005: a pause survives a restart |
-| `usecases/agents-service/sla-breach-escalates.md` | uc-006: SLA timer breach escalates |
 | `usecases/tools-service/write-without-token-refused.md` | uc-007: a tool write without a token is refused |
 | `usecases/tools-service/notify-a-webhook.md` | uc-230: A workflow step notifies an outside system's webhook with a case's data |
 | `usecases/tools-service/connections-api-key.md` | uc-390: A tool signs in with an API key from its connection, by environment |

@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { cliProgram, parsePage, pythonProgram, stepVerdicts, typescriptProgram } from './page.ts';
+import { cliProgram, gapHasCard, parsePage, pythonProgram, stepVerdicts, typescriptProgram } from './page.ts';
 import { parseRegistry } from './registry.ts';
 import { resolveScript } from './resolve.ts';
 
@@ -165,4 +165,10 @@ test('a job folder runs its own api.py and ui.mjs beside its page.md', () => {
   const [uc] = parseRegistry(`| Id | Service | Title | Layers | Status |\n|---|---|---|---|---|\n| uc-902 | agents-service | Publish | api, ui | draft |\n`);
   assert.deepEqual(resolveScript(root, uc!, 'api'), { kind: 'script', path: `${job}/api.py`, runtime: 'python' });
   assert.deepEqual(resolveScript(root, uc!, 'ui'), { kind: 'script', path: `${job}/ui.mjs`, runtime: 'node' });
+});
+
+test('a gap row that names its card is tracked; one with no card or to file is not', () => {
+  assert.equal(gapHasCard('Resume from the CLI (card: bugs-agents) | 4 | CLI'), true);
+  assert.equal(gapHasCard('Resume from the CLI (card: to file) | 4 | CLI'), false);
+  assert.equal(gapHasCard('Resume from the CLI | 4 | CLI'), false);
 });

@@ -11,7 +11,6 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-003 | agents-service | Simple workflow through the four thread calls | api | `agents-service/simple-workflow.md` |
 | uc-004 | agents-service | Complex workflow with fan-out, grade loop, review pause and send | api | `agents-service/complex-workflow.md` |
 | uc-005 | agents-service | A pause survives a restart | api | `agents-service/pause-survives-restart.md` |
-| uc-006 | agents-service | SLA timer breach escalates | api | `agents-service/sla-breach-escalates.md` |
 | uc-007 | tools-service | A tool write without a token is refused | api | `tools-service/write-without-token-refused.md` |
 | uc-008 | agents-service | A run over the limit waits for a person, the approver approves it and it finishes | api, ui | `(no doc)` |
 | uc-009 | agents-service | Self-approval is refused | api | `agents-service/self-approval-refused.md` |

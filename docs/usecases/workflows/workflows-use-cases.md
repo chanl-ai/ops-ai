@@ -35,7 +35,7 @@ Moved as they were into job folders (ui and api scripts unchanged apart from the
 
 | Ids | Where they belong | Why they stay |
 |---|---|---|
-| uc-003, uc-004, uc-005, uc-006, uc-019 | the thread and graph API (v1), for pm | Checked against `services/agents-service/openapi.json`: `/v1/threads`, `/v1/threads/{id}/runs`, `/reviews/{id}/decision`, `/v1/graphs`, `/v1/graphs/{name}/versions`, `/v1/workflows/{id}/draft`, `/test`, `/validate`, `/publish-requests` and `/v1/publish-requests/{id}/decision` all still exist, so these are not a retired feature and stay. uc-006 also calls `/v1/threads/{id}/timers/{timer}/fire`, which the document no longer lists, so it is stale and needs a decision from pm |
+| uc-003, uc-004, uc-005, uc-019 | the thread and graph API (v1), for pm | Checked against `services/agents-service/openapi.json`: `/v1/threads`, `/v1/threads/{id}/runs`, `/reviews/{id}/decision`, `/v1/graphs`, `/v1/graphs/{name}/versions`, `/v1/workflows/{id}/draft`, `/test`, `/validate`, `/publish-requests` and `/v1/publish-requests/{id}/decision` all still exist, so these are not a retired feature and stay. uc-006 was deleted: timer-fire route removed (`/v1/threads/{id}/timers/{timer}/fire` is not in the document). pm decided to keep the others |
 | uc-761 | next job: edit a workflow that saves itself and compare its versions | sdk, cli and ui scripts still in the console folder |
 | uc-400, uc-403, uc-209, uc-525, uc-081, uc-401, uc-262 | next job: join, wait and fan out in a workflow | Step behaviour a run shows; their api and ui scripts move into one job |
 | uc-233, uc-445, uc-228, uc-466, uc-756 | next job: start a run from a form | The start form drawn from a trigger's input schema |

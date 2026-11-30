@@ -33,7 +33,6 @@ target docs/usecases/agents-service/scripts/test-uc-002-api.py: not on the runne
 target docs/usecases/agents-service/scripts/test-uc-003-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-004-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-005-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
-target docs/usecases/agents-service/scripts/test-uc-006-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-009-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-019-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-020-api.py: not on the runner's target yet (client and scratch); moves in its section's batch

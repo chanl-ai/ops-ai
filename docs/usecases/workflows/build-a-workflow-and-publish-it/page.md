@@ -175,7 +175,7 @@ This page does not pass while a row here is open. Each row is a product change w
 
 | Product fix | Step | Tab | What is missing | Where |
 |---|---|---|---|---|
-| Resume a paused workflow from the TypeScript SDK and the command line (card: to file) | not a step yet | TypeScript, CLI | `workflows.resume` and `opsai workflows resume` do not exist; Python has `resume` | `sdk/typescript/src/workflows.ts:162`, `sdk/python/src/ops_ai/_cli/workflows.py:76` |
+| Resume a paused workflow from the TypeScript SDK and the command line (card: bugs-agents) | not a step yet | TypeScript, CLI | `workflows.resume` and `opsai workflows resume` do not exist; Python has `resume` | `sdk/typescript/src/workflows.ts:162`, `sdk/python/src/ops_ai/_cli/workflows.py:76` |
 
 ## What proves it
 

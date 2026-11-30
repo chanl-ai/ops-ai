@@ -36,7 +36,7 @@ The numbered checks in api.py and ui.mjs carry the steps, in order, with the wor
 
 | Product fix | Step | Tab | What is missing | Where |
 |---|---|---|---|---|
-| Restore an archived workflow from the SDKs and the command line (card: to file) | 1 | Python, TypeScript, CLI | There is an `archive` call and command and no `restore` | `sdk/python/src/ops_ai/_workflows.py:224`, `sdk/typescript/src/workflows.ts:166` |
+| Restore an archived workflow from the SDKs and the command line (card: bugs-agents) | 1 | Python, TypeScript, CLI | There is an `archive` call and command and no `restore` | `sdk/python/src/ops_ai/_workflows.py:224`, `sdk/typescript/src/workflows.ts:166` |
 
 ## What proves it
 
