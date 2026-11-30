@@ -29,7 +29,7 @@ with (
     refused_edit = save_agent(reviewer, agent.get("id", "ag_none"), {"role": "Changed by a reviewer"})
     check(
         "2 a reviewer is refused the same create and edit (403)",
-        refused_create.status_code == 201 and refused_edit.status_code == 403,
+        refused_create.status_code == 403 and refused_edit.status_code == 403,
         {"create": refused_create.status_code, "edit": refused_edit.status_code},
     )
 

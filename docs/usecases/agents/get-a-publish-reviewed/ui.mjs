@@ -82,7 +82,7 @@ await withUiStack(
       const waiting = await publish(james, 'A second version');
       check(
         '3 under Review every change the dialog offers Request publish and the page says Sent for review, with an Open review button',
-        reviewed && waiting.button === 'Publish' && waiting.immediately && waiting.text.startsWith(`Sent ${NAME} v`) && !!waiting.link,
+        reviewed && waiting.button === 'Request publish' && !waiting.immediately && waiting.text.startsWith(`Sent ${NAME} v`) && !!waiting.link,
         { reviewed, ...waiting },
       );
 
