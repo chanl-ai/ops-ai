@@ -1,0 +1,3 @@
+make usecase-test UC=uc-018 LAYER=sdk OPS_PORT_OFFSET=40300
+(step 6 made to expect no reply text)
+FAIL Python step 6: A colleague's chat is answered after the publish (docs/usecases/agents/build-and-chat-with-an-agent/page.md:193): AssertionError:  at docs/usecases/agents/build-and-chat-with-an-agent/page.md:198

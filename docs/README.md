@@ -273,7 +273,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/knowledge/knowledge-use-cases.md` | Every knowledge use case with what it proves, layers, state, merges and the SDK, CLI and MCP gaps |
 | `usecases/tools-and-apps/tools-use-cases.md` | Every tools and apps use case with what it proves, layers, state, merges and the SDK, CLI and MCP gaps |
 | `usecases/tools-and-apps/an-app-key-never-comes-back.md` | uc-013 as a page (draft): an app's key reaches the system it calls and never comes back |
-| `usecases/agents/draft-publish-and-chat-with-an-agent.md` | uc-018 as a page (draft): draft, test, publish and chat with an agent |
+| `usecases/agents/build-and-chat-with-an-agent/page.md` | uc-018 (with uc-028): build an agent, test it, publish it and have a colleague chat with it, on the model its publisher chose; on api, sdk, cli and ui |
 | `usecases/workflows/validate-apply-and-test-run-a-workflow.md` | uc-623 as a page (draft): check, save and test-run a workflow from a file |
 | `usecases/people-and-access/invite-change-roles-and-remove.md` | uc-023 as a page (draft): invite people, change their roles, remove them |
 | `usecases/README.md` | Use case registry: how to run, rules (scripted model only, PASS needs evidence), layout, exit codes |
@@ -414,11 +414,9 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/tools-service/tool-module-details-page.md` | uc-015: the tool module details page, test panel beside the tabs and executions with their caller |
 | `usecases/agents-service/decide-paused-workflow.md` | uc-008: a paused workflow is decided from the console (api, ui) |
 | `usecases/agents-service/self-approval-refused.md` | uc-009: self-approval is refused |
-| `usecases/agents-service/agent-create-publish-chat.md` | uc-018: create, edit, publish an agent and chat with it |
 | `usecases/agents-service/workflow-draft-publish-start.md` | uc-019: create a workflow from draft JSON, validate, test, publish and start it |
 | `usecases/agents-service/chat-starts-a-workflow.md` | uc-020: chat starts a workflow |
 | `usecases/agents-service/approval-outlives-its-token.md` | uc-027: an approval outlives its token |
-| `usecases/agents-service/agent-runs-on-its-model.md` | uc-028: an agent runs on the model its publisher chose |
 | `usecases/agents-service/agent-calls-registry-operations.md` | uc-048: an agent is granted a published tools-service operation and calls it through the gateway |
 | `usecases/agents-service/write-approval-policy.md` | uc-049: a write runs only after as many distinct people as its operation's policy names approve it |
 | `usecases/agents-service/levy-from-mailbox.md` | uc-076, retired: the v1 court order flow from the mailbox deployment; uc-210 replaces it |

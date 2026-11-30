@@ -1,7 +1,6 @@
 # Findings of scripts/check_usecases.py that are tolerated until fixed: `<rule> <where>: <reason>`. Only shrinks: an entry that no longer fails is an error.
 
 style docs/usecases/agents/an-agent-with-three-tools.md#comments: steps predate the why-comment rule; the use case writer adds one comment per step when the page next changes
-style docs/usecases/agents/draft-publish-and-chat-with-an-agent.md#comments: steps predate the why-comment rule; the use case writer adds one comment per step when the page next changes
 style docs/usecases/agents-service/a-missing-input-stops-the-send.md#comments: steps predate the why-comment rule; the use case writer adds one comment per step when the page next changes
 style docs/usecases/agents-service/no-skills-view-no-menu.md#comments: steps predate the why-comment rule; the use case writer adds one comment per step when the page next changes
 style docs/usecases/agents-service/only-published-skills-in-the-menu.md#comments: steps predate the why-comment rule; the use case writer adds one comment per step when the page next changes
@@ -39,11 +38,9 @@ target docs/usecases/agents-service/scripts/test-uc-005-api.py: not on the runne
 target docs/usecases/agents-service/scripts/test-uc-006-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-008-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-009-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
-target docs/usecases/agents-service/scripts/test-uc-018-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-019-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-020-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-027-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
-target docs/usecases/agents-service/scripts/test-uc-028-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-048-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-049-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-081-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
