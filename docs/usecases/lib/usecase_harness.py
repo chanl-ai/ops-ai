@@ -1380,8 +1380,12 @@ class _Client(httpx.Client):
     """A client that signs every call as its role and records what a call creates (201 with an id), for cleanup."""
 
     run: Scratch | None = None
+    budget: int | None = None
 
     def request(self, method: str, url: Any, **kwargs: Any) -> httpx.Response:
+        # Stops before the call that would pass the budget, so a loop cannot spend more than it was given.
+        if self.budget is not None and method == "POST" and _MODEL_ROUTE.search(str(url)) and _USED_MODEL_CALLS["count"] >= self.budget:
+            raise RuntimeError(f"model-call budget of {self.budget} is spent; refusing {method} {url}")
         res = super().request(method, url, **kwargs)
         # Requests that make the model answer: a chat message, a run or a test run. Reported per run, so a staging run's
         # model spend is known (R-WALK-11).
@@ -1411,12 +1415,14 @@ def scratch() -> Generator[Scratch]:
 
 
 @contextmanager
-def client(service: str, role: str = "admin", run: Scratch | None = None) -> Generator[httpx.Client]:
+def client(service: str, role: str = "admin", run: Scratch | None = None, budget: int | None = None) -> Generator[httpx.Client]:
     """A client of `service` on the target, signed in as `role` and acting in the target team. Creates it sees are
-    deleted by `run.cleanup()`."""
+    deleted by `run.cleanup()`. `budget` is the most model calls the run may make (chat messages, runs, test runs); a
+    run over it fails and prints the count."""
     headers = _role_headers(role, None)
     with _Client(base_url=service_url(service), headers=headers, timeout=60) as c:
         c.run = run
+        c.budget = budget
         try:
             yield c
         finally:
@@ -1424,6 +1430,8 @@ def client(service: str, role: str = "admin", run: Scratch | None = None) -> Gen
             if run is not None:
                 run.cleanup(only=c)
             print(f"MODEL-CALLS {_USED_MODEL_CALLS['count']} ({OPS_ENV})", flush=True)
+            if budget is not None:
+                check(f"the run made at most {budget} model calls", _USED_MODEL_CALLS["count"] <= budget, f"MODEL-CALLS {_USED_MODEL_CALLS['count']}")
 
 
 def person(role: str) -> str:

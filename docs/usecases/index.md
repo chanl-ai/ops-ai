@@ -50,7 +50,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-075 | console | A department's PDFs become a cited answer through the console on kb-service | ui | `console/knowledge-from-uploaded-pdfs.md` |
 | uc-078 | console | The advisor's helper answers about a customer and compares products | api, ui | `console/advisor-helper-answers.md` |
 | uc-079 | console | The branch policy agent answers from the manual or says it does not know | api, ui | `console/branch-policy-answers.md` |
-| uc-084 | agents-service | An agent finds a workflow with search_tools and runs it; its agent step answers by schema | api, ui | `agents-service/agent-runs-a-workflow-by-search.md` |
+| uc-084 | agents-service | An agent finds a workflow with search_tools and runs it; its agent step answers by schema | api, ui | `(no doc)` |
 | uc-081 | agents-service | Basic workflow nodes run through the queue, and a worker killed after the tool step leaves the tool called once | api, ui | `agents-service/workflow-runner-basic-nodes.md` |
 | uc-085 | agents-service | An agent refuses a blocked topic before answering, through a guardrail it pins by version | api, ui | `(no doc)` |
 | uc-086 | console | An agent with three tools | api, ui | `(no doc)` |
@@ -125,7 +125,6 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-192 | agents-service | An email with a PDF in an IMAP mailbox (GreenMail) starts one workflow run through tools-service, the password a Secrets-page secret | api | `agents-service/imap-mailbox-starts-a-workflow.md` |
 | uc-199 | agents-service | A builder connects a team mailbox, tests it, binds a workflow, pauses and resumes it; mail starts runs only while it runs | api, ui | `agents-service/connect-a-mailbox.md` |
 | uc-200 | agents-service | A send_reply naming a team mailbox leaves from its own sender (Mailpit), once per key; another team's call sends nothing | api | `agents-service/reply-from-a-team-mailbox.md` |
-| uc-209 | agents-service | A Start workflow step starts one live child per list item in the parent's team, keyed so a retry starts none twice; a test run's children are test runs | api, ui | `agents-service/start-a-workflow-per-item.md` |
 | uc-210 | agents-service | A court order notice in the court order mailbox runs on the workflow runner: one case per debtor, name-only debtors not matched, a 422 hold back to review, a redelivery opens nothing | api, ui | `agents-service/levy-on-the-runner.md` |
 | uc-223 | agents-service | A PDF and a CSV mailed through GreenMail become court order cases in one child run each; refused files are skipped, a low read waits for a person, the reply leaves from the mailbox | api | `agents-service/mailed-documents-become-cases.md` |
 | uc-224 | agents-service | A person corrects a document read in Human Tasks and sees the reply and cases | ui | `agents-service/a-person-corrects-a-document-read.md` |
@@ -167,18 +166,17 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-250 | documents-service | Every fixture of four document types is read end to end | api | `documents-service/every-fixture-is-read-end-to-end.md` |
 | uc-251 | agents-service | A case reads assembled: typed fields in its case type's order, what it waits on and the drafted action, its run, workflow and file; decided on the task page, the action reads decided | api, ui | `agents-service/a-case-reads-assembled.md` |
 | uc-252 | agents-service | A builder archives a workflow: it starts no run and leaves both lists, its run kept; restored, it serves its live version again | api, ui | `(no doc)` |
-| uc-400 | agents-service | A workflow forks into two checks and a Join: the step after it runs once with both by the step they came from; a skipped branch is null; a fork meeting at a plain step is warned | api, ui | `agents-service/branches-join.md` |
+| uc-400 | agents-service | A workflow forks into two checks and joins them, waits for a time or date and reminds a person, and starts one child per list item | api, ui | `(no doc)` |
 | uc-401 | agents-service | A never-run workflow's steps list their output fields by port, from type, settings, answer or operation; a misspelt mapping is warned on save | api | `agents-service/step-output-shapes.md` |
 | uc-512 | agents-service | A builder reads a workflow step in plain words and picks values from earlier steps by name | api, ui | `(no doc)` |
 | uc-402 | agents-service | A parent reads three attachments in children two at a time, one fails, and goes on once with every result in item order | api, ui | `agents-service/wait-for-children.md` |
-| uc-403 | agents-service | A workflow waits two seconds, waits until a date or goes on when it is past or not a date, and a waiting review is reminded in Activity until decided | api, ui | `agents-service/wait-and-reminders.md` |
 | uc-331 | files-service | A file is read with Detect from the Files page | api, ui | `files-service/a-file-is-read-with-detect.md` |
 | uc-398 | console | A crafted PDF runs no script in the viewer | ui | `console/pdf-scripts-never-run.md` |
 | uc-399 | kb-service | People and services read knowledge usage, refs, search and workflow refs on one route each | api | `kb-service/people-and-services-read-knowledge-usage.md` |
 | uc-256 | console | A case page says what it is about, what it waits on and what is next | ui | `console/case-page-assembled.md` |
 | uc-404 | console | The console says when its services are out of reach, when a session has ended and when a linked task is gone | ui | `console/services-unreachable.md` |
 | uc-450 | console | The demo team shows each case and workflow once, and Dispute Desk finds a seeded dispute's charge at the bank | ui | `console/demo-team-shows-each-once.md` |
-| uc-445 | console | Start a run opens the chosen workflow's form at once, names fields by their titles, offers choices as selects, and uploads or picks a file | ui | `console/start-run-form.md` |
+| uc-445 | console | Start a run opens the chosen workflow's form at once, names fields by their titles, offers choices as selects, and uploads or picks a file | ui | `(no doc)` |
 | uc-466 | console | Start run draws the trigger's start form: a test email runs as a mailbox email does and reaches a Human Task; Files starts a workflow with a file; sub-workflows are not offered; a re-upload under another purpose reuses the file | ui | `console/start-from-the-trigger.md` |
 | uc-469 | console | A person lands on Chat's home, asks what needs them, approves a Human Task from its card and sees the run move on | ui | `console/chat-home.md` |
 | uc-460 | console | A reviewer works Human Tasks grouped by case, decides beside a fixed decision panel with step-up and options, moves to the case's next task, reassigns, and every old task link opens there; each task says its step in words, the approvals it needs and what the reader may do, and search runs on the server | api, ui | `console/human-tasks-queue.md` |
@@ -203,7 +201,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-565 | agents-service | A SQL Server install migrates agents to the head | api | `agents-service/a-sql-server-install-migrates-agents.md` |
 | uc-581 | tools-service | An agent queries Salesforce seven ways, a page at a time, and nothing it types changes a query | api, cli, ui | `tools-service/agents-query-salesforce-many-ways.md` |
 | uc-566 | agents-service | Agents starts and a chat turn saves its checkpoint | api | `agents-service/agents-starts-and-a-chat-turn-saves-its.md` |
-| uc-567 | agents-service | Every workflow run ends with a clear outcome: a run nothing is working on shows Stuck with the reason and Retry, and an email whose run will not start is set aside with Run again | api, ui | `agents-service/run-outcomes.md` |
+| uc-567 | agents-service | Every workflow run ends with a clear outcome: a run nothing is working on shows Stuck with the reason and Retry, and an email whose run will not start is set aside with Run again | api, ui | `(no doc)` |
 | uc-568 | agents-service | Document workflows: a builder reads any document as full text or proposed fields, shares a workflow as a form, runs it once per row of a CSV, and builds a two-source workflow from a description | api, cli, ui | `agents-service/document-workflows.md` |
 | uc-580 | console | Superseded by uc-607: connecting systems from one grid and one large dialog; its steps moved to uc-607 and its script is removed | none | `console/connect-every-system.md` |
 | uc-588 | tools-service | A developer's plugin signs in every way a system asks, and its agents call it | api, sdk, cli, ui | `tools-service/plugin-sign-in-methods.md` |

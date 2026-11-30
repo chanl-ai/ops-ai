@@ -7,7 +7,6 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { AGENTS_PORT, PLATFORM_PORT, ROOT, check, chromium, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
-import { versionFromEditor } from '../../lib/workflow_ui.mjs';
 
 const PASSWORD = 'northfield-demo';
 const JAMES = 'j.richardson@harborpine.example';
@@ -291,7 +290,11 @@ await withUiStack(
       };
       const dragged = rel(afterDrag, moved.id);
       // The seeds are baked tidy, so the drag is saved first; the Tidy up after it is then a change of its own.
-      const saveNow = () => versionFromEditor(james, 'levy_case', H);
+      // A version is made by publishing now, not by the editor, so the saved working copy is read against version 1 through the diff.
+      const saveNow = async () => {
+        await james.getByTestId('save-state').getByText(/Saved/).waitFor({ timeout: 60_000 });
+        return (await (await fetch(`${agents}/v1/workflows/definitions/levy_case/diff?from=1&to=working-copy`, { headers: H })).json()).data;
+      };
       const draggedVersion = await saveNow();
       await james.keyboard.press('t');
       await james.getByText('Steps tidied').waitFor({ timeout: 10_000 });
@@ -314,9 +317,9 @@ await withUiStack(
       const tidiedVersion = await saveNow();
       // The seeds are baked with the same layout, so the tidied workflow is version 1 again, byte for byte.
       check(
-        'levy_case: a version made from the saved working copy keeps the dragged layout, and Tidy up lays it out exactly as the baked seed',
-        draggedVersion?.created === true && tidiedVersion?.version === 1 && tidiedVersion.created === false,
-        { draggedVersion, tidiedVersion },
+        'levy_case: the saved working copy keeps the dragged layout, and Tidy up lays it out exactly as the baked seed',
+        (draggedVersion?.moved?.length ?? 0) > 0 && tidiedVersion?.moved?.length === 0 && tidiedVersion.changed.length === 0,
+        { dragged: draggedVersion?.moved, tidied: tidiedVersion },
       );
       await james.screenshot({ path: join(EDITOR_SHOTS, 'levy_case-tidied-1280.png') });
 

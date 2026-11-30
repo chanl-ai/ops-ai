@@ -1,0 +1,4 @@
+make usecase-test UC=uc-400 LAYER=api OPS_PORT_OFFSET=40300
+(check 2 made to expect the screening branch not clear)
+FAIL 2 both branches reach the Join; the step after it runs once with each branch by the step it came from: {'status': 'succeeded', 'both': {'sanctions': None, 'screened': {'clear': True}, 'limits': {'withinLimit': True}}}
+FAIL        uc-400 api  1 check(s) failed; 6 passed, 1 failed

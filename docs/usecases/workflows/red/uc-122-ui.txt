@@ -1,5 +1,4 @@
 make usecase-test UC=uc-122 LAYER=ui OPS_PORT_OFFSET=40300
-(moved as it was; fails today, the sheet and its text changed since it was written)
+(checks 3 and 4 were stale and are fixed; check 1 stays red: a mouse pick after a search adds nothing)
 FAIL 1 the panel filters by tab and searches every tab; a pick opens its sheet: TimeoutError: locator.waitFor: Timeout 10000ms exceeded.
-FAIL 3 the trigger sheet shows how a run starts and the run input: {"how":"How it starts\n\nEvery run of this workflow begins here.\n\nFROM AN APP\nAnother app starts it with a signed-in call\nFROM AN AGENT\nAn agent that has this workflow as a tool starts it\nFROM HERE\nTest run, with an input you 
-FAIL 4 a refused field shows at the top of the sheet and under its field: {"under":"Operation\nNot set\n\nOperation is required."}
+FAIL        uc-122 ui   1 check(s) failed; 9 passed, 1 failed

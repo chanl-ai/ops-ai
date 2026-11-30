@@ -33,7 +33,9 @@ The numbered checks in ui.mjs carry the steps, in order, with the words each pri
 
 ## Gaps
 
-None open.
+| Product fix | Step | Tab | What is missing | Where |
+|---|---|---|---|---|
+| Picking a step with the mouse after typing in the Add step search adds nothing and closes the panel (card: bugs-workflows) | 1 | Console | Pressing Enter on the same step adds it, and a click with no search typed adds it | `apps/console/src/components/workflows/definition-editor/step-list.tsx:84` |
 
 ## What proves it
 

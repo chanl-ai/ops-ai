@@ -108,7 +108,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-012 | tools-service | A builder imports tools from OpenAPI and MCP and calls them on allowed hosts only | api, ui | passing |
 | uc-013 | tools-service | Connect an app with an API key | api, sdk, cli, ui | passing |
 | uc-015 | tools-service | Tool module details page | ui | passing |
-| uc-018 | agents-service | Chat with an agent | api, sdk, cli, ui | passing |
+| uc-018 | agents-service | Chat with an agent | api, sdk, cli, ui | passing | safe |
 | uc-019 | agents-service | Create a workflow from draft JSON, validate, test, publish and start it | api | passing |
 | uc-020 | agents-service | Chat starts a workflow | api | passing |
 | uc-021 | platform-service | Sign in, session, refresh, sign out | api, ui | passing |
@@ -181,7 +181,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-152 | console | The live settings follow the approved tree: a settings sidebar with Find, and moved pages that old routes redirect to | ui | passing |
 | uc-170 | console | Govern > Policies lists the workspace's policies from platform-service, a Security admin saves one, a builder is told he cannot see them | ui | passing |
 | uc-124 | agents-service | A workflow turns an uploaded invoice into fields a person can check | api, ui | passing |
-| uc-128 | agents-service | Chat starts on the team's default agent, which asks specialists; @ hands the chat over and back | api, sdk, ui | passing |
+| uc-128 | agents-service | Chat starts on the team's default agent, which asks specialists; @ hands the chat over and back | api, sdk, ui | passing | safe |
 | uc-130 | console | An agent's Channels tab shows its chat default, embeds with sites, keys and usage, and calling workflows; an embed retires for good | api, ui | passing |
 | uc-132 | console | The agent shows every generic widget kind in a chat, each drawn once from its schema-checked data | ui | passing |
 | uc-135 | agents-service | People see, correct, forget and export what an agent remembers about them, from the chat | sdk, cli, ui | passing |
@@ -214,7 +214,6 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-192 | agents-service | An email with a PDF in an IMAP mailbox (GreenMail) starts one workflow run through tools-service, the password a Secrets-page secret | api | passing |
 | uc-199 | agents-service | A builder connects a team mailbox, tests it, binds a workflow, pauses and resumes it; mail starts runs only while it runs | api, ui | passing |
 | uc-200 | agents-service | A send_reply naming a team mailbox leaves from its own sender (Mailpit), once per key; another team's call sends nothing | api | passing |
-| uc-209 | agents-service | A Start workflow step starts one live child per list item in the parent's team, keyed so a retry starts none twice; a test run's children are test runs | api, ui | passing |
 | uc-210 | agents-service | A court order notice in the court order mailbox runs on the workflow runner: one case per debtor, name-only debtors not matched, a 422 hold back to review, a redelivery opens nothing | api, ui | passing |
 | uc-223 | agents-service | A PDF and a CSV mailed through GreenMail become court order cases in one child run each; refused files are skipped, a low read waits for a person, the reply leaves from the mailbox | api | passing |
 | uc-224 | agents-service | A person corrects a document read in Human Tasks and sees the reply and cases | ui | passing |
@@ -256,11 +255,10 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-250 | documents-service | Every fixture of four document types is read end to end | api | current |
 | uc-251 | agents-service | A case reads assembled: typed fields in its case type's order, what it waits on and the drafted action, its run, workflow and file; decided on the task page, the action reads decided | api, ui | passing |
 | uc-252 | agents-service | A builder archives a workflow: it starts no run and leaves both lists, its run kept; restored, it serves its live version again | api, ui | passing | safe |
-| uc-400 | agents-service | A workflow forks into two checks and a Join: the step after it runs once with both by the step they came from; a skipped branch is null; a fork meeting at a plain step is warned | api, ui | passing |
+| uc-400 | agents-service | A workflow forks into two checks and joins them, waits for a time or date and reminds a person, and starts one child per list item | api, ui | current |
 | uc-401 | agents-service | A never-run workflow's steps list their output fields by port, from type, settings, answer or operation; a misspelt mapping is warned on save | api | passing |
 | uc-512 | agents-service | A builder reads a workflow step in plain words and picks values from earlier steps by name | api, sdk, ui | passing | safe |
 | uc-402 | agents-service | A parent reads three attachments in children two at a time, one fails, and goes on once with every result in item order | api, ui | passing |
-| uc-403 | agents-service | A workflow waits two seconds, waits until a date or goes on when it is past or not a date, and a waiting review is reminded in Activity until decided | api, ui | passing |
 | uc-331 | files-service | A file is read with Detect from the Files page | api, ui | passing |
 | uc-398 | console | A crafted PDF runs no script in the viewer | ui | current |
 | uc-399 | kb-service | People and services read knowledge usage, refs, search and workflow refs on one route each | api | passing |

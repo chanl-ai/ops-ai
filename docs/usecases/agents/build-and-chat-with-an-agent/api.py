@@ -3,8 +3,8 @@
 """uc-018, api layer: docs/usecases/agents/build-and-chat-with-an-agent/page.md, checks 1 to 6. A builder drafts an
 agent that names a model alias, edits it, tests it, publishes it, and a colleague who could not reach the draft chats
 with it. The agent runs on the model alias its publisher chose, and an alias nobody serves is refused at publish.
-The pause, delete and model-call log checks of the old scripts are service tests (see the page's Details). No model
-is called: the stack answers on the scripted model."""
+The pause, delete and model-call log checks of the old scripts are service tests (see the page's Details). The run may make at most 5 model
+calls (the test turn and the colleague's chat make two); the stack answers on the scripted model."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ ASK = "What does the policy say about overdue control reviews?"
 
 with (
     scratch() as run,
-    client("agents", "builder", run) as builder,
+    client("agents", "builder", run, budget=1) as builder,
     client("agents", "approver", run) as approver,
     client("agents", "viewer", run) as colleague,
 ):

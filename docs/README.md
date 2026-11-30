@@ -274,6 +274,10 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/workflows/edit-a-workflow-step-in-a-side-sheet/page.md` | uc-122: edit a step in a side sheet and add steps from a tabbed panel |
 | `usecases/workflows/see-workflow-steps-laid-out-cleanly/page.md` | uc-486: steps laid out with no overlap and no line through a step |
 | `usecases/workflows/archive-and-restore-a-workflow/page.md` | uc-252: archive a workflow and restore it; api and ui |
+| `usecases/workflows/fork-wait-and-fan-out-in-a-workflow/page.md` | uc-400: fork and join, wait and remind, start one child per item; api and ui |
+| `usecases/workflows/start-a-run-from-a-form/page.md` | uc-445: start a run from a form built from the schema; ui |
+| `usecases/workflows/a-run-always-ends-with-a-clear-outcome/page.md` | uc-567: a stuck run says why and can be retried; api and ui |
+| `usecases/workflows/an-agent-finds-and-runs-a-workflow/page.md` | uc-084: an agent finds a workflow by search and runs it; api and ui |
 | `usecases/workflows/workflows-use-cases.md` | Every workflows use case: the five jobs written, the checks that moved to service tests, and where each other id belongs |
 | `usecases/workflows/test-run-a-workflow-and-read-why-it-failed/page.md` | uc-623 (with uc-workflows-2): test-run a workflow from a file, be refused a request without its email by the field, and read why a failed test run failed; on api, sdk, cli and ui |
 | `usecases/workflows/build-a-workflow-and-publish-it/page.md` | uc-092: build a workflow, be told of a wiring mistake, publish it through a second person's review and watch a live run end with its output; on api, sdk, cli and ui |

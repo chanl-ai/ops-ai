@@ -1,0 +1,4 @@
+make usecase-test UC=uc-400 LAYER=ui OPS_PORT_OFFSET=40300
+(check 2 made to expect the decision step twice)
+FAIL 2 both branches reach the Join: the run page shows both checks, then the Join and the decision once: {"status":"Succeeded","steps":["start","fields","sanctions","limits","screen","screened","meet","decide","done"]}
+FAIL        uc-400 ui   1 check(s) failed; 14 passed, 1 failed

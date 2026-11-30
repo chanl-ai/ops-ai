@@ -71,14 +71,19 @@ await withUiStack(
 
       // 1. Add a step: the Actions tab lists only action steps (tools, workflows, case steps); a search finds a step outside the open tab.
       await step('1 the panel filters by tab and searches every tab; a pick opens its sheet', async () => {
-        await page.keyboard.press('n');
+        // Canvas letter keys act only while the canvas has focus (definition-editor.tsx), so the button opens the panel.
+        await page.getByTestId('definition-add-step').click();
         const panel = page.getByTestId('step-list');
         await panel.waitFor({ timeout: 10_000 });
         await page.getByTestId('step-tab-action').click();
         const tools = await panel.locator('[data-type]').evaluateAll((els) => els.map((e) => e.getAttribute('data-type')));
         await panel.getByPlaceholder('Search every step').fill('review');
+        // The list filters as the search is typed; it is read once it has settled on the match.
+        await panel.locator('[data-type="ops.flow.humanReview"]').waitFor({ timeout: 10_000 });
+        await page.waitForTimeout(500);
         const found = await panel.locator('[data-type]').evaluateAll((els) => els.map((e) => e.getAttribute('data-type')));
         await panel.locator('[data-type="ops.flow.humanReview"]').click();
+        await page.waitForTimeout(500);
         await sheet.waitFor({ timeout: 10_000 });
         const opened = await title();
         const before = def.nodes.length;
@@ -103,6 +108,8 @@ await withUiStack(
       // 3. The trigger's sheet says how a run starts and lists the run input from its schema.
       await step('3 the trigger sheet shows how a run starts and the run input', async () => {
         await canvas.locator('[data-node-id="start"]').click();
+        // The call and tool name sit behind a collapsed Technical details (trigger-panels.tsx).
+        await page.getByTestId('trigger-technical-toggle').click();
         const how = await page.getByTestId('trigger-how-it-starts').innerText();
         const input = await page.getByTestId('trigger-run-input').innerText();
         check('3 the trigger sheet shows how a run starts and the run input', /POST \/v1\/runs/.test(how) && how.includes(`workflow__${def.id}`) && /wire_id/i.test(input) && /customer_id/i.test(input) && /required/.test(input), { how, input });
@@ -116,7 +123,7 @@ await withUiStack(
         await page.getByTestId('definition-node-parameters').fill(JSON.stringify({ input: { wire_id: '$.input.wire_id' }, approvedBy: 'review' }));
         await page.getByTestId('step-sheet-errors').waitFor({ timeout: 30_000 });
         const under = await page.locator('[data-field="node-hold-operation"]').locator('xpath=ancestor::div[1]').innerText();
-        check('4 a refused field shows at the top of the sheet and under its field', /operation/.test(under) && /required/.test(under), { under });
+        check('4 a refused field shows at the top of the sheet and under its field', /operation/i.test(under) && /required/i.test(under), { under });
       });
 
       // 5. Escape closes the sheet.
