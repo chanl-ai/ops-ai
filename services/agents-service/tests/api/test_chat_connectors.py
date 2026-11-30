@@ -118,7 +118,8 @@ async def test_a_chat_cannot_turn_on_what_the_agent_or_team_does_not_have(
     for app in (CORE, "plugin:test.never"):
         refused = await client.put(f"/chat/threads/{tid}/connectors", json={"off": [app]})
         assert refused.status_code == 422 and refused.json()["error"]["details"] == {"appId": app}, refused.text
-    assert "overrides" not in await settings(client, tid)
+    # A reply lists every field, so no override reads as null.
+    assert (await settings(client, tid)).get("overrides") is None
 
 
 async def test_choosing_connectors_keeps_a_tool_switched_off_in_the_settings_panel(

@@ -149,6 +149,9 @@ class ReviewDecisionInput(In):
     # `amount` is the console's shorthand for the one input so named.
     inputs: dict[str, Any] | None = None
     amount: float | None = None
+    # "Allow for this chat": an approved write of an app that asks before changes stops asking for the rest of the
+    # conversation the task was held in.
+    for_chat: bool = False
     conditions: list[dict[str, Any]] | None = None
     acting_as_id: str | None = None
     add_test_case: bool | None = None
@@ -264,6 +267,7 @@ async def decide(rt: Rt, me: Me, thread_id: str, body: ReviewDecisionInput) -> J
         step_up_token=body.step_up_token,
         amount=body.amount,
         inputs=body.inputs,
+        for_chat=body.for_chat,
     )
     # A decision posted again reaches here only for someone who may decide the task (hitl_facade.decide).
     return ok(hitl_facade.as_seen_by(me, review))

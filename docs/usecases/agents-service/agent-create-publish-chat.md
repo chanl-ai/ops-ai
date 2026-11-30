@@ -33,6 +33,7 @@ In the console (ui layer), with Agents, Workflows and Cases pointed at the scrip
 | # | Step | Expected |
 |---|---|---|
 | 1 | `/agents`, New agent, name and role | `POST /v1/agents` 201, `not_published`; the agent page opens |
+| 1a | Draft on the brief card, with a description, on a stack with no model gateway | `POST /v1/agents/spec/draft` 503; the dialog says drafting is unavailable and to write the brief on the card |
 | 2 | `POST /v1/threads` on `agent:<id>` | Refused: a draft has no graph |
 | 2a | Grant tools: tick `lookup_account`, save as v2 | The picker lists exactly `GET /v1/tools`; `PATCH /v1/agents/{id}` returns v2 with `toolIds: [lookup_account]` |
 | 3 | Request publish with a note | An `agent_publish` review, `approved`; the header drops Request publish |

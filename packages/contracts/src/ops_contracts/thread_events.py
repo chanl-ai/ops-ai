@@ -9,9 +9,10 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import Field, JsonValue
+from pydantic import Field, JsonValue, model_validator
 
-from .chat import ModeStep, ServiceShape, WireModel
+from .chat import ChatStreamEvent, HandoffEvent, ModeStep
+from .wire import WireModel
 
 
 class PlanStepData(WireModel):
@@ -28,12 +29,7 @@ class PlanData(WireModel):
     revision: int
 
 
-class HandoffData(ServiceShape):
-    """The conversation went to another agent, with the message it starts from."""
-
-    to: str
-    to_name: str
-    message: str
+HandoffData = HandoffEvent
 
 
 class _Envelope(WireModel):
@@ -66,5 +62,39 @@ class ThreadFrame(_Envelope):
     data: JsonValue = None
 
 
+ChatEvent = Annotated[ChatStreamEvent, Field(discriminator="type")]
+
+
+class ChatFrame(_Envelope):
+    """A conversation's reply, one frame of it: `chat.<type>` carries the chat stream's frame of that type, as the
+    private chat route sends it. `seq` is the frame's row in the thread's event log, the cursor a reconnect passes
+    back as `after`."""
+
+    event: Literal[
+        "chat.start",
+        "chat.status",
+        "chat.tool_start",
+        "chat.tool_end",
+        "chat.widget",
+        "chat.part",
+        "chat.text",
+        "chat.replace",
+        "chat.citations",
+        "chat.mode",
+        "chat.plan",
+        "chat.agent_asked",
+        "chat.handoff",
+        "chat.done",
+        "chat.error",
+    ]
+    data: ChatEvent
+
+    @model_validator(mode="after")
+    def _named_by_event(self) -> ChatFrame:
+        if self.event != f"chat.{self.data.type}":
+            raise ValueError(f"{self.event} carries a {self.data.type} frame")
+        return self
+
+
 # anyOf, not oneOf: a plan frame is also a valid ThreadFrame, and a reader takes the first typed member that fits.
-StreamFrame = PlanFrame | ModeFrame | HandoffFrame | ThreadFrame
+StreamFrame = ChatFrame | PlanFrame | ModeFrame | HandoffFrame | ThreadFrame

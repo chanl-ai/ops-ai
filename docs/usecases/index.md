@@ -325,7 +325,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-791 | models-service | A provider type added as a file shows in the add list | api, ui | `models-service/a-provider-type-added-as-a.md` |
 | uc-792 | models-service | An admin connects Anthropic and an agent's model settings reach its chat | api, ui | `models-service/an-admin-connects-anthropic-and-an.md` |
 | uc-agents-1 | agents-service | An agent's tools are chosen by app: searched, opened, all of an app's tools added in one save, and listed by app with counts | api, ui | `(no doc)` |
-| uc-agents-2 | agents-service | An agent is applied from a spec file, read back the same, and a bad file is refused with each field's path | api, sdk, cli | `(no doc)` |
+| uc-agents-2 | agents-service | An agent is applied from a spec file, read back the same, and a bad file is refused with each field's path | api, sdk, cli, ui | `(no doc)` |
 | uc-950 | agents-service | A workflow stops on a value that never arrives and a review names its deciding role | api | `agents-service/a-workflow-stops-on-a-value.md` |
 | uc-951 | agents-service | A builder adds steps that join the selected one and keys act only on the canvas | ui | `agents-service/a-builder-adds-steps-that-join.md` |
 | uc-952 | models-service | Every account chats on the install's shared default model | api, sdk, ui | `models-service/every-account-chats-on-the-install.md` |
@@ -334,5 +334,9 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-954 | tools-service | Turning an app on again with each person signing in applies it | api | `tools-service/turning-an-app-on-again-with.md` |
 | uc-956 | kb-service | Open a document beside the text read from it | api, cli, ui | `kb-service/open-a-document-beside-the-text.md` |
 | uc-957 | kb-service | Open a deck or Word file as pages | api, cli, ui | `kb-service/open-a-deck-or-word-file-as-pages.md` |
-| uc-959 | agents-service | A test chat streams typed events and a turn can be stopped | api, sdk | `agents-service/a-test-chat-streams-typed-events.md` |
-| uc-960 | tools-service | Upload a Python function as a code tool | sdk | `tools-service/a-developer-uploads-a-python-function.md` |
+| uc-959 | agents-service | A test chat streams typed events and a turn can be stopped | api, sdk, ui | `agents-service/a-test-chat-streams-typed-events.md` |
+| uc-960 | tools-service | Upload a Python function as a code tool | sdk, ui | `tools-service/a-developer-uploads-a-python-function.md` |
+| uc-961 | agents-service | A chat answer from a code tool draws and reloads | api | `agents-service/a-chat-answer-from-a-code.md` |
+| uc-962 | agents-service | A builder describes an agent and gets a draft | api, sdk, cli, ui | `agents-service/a-builder-describes-an-agent-and.md` |
+| uc-963 | agents-service | A builder brings an agent in from a file or a blank start | api, sdk, cli, ui | `agents-service/a-builder-brings-an-agent-in.md` |
+| uc-964 | agents-service | A workflow step waits for its plan to be approved | api | `agents-service/a-workflow-step-waits-for-its.md` |

@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import { type HeldTool, ShowSteps } from '@/components/agents/test-why';
 import { ConnectorsPicker } from '@/components/chat/connectors-picker';
 import { Composer } from '@/components/chat/composer';
-import { ThreadMessages, visibleMessages } from '@/components/chat/thread-messages';
+import { runningLine, ThreadMessages, visibleMessages } from '@/components/chat/thread-messages';
 import { useThreadActions } from '@/components/chat/use-thread-actions';
 import { DocumentPanel } from '@/components/knowledge/document-panel';
 import { EmptyState } from '@/components/shared/empty-state';
@@ -155,6 +155,8 @@ export function AgentTestPanel({
           draftKey={threadId ?? `test-${agentId}`}
           placeholder={`Message ${agentName}… Type / for a skill.`}
           streaming={streaming || create.isPending}
+          stopping={live?.stopping}
+          runningLine={runningLine(live)}
           onStop={() => threadId && chat.stop(threadId)}
           onSend={(text, files, skill) => void send({ content: text, attachments: files.length ? files : undefined, skill })}
           skillsFor={{ id: agentId, name: agentName }}

@@ -20,13 +20,14 @@ import httpx2
 from openai import AsyncOpenAI
 from openai.types.chat import ChatCompletionMessage
 
+from ops_identity.fastapi import current_principal, current_tenant_caller
 from ops_models.app import create_models_app
 from ops_models.store.budgets import Ask, Budgets
 from ops_models.store.replays import Replays
 from ops_service_kit.contract import response_checker
 from ops_store import isolation
 
-from .conftest import SERVICE, Models, service_token
+from .conftest import ADMIN, Models, admin_as, admins, save_key, service_token
 
 Handler = Callable[[httpx.Request], Coroutine[Any, Any, httpx.Response]]
 ANSWER = {
@@ -67,21 +68,30 @@ def _ask(alias: str, said: str = "Summarise the dispute for case DSP-2210 please
     return {"model": alias, "messages": [{"role": "user", "content": said}], **more}
 
 
+async def _alias(client: Any, alias: str, admin: dict[str, str]) -> None:
+    """`alias` priced on an OpenAI-compatible connection in the admin's account, signed with its own saved key."""
+    await save_key(client, "UPSTREAM_KEY", "sk-upstream", admin)
+    conn = {"name": f"up-{uuid4().hex[:8]}", "type": "openai-compatible", "baseUrl": "http://up/v1"}
+    made = await client.post("/v1/models/providers", json={**conn, "keyRef": "UPSTREAM_KEY"}, headers=admin)
+    assert made.status_code == 201, made.text
+    version = {"providerId": made.json()["data"]["id"], "modelId": "gpt-up", "clearedSensitivity": "internal"}
+    priced = {**version, "inputPerMillion": "1000", "outputPerMillion": "1000"}
+    r = await client.post("/v1/models/aliases", json={"name": alias, **priced}, headers=admin)
+    assert r.status_code == 201, r.text
+
+
 @asynccontextmanager
 async def _upstream(models: Models, handle: Handler) -> AsyncGenerator[tuple[Models, str, str]]:
     """A priced alias on an OpenAI-compatible connection answered by `handle`, and a model key: (app, alias, secret)."""
     upstream = httpx.AsyncClient(transport=httpx.MockTransport(handle))
     app = create_models_app(models.engine, provider_secrets={"UPSTREAM_KEY": "sk-upstream"}, upstream=upstream)
+    app.dependency_overrides[current_principal] = admins(current_principal)
+    app.dependency_overrides[current_tenant_caller] = admins(current_tenant_caller)
     transport = httpx.ASGITransport(app=app)
     hooks = {"response": [response_checker(app)]}
     async with httpx.AsyncClient(transport=transport, base_url="http://models", event_hooks=hooks) as client:
-        conn = {"name": f"up-{uuid4().hex[:8]}", "type": "openai-compatible", "baseUrl": "http://up/v1"}
-        made = await client.post("/v1/models/providers", json={**conn, "keyRef": "UPSTREAM_KEY"}, headers=SERVICE)
         alias = f"bank-up-{uuid4().hex[:8]}"
-        version = {"providerId": made.json()["data"]["id"], "modelId": "gpt-up", "clearedSensitivity": "internal"}
-        priced = {**version, "inputPerMillion": "1000", "outputPerMillion": "1000"}
-        r = await client.post("/v1/models/aliases", json={"name": alias, **priced}, headers=SERVICE)
-        assert r.status_code == 201, r.text
+        await _alias(client, alias, ADMIN)
         on_app = Models(client, models.engine, app)
         _, secret = await on_app.key(budget="5")
         yield on_app, alias, secret
@@ -188,6 +198,8 @@ async def test_another_tenants_budget_id_is_not_found_and_reserves_nothing(model
     budget_id, key = _ids()
     before = await _budget(models.client, budget_id, maxCalls=10)
     other = f"t_{uuid4().hex[:8]}"
+    # Aliases are each account's: the other account has one of the same name, so the budget is what refuses.
+    await _alias(models.client, "bank-standard", admin_as(other))
     r = await models.client.post(
         "/v1/models/chat/completions", json=_ask("bank-standard"), headers=_call(secret, budget_id, key, other)
     )

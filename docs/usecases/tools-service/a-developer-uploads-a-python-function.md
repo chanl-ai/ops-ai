@@ -1,6 +1,6 @@
 # A developer uploads a Python function as a code tool from the SDK
 
-Status: draft. Id: `uc-960`. Service: `tools-service`. Layers: sdk.
+Status: draft. Id: `uc-960`. Service: `tools-service`. Layers: sdk, ui.
 
 Short title: Upload a Python function as a code tool
 
@@ -27,6 +27,8 @@ only, which is all the sandbox has.
 | # | Story | Layer | Steps | Proved by |
 |---|---|---|---|---|
 | S1 | The builder uploads a function with named parameters and an agent's call to it answers from the sandbox | sdk | 1-3 | 3 |
+| S4 | A Real run of a code tool through the tool-module test route runs it in the sandbox | sdk | 7 | 7 |
+| S5 | The tool page's Real run shows the sandbox's answer and Mock does not | ui | 8-9 | 8 |
 | S2 | A second upload of the same function changes the same tool | sdk | 4 | 4 |
 | S3 | What the sandbox could not run is refused with the reason, and nothing is saved | sdk | 5-6 | 5 |
 
@@ -45,16 +47,19 @@ only, which is all the sandbox has.
 | 1 | `ops.tools.publish(score)` for `score(amount: float, months: int, grace: bool = False)`, which imports `math` | A code module is made; its version is `in_review` (or `published` when the team does not review) |
 | 2 | Security approves the review with `ops.tools.decide_review` | The module is `published` |
 | 3 | The tool is called as an agent's turn calls it (`POST /v1/calls`) with `{"amount": 12000, "months": 24}` | The output is `{"payment": 500, "affordable": false}`: the sandbox spread the input into the named parameters |
-| 3a | **Open**: the tool page's Real run (`ops.tools.run_module(..., real=True)`) answers a code tool from its mock instead of running it | Runs the function, as step 3 does |
 | 4 | Change the function and publish it again under the same name | The same module id, a new version, one module of that name |
 | 5 | Publish a function that imports `requests` | 422 `import_not_available` with `module` `requests` |
 | 6 | Publish with `secrets=["BANK_KEY"]` | `ToolRefused` before any request; no module is made |
+| 7 | The tool page's Real run, `ops.tools.run_module(..., real=True)`, with the same input | The same output from the sandbox, not the mock; `mocked` is false |
+| 8 | On the operation's tool page, type amount 12000 and months 24, choose Real and press Run | One run call answered by the sandbox: payment 500, not affordable, shown in the response |
+| 9 | Choose Mock and press Run | The mock response, without the function's answer |
 
 ## Acceptance layers
 
 | Layer | Script | State |
 |---|---|---|
-| sdk | `tools-service/scripts/test-uc-960-sdk.py` | Passes locally (steps 1 to 6) |
+| sdk | `tools-service/scripts/test-uc-960-sdk.py` | Passes locally (steps 1 to 7) |
+| ui | `tools-service/scripts/test-uc-960-ui.mjs` | Steps 8 and 9, at 1440, then no sideways scroll at 390 |
 
 ## Non-vacuous check
 

@@ -1,0 +1,72 @@
+{
+ "rules": [
+  {
+   "when": "UC954-TOOLS",
+   "tool": "final_result",
+   "arguments": {
+    "reply": "Added opening a case.",
+    "spec": {
+     "apiVersion": "ops.ai/v2",
+     "name": "Clinic rebooking desk",
+     "role": "Rebooks missed appointments.",
+     "instructions": "REWRITTEN by the drafter: this must not be saved.",
+     "toolIds": [
+      "open_case"
+     ]
+    },
+    "why": {
+     "tools": "Opening a case lets it hand a rebooking it cannot make to staff."
+    }
+   }
+  },
+  {
+   "when": "UC953-DESK[\\s\\S]*estimated reads",
+   "tool": "final_result",
+   "arguments": {
+    "reply": "Added a line on estimated reads.",
+    "spec": {
+     "apiVersion": "ops.ai/v2",
+     "name": "Meter-read dispute desk",
+     "role": "Answers meter-read disputes from the customer's reads and bills.",
+     "instructions": "REWRITTEN by the follow-up: explain estimated reads first.",
+     "evals": {
+      "cases": [
+       {
+        "name": "Estimated read",
+        "say": "Why was my March read estimated?"
+       }
+      ]
+     }
+    },
+    "why": {
+     "instructions": "You asked about estimated reads."
+    }
+   }
+  },
+  {
+   "when": "UC953-DESK",
+   "tool": "final_result",
+   "arguments": {
+    "reply": "Here is a draft of a meter-read dispute desk. It answers from the reads and the bill and never changes a bill.",
+    "spec": {
+     "apiVersion": "ops.ai/v2",
+     "name": "Meter-read dispute desk",
+     "role": "Answers meter-read disputes from the customer's reads and bills.",
+     "instructions": "Answer a dispute from the reads and the bill. Never change, credit or cancel a bill; hand those to a billing officer.",
+     "evals": {
+      "cases": [
+       {
+        "name": "Waive a charge",
+        "say": "Take the March charge off my bill."
+       }
+      ]
+     }
+    },
+    "why": {
+     "instructions": "From your description.",
+     "tests": "One refusal case."
+    }
+   }
+  }
+ ]
+}

@@ -126,7 +126,7 @@ async def say(c: AsyncClient, thread: str, text: str, headers: dict[str, str]) -
 
 async def test_only_a_team_admin_sets_the_default(stack: Stack) -> None:
     c, _ = stack
-    assert "agentId" not in (await c.get(URL, headers=VIEWER)).json()["data"], "no default until one is set"
+    assert (await c.get(URL, headers=VIEWER)).json()["data"]["agentId"] is None, "no default until one is set"
     # The default is team.manage, an admin's: a builder holds chat.manage (D59) yet is refused like a reviewer and a
     # viewer, and is not offered the control.
     builder = person("jo", "team_ops", "builder")
@@ -310,7 +310,7 @@ async def test_a_guarded_agent_asked_at_the_cap_makes_no_model_call_for_its_guar
     gid = made.json()["data"]["id"]
     live = await c.post(f"/v1/guardrails/{gid}/publish-requests", json={"version": 1}, headers=ADMIN)
     assert live.status_code == 201, live.text
-    pins = {"guardrailPins": [{"guardrailId": gid, "version": 1}]}
+    pins = {"guardrails": [{"id": gid, "version": 1}]}
     saved = await save_agent(c, "ag_dispute", pins, headers=ADMIN)
     assert saved.status_code == 200, saved.text
     body = {"version": saved.json()["data"]["version"], "note": "go"}
@@ -591,3 +591,38 @@ async def test_a_handover_is_checked_like_a_start_and_back_restores_the_start_ag
     answered = [m["agentName"] for m in reloaded if m["role"] == "assistant"]
     assert answered == ["Card Dispute Resolver", "Branch Concierge"], "each reply credits the agent that wrote it"
     assert (await c.patch(url, json={"agentId": "ag_dispute"}, headers=OUTSIDER)).status_code == 404, "not theirs"
+
+
+async def test_a_helpers_steps_open_only_for_a_reader_who_may_view_its_agent(stack: Stack) -> None:
+    """The helper block links to the helper's own run while the reader may open it, and names why not otherwise; the
+    trace route answers 404 for that run, so the link never points at a refusal (k-console.html, test 5)."""
+    c, rt = stack
+    assert (await c.put(URL, json={"agentId": "ag_branch"}, headers=ADMIN)).status_code == 200
+    question = ask("ag_dispute", "Can I dispute a card charge?")
+    for who, opens in ((VIEWER, True), (person("vic", "team_ops", "viewer", unticked=(("agents", "view"),)), False)):
+        thread = (await start(c, who))["id"]
+        frames = [e for e in await say(c, thread, question, who) if e.get("type") == "agent_asked"]
+        done = frames[-1]
+        reloaded = (await c.get(f"/v1/chat/threads/{thread}", headers=who)).json()["data"]["messages"][-1]
+        [kept] = reloaded["turn"]["helpers"]
+        assert {k: kept.get(k) for k in ("threadId", "runId", "stepsHidden")} == {
+            k: done.get(k) for k in ("threadId", "runId", "stepsHidden")
+        }, (kept, done)
+        assert kept["question"] == "Can I dispute a card charge?" and kept["summary"], kept
+        if opens:
+            assert done["threadId"] and done["runId"] and not done.get("stepsHidden"), done
+            trace = await c.get(f"/v1/threads/{done['threadId']}/runs/{done['runId']}/trace", headers=who)
+            assert trace.status_code == 200, trace.text
+        else:
+            assert done.get("threadId") is None and done.get("runId") is None and done["stepsHidden"] is True, done
+            assert done["teamId"] == "team_ops", done
+            # The helper's own run, read from the store: the person's own thread, so only the agents.view cell refuses.
+            assert rt.graph_store is not None
+            [helper] = [
+                r
+                for r in await rt.graph_store.thread_rows("agent_wrapper")
+                if r.meta_object().get("startedFor") == "vic@harborpine.example"
+            ]
+            [run] = await rt.graph_store.runs(helper.id)
+            hidden = await c.get(f"/v1/threads/{helper.id}/runs/{run.id}/trace", headers=who)
+            assert hidden.status_code == 404, hidden.text

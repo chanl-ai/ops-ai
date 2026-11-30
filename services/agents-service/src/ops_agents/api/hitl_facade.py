@@ -238,7 +238,7 @@ def card_as_seen_by(reader: Principal, card: ApprovalWidget, team: str | None) -
     return card.model_copy(update={**shown, "fields": rows})
 
 
-def message_as_seen_by(reader: Principal, message: ChatMessage, team: str | None) -> ChatMessage:
+def message_as_seen_by[M: ChatMessage](reader: Principal, message: M, team: str | None) -> M:
     """`message` with each approval card as `reader` reads it (`card_as_seen_by`); its other cards as they are."""
     if not any(isinstance(w, ApprovalWidget) for w in message.widgets or []):
         return message
@@ -1546,7 +1546,13 @@ async def _resume(rt: Runtime, thread_id: str, recorded: DecisionOut) -> None:
     await store.set_thread_status(thread_id, "busy", now_iso(), generation=generation)
     row, graph = await resolve(rt, thread_id)
     status = "error"
-    async for e in execute(rt, row, graph, graph_input=Command(resume=resume), run_id=run_id, kind="resume"):
+    from . import chat_frames  # noqa: PLC0415 - chat_frames draws cards through this module
+
+    events = execute(rt, row, graph, graph_input=Command(resume=resume), run_id=run_id, kind="resume")
+    if chat_frames.is_conversation(row):
+        # The reply the decision lets go on is logged as chat frames, so a reader reattached to this run sees it.
+        events = chat_frames.resume_frames(rt, thread_id, run_id, events)
+    async for e in events:
         if e["event"] == "end":
             status = cast(Json, e["data"])["status"]
     if status in ("done", "interrupted"):

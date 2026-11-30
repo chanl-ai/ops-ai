@@ -1,7 +1,7 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
 """uc-agents-2 an agent is applied from a spec file, cli layer:
-docs/usecases/agents-service/an-agent-is-applied-from-a-spec-file.md, steps 12 to 17.
+docs/usecases/agents-service/an-agent-is-applied-from-a-spec-file.md, steps 12 to 17 and 28.
 
 platform-service sign-in and agents-service on its fixture tools. A builder keeps an agent as a YAML file and runs
 `opsai agents` signed in as their dev role: apply makes the agent, a second apply changes nothing, export writes the
@@ -82,5 +82,22 @@ with platform(), agents(env=AUTH):
         "17 with the case fixed, publish runs it and the request passes the gate",
         pub_code == 0 and isinstance(req, dict) and req.get("status") == "approved" and str(req.get("id", "")),
         (pub_code, req),
+    )
+    # 28 update changes one field: the instructions are saved on the spec (PATCH refuses them with use_spec), a rename
+    # alone is a PATCH, and the rest of the file stands.
+    said = "Ask for the device name before anything else."
+    up_code, up = ops_cli("builder", "agents", "update", str(aid), "--instructions", said)
+    ren_code, _ = ops_cli("builder", "agents", "update", str(aid), "--name", f"{name} renamed")
+    _, after = ops_cli("builder", "agents", "export", str(aid))
+    check(
+        "28 `opsai agents update` saves the instructions on the spec, renames by itself, and keeps the rest",
+        up_code == 0
+        and ren_code == 0
+        and isinstance(after, dict)
+        and after.get("instructions") == said
+        and after.get("name") == f"{name} renamed"
+        and after.get("role") == spec["role"]
+        and after.get("whenUnsure") == "handoff",
+        {"update": (up_code, up), "rename": ren_code, "after": after},
     )
 finish()

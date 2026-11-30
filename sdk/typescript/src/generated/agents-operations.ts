@@ -47,6 +47,40 @@ export const agentsOperations = {
     ],
     "stream": false
   },
+  "agents_chat_connectors": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/chat-targets/connectors",
+    "pathParams": [],
+    "query": [
+      "agentId"
+    ],
+    "stream": false
+  },
+  "agents_chat_options": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/chat-targets/options",
+    "pathParams": [],
+    "query": [
+      "search",
+      "cursor",
+      "limit",
+      "ids"
+    ],
+    "stream": false
+  },
+  "agents_chat_targets": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/chat-targets",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
   "agents_create": {
     "body": "json",
     "headers": [
@@ -102,14 +136,12 @@ export const agentsOperations = {
     "query": [],
     "stream": false
   },
-  "agents_draft_brief": {
+  "agents_draft_spec": {
     "body": "json",
     "headers": [],
     "method": "POST",
-    "path": "/v1/agents/{agent_id}/brief-draft",
-    "pathParams": [
-      "agent_id"
-    ],
+    "path": "/v1/agents/spec/draft",
+    "pathParams": [],
     "query": [],
     "stream": false
   },
@@ -265,6 +297,15 @@ export const agentsOperations = {
     "query": [],
     "stream": false
   },
+  "agents_get_default": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/default-agent",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
   "agents_get_instruction_sections": {
     "body": null,
     "headers": [],
@@ -321,6 +362,17 @@ export const agentsOperations = {
       "sortOrder",
       "ids"
     ],
+    "stream": false
+  },
+  "agents_list_helpers": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/agents/{agent_id}/helpers",
+    "pathParams": [
+      "agent_id"
+    ],
+    "query": [],
     "stream": false
   },
   "agents_list_loops": {
@@ -659,6 +711,15 @@ export const agentsOperations = {
     ],
     "stream": false
   },
+  "agents_try_spec": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/agents/spec/try",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
   "agents_try_targets": {
     "body": null,
     "headers": [],
@@ -680,6 +741,15 @@ export const agentsOperations = {
     "pathParams": [
       "agent_id"
     ],
+    "query": [],
+    "stream": false
+  },
+  "agents_update_default": {
+    "body": "json",
+    "headers": [],
+    "method": "PUT",
+    "path": "/v1/default-agent",
+    "pathParams": [],
     "query": [],
     "stream": false
   },
@@ -1900,6 +1970,24 @@ export const agentsOperations = {
     "query": [],
     "stream": false
   },
+  "threads_bulk_delete": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/threads/bulk-delete",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
+  "threads_bulk_update": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/threads/bulk-update",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
   "threads_cancel_run": {
     "body": null,
     "headers": [],
@@ -1908,6 +1996,28 @@ export const agentsOperations = {
     "pathParams": [
       "thread_id",
       "run_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "threads_connectors_list": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/threads/{thread_id}/connectors",
+    "pathParams": [
+      "thread_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "threads_connectors_update": {
+    "body": "json",
+    "headers": [],
+    "method": "PUT",
+    "path": "/v1/threads/{thread_id}/connectors",
+    "pathParams": [
+      "thread_id"
     ],
     "query": [],
     "stream": false
@@ -1921,11 +2031,33 @@ export const agentsOperations = {
     "query": [],
     "stream": false
   },
+  "threads_delete": {
+    "body": null,
+    "headers": [],
+    "method": "DELETE",
+    "path": "/v1/threads/{thread_id}",
+    "pathParams": [
+      "thread_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "threads_event": {
     "body": "json",
     "headers": [],
     "method": "POST",
     "path": "/v1/threads/{thread_id}/events",
+    "pathParams": [
+      "thread_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "threads_get": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/threads/{thread_id}",
     "pathParams": [
       "thread_id"
     ],
@@ -1951,6 +2083,9 @@ export const agentsOperations = {
     "pathParams": [],
     "query": [
       "graph",
+      "conversation",
+      "recent",
+      "test",
       "page",
       "pageSize",
       "search",
@@ -1958,6 +2093,18 @@ export const agentsOperations = {
       "sortOrder",
       "ids"
     ],
+    "stream": false
+  },
+  "threads_messages_update": {
+    "body": "json",
+    "headers": [],
+    "method": "PATCH",
+    "path": "/v1/threads/{thread_id}/messages/{message_id}",
+    "pathParams": [
+      "thread_id",
+      "message_id"
+    ],
+    "query": [],
     "stream": false
   },
   "threads_migrate": {
@@ -2026,7 +2173,9 @@ export const agentsOperations = {
       "thread_id",
       "run_id"
     ],
-    "query": [],
+    "query": [
+      "kind"
+    ],
     "stream": false
   },
   "threads_runs": {
@@ -2034,6 +2183,28 @@ export const agentsOperations = {
     "headers": [],
     "method": "GET",
     "path": "/v1/threads/{thread_id}/runs",
+    "pathParams": [
+      "thread_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "threads_settings_get": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/threads/{thread_id}/settings",
+    "pathParams": [
+      "thread_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "threads_settings_update": {
+    "body": "json",
+    "headers": [],
+    "method": "PATCH",
+    "path": "/v1/threads/{thread_id}/settings",
     "pathParams": [
       "thread_id"
     ],
@@ -2073,6 +2244,17 @@ export const agentsOperations = {
       "follow"
     ],
     "stream": true
+  },
+  "threads_update": {
+    "body": "json",
+    "headers": [],
+    "method": "PATCH",
+    "path": "/v1/threads/{thread_id}",
+    "pathParams": [
+      "thread_id"
+    ],
+    "query": [],
+    "stream": false
   },
   "widgets_create": {
     "body": "json",

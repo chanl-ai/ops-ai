@@ -90,6 +90,7 @@ packages/ops_access/src/ops_access/policies.py policy-default approvalsFloor={} 
 # fails until it is classified here; a code no 409 carries any more is stale. An access-deciding 409 carries its own code.
 * conflict account_in_use 0 state
 * conflict address_taken 0 state
+* conflict already_answered 0 state
 * conflict already_checking 0 state
 * conflict admin_holds_every_cell 0 state
 * conflict agent_paused 0 state
@@ -109,6 +110,7 @@ packages/ops_access/src/ops_access/policies.py policy-default approvalsFloor={} 
 * conflict builtin_role 0 state
 * conflict channel_managed_elsewhere 0 state
 * conflict channel_retired 0 state
+* conflict chat_needs_message 0 state
 * conflict conflict 0 state
 * conflict connect_wait 0 state
 * conflict connection_in_use 0 state
@@ -168,7 +170,6 @@ packages/ops_access/src/ops_access/policies.py policy-default approvalsFloor={} 
 * conflict provider_exists 0 state
 * conflict provider_not_rebindable 0 state
 * conflict purged 0 state
-* conflict resume_via_budget 0 state
 * conflict resume_via_review 0 state
 * conflict review_open 0 state
 * conflict review_required 0 state
@@ -205,3 +206,4 @@ packages/ops_access/src/ops_access/policies.py policy-default approvalsFloor={} 
 * conflict workflow_owned 0 state
 * conflict workflow_paused 0 state
 services/agents-service/src/ops_agents/api/routers/forms.py refusal form_members_only 1 E47  # keep agents: a members-only form is its team's own
+services/agents-service/src/ops_agents/api/routers/agent_spec.py refusal grant_refused 1 E61  # keep agents: a spec grants only what its author may pick, through the view cells can() decides

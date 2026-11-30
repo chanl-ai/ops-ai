@@ -202,6 +202,9 @@ def seed_team(served: tuple[FastAPI, AsyncClient], swaps: dict[str, str]) -> See
             for path in ("", "/connectors", "/settings"):
                 for prefix in ("/chat", "/v1/chat"):
                     swaps[f"{prefix}/threads/{ids['thread_id']}{path}"] = f"{prefix}/threads/{chat}{path}"
+            # A conversation's own parts on the thread routes; the thread read itself stays on the graph thread.
+            for path in ("/connectors", "/settings"):
+                swaps[f"/v1/threads/{ids['thread_id']}{path}"] = f"/v1/threads/{chat}{path}"
             # A live workflow whose trigger has inputs, shared as a link and as a members-only page.
             made = await client.post(
                 "/v1/workflows/definitions", json={"definition": flow("budget_form", INPUTS)}, headers=DEV

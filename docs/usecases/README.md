@@ -414,7 +414,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-791 | models-service | A provider type added as a file shows in the add list | api, ui | current |
 | uc-792 | models-service | An admin connects Anthropic and an agent's model settings reach its chat | api, ui | current |
 | uc-agents-1 | agents-service | An agent's tools are chosen by app: searched, opened, all of an app's tools added in one save, and listed by app with counts | api, ui | draft |
-| uc-agents-2 | agents-service | An agent is applied from a spec file, read back the same, and a bad file is refused with each field's path | api | draft |
+| uc-agents-2 | agents-service | An agent is applied from a spec file, read back the same, and a bad file is refused with each field's path | api, ui | draft |
 | uc-950 | agents-service | A workflow stops on a value that never arrives and a review names its deciding role | api | current |
 | uc-951 | agents-service | A builder adds steps that join the selected one and keys act only on the canvas | ui | current |
 | uc-952 | models-service | Every account chats on the install's shared default model | api, ui, sdk | draft |
@@ -423,5 +423,9 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-954 | tools-service | Turning an app on again with each person signing in applies it | api | draft |
 | uc-956 | kb-service | Open a document beside the text read from it | api, cli, ui | passing |
 | uc-957 | kb-service | Open a deck or Word file as pages | api, cli, ui | passing |
-| uc-959 | agents-service | A test chat streams typed events and a turn can be stopped | api | draft |
-| uc-960 | tools-service | A developer uploads a Python function as a code tool from the SDK | sdk | draft |
+| uc-959 | agents-service | A test chat streams typed events and a turn can be stopped | api, ui | draft |
+| uc-960 | tools-service | A developer uploads a Python function as a code tool from the SDK | sdk, ui | draft |
+| uc-961 | agents-service | A chat answer from a code tool draws and reloads | api | draft |
+| uc-962 | agents-service | A builder describes an agent and gets a draft | api, sdk, cli | current |
+| uc-963 | agents-service | A builder brings an agent in from a file or a blank start | api, sdk, cli, ui | current |
+| uc-964 | agents-service | A workflow step waits for its plan to be approved | api | current |

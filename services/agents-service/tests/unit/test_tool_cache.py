@@ -15,10 +15,9 @@ from ops_agent_kernel.testing import Answer, Reply, ToolCall
 from ops_agent_kernel.tool_cache import EARLIER, ToolCache
 from ops_agent_kernel.types import AgentSettings, LoopSettings, PromptFragment, ToolGrant, TurnRequest, TurnResult
 from ops_agents.activities.catalog import load_catalog
-from ops_agents.api.chat_threads import AssistantBuilder
+from ops_agents.api.chat_threads import AssistantBuilder, MessageDraft
 from ops_agents.api.read_caches import ChatReads
 from ops_agents.api.run_person import RUN_PERSON, RunPerson
-from ops_contracts.chat import ChatMessage
 from ops_service_kit.http import Json
 from tests.conftest import SEED, model_on, model_steps, returned
 
@@ -141,7 +140,7 @@ async def test_another_person_or_another_chat_never_gets_a_read_and_a_run_with_n
 
 
 def test_the_call_log_says_a_reused_read_came_from_earlier_in_the_chat() -> None:
-    builder = AssistantBuilder(load_catalog(SEED), ChatMessage(id="m1", role="assistant", content="", at="t"))
+    builder = AssistantBuilder(load_catalog(SEED), MessageDraft(id="m1", role="assistant", content="", at="t"))
     call: dict[str, Any] = {"id": "c1", "tool": "get_account", "server": "salesforce", "input": ACCOUNT, "status": "ok"}
     builder.apply("tool_call", {**call, "output": {"name": "Acme Corp"}, "cached": True})
     builder.apply("tool_call", {**call, "id": "c2", "output": {"name": "Acme Corp"}})

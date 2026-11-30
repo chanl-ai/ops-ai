@@ -321,7 +321,9 @@ def turn_from_test(data: Json) -> TurnView:
     topic = str(blocked.get("topic") or "")
     raw_latency = data.get("tookMs") if data.get("tookMs") is not None else data.get("took_ms")
     paused = _map_field(data, "wouldPause")
-    handoff = data.get("handoff")
+    # The harness reports a hand-over as {to, toName, message}; a bare id is read as the target too.
+    raw_handoff = data.get("handoff")
+    handoff = cast(Json, raw_handoff).get("to") if isinstance(raw_handoff, dict) else raw_handoff
     raw_cost = data.get("costUsd")
     return TurnView(
         reply=str(data.get("reply") or ""),

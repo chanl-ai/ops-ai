@@ -58,6 +58,28 @@ def based(fields: dict[str, Any], read: dict[str, Any]) -> dict[str, Any]:
     return {**fields, "baseVersion": read["version"], "baseDigest": read["digest"]}
 
 
+# What PATCH /v1/agents/{id} still saves. Every other field is part of the agent's spec, saved with PUT /spec; PATCH
+# refuses one with 422 `use_spec`.
+PATCH_KEYS = frozenset({"name", "note", "templateId", "protection"})
+# Old agent fields the spec holds in another shape (patterns became `loop`), so they cannot be written over it as given.
+RESHAPED_KEYS = frozenset({"patterns", "guardrails", "limits", "brief"})
+
+
+def _spec_change(fields: dict[str, Any]) -> dict[str, Any] | None:
+    """The spec keys `fields` sets, or None when PATCH can save them all. The old agent fields keep their names in the
+    spec (role, instructions, model, collections...), so they are written over the spec as read."""
+    moved = {k: v for k, v in fields.items() if k not in PATCH_KEYS}
+    if not moved:
+        return None
+    if reshaped := sorted(k for k in RESHAPED_KEYS if k in moved):
+        raise ValueError(
+            f"{', '.join(reshaped)} take a different shape in the spec: export the agent, edit the file and apply it."
+        )
+    if mixed := sorted(k for k in ("templateId", "protection") if k in fields):
+        raise ValueError(f"Save {', '.join(mixed)} on their own: they are not part of the spec.")
+    return {**moved, **({"name": fields["name"]} if "name" in fields else {})}
+
+
 def _read(base: dict[str, Any] | None) -> bool:
     # A list row carries no digest, so it cannot name a copy.
     return bool(base and base.get("digest"))
@@ -79,6 +101,25 @@ def _eval_body(cases: Any, trigger: str | None) -> dict[str, Any]:
         body["cases"] = cases["cases"] if isinstance(cases, dict) and "cases" in cases else cases
     if trigger is not None:
         body["trigger"] = trigger
+    return body
+
+
+def _draft_body(
+    description: str,
+    *,
+    draft: Definition | None,
+    accepted: list[str] | None,
+    skipped: list[str] | None,
+    message: str | None,
+    agent_id: str | None,
+) -> dict[str, Any]:
+    body: dict[str, Any] = {"description": description, "accepted": accepted or [], "skipped": skipped or []}
+    if draft is not None:
+        body["draft"] = load_definition(draft)
+    if message is not None:
+        body["message"] = message
+    if agent_id is not None:
+        body["agentId"] = agent_id
     return body
 
 
@@ -120,9 +161,16 @@ class Agents:
         return None
 
     def update(self, id: str, fields: dict[str, Any], *, base: dict[str, Any] | None = None) -> Any:
-        """Saves `fields` on the agent's draft. `base` is the agent as last read, naming the copy the change was made
-        on; left out, the agent is read first. A save from an older copy is refused with `stale_base`."""
-        return self._raw.agents.agents_update(id, based(fields, base if _read(base) else self.get(id)))
+        """Saves `fields` on the agent's draft. A rename alone is a PATCH; any field of what the agent does (role,
+        instructions, model, collections...) is written over its spec and saved with PUT /spec, answering the spec
+        view. `base` is the agent as last read, naming the copy the change was made on; left out, the agent is read
+        first. A save from an older copy is refused with `stale_base`."""
+        read = base if _read(base) else self.get(id)
+        change = _spec_change(fields)
+        if change is None:
+            return self._raw.agents.agents_update(id, based(fields, read))
+        spec = {**self.spec(id)["spec"], **change}
+        return self.save_spec(id, spec, base=read, note=str(fields.get("note") or ""))
 
     def spec(self, id: str, *, version: int | None = None) -> dict[str, Any]:
         """The agent as a spec document, with the `version` and `digest` a save names as its base."""
@@ -136,6 +184,29 @@ class Agents:
         """What saving `spec` would change on the draft (or the live version), one change per JSON pointer."""
         body = {"spec": load_definition(spec), "against": against}
         return self._raw.agents.agents_diff_spec(id, body)  # type: ignore[no-any-return]
+
+    def draft(
+        self,
+        description: str,
+        *,
+        draft: Definition | None = None,
+        accepted: list[str] | None = None,
+        skipped: list[str] | None = None,
+        message: str | None = None,
+        agent_id: str | None = None,
+    ) -> dict[str, Any]:
+        """A draft spec from a description, nothing saved: the `spec`, one section per part with why it was drafted,
+        the drafter's `reply` and its `usage`. To revise, pass the current `draft`; parts in `accepted` come back as
+        given and parts in `skipped` stay empty."""
+        body = _draft_body(
+            description, draft=draft, accepted=accepted, skipped=skipped, message=message, agent_id=agent_id
+        )
+        return self._raw.agents.agents_draft_spec(body)  # type: ignore[no-any-return]
+
+    def try_spec(self, spec: Definition, say: str) -> dict[str, Any]:
+        """One test turn of an unsaved spec, with no thread kept: a write is never sent (`wouldPause` says where a live
+        turn would wait) and a hand-over is reported in `handoff` without running the target."""
+        return self._raw.agents.agents_try_spec({"spec": load_definition(spec), "say": say})  # type: ignore[no-any-return]
 
     def loops(self) -> list[dict[str, Any]]:
         """The loop kinds a spec may name, with what each needs."""
@@ -375,7 +446,11 @@ class AsyncAgents:
 
     async def update(self, id: str, fields: dict[str, Any], *, base: dict[str, Any] | None = None) -> Any:
         read = base if _read(base) else await self.get(id)
-        return await self._raw.agents.agents_update(id, based(fields, read))
+        change = _spec_change(fields)
+        if change is None:
+            return await self._raw.agents.agents_update(id, based(fields, read))
+        spec = {**(await self.spec(id))["spec"], **change}
+        return await self.save_spec(id, spec, base=read, note=str(fields.get("note") or ""))
 
     async def spec(self, id: str, *, version: int | None = None) -> dict[str, Any]:
         return await self._raw.agents.agents_read_spec(id, version=version)  # type: ignore[no-any-return]
@@ -386,6 +461,25 @@ class AsyncAgents:
     async def diff(self, id: str, spec: Definition, *, against: str = "draft") -> dict[str, Any]:
         body = {"spec": load_definition(spec), "against": against}
         return await self._raw.agents.agents_diff_spec(id, body)  # type: ignore[no-any-return]
+
+    async def draft(
+        self,
+        description: str,
+        *,
+        draft: Definition | None = None,
+        accepted: list[str] | None = None,
+        skipped: list[str] | None = None,
+        message: str | None = None,
+        agent_id: str | None = None,
+    ) -> dict[str, Any]:
+        body = _draft_body(
+            description, draft=draft, accepted=accepted, skipped=skipped, message=message, agent_id=agent_id
+        )
+        return await self._raw.agents.agents_draft_spec(body)  # type: ignore[no-any-return]
+
+    async def try_spec(self, spec: Definition, say: str) -> dict[str, Any]:
+        body = {"spec": load_definition(spec), "say": say}
+        return await self._raw.agents.agents_try_spec(body)  # type: ignore[no-any-return]
 
     async def loops(self) -> list[dict[str, Any]]:
         return await self._raw.agents.agents_list_loops()  # type: ignore[no-any-return]

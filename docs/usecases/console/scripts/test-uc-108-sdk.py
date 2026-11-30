@@ -1,7 +1,7 @@
 """uc-108 a chat shows when its budget is spent and the person continues, sdk layer:
 docs/usecases/console/chat-budget-continue.md, step 3. James answers a conversation's budget through the Python SDK in
-sdk/python. The SDK calls `/v1/chat/threads/{id}/budget`; this checks the route answers there with the chat's own
-refusals. Pausing on a spent budget needs models-service and its gateway budgets, which the ui layer's stack runs
+sdk/python. The SDK sends the answer as a resume on `/v1/threads/{id}/runs/stream`; this checks the route answers
+there with the chat's own refusals. Pausing on a spent budget needs models-service and its gateway budgets, which the ui layer's stack runs
 (test-uc-108-ui.mjs); the paused turn's Continue is proved there. Platform sign-in and agents-service on the scripted
 model."""
 
@@ -46,7 +46,7 @@ with platform(), agents(env=AUTH):
 
     got = refusal(lambda: james.chat.budget(thread, "continue"))
     check(
-        "3 the SDK's budget call reaches the chat's budget route: a conversation not paused answers 409 not_paused",
+        "3 the SDK's budget call reaches the thread stream: a conversation not paused answers 409 not_paused",
         got == (409, "not_paused"),
         got,
     )

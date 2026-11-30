@@ -108,6 +108,15 @@ this kind; teams reuse them in 1.6.0.
 
 Both use the one seam described in the [runtime contract](runtime-contract-and-strands-loop.md#the-approval-pause-starts-at-one-seam).
 
+With the `agents_v2` install flag on, a workflow's agent step runs with the agent's own loop (`api/engine_agents.py`), so plan review applies there too. Nobody
+is in the conversation, so the plan waits in Human Tasks as a human step does (`ops_engine/compiler.py`,
+`_plan_review`): the run pauses with the plan's title and steps as the review, and a holder of `reviews.decide` in the
+run's team decides it. Approve runs the turn again with the plan kept (`AgentRequest.carried_plan`), so the agent goes
+on without planning again; Reject takes the step's error port with the reason (`plan_rejected`) and asks the model
+nothing. The run stores the plan only, never the model's messages: the worker hands the plan back with the decision.
+Any other pause in a step (a write waiting for approval, a second pause after an approved plan) takes the error port at
+once with code `paused`; a pause is answered by a person, never by running the turn again. Use case: uc-964.
+
 ## Interfaces
 
 ```python

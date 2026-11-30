@@ -33,17 +33,20 @@ async def _published(c: AsyncClient) -> dict[str, Any]:
 
 
 async def _pin(c: AsyncClient, gid: str, version: int) -> Any:
-    return await save_agent(c, ADVISOR, {"guardrailPins": [{"guardrailId": gid, "version": version}]})
+    return await save_agent(c, ADVISOR, {"guardrails": [{"id": gid, "version": version}]})
 
 
 async def test_only_a_published_version_pins_and_the_pin_keeps_its_version(tmp_path: Path) -> None:
     async with _app(str(tmp_path / "db.sqlite")) as c:
         draft = _ok(await c.post("/v1/guardrails", json={**RULE, "name": "Draft rule"}), 201)
         r = await _pin(c, draft["id"], 1)
-        assert (r.status_code, r.json()["error"]["code"]) == (422, "not_published")
+        error = r.json()["error"]
+        assert (r.status_code, error["code"]) == (422, "spec_invalid"), r.text
+        assert [p["code"] for p in error["details"]["problems"]] == ["record_not_published"], r.text
 
         g = await _published(c)
-        agent = _ok(await _pin(c, g["id"], 1))
+        _ok(await _pin(c, g["id"], 1))
+        agent = _ok(await c.get(f"/v1/agents/{ADVISOR}"))
         assert agent["guardrailPins"] == [
             {
                 "guardrailId": g["id"],
@@ -102,11 +105,7 @@ async def test_deprecated_takes_no_new_pin_but_keeps_existing_ones(tmp_path: Pat
         _ok(await _pin(c, g["id"], 1))
         _ok(await c.post(f"/v1/guardrails/{g['id']}/status", json={"status": "deprecated"}))
         # A save that keeps the pin goes through.
-        _ok(
-            await save_agent(
-                c, ADVISOR, {"role": "Answers bankers", "guardrailPins": [{"guardrailId": g["id"], "version": 1}]}
-            )
-        )
+        _ok(await save_agent(c, ADVISOR, {"role": "Answers bankers", "guardrails": [{"id": g["id"], "version": 1}]}))
         other = _ok(await c.post("/v1/guardrails", json={**RULE, "name": "Other"}), 201)
         _ok(await c.post(f"/v1/guardrails/{other['id']}/publish-requests", json={"version": 1}), 201)
         _ok(await c.post(f"/v1/guardrails/{other['id']}/status", json={"status": "deprecated"}))
@@ -120,7 +119,7 @@ async def test_a_pinned_guardrail_cannot_be_deleted(tmp_path: Path) -> None:
         _ok(await _pin(c, g["id"], 1))
         r = await c.delete(f"/v1/guardrails/{g['id']}")
         assert (r.status_code, r.json()["error"]["code"]) == (409, "guardrail_pinned")
-        agent = _ok(await save_agent(c, ADVISOR, {"guardrailPins": []}))
+        agent = _ok(await save_agent(c, ADVISOR, {"guardrails": []}))
         _ok(await c.post(f"/v1/agents/{ADVISOR}/publish-requests", json={"version": agent["version"]}), 201)
         assert (await c.delete(f"/v1/guardrails/{g['id']}")).status_code == 204
 
@@ -160,8 +159,8 @@ async def test_hold_until_checked_is_versioned_and_reaches_the_served_definition
         assert held["config"]["holdUntilChecked"] is True and "holdUntilChecked" not in plain["config"]
         for g in (held, plain):
             _ok(await c.post(f"/v1/guardrails/{g['id']}/publish-requests", json={"version": 1}), 201)
-        pins = [{"guardrailId": g["id"], "version": 1} for g in (held, plain)]
-        agent = _ok(await save_agent(c, ADVISOR, {"guardrailPins": pins}))
+        pins = [{"id": g["id"], "version": 1} for g in (held, plain)]
+        agent = _ok(await save_agent(c, ADVISOR, {"guardrails": pins}))
         _ok(await c.post(f"/v1/agents/{ADVISOR}/publish-requests", json={"version": agent["version"]}), 201)
         served = cast(Any, c)._transport.app.state.runtime.catalog.agent(ADVISOR)
         assert sorted((r.guardrail_id == held["id"], r.hold) for r in served.guardrails) == [

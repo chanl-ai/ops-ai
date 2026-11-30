@@ -76,7 +76,7 @@ with demo() as d:
     message = g["config"]["message"]
     if UNPINNED:
         data(api.delete(f"/v1/agents/{ADVISOR}/skills/{SKILL}"))
-        v = data(save_agent(api, ADVISOR, {"guardrailPins": []}))["version"]
+        v = data(save_agent(api, ADVISOR, {"guardrails": []}))["version"]
         data(api.post(f"/v1/agents/{ADVISOR}/publish-requests", json={"version": v}))
 
     tid, events = chat(api, ADVISOR, BLOCKED)

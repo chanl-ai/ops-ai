@@ -250,6 +250,8 @@ class AgentCalls:
             message = "That agent cannot be asked on this turn."
             return ToolOutcome(ok=False, output={"error": message, "code": "specialist_not_offered"})
         assert callee is not None, "offered above"
+        # The helper's own team: who may open its steps is decided there (chat_threads.may_open_helper).
+        team = (await registry(self.rt).tenant_owners({callee.id})).get(callee.id) or parent.team_id
         started_for = chain.started_for
         path: list[JsonValue] = [*chain.path]
         base: Json = {"agent": callee.id, "agentName": callee.name, "path": path}
@@ -259,6 +261,7 @@ class AgentCalls:
             "agentId": callee.id,
             "agentName": callee.name,
             "agentVersion": callee.version,
+            "agentTeamId": team,
             "startedFor": started_for,
             "parentThreadId": parent_thread_id,
             "parentRunId": parent_run_id,
@@ -275,6 +278,7 @@ class AgentCalls:
             parent_thread_id=parent_thread_id,
         )
         thread_id = row.id
+        run_id = "run_" + hashlib.sha256(key.encode()).hexdigest()[:16]
         if created:
             graph_input: Json = {
                 "agent_id": callee.id,
@@ -283,11 +287,10 @@ class AgentCalls:
                 # Who an approval's card names as the asker; a run with no person has none to name.
                 "requested_by": started_for if person is not None else "",
             }
-            run_id = "run_" + hashlib.sha256(key.encode()).hexdigest()[:16]
             await run_child(self.rt, thread_id, graph_input, run_id=run_id)
         _, graph = await resolve(self.rt, thread_id)
         snap = await graph.aget_state(config(thread_id))
-        base = base | {"threadId": thread_id}
+        base = base | {"threadId": thread_id, "runId": run_id, "teamId": team}
         if waiting := pending(snap):
             # The helper waits on a person: the asking turn pauses on the same decision (the interrupt names the
             # helper's), and goes on once the helper has answered (hitl_facade carries the resume up).

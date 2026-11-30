@@ -30,6 +30,9 @@ from ops_service_kit.http import Json
 from ops_store.testing import DATABASES, NO_SQL_SERVER, sql_server_schema
 from tests.model_gateway import ALIAS, Models, models_gateway
 
+# The account the gateway's alias and provider key are in (tests/model_gateway.py): an alias is an account's own.
+TENANT = "local"
+
 
 class Killed(BaseException):
     """Stands in for SIGKILL: not an Exception, so nothing in the engine catches it."""
@@ -161,7 +164,7 @@ async def summary(g: Any, run_id: str) -> str:
 async def test_a_step_re_run_after_a_crash_is_answered_from_its_record(
     engine: AsyncEngine, gateway: tuple[Models, Model]
 ) -> None:
-    (m, model), tenant, run_id = gateway, f"t-{uuid4().hex[:8]}", f"wfrun_{uuid4().hex[:10]}"
+    (m, model), tenant, run_id = gateway, TENANT, f"wfrun_{uuid4().hex[:10]}"
     with tenant_scope(tenant):
         with pytest.raises(Killed):
             await graph(engine, m, InMemorySaver(), crash=True).ainvoke(
@@ -179,7 +182,7 @@ async def test_a_step_re_run_after_a_crash_is_answered_from_its_record(
 async def test_a_changed_request_is_never_answered_from_an_old_record(
     engine: AsyncEngine, gateway: tuple[Models, Model]
 ) -> None:
-    (m, model), tenant = gateway, f"t-{uuid4().hex[:8]}"
+    (m, model), tenant = gateway, TENANT
     run_id = f"wfrun_{uuid4().hex[:10]}"
     with tenant_scope(tenant):
         with pytest.raises(Killed):
@@ -196,7 +199,7 @@ async def test_a_changed_request_is_never_answered_from_an_old_record(
 
 async def test_a_record_survives_a_restart(url: str, gateway: tuple[Models, Model]) -> None:
     (m, model), saver = gateway, InMemorySaver()
-    tenant, run_id = f"t-{uuid4().hex[:8]}", f"wfrun_{uuid4().hex[:10]}"
+    tenant, run_id = TENANT, f"wfrun_{uuid4().hex[:10]}"
     before = create_async_engine(url)
     with tenant_scope(tenant):
         with pytest.raises(Killed):
@@ -217,7 +220,7 @@ async def test_a_step_whose_done_mark_was_lost_does_not_pay_twice(
     engine: AsyncEngine, gateway: tuple[Models, Model]
 ) -> None:
     (m, model), saver = gateway, InMemorySaver()
-    tenant, run_id = f"t-{uuid4().hex[:8]}", f"wfrun_{uuid4().hex[:10]}"
+    tenant, run_id = TENANT, f"wfrun_{uuid4().hex[:10]}"
     DoneMarkLost.lost = False
     with tenant_scope(tenant):
         journal = DoneMarkLost(EngineTransactions(engine))

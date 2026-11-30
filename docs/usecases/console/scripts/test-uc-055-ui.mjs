@@ -158,7 +158,7 @@ await withUiStack(
         await twoPersonRule(samInOps, true);
         await james.goto(`${consoleUrl}/agents/${AGENT}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         // The agent page saves each edit into its draft by itself; the save after the last grant holds every tool.
-        const patched = armed(james.waitForResponse((r) => r.request().method() === 'PATCH' && r.url() === `${agents}/v1/agents/${AGENT}` && ['get_account', 'place_hold'].every((op) => (r.request().postData() ?? '').includes(`"${op}"`)), { timeout: 60_000 }));
+        const patched = armed(james.waitForResponse((r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/agents/${AGENT}/spec` && ['get_account', 'place_hold'].every((op) => (r.request().postData() ?? '').includes(`"${op}"`)), { timeout: 60_000 }));
         await grantTools(james, ['get_account', 'place_hold'], JAMES);
         const patchRes = await patched;
         const saved = patchRes ? (await patchRes.json()).data : undefined;

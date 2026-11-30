@@ -14,10 +14,16 @@ from httpx import AsyncClient
 
 from ops_agents.api.deps import Runtime
 from ops_agents.api.model_aliases import StaticModelAliases
+from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_policy import mint
 from ops_service_kit.http import Json
-from tests.api.test_registry_tenant_pins import person, published_agent, started, tenants
+from tests.api.test_agent_registry import _app  # pyright: ignore[reportPrivateUsage]
+from tests.api.test_guardrail_switch import DEV_AGENTS
+from tests.api.test_registry_tenant_pins import PLATFORM, TEAM, person, published_agent, started, tenants
 
 DESIGN = Path(__file__).parents[4] / "docs" / "design" / "agents-v2"
+# The one knob the examples and the agent page set, as a catalogued model offers it.
+TEMPERATURE: Json = {"type": "object", "properties": {"temperature": {"type": "number", "minimum": 0, "maximum": 2}}}
 # The examples' tools and knowledge bases, as the fixture catalogue names its own.
 RECORDS = {
     "core_banking.get_loan": "lookup_account",
@@ -46,7 +52,7 @@ def _ok(r: Any, status: int = 200) -> Any:
 
 async def _records(client: AsyncClient, rt: Runtime, tenant: str) -> dict[str, str]:
     """The records the examples name, made in `tenant`: helper agents, a skill and two guardrails, each published."""
-    rt.model_aliases = StaticModelAliases({"chat-default", "chat-fallback"})
+    rt.model_aliases = StaticModelAliases({"chat-default", "chat-fallback"}, TEMPERATURE)
     who = person(tenant)
     ids = dict(RECORDS)
     for helper in ("ag_credit_policy", "ag_payoff_calculator", "ag_access_requests", "ag_device_support"):
@@ -68,6 +74,22 @@ async def _records(client: AsyncClient, rt: Runtime, tenant: str) -> dict[str, s
         _ok(await client.post(f"/v1/guardrails/{made}/publish-requests", json={"version": 1}, headers=who), 201)
         ids[gid] = made
     return ids
+
+
+def hooks_setter(tenant: str) -> dict[str, str]:
+    """A builder who also admins the Security team: the examples carry hooks, which only a Security admin grants."""
+    claims = {
+        "sub": f"usr_{tenant}",
+        "email": f"builder@{tenant}.example",
+        "name": "Pat",
+        "kind": "person",
+        "security_team": "team_security",
+        "aud": ["agents"],
+        "tenant_id": tenant,
+        "team_ids": [TEAM, "team_security"],
+        "roles": {TEAM: "builder", "team_security": "admin"},
+    }
+    return {"Authorization": f"Bearer {mint(claims, PLATFORM, ttl_s=TEST_TOKEN_TTL_S)}", "X-Team-Id": TEAM}
 
 
 def _example(name: str, ids: dict[str, str]) -> dict[str, Any]:
@@ -101,7 +123,7 @@ async def test_both_examples_validate_and_read_back_as_applied(database_url: str
     a, _ = tenants()
     async with started(database_url) as (client, rt):
         ids = await _records(client, rt, a)
-        who = person(a)
+        who = hooks_setter(a)
         for name in ("agent-spec-loan-ops.yaml", "agent-spec-it-helpdesk.yaml"):
             spec = _example(name, ids)
             checked = _ok(await client.post("/v1/agents/spec/validate", json={"spec": spec}, headers=who))
@@ -118,7 +140,7 @@ async def test_both_examples_validate_and_read_back_as_applied(database_url: str
 async def test_a_bad_spec_is_refused_with_the_field_path_and_nothing_is_saved(database_url: str) -> None:
     a, _ = tenants()
     async with started(database_url) as (client, rt):
-        rt.model_aliases = StaticModelAliases({"chat-default"})
+        rt.model_aliases = StaticModelAliases({"chat-default"}, TEMPERATURE)
         who = person(a)
         view = await _new_agent(client, who, "Claims intake")
         spec = {
@@ -147,7 +169,7 @@ async def test_a_diff_names_the_section_that_changed(database_url: str) -> None:
     a, _ = tenants()
     async with started(database_url) as (client, rt):
         ids = await _records(client, rt, a)
-        who = person(a)
+        who = hooks_setter(a)
         spec = _example("agent-spec-loan-ops.yaml", ids)
         view = await _new_agent(client, who, spec["name"])
         _ok(await _apply(client, who, view, spec))
@@ -162,7 +184,7 @@ async def test_a_draft_whose_helper_is_gone_is_not_published(database_url: str) 
     a, _ = tenants()
     async with started(database_url) as (client, rt):
         ids = await _records(client, rt, a)
-        who = person(a)
+        who = hooks_setter(a)
         spec = _example("agent-spec-loan-ops.yaml", ids)
         view = await _new_agent(client, who, spec["name"])
         saved = _ok(await _apply(client, who, view, spec))
@@ -179,7 +201,7 @@ async def test_a_draft_whose_helper_is_gone_is_not_published(database_url: str) 
 async def test_another_tenants_agent_is_not_found_on_every_spec_route(database_url: str) -> None:
     a, b = tenants()
     async with started(database_url) as (client, rt):
-        rt.model_aliases = StaticModelAliases({"chat-default"})
+        rt.model_aliases = StaticModelAliases({"chat-default"}, TEMPERATURE)
         view = await _new_agent(client, person(a), "Shipment tracker")
         theirs = person(b)
         spec = {"apiVersion": "ops.ai/v2", "name": "Shipment tracker", "role": "Tracks freight shipments."}
@@ -197,7 +219,7 @@ async def test_another_tenants_agent_is_not_found_on_every_spec_route(database_u
 async def test_a_brief_saved_through_the_spec_is_the_prompt_the_runtime_reads(database_url: str) -> None:
     a, _ = tenants()
     async with started(database_url) as (client, rt):
-        rt.model_aliases = StaticModelAliases({"chat-default"})
+        rt.model_aliases = StaticModelAliases({"chat-default"}, TEMPERATURE)
         who = person(a)
         view = await _new_agent(client, who, "Card disputes")
         brief = {
@@ -217,11 +239,9 @@ async def test_a_brief_saved_through_the_spec_is_the_prompt_the_runtime_reads(da
         assert "Opens a dispute for a card charge." in prompt and "Plain and short." in prompt, prompt
         back = _ok(await client.get(f"/v1/agents/{aid}/spec", headers=who))
         assert back["spec"]["brief"] == brief and back["spec"]["promptMode"] == "brief"
-        # A brief the console wrote reads back as sections, and saves back unchanged.
-        console = {"purpose": "Answers card questions.", "never": ["Never quote a fee"], "sections": []}
-        cur = _ok(await client.get(f"/v1/agents/{aid}", headers=who))
-        patch = {"brief": console, "baseVersion": cur["version"], "baseDigest": cur["digest"]}
-        _ok(await client.patch(f"/v1/agents/{aid}", json=patch, headers=who))
+        # A list heading holds one item a line, and the brief saves back unchanged.
+        never = {"sections": [{"kind": "never", "heading": "Never", "text": "Never quote a fee"}]}
+        _ok(await _apply(client, who, back, {**back["spec"], "role": "Answers card questions.", "brief": never}))
         read = _ok(await client.get(f"/v1/agents/{aid}/spec", headers=who))
         assert [(s["kind"], s["text"]) for s in read["spec"]["brief"]["sections"]] == [("never", "Never quote a fee")]
         assert "instructions" not in read["spec"], read["spec"]
@@ -237,41 +257,44 @@ async def test_a_brief_saved_through_the_spec_is_the_prompt_the_runtime_reads(da
 async def test_every_field_the_agent_page_saves_survives_a_spec_round_trip(database_url: str) -> None:
     a, _ = tenants()
     async with started(database_url) as (client, rt):
-        rt.model_aliases = StaticModelAliases({"chat-default"})
+        rt.model_aliases = StaticModelAliases({"chat-default"}, TEMPERATURE)
         who = person(a)
         view = await _new_agent(client, who, "Wire transfers")
         aid = view["agentId"]
-        cur = _ok(await client.get(f"/v1/agents/{aid}", headers=who))
-        draft = {
+        # Each draft field of the agent page at its home in the spec (g-sdk-cli.html, part 4).
+        page = {
+            **view["spec"],
             "model": "chat-default",
-            "guardrails": {
-                "redactPii": False,
-                "maxToolCallsPerTurn": 6,
-                "maxModelCallsPerTurn": 9,
-                "maxModelCallsPerConversation": 40,
-                "maxCostPerConversation": 2.5,
-                "whenUnsure": "ask",
-                "blockedTopics": ["crypto"],
-            },
+            "modelSettings": {"temperature": 0.1, "thinking": "high"},
+            "privacy": {"maskPersonalData": False},
+            "whenUnsure": "ask",
+            "guardrails": {"rules": [], "blockedTopics": ["crypto"]},
+            "loop": {"kind": "auto", "maxSteps": 9, "maxToolCalls": 6, "parallelReads": False},
             "limits": {
                 "allowedModels": ["chat-default"],
-                "defaultModel": "chat-default",
-                "temperature": {"min": 0.1, "max": 0.9, "default": 0.1},
-                "switchableToolIds": [],
-                "switchableWidgetIds": [],
+                "temperature": {"min": 0.1, "max": 0.9},
                 "publicKeyMay": ["tools", "budget"],
                 "callersMayAddInstructions": True,
+                "conversationBudget": {"maxModelCalls": 40, "maxCostUsd": 2.5},
             },
-            "patterns": {"thinking": "high", "parallelReads": False},
-            "baseVersion": cur["version"],
-            "baseDigest": cur["digest"],
         }
-        _ok(await client.patch(f"/v1/agents/{aid}", json=draft, headers=who))
+        _ok(await _apply(client, who, view, page))
         keys = ("guardrails", "limits", "patterns", "modelSettings", "model")
         before = _ok(await client.get(f"/v1/agents/{aid}", headers=who))
         read = _ok(await client.get(f"/v1/agents/{aid}/spec", headers=who))
         _ok(await _apply(client, who, read, read["spec"]))
         after = _ok(await client.get(f"/v1/agents/{aid}", headers=who))
+        assert before["guardrails"] == {
+            "redactPii": False,
+            "maxToolCallsPerTurn": 6,
+            "maxModelCallsPerTurn": 9,
+            "maxModelCallsPerConversation": 40,
+            "maxCostPerConversation": 2.5,
+            "whenUnsure": "ask",
+            "blockedTopics": ["crypto"],
+        }, before["guardrails"]
+        assert before["patterns"] == {"thinking": "high", "parallelReads": False}, before["patterns"]
+        assert before["limits"]["temperature"] == {"min": 0.1, "max": 0.9, "default": 0.1}, before["limits"]
         assert {k: after.get(k) for k in keys} == {k: before.get(k) for k in keys}, json.dumps(
             [{k: (before.get(k), after.get(k)) for k in keys if before.get(k) != after.get(k)}, read["spec"]]
         )
@@ -316,7 +339,7 @@ async def test_a_model_temperature_outside_the_callers_range_is_refused_not_clam
 async def test_create_from_a_spec_makes_the_agent_in_one_call_or_nothing(database_url: str) -> None:
     a, _ = tenants()
     async with started(database_url) as (client, rt):
-        rt.model_aliases = StaticModelAliases({"chat-default"})
+        rt.model_aliases = StaticModelAliases({"chat-default"}, TEMPERATURE)
         who = person(a)
         spec = {
             "apiVersion": "ops.ai/v2",
@@ -337,6 +360,50 @@ async def test_create_from_a_spec_makes_the_agent_in_one_call_or_nothing(databas
         problems = refused.json()["error"]["details"]["problems"]
         assert [(p["path"], p["code"]) for p in problems] == [("/toolIds/0", "unknown_tool")]
         assert len(_ok(await client.get("/v1/agents", headers=who))) == len(before)
+
+
+async def test_a_patch_with_a_behaviour_field_is_sent_to_the_spec_and_a_rename_still_saves(database_url: str) -> None:
+    a, _ = tenants()
+    async with started(database_url) as (client, _rt):
+        who = person(a)
+        view = await _new_agent(client, who, "Card disputes")
+        aid = view["agentId"]
+        cur = _ok(await client.get(f"/v1/agents/{aid}", headers=who))
+        base = {"baseVersion": cur["version"], "baseDigest": cur["digest"]}
+        refused = await client.patch(f"/v1/agents/{aid}", json={"instructions": "Be brief.", **base}, headers=who)
+        assert refused.status_code == 422 and refused.json()["error"]["code"] == "use_spec", refused.text
+        assert refused.json()["error"]["details"]["fields"] == ["instructions"], refused.text
+        renamed = _ok(await client.patch(f"/v1/agents/{aid}", json={"name": "Card disputes desk", **base}, headers=who))
+        assert renamed["name"] == "Card disputes desk"
+
+
+async def test_thinking_and_parallel_reads_saved_through_the_spec_reach_the_agent(database_url: str) -> None:
+    a, _ = tenants()
+    async with started(database_url) as (client, _rt):
+        who = person(a)
+        view = await _new_agent(client, who, "Payroll questions")
+        spec = {**view["spec"], "modelSettings": {"thinking": "high"}, "loop": {"kind": "auto", "parallelReads": False}}
+        _ok(await _apply(client, who, view, spec))
+        agent = _ok(await client.get(f"/v1/agents/{view['agentId']}", headers=who))
+        assert agent["patterns"] == {"thinking": "high", "parallelReads": False}, agent["patterns"]
+        assert "thinking" not in (agent.get("modelSettings") or {}), agent.get("modelSettings")
+        back = _ok(await client.get(f"/v1/agents/{view['agentId']}/spec", headers=who))["spec"]
+        assert back["modelSettings"] == {"thinking": "high"} and back["loop"]["parallelReads"] is False, back
+
+
+async def test_every_seeded_agents_spec_saves_back_as_read(tmp_path: Path) -> None:
+    """Any tab saves the whole spec it read, so a spec the read builds from a stored agent must pass the save's own
+    rules: a value the read writes that the save refuses leaves that agent unsavable from every tab."""
+    seeded = [a["id"] for a in json.loads(DEV_AGENTS.read_text())]
+    refused: dict[str, Any] = {}
+    async with _app(str(tmp_path / "db.sqlite"), agents_seed_file=DEV_AGENTS) as c:
+        for aid in seeded:
+            view = _ok(await c.get(f"/v1/agents/{aid}/spec"))
+            body = {"spec": view["spec"], "baseVersion": view["version"], "baseDigest": view["digest"]}
+            r = await c.put(f"/v1/agents/{aid}/spec", json=body)
+            if r.status_code != 200:
+                refused[aid] = r.json()["error"].get("details", {}).get("problems") or r.text[:200]
+    assert "ag_policy" in seeded and not refused, refused
 
 
 async def test_a_spec_s_eval_cases_are_what_a_kept_run_scores_and_the_publish_gate_reads(database_url: str) -> None:

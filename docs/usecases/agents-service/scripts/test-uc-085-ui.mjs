@@ -74,7 +74,7 @@ await withUiStack(
 
       // Switched off on the page: saved on a version, published, then not checked at all.
       // The change saves itself into the draft a second later, so the wait is armed before it.
-      const savedOff = armed(page.waitForResponse((r) => r.request().method() === 'PATCH' && /\/v1\/agents\/ag_advisor$/.test(r.url()), { timeout: 60_000 }));
+      const savedOff = armed(page.waitForResponse((r) => r.request().method() === 'PUT' && /\/v1\/agents\/ag_advisor\/spec$/.test(r.url()), { timeout: 60_000 }));
       await page.getByRole('switch', { name: 'Check No investment advice' }).click();
       const offShown = await page.getByTestId('guardrail-off').isVisible();
       const offAgent = (await (await savedOff)?.json().catch(() => null))?.data;
@@ -91,10 +91,10 @@ await withUiStack(
       await page.getByRole('switch', { name: 'Check No investment advice' }).click();
 
       // Unpinning from the page saves a version without the pin: the picker's chip has Remove.
-      const saved = armed(page.waitForResponse((r) => r.request().method() === 'PATCH' && /\/v1\/agents\/ag_advisor$/.test(r.url()), { timeout: 60_000 }));
+      const saved = armed(page.waitForResponse((r) => r.request().method() === 'PUT' && /\/v1\/agents\/ag_advisor\/spec$/.test(r.url()), { timeout: 60_000 }));
       await page.getByTestId('guardrail-picker').getByRole('button', { name: 'Remove No investment advice' }).click();
       const patch = await (await saved)?.json().catch(() => null);
-      check('unpinning from the page saves a draft with no guardrail pin', Array.isArray(patch?.data?.guardrailPins) && patch.data.guardrailPins.length === 0, patch?.data?.guardrailPins);
+      check('unpinning from the page saves a draft with no guardrail pin', [patch?.data?.spec?.guardrails].flatMap((g) => (Array.isArray(g) ? g : g?.rules ?? [])).length === 0 && !!patch?.data?.spec, patch?.data?.spec?.guardrails);
 
       // The whole guardrail loop in the console: create, publish, and it is offered to pin on the agent page.
       await page.goto(`${consoleUrl}/guardrails`, { waitUntil: 'domcontentloaded', timeout: 120_000 });

@@ -132,6 +132,9 @@ class AgentState(TypedDict):
     # Each assistant entry may carry the skills that turn loaded (`skills`) and lines for what it read (`reads`).
     history: NotRequired[list[Json]]
     requested_by: NotRequired[str]
+    # Set by a chat run only: the person in the conversation, who the agent may ask a question (kernel ask.py). A
+    # helper's run, a schedule or a workflow step has none, so it is offered no question tool.
+    asker: NotRequired[str]
     # The apps the person answered "Allow for this chat" for (module id, else server name): kept by the thread's
     # checkpoint, so later turns of this chat only stop asking before their changes.
     writes_allowed: NotRequired[list[str]]
@@ -290,6 +293,7 @@ def build(
                 state.get("skill_turn"),
             ),
             loop=a.loop_settings(),
+            asker=state.get("asker") or None,
             tools=[*await asked(state, _switched_on(await agent_grants(deps, a), effective)), *offers],
             transcript=transcript,
             carried_skills=carried,
@@ -392,6 +396,7 @@ def build(
                 state.get("skill_turn"),
             ),
             loop=a.loop_settings(),
+            asker=state.get("asker") or None,
             tools=[*await asked(state, _switched_on(await agent_grants(deps, a), effective), now), *offers],
             # The same bases as the turn it resumes, so a search after the approval keeps to them.
             kb_ids=_granted(_kb_choice(state, a.id, agent_id), _kb_grants(a, deps.model_alias, effective)),

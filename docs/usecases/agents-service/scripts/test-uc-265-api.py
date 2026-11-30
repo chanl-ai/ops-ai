@@ -161,7 +161,7 @@ with ai_stack("uc265") as (api, people):
     off = save_agent(
         api,
         aid,
-        {"guardrails": {**agent["guardrails"], "redactPii": False}, "note": "off"},
+        {"privacy": {"maskPersonalData": False}, "note": "off"},
         headers=OPS,
     )
     asked = api.post(

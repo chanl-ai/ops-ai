@@ -7,7 +7,8 @@ from typing import Literal
 
 from pydantic import JsonValue
 
-from .chat import ModeName, ModeStep, ServiceShape, StepUsage
+from .chat import ModeName, ModeStep, StepUsage
+from .wire import ServiceShape
 
 __all__ = ["LoopKindOut", "ModeName", "ModeStep", "RunTrace", "StepUsage", "TraceStep"]
 Requirement = Literal["agents", "sandbox", "workflow", "rubric"]
@@ -39,6 +40,12 @@ class TraceStep(ServiceShape):
     tool: str | None = None
     call_id: str | None = None
     detail: dict[str, JsonValue] | None = None
+    usage: StepUsage | None = None
+    # A tool step's input and output as stored, masked when the agent masks personal data.
+    input: JsonValue = None
+    output: JsonValue = None
+    # The call was answered from an earlier result of the same call, not run again.
+    replayed: bool = False
 
 
 class RunTrace(ServiceShape):
@@ -48,6 +55,11 @@ class RunTrace(ServiceShape):
     thread_id: str
     agent_id: str | None = None
     loop: str | None = None
+    agent_version: int | None = None
     modes: list[ModeStep]
     steps: list[TraceStep]
     stop_reason: str | None = None
+    # What the run spent, the same figures its reply carries (ChatMessage.usage); absent with no call recorded.
+    usage: StepUsage | None = None
+    # The conversation's budget the run ran under, in USD; absent when none was set.
+    budget_usd: float | None = None

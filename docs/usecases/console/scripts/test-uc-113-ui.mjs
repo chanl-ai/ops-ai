@@ -59,7 +59,7 @@ await withUiStack(
       const offeredTools = await page.locator('[data-testid^="tools-match-"]').count();
       check('the tools picker searches agents-service', (await tool.count()) === 1 && offeredTools >= 1 && searches.length >= 1, { offeredTools, asked: asked.slice(-3) });
       // The draft saves itself a second after a change: there is no Save button, so the save is awaited.
-      const saved = armed(page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(`/v1/agents/${agent.id}`), { timeout: 60_000 }));
+      const saved = armed(page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().includes(`/v1/agents/${agent.id}/spec`), { timeout: 60_000 }));
       await chooseMatchedTool(page, tool);
 
       // Step 4: the draft autosaves, and the version holds ids.

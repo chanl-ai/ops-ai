@@ -147,8 +147,7 @@ with models() as models_url, agents(models_url=models_url, models_key="mk_dev_ag
 
     opened = data(api.get("/v1/agents/ag_fraud", headers=TEAM))
     grants = {"toolIds": [*opened["toolIds"], "agent:ag_dispute"]}
-    base = {"baseVersion": opened["version"], "baseDigest": opened["digest"]}
-    draft = data(api.patch("/v1/agents/ag_fraud", json={**base, **grants}, headers=TEAM))
+    draft = data(save_agent(api, "ag_fraud", grants, headers=TEAM))
     panel = data(api.post("/chat/threads", json={"agentId": "ag_fraud", "kbIds": [], "test": True}, headers=TEAM))
     tried = [e["call"] for e in say(api, panel["id"], ask) if e.get("type") == "tool_end"]
     chat = data(api.post("/chat/threads", json={"agentId": "ag_fraud", "kbIds": []}, headers=TEAM))

@@ -128,6 +128,8 @@ with platform() as (identity, _internal), agents(env={**AUTH, **PRICED}) as api:
     )
 
     on = identity.put("/v1/policies/evalsRequired", json={"value": True}, headers=admin)
+    # A policy change retires every token issued before it (401 permissions_changed), so the builder signs in again.
+    builder = as_role(identity, "builder")
     made_bare = api.post("/v1/agents", json=new_agent("Bare desk", "Answers questions about hours"), headers=builder)
     assert made_bare.status_code == 201, f"creating the bare agent: {made_bare.status_code} {made_bare.text[:300]}"
     bare = data(made_bare)

@@ -304,6 +304,16 @@ class Settings(BaseSettings):
     ai_step_max_text_chars: int = Field(default=50_000, ge=1)
     # AI step route calls a team may make in a minute: the model key's budget is the service's, not the team's.
     ai_step_calls_per_minute: int = Field(default=60, ge=1)
+    # The chat builder's drafter (POST /v1/agents/spec/draft and /spec/try): the alias it runs on, with no fallback to
+    # model_alias, so a deployment that names none fails at boot rather than drafting on the chat model.
+    agents_builder_alias: str = Field(default="builder", min_length=1)
+    # Drafts one person may ask for in an hour, counted from the draft budgets at the model gateway; 200 is the most
+    # its budget query reads at once.
+    agents_drafts_per_hour: int = Field(default=30, ge=1, le=200)
+    # What one draft or try may spend, held at the model gateway as a `draft` budget.
+    agents_builder_budget_usd: float = Field(default=0.25, gt=0)
+    # Model requests in one draft.
+    agents_builder_max_steps: int = Field(default=8, ge=1, le=20)
     # Fault injection for the use case that proves crash recovery (uc-081), never set on a real deployment: the worker
     # kills itself with SIGKILL right after this node's step row is recorded, and with the second the wrapper ignores
     # recorded steps, which is the failure the use case must catch.

@@ -15,7 +15,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from .chat import ServiceShape
+from .wire import ServiceShape
 
 # Every kind of resource a plugin brings. A service that keeps copies answers only its own kinds.
 ResourceKind = Literal[

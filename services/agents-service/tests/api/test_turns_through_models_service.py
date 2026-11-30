@@ -267,7 +267,7 @@ async def test_a_tool_call_cut_off_at_the_length_limit_ends_the_turn_with_no_car
     assert (last["type"], last.get("code")) == ("error", "reply_cut_off"), last
     reloaded: dict[str, Any] = (await client.get(f"/chat/threads/{thread['id']}")).json()["data"]["messages"][-1]
     # Strands ends the reply before any call starts, so the message may hold no card at all.
-    calls: list[dict[str, Any]] = reloaded.get("toolCalls", [])
+    calls: list[dict[str, Any]] = reloaded.get("toolCalls") or []
     assert reloaded["errorCode"] == "reply_cut_off", reloaded
     assert [c["status"] for c in calls if c["status"] == "running"] == [], calls
 

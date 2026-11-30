@@ -71,19 +71,24 @@ async def test_a_grant_no_longer_offered_is_listed_stale(setup: tuple[AsyncClien
     assert listed[0]["staleToolIds"] == ["lookup_account"]
 
 
-async def test_saving_drops_the_stale_grant_and_keeps_the_rest(setup: tuple[AsyncClient, Directory]) -> None:
+async def test_a_held_stale_grant_saves_until_the_builder_removes_it(setup: tuple[AsyncClient, Directory]) -> None:
+    """Any tab saves the whole spec, so a grant the agent holds stays valid after it leaves the offer; it stays listed
+    stale until a save leaves it out."""
     client, _ = setup
     r = await save_agent(client, "ag_fraud", {"toolIds": ["lookup_account", "place_wire_hold", "request_document"]})
     assert r.status_code == 200, r.text
+    assert r.json()["data"]["staleToolIds"] == ["lookup_account"], r.text
+    r = await save_agent(client, "ag_fraud", {"toolIds": ["place_wire_hold", "request_document"]})
     saved = r.json()["data"]
-    assert saved["toolIds"] == ["place_wire_hold", "request_document"]
-    assert saved["staleToolIds"] == []
+    assert (saved["toolIds"], saved["staleToolIds"]) == (["place_wire_hold", "request_document"], []), r.text
 
 
 async def test_a_new_grant_the_directory_does_not_offer_is_still_refused(setup: tuple[AsyncClient, Directory]) -> None:
     client, _ = setup
     r = await save_agent(client, "ag_branch", {"toolIds": ["lookup_customer", "lookup_account"]})
-    assert r.status_code == 400 and r.json()["error"]["code"] == "unknown_tool", r.text
+    error = r.json()["error"]
+    assert (r.status_code, error["code"]) == (422, "spec_invalid"), r.text
+    assert [(p["path"], p["code"]) for p in error["details"]["problems"]] == [("/toolIds/1", "unknown_tool")], r.text
 
 
 async def test_the_agent_page_answers_when_tools_service_cannot(setup: tuple[AsyncClient, Directory]) -> None:

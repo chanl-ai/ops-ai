@@ -491,6 +491,10 @@ class GatewayToolExecutor:
             refused = {"error": gateway_error(e)}
             return ToolOutcome(False, refused, for_model=carded(refused))
         view = data.get("view")
+        if isinstance(view, dict) and "part" not in view and "fields" not in view:
+            # A view that is neither a part nor a record card (a code tool's run trace, {"run": ...}) has nothing to
+            # draw: its output is shaped like any other result.
+            view = None
         # Whose login the call ran as: kept beside the view, which a chat validates as a widget when it has no part.
         signed = data.get("signedIn")
         signed_in = SignedIn.model_validate(signed) if isinstance(signed, dict) else None

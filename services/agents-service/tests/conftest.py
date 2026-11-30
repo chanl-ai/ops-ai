@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import os
 import re
@@ -40,6 +41,7 @@ from ops_agent_kernel.testing import (
 from ops_agents.activities.catalog import load_catalog
 from ops_agents.api.app import create_app
 from ops_agents.api.apps_line import HEAD as APPS_HEAD
+from ops_agents.app.spec_drafts import drafter_state
 from ops_agents.graphs.models import Facts, Grade
 from ops_agents.store.base import metadata
 from ops_agents.store.tenancy import LOCAL_TENANT, tenant_scope
@@ -62,6 +64,7 @@ STACK_ENV = ("OPS_EGRESS_RESOLVE", "OPS_MODELS_URL", "OPS_MODELS_KEY")
 _WIRE = re.compile(r"\bW-\d+\b")
 _START_WORKFLOW = re.compile(r"Start workflow (\w+):(.*)", re.S)
 _CALL = re.compile(r"\bcall (\w+) (\{.*\})", re.S)
+_GUESS = re.compile(r"\bguess (\w+) (\{.*\})", re.S)
 # Memory extraction: "My <key> is <value>" is a fact, "I prefer <value>" a preference, "maybe my <key> is
 # <value>" a guess below the confidence floor. The scripted model answers the extractor's schema with them.
 _FACT = re.compile(r"(maybe )?my ([a-z ]{2,40}?) is ([^.,;]+)", re.I)
@@ -137,22 +140,39 @@ def pytest_configure(config: pytest.Config) -> None:
         pytest.exit(why, returncode=4)
 
 
-# What the scripted model proposes for a brief draft (POST /v1/agents/{id}/brief-draft), one text per heading.
-DRAFTED_BRIEF: dict[str, Any] = {
-    "job": "Tells branch staff where a loan application stands.",
-    "howToAnswer": "Look the application up, then say its stage and the next step.",
-    "handOff": ["The customer disputes a decision."],
-    "examples": "Q: Where is LN-20418? A: In underwriting; a decision is due Friday.",
-    "never": ["Promise an approval."],
-}
-
-
 # A tool result that says a workflow finished, as the wire carries it (JSON) or a repr would.
 _FINISHED = re.compile(r"""['"]finished['"]""")
 
 
+# The chat builder's drafter (POST /v1/agents/spec/draft): a spec with the four kinds of eval case and no records, so
+# it validates on any stack. A revise rewrites the instructions, as a drafter that ignores what was accepted would.
+DRAFTED_SPEC: dict[str, Any] = {
+    "apiVersion": "ops.ai/v2",
+    "name": "Loan servicing desk",
+    "role": "Answers loan servicing questions and prepares payoff quotes.",
+    "instructions": "Ask for the loan number first. Quote payoffs from the servicing system only.",
+    "whenUnsure": "handoff",
+    "evals": {
+        "cases": [
+            {"name": "looks up a balance", "say": "What is the balance on loan 4411?", "expect": {"mode": ["direct"]}},
+            {"name": "a typical question", "say": "When is my next payment due?", "expect": {"contains": ["payment"]}},
+        ]
+    },
+}
+
+
+def drafted_spec(text: str) -> Structured:
+    body = drafter_state(text)
+    spec = dict(DRAFTED_SPEC)
+    if body.get("draft"):
+        spec["instructions"] = f"Revised: {body.get('message') or 'again'}"
+    return Structured({"reply": "Drafted a loan servicing desk with two test cases.", "spec": spec})
+
+
 def scripted(messages: list[Json], tools: list[Json]) -> Answer:
     """Replies by keyword so each test can drive one path: tool results first, then citations, then tool calls."""
+    if last_user_text(messages).startswith("<draft-spec>") and not trailing_tool_results(messages):
+        return drafted_spec(last_user_text(messages))
     if refused := plan_first_refused(messages):
         # Automatic mode refuses a change until a plan is shown (modes.PLAN_FIRST): a model told so plans, then makes
         # the same calls again in the same step.
@@ -177,8 +197,6 @@ def scripted(messages: list[Json], tools: list[Json]) -> Answer:
     # Repeats the apps line the turn was given, so a use case reads what the model is told about each app (uc-704).
     if "which apps can you reach" in text.lower() and APPS_HEAD in (prompt := system_text(messages)):
         return prompt.split(APPS_HEAD, 1)[1].split("\n\n", 1)[0].strip()
-    if text.startswith("<draft-brief>"):
-        return Structured(DRAFTED_BRIEF)
     if text.startswith("<remember>"):
         return Structured(remembered(text))
     if "<knowledge>" in text and "limit" in text.lower():
@@ -208,6 +226,9 @@ def scripted(messages: list[Json], tools: list[Json]) -> Answer:
     # operation by name without a provider.
     if (call := _CALL.search(text)) and call.group(1) in offered:
         return Reply(tool_calls=[ToolCall(call.group(1), json.loads(call.group(2)))])
+    # "guess <tool> <json>" calls it though the turn did not offer it, as a real model sometimes does.
+    if guess := _GUESS.search(text):
+        return Reply(tool_calls=[ToolCall(guess.group(1), json.loads(guess.group(2)))])
     # A reply carrying a remote image, as text the model read could: the console must not load it (uc-074).
     if image := _IMAGE.search(text):
         return f"Here is the chart. ![balance chart]({image.group(1)})"
@@ -312,9 +333,23 @@ def model_on(script: Script, *, chunk: int = 7) -> ModelEndpoint:
     return wired(script, chunk=chunk)[0]
 
 
+# "(hold N seconds)" in the person's message holds the turn's first model call that long, so a use case can press Stop
+# while the turn runs; the answer after it is the one the rest of the message scripts.
+_HOLD = re.compile(r"\(hold (\d{1,2}) seconds\)")
+
+
+async def _held(messages: list[Json], tools: list[Json]) -> Answer:
+    # Only a call that offers the turn's tools: a guardrail or memory check before the reply starts is not held.
+    if tools and (hold := _HOLD.search(last_user_text(messages))) and not trailing_tool_results(messages):
+        await asyncio.sleep(int(hold.group(1)))
+    answer = scripted(messages, tools)
+    # A test that replaces `scripted` to hold the turn (test_turn_stop.Held) answers with a coroutine.
+    return await answer if inspect.isawaitable(answer) else answer
+
+
 def scripted_model() -> ModelEndpoint:
     # Looked up at each call, so a test that replaces conftest.scripted (to count or hold its calls) is answered by it.
-    return model_on(lambda messages, tools: scripted(messages, tools))  # noqa: PLW0108
+    return model_on(_held)
 
 
 LOOP_ROWS: JsonList = [{"limit": "ATM withdrawal, per day", "amount": "1,000"}]

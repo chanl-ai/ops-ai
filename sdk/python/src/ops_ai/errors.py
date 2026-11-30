@@ -112,6 +112,18 @@ class StaleBase(Conflict):
         self.saved_at: str | None = held.get("savedAt")
 
 
+class UseSpec(BadRequest):
+    """422 `use_spec`: PATCH /v1/agents/{id} was sent a field of what the agent does. `fields` names each one; save
+    them on the spec (`agents.update` and `opsai agents update` do)."""
+
+    def __init__(self, *args: Any, **kw: Any) -> None:
+        super().__init__(*args, **kw)
+        details: object = self.details
+        held = cast(dict[str, Any], details) if isinstance(details, dict) else {}
+        fields: object = held.get("fields")
+        self.fields: list[str] = [str(f) for f in cast(list[Any], fields)] if isinstance(fields, list) else []
+
+
 class PublishBlocked(BadRequest):
     """422 `cannot_publish`: something stops the version from being published. `problems` lists each blocker with
     its `kind` (a reference the brief names that the agent does not hold, an unread setting)."""
@@ -151,6 +163,8 @@ def error_for(status: int, error: dict[str, Any], request_id: str | None, text: 
     cls = _BY_STATUS.get(status) or (ServerError if status >= 500 else OpsError)
     if status == 409 and error.get("code") == "stale_base":
         cls = StaleBase
+    if status == 422 and error.get("code") == "use_spec":
+        cls = UseSpec
     if status == 422 and error.get("code") == "cannot_publish":
         details = error.get("details")
         problems = cast(dict[str, Any], details).get("problems") if isinstance(details, dict) else None

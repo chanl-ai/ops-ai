@@ -108,6 +108,11 @@
         "description": "The console shows one area at a time, picked from the top bar; off, the sidebar lists every area.",
         "name": "area_tabs",
         "on": false
+      },
+      {
+        "description": "A workflow's agent step runs its agent's own loop, so a plan review pauses the step.",
+        "name": "agents_v2",
+        "on": false
       }
     ],
     "permissions": {

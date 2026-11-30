@@ -136,7 +136,8 @@ class Limits(In):
 
 class _LoopCommon(In):
     max_steps: int | None = Field(default=None, ge=1, le=100)
-    max_tool_calls: int | None = Field(default=None, ge=1, le=200)
+    # 0 is an agent that answers without tools (a seeded policy desk holds it), so a read of it saves back as read.
+    max_tool_calls: int | None = Field(default=None, ge=0, le=200)
     parallel_reads: bool = True
 
 
@@ -312,8 +313,12 @@ class AgentSpec(In):
     brief: BriefSections | None = None
     prompt_mode: Literal["brief", "full"] | None = None
     model: str | None = Field(default=None, max_length=120)
+    # int before float: a whole-number knob (a thinking budget) must stay whole for the knob check.
     model_settings: (
-        dict[Annotated[str, Field(pattern=r"^[a-z][a-zA-Z0-9_]{0,39}$")], float | Annotated[str, Field(max_length=120)]]
+        dict[
+            Annotated[str, Field(pattern=r"^[a-z][a-zA-Z0-9_]{0,39}$")],
+            int | float | Annotated[str, Field(max_length=120)],
+        ]
         | None
     ) = Field(default=None, max_length=12)
     channels: list[Literal["voice", "chat", "email", "api"]] | None = None
@@ -643,6 +648,11 @@ def to_stored(
         "parallelReads": loop.parallel_reads if loop is not None else True,
     }
     if (brief := stored_brief(spec)) is not None:
+        # A menu section is stored under the list's label, as the brief editor's save stores it.
+        labels = {h.id: h.label for h in headings if h.kind == "menu"}
+        brief = brief.model_copy(
+            update={"sections": [s.model_copy(update={"name": labels.get(s.kind, s.name)}) for s in brief.sections]}
+        )
         out["brief"] = brief.model_dump(by_alias=True)
         out["promptMode"] = spec.prompt_mode or "brief"
         if out["promptMode"] == "brief":
@@ -831,12 +841,16 @@ def canonical(stored: Mapping[str, JsonValue]) -> Json:
 _FIXED_TITLES: Final = {h.id: h.label for h in DEFAULT_HEADINGS if h.kind == "fixed"} | {"success": "Success checks"}
 
 
+_BRIEF_KEYS: Final = {"how_to_answer": "howToAnswer", "hand_off": "handOff"}
+
+
 def spec_brief(stored: Json, role: str) -> Json:
     """A stored brief as the document's sections, the inverse of `stored_brief`: each fixed heading that holds text,
     in the brief's order, then the added sections. The purpose is left out when it is the role."""
     sections: list[JsonValue] = []
     for kind in ("purpose", "goal", "how_to_answer", "hand_off", "examples", "never", "success"):
-        value = stored.get(kind)
+        # The stored brief is written by alias (howToAnswer, handOff).
+        value = stored.get(_BRIEF_KEYS.get(kind, kind), stored.get(kind))
         text = "\n".join(str(v) for v in cast(list[JsonValue], value)) if isinstance(value, list) else str(value or "")
         if text.strip() and not (kind == "purpose" and text == role):
             sections.append({"kind": kind, "heading": _FIXED_TITLES[kind], "text": text})

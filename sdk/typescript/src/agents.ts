@@ -1,7 +1,11 @@
 /** Agent lifecycle, chat and test over the generated agents operations. */
 /* Agents talks to raw.agents only, so this file does not import the client. */
 
+import type { components } from './generated/agents.js';
 import { eachPage, eachRow, pageItems } from './transport.js';
+
+/** An agent's spec document, typed from the service's AgentSpec model; the spec routes carry it as plain JSON. */
+export type AgentSpec = components['schemas']['AgentSpec'];
 
 export const PLANNED = 'This command is planned; the public API for it is not shipped.';
 
@@ -17,6 +21,16 @@ function replyText(data: unknown): string {
 }
 
 type Read = { version: number; digest?: string | null };
+/** A call that runs a model turn: Stop's signal, and its own limit. */
+export type Turn = { signal?: AbortSignal; timeoutMs?: number };
+/** A draft on gpt-5-mini takes about 50 s, and one that breaks a spec rule is asked again, so a draft or a try waits
+ * up to three minutes rather than the client's default. */
+export const MODEL_TURN_MS = 180_000;
+
+/** The fields PATCH /agents/{id} still saves; every other one lives in the spec. */
+const PATCH_KEYS = new Set(['name', 'note', 'templateId', 'protection', 'baseVersion', 'baseDigest']);
+/** Old agent fields the spec holds in another shape, so they cannot be written over it as given. */
+const RESHAPED_KEYS = new Set(['patterns', 'guardrails', 'limits', 'brief']);
 
 /** `fields` naming the copy they were made on: the `version` and `digest` of the agent or skill as `read`. The service refuses a save made from an older copy (`stale_base`), so it never writes over a change saved since. */
 export const based = (fields: Record<string, unknown>, read: Read) => ({ ...fields, baseVersion: read.version, baseDigest: read.digest });
@@ -44,11 +58,21 @@ export class Agents {
     return this.raw.agents.agents_create({ body: body as never });
   }
 
-  /** Saves `fields` on the agent's draft. `base` is the agent as last read, naming the copy the change was made on; left out, the agent is read first. A save from an older copy is refused with `stale_base`. */
+  /** Saves `fields` on the agent's draft. A rename, note, template or protection alone is a PATCH; any other field (role,
+   * instructions, toolIds, collections, model...) is written over the agent's spec and saved as `saveSpec` saves it, since
+   * the PATCH route refuses those with `use_spec`. `base` is the agent as last read; left out, the agent is read first. A
+   * save from an older copy is refused with `stale_base`. */
   async update(id: string, fields: Record<string, unknown>, base?: Read) {
     // A list row carries no digest, so it cannot name a copy.
     const read = base?.digest ? base : await this.get(id);
-    return this.raw.agents.agents_update({ path: { agent_id: id }, body: based(fields, read) as never });
+    const moved = Object.keys(fields).filter((k) => !PATCH_KEYS.has(k));
+    if (!moved.length) return this.raw.agents.agents_update({ path: { agent_id: id }, body: based(fields, read) as never });
+    const reshaped = moved.filter((k) => RESHAPED_KEYS.has(k));
+    if (reshaped.length) throw new Error(`${reshaped.join(', ')} take a different shape in the spec: export the agent, edit the file and apply it.`);
+    if ('templateId' in fields || 'protection' in fields) throw new Error('templateId and protection are saved by themselves, not with spec fields.');
+    const { note, templateId: _t, protection: _p, baseVersion: _v, baseDigest: _d, ...change } = fields;
+    const view = await this.spec(id);
+    return this.saveSpec(id, { ...view.spec, ...change }, view, typeof note === 'string' ? note : '');
   }
 
   /** The operations an agent may be granted: published ones, as the agent page's picker lists them. */
@@ -157,6 +181,24 @@ export class Agents {
   /** What saving `spec` would change on the draft (or the live version), one change per JSON pointer. */
   diff(id: string, spec: Record<string, unknown>, against: 'draft' | 'live' = 'draft') {
     return this.raw.agents.agents_diff_spec({ path: { agent_id: id }, body: { spec, against } as never });
+  }
+
+  /**
+   * A draft spec from a description, nothing saved: the `spec`, one section per part, the drafter's `reply` and its
+   * `usage`. To revise, pass the current `draft`; parts in `accepted` come back as given and `skipped` stay empty.
+   */
+  draft(
+    description: string,
+    options: { draft?: Record<string, unknown>; accepted?: string[]; skipped?: string[]; message?: string; agentId?: string } = {},
+    call: Turn = {},
+  ) {
+    const { accepted = [], skipped = [], ...rest } = options;
+    return this.raw.agents.agents_draft_spec({ body: { description, accepted, skipped, ...rest } as never, timeoutMs: call.timeoutMs ?? MODEL_TURN_MS, signal: call.signal });
+  }
+
+  /** One test turn of an unsaved spec, no thread kept: a write never runs and a hand-over is reported, not run. */
+  trySpec(spec: Record<string, unknown>, say: string, call: Turn = {}) {
+    return this.raw.agents.agents_try_spec({ body: { spec, say } as never, timeoutMs: call.timeoutMs ?? MODEL_TURN_MS, signal: call.signal });
   }
 
   /** The loop kinds a spec may name. */

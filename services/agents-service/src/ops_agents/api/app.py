@@ -28,6 +28,7 @@ from ops_agents.activities.knowledge import KbService, Knowledge, NoKnowledgeSer
 from ops_agents.activities.tool_directory import CatalogTools, ToolDirectory, ToolsApps, ToolsOperations
 from ops_agents.activities.tools import LocalReplySender, LocalToolExecutor, ReplySender
 from ops_agents.api.error_words import WordedTools
+from ops_agents.domain.agent_spec import AgentSpec
 from ops_agents.graphs import agent_wrapper
 from ops_agents.graphs.checkpointer import open_checkpointer
 from ops_agents.graphs.common import GraphDeps
@@ -39,7 +40,7 @@ from ops_contracts.thread_events import StreamFrame
 from ops_documents_client import DocumentsClient
 from ops_files_client import FilesClient
 from ops_identity import Auth, ServiceClient, install_auth
-from ops_service_kit.http import declare_streams, operation_id
+from ops_service_kit.http import declare_documents, declare_streams, operation_id
 from ops_service_kit.ids import now_iso
 from ops_service_kit.logging import get_logger
 from ops_service_kit.settings import Settings
@@ -70,7 +71,7 @@ from .file_text import ReadingText
 from .memory import MemoryReads
 from .memory_retention import PlatformRetention, expire_forever
 from .metering import CountingModels
-from .model_aliases import HttpModelAliases, StaticModelAliases
+from .model_aliases import HttpModelAliases, ModelAliases, StaticModelAliases
 from .ops_tools import OpsReads, catch_up_assistants, team_created_handlers
 from .people_names import PlatformPeopleNames
 from .platform_policies import PlatformPolicies
@@ -86,6 +87,7 @@ from .routers import (
     cases,
     channel_list,
     chat,
+    conversations,
     events,
     forms,
     graph_list,
@@ -467,8 +469,10 @@ def create_app(
     auth: Auth | None = None,
     kb_client: httpx.AsyncClient | None = None,
     knowledge: Knowledge | None = None,
+    model_aliases: ModelAliases | None = None,
 ) -> FastAPI:
-    """Tests inject a scripted model, an in-memory database, an in-memory checkpointer and fake graph models;
+    """`model_aliases` replaces models-service's alias catalogue (the scripted dev server's model takes the usual
+    knobs). Tests inject a scripted model, an in-memory database, an in-memory checkpointer and fake graph models;
     `completions_client` reaches an in-process models-service; `auth` resolves callers against a stand-in for
     platform-service; `kb_client` reaches a stand-in for kb-service; `knowledge` replaces kb-service outright (tests
     with fixture passages)."""
@@ -487,6 +491,8 @@ def create_app(
             kb_client=kb_client,
             knowledge=knowledge,
         ) as (rt, stack):
+            if model_aliases is not None:
+                rt.model_aliases = model_aliases
             rt.platform_keys = app.state.ops_auth.identity.keys
             db, catalog, ports = rt.db, rt.catalog, rt.ports
             store = rt.graph_store
@@ -549,6 +555,8 @@ def create_app(
     install_auth(app, auth or Auth.from_settings(settings, audience="agents"))
     # The thread stream's events, typed in the document (ops_contracts.thread_events) so each SDK reads them typed.
     declare_streams(app, {"threads_stream_run": StreamFrame})
+    # The spec routes carry the document as stored JSON; its shape is still typed for the SDKs and the console.
+    declare_documents(app, [AgentSpec])
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -587,6 +595,9 @@ def create_app(
     mount(embed_routes.widget_router, "widget", include_in_schema=False)
     mount(embed_routes.bundle_router, "widget", include_in_schema=False)
     mount(graphs.router, "threads")
+    # A conversation on the thread routes, and the chat's pickers: each calls the chat handler that owns the job.
+    mount(conversations.router, "threads")
+    mount(conversations.targets_router, "agents")
     mount(graph_list.router, "graphs")
     # Before the agents router, so `/v1/agents/spec/validate` is never read as an agent id.
     mount(agent_spec_routes.router, "agents")

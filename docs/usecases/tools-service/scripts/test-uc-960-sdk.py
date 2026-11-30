@@ -1,6 +1,6 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
-"""uc-960, sdk layer: docs/usecases/tools-service/a-developer-uploads-a-python-function.md, steps 1 to 6.
+"""uc-960, sdk layer: docs/usecases/tools-service/a-developer-uploads-a-python-function.md, steps 1 to 7.
 
 platform-service sign-in, agents-service for the Security review, tools-service, and runner-service running the
 function. A builder writes a ten-line loan scoring function with named parameters, uploads it with
@@ -91,7 +91,7 @@ with (
     module = ops.tools.get(first["moduleId"])
     check("2 once Security approves, the module is published", module.get("status") == "published", module)
 
-    # The call an agent's turn makes to the gateway: the tool page's Real run answers a code tool from its mock.
+    # The call an agent's turn makes to the gateway.
     call = {"tool": f"score_{TAG}", "input": {"amount": 12000, "months": 24}, "key": f"uc960-{TAG}",
             "runContext": {"act": "agent:uc-960"}}  # fmt: skip
     with httpx.Client(base_url=f"http://127.0.0.1:{TOOLS_PORT}", timeout=60) as gw:
@@ -103,6 +103,14 @@ with (
         "3 an agent's call runs the function with named parameters in the sandbox",
         (ran or {}).get("output") == {"payment": 500, "affordable": False},
         ran,
+    )
+
+    # The tool page's Real run: the same gateway call, made as the module's owner, runs the function too.
+    real = ops.tools.run_module(first["moduleId"], f"score_{TAG}", {"amount": 12000, "months": 24}, real=True)
+    check(
+        "7 the tool page's Real run runs the function rather than answering from the mock",
+        real.get("output") == {"payment": 500, "affordable": False} and not real.get("mocked"),
+        real,
     )
 
     changed = getattr(loaded(CHANGED, "scoring_changed"), f"score_{TAG}")
