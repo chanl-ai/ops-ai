@@ -8,9 +8,11 @@ calls (the test turn and the colleague's chat make two); the stack answers on th
 
 from __future__ import annotations
 
-from usecase_harness import check, client, data, finish, save_agent, scratch, sse
+from usecase_harness import OPS_ENV, check, client, data, finish, save_agent, scratch, sse
 
 ASK = "What does the policy say about overdue control reviews?"
+# The local stack serves a scripted alias; the roles team's chat is served by its default alias.
+ALIAS = "default" if OPS_ENV == "staging" else "bank-assist"
 
 with (
     scratch() as run,
@@ -20,7 +22,7 @@ with (
 ):
     made = builder.post(
         "/v1/agents",
-        json={"name": run.name("policy-desk"), "role": "Answers questions about the control policy", "model": "bank-assist"},
+        json={"name": run.name("policy-desk"), "role": "Answers questions about the control policy", "model": ALIAS},
     )
     agent = data(made) if made.status_code == 201 else {}
     aid = agent.get("id")
@@ -50,7 +52,7 @@ with (
         "3 the edit stays in the draft, and its test turn calls the tool on the alias its publisher chose",
         edited.get("publishedVersion") is None
         and [c["name"] for c in turn.get("toolCalls") or []] == ["search_knowledge"]
-        and turn.get("model") == "bank-assist",
+        and turn.get("model") == ALIAS,
         {"save": saved.status_code, "published": edited.get("publishedVersion"), "test": tested.status_code, "turn": turn or tested.text[:300]},
     )
 
@@ -87,8 +89,11 @@ with (
     tools = [e["call"]["name"] for e in events if e.get("type") == "tool_start"]
     text = "".join(e.get("delta", "") for e in events if e.get("type") == "text")
     check(
-        "6 the colleague's chat is answered after the search the draft could not make",
-        reply.status_code == 200 and tools == ["search_knowledge"] and bool(text.strip()),
+        "6 the colleague's chat is answered, not echoed, after the search the draft could not make",
+        reply.status_code == 200
+        and tools == ["search_knowledge"]
+        and bool(text.strip())
+        and ASK not in text,
         {"http": reply.status_code, "tools": tools, "types": [e.get("type") for e in events][:12]},
     )
 
