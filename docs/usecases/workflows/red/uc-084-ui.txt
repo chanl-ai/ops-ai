@@ -1,6 +1,6 @@
 make usecase-test UC=uc-084 LAYER=ui OPS_PORT_OFFSET=40300
-(moved as it was; fails today: the chat shows one tool card where the script expects a search card and a run card; api passes with the same agent)
-FAIL the agent searches its tools and the workflow is among the results: {"searched":false,"cards":1,"searchText":""}
+(the script looked for a card named search_tools; the console names it in words, Search tools, so that selector was stale and is fixed. What remains is a product red: James's chat searches the tools and the result is empty although ag_advisor holds workflow:customer_summary and the directory lists it; the api layer, signed in as the dev user, finds it)
+PASS ag_advisor holds the workflow and the directory lists it
+FAIL the agent searches its tools and the workflow is among the results: {"searched":true,"cards":1,"allCards":["Search tools\nCompleted\n0 ms\nPARAMETERS\n{\n  \"query\": \"customer summary\"\n}\nRESULT\n{\n  \"tools\": []\n}"]}
 FAIL the agent starts the workflow and its outcome comes back with the customer and a summary: {"ran":false,"state":null,"runText":""}
 FAIL the run opens from the chat and shows the agent step with its input and its output by schema: {"href":null,"onRun":false,"status":"","sheet":""}
-FAIL        uc-084 ui   3 check(s) failed; 2 passed, 3 failed

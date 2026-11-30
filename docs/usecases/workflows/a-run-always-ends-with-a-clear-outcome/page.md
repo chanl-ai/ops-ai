@@ -208,7 +208,7 @@ None open.
 ## What proves it
 
 > [!IMPORTANT]
-> Step 2 fails when a run waiting on a person is not read as waiting or Cancel does not end it as cancelled. Step 3 fails when Retry is accepted on a run that is not Stuck. The numbered checks in ui.mjs and api.py hold the Stuck run, Retry and the set-aside email.
+> Step 2 fails when a run waiting on a person is not read as waiting or Cancel does not end it as cancelled. Step 3 fails when Retry is accepted on a run that is not Stuck. The numbered checks in ui.mjs and in the api script in agents-service/scripts hold the Stuck run, Retry and the set-aside email.
 
 ## Details
 

@@ -46,6 +46,9 @@ await withUiStack(
       const pub = await fetch(`${agents}/v1/agents/${AGENT}/publish-requests`, { method: 'POST', headers: J, body });
       if (!pub.ok) throw new Error(`setup: publish answered ${pub.status}: ${await pub.text()}`);
     }
+    const heldNow = (await (await fetch(`${agents}/v1/agents/${AGENT}`, { headers: J })).json()).data?.toolIds ?? [];
+    const listed = (await (await fetch(`${agents}/v1/tools?pageSize=200`, { headers: J })).json()).data?.data?.map((t) => t.id) ?? [];
+    check(`${AGENT} holds the workflow and the directory lists it`, UNGRANTED || (heldNow.includes(`workflow:${WORKFLOW}`) && listed.includes(`workflow:${WORKFLOW}`)), { held: heldNow.filter((t) => /workflow/.test(t)), listed: listed.filter((t) => /workflow/.test(t)) });
     const runsOf = async () => (await (await fetch(`${agents}/v1/runs?workflowId=${WORKFLOW}`, { headers: J })).json()).data?.pagination?.total ?? -1;
     const runsBefore = await runsOf();
     const created = await (await fetch(`${agents}/chat/threads`, { method: 'POST', headers: J, body: JSON.stringify({ agentId: AGENT, kbIds: [] }) })).json();
@@ -74,12 +77,15 @@ await withUiStack(
 
       const cards = page.getByTestId('chat-tool-call');
       await cards.first().waitFor({ timeout: 60_000 }).catch(() => {});
-      const search = cards.filter({ hasText: 'search_tools' });
+      // The console names a tool call in words (Search tools), not by the tool's id.
+      const SEARCH = /Search tools|search_tools/;
+      await page.waitForTimeout(3000);
+      const search = cards.filter({ hasText: SEARCH });
       // The open search card's result also names the workflow, so the run's card is the one that is not search_tools.
-      const run = cards.filter({ hasText: `workflow__${WORKFLOW}` }).filter({ hasNotText: 'search_tools' });
+      const run = cards.filter({ hasNotText: SEARCH });
       const searched = (await search.count()) > 0;
       const searchText = searched ? await textWhen(search.first(), new RegExp(`workflow__${WORKFLOW}`)) : '';
-      check('the agent searches its tools and the workflow is among the results', searched && searchText.includes(`workflow__${WORKFLOW}`), { searched, cards: await cards.count(), searchText: searchText.slice(0, 400) });
+      check('the agent searches its tools and the workflow is among the results', searched && searchText.includes(`workflow__${WORKFLOW}`), { searched, cards: await cards.count(), allCards: (await cards.allInnerTexts()).map((t) => t.slice(0, 120)), searchText: searchText.slice(0, 400) });
 
       const ran = (await run.count()) > 0;
       const runText = ran ? await textWhen(run.first(), /customerId[\s\S]*summary|summary[\s\S]*customerId/) : '';

@@ -1,0 +1,4 @@
+make usecase-test UC=uc-084 LAYER=sdk OPS_PORT_OFFSET=40300
+(step 1 made to expect the picker row to carry an input schema; the row holds id, label and hint only)
+FAIL Python step 1: A published workflow is offered to agents as a tool (docs/usecases/workflows/an-agent-finds-and-runs-a-workflow/page.md:51): AssertionError: [{'id': 'workflow:loan_summary_desk', 'label': 'Loan summary', 'hint': 'Workflows', 'disabled': None}] at docs/usecases/workflows/an-agent-finds-and-runs-a-workflow/page.md:72
+FAIL TypeScript step 1: A published workflow is offered to agents as a tool (docs/usecases/workflows/an-agent-finds-and-runs-a-workflow/page.md:51): Cannot read properties of undefined (reading 'required') at docs/usecases/workflows/an-agent-finds-and-runs-a-workflow/page.md:91
