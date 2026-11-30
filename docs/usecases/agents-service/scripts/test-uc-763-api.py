@@ -129,8 +129,9 @@ def fresh(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def model_calls(admin: httpx.Client, run_id: str) -> list[dict[str, Any]]:
+    """The calls that reached the model: the gateway logs a call it answered from its replay record as `replayed`."""
     calls = every_page(admin, "/v1/models/calls", headers=MODELS_ADMIN)
-    return [c for c in calls if str(c.get("runId") or "").startswith(run_id)]
+    return [c for c in calls if str(c.get("runId") or "").startswith(run_id) and c.get("outcome") != "replayed"]
 
 
 def kill_worker(proc: subprocess.Popen[bytes]) -> bool:
