@@ -1,0 +1,2 @@
+make usecase-test UC=uc-114 LAYER=ui OPS_PORT_OFFSET=40300
+FAIL 3 under Review every change the dialog offers Request publish and the page says Sent for review, with an Open review button: {"reviewed":true,"button":"Request publish","immediately":false,"text":"Sent Branch desk 62ai v2 for review\nAnother publisher in Operations decides it in Reviews.\nOpen review","link":true}

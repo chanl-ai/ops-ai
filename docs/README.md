@@ -450,7 +450,6 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/platform-service/saml-signed-requests-and-encrypted-assertions.md` | uc-215: SAML with signed requests and encrypted assertions; another key, old key transport and a plain assertion refused |
 | `usecases/platform-service/role-viewer.md` | uc-216: a person invited as a viewer reads the team's work and changes none of it |
 | `usecases/platform-service/role-builder.md` | uc-217: a person invited as a builder builds agents and asks to publish, and decides nothing |
-| `usecases/platform-service/role-reviewer.md` | uc-218: a person invited as a reviewer decides a builder's publish request and edits no agent |
 | `usecases/platform-service/role-admin.md` | uc-219: a person invited as an admin invites, changes roles and removes members in their team only |
 | `usecases/platform-service/role-security-admin.md` | uc-220: a person invited as a Security team admin sets sign-in and policies; the right moves with the team |
 | `usecases/platform-service/members-and-roles.md` | uc-023: invites, role changes, the last admin, and a removal that ends sessions and keys |
@@ -462,7 +461,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/models-service/an-alias-reaches-the-fake-openai.md` | uc-060: An alias reaches the fake OpenAI or the real one by its connection's base URL |
 | `usecases/agents-service/agent-limits-published.md` | uc-088: A builder sets the limits callers override within and publishes them with the agent |
 | `usecases/agents-service/workflow-lifecycle-and-forms.md` | uc-092: a builder edits every built step type in its form, publishes through review, runs live to the End output, pauses, resumes and cancels a run |
-| `usecases/agents-service/publish-review-policy.md` | uc-114: An admin decides which publishes need a review: never publishes at once, always opens a review, a builder cannot change it |
+| `usecases/agents/get-a-publish-reviewed/page.md` | uc-114: an admin decides which publishes need review; a reviewer decides a builder's request and edits no agent |
 | `usecases/agents-service/a-person-corrects-a-document-read.md` | uc-224: A person corrects a document read in Human Tasks and sees the reply and cases |
 | `usecases/agents-service/a-file-is-extracted-and-purged.md` | uc-244: Extract on a file saves what was read, and deleting the file purges it |
 | `usecases/documents-service/builders-manage-document-types.md` | uc-243: Builders manage document types, versions, samples and test runs in the console |
