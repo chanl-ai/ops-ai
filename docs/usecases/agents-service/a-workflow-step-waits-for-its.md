@@ -1,6 +1,6 @@
 # A workflow step waits for its plan to be approved
 
-Status: current. Id: `uc-964`. Service: `agents-service`. Layers: api.
+Status: current. Id: `uc-964`. Service: `agents-service`. Layers: api, ui.
 
 Short title: A workflow step waits for its plan to be approved
 
@@ -29,6 +29,8 @@ each plan approved before the agent goes on. It assumes the team's publish revie
 | S2 | Only a reviewer of the run's team decides it | api | 4 | 4 |
 | S3 | Approved, the step goes on with the plan kept | api | 5 | 5 |
 | S4 | Rejected, the step takes its error port with the reason | api | 6-7 | 6 |
+| S5 | James reads the waiting run and its plan, approves it at 1440, and the run goes on | ui | 2-5 | 5 |
+| S6 | A rejected plan shows its reason on the run page at 390 | ui | 6 | 6 |
 
 ## Preconditions
 
@@ -58,6 +60,7 @@ words once the plan is kept. No real model is called.
 | Layer | Script | State |
 |---|---|---|
 | api | `agents-service/scripts/test-uc-964-api.py` | passing, 7 checks |
+| ui | `agents-service/scripts/test-uc-964-ui.mjs` | draft: the run page waiting, the plan in Human Tasks decided at 1440, a rejection at 390 |
 
 ## Non-vacuous check
 
