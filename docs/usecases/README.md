@@ -422,3 +422,4 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-954 | tools-service | Turning an app on again with each person signing in applies it | api | draft |
 | uc-956 | kb-service | Open a document beside the text read from it | api, cli, ui | passing |
 | uc-957 | kb-service | Open a deck or Word file as pages | api, cli, ui | passing |
+| uc-959 | kb-service | Staff ask a knowledge base about real documents and get the fact, the page and a plain reason | api | draft |

@@ -5,6 +5,7 @@ database; agents-service runs the scripted model, so no provider is called."""
 from __future__ import annotations
 
 import io
+import re
 import tempfile
 import time
 from pathlib import Path
@@ -113,7 +114,11 @@ def main() -> None:
         )  # fmt: skip
         check(
             "the scan with no text, even by OCR, does not hold up the sync and then fails with its reason",
-            run["counts"].get("reading") == 1 and str((scan or {}).get("error", "")).startswith("no_text_layer"),
+            # The reason is what the Documents tab shows a person: it names the missing text in words and carries no
+            # internal code such as `no_text_layer:` in front.
+            run["counts"].get("reading") == 1
+            and "no text" in str((scan or {}).get("error", "")).lower()
+            and not re.match(r"^[a-z]+(_[a-z]+)+\s*:", str((scan or {}).get("error", ""))),
             {"run": run["status"], "counts": run["counts"], "scan": (scan or {}).get("error")},
         )
         # Settling the scan must not ask documents-service to read it again: a failed reading (no OCR installed) asked for
