@@ -422,3 +422,5 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-954 | tools-service | Turning an app on again with each person signing in applies it | api | draft |
 | uc-956 | kb-service | Open a document beside the text read from it | api, cli, ui | passing |
 | uc-957 | kb-service | Open a deck or Word file as pages | api, cli, ui | passing |
+| uc-958 | agents-service | Sort a support email and draft the reply: the category and the draft's text are checked, not only the run's end | sdk | draft |
+| uc-959 | agents-service | Read an invoice file into fields: the values read are checked, not only the run's end | sdk | draft |

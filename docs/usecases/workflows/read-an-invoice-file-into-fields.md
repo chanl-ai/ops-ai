@@ -1,0 +1,132 @@
+# Read an invoice file into fields
+
+Status: draft for review.
+
+In this example we will upload a supplier invoice for an accounts payable team, test-run a workflow that reads its
+number, supplier, total and due date, and check the values it read, not only that the run ended. It assumes a
+signed-in builder and a model set up for the team.
+
+| Use case | |
+|---|---|
+| Id | `uc-959` |
+| Area | Workflows |
+| Runs | Python |
+| Run it | `make usecase-test UC=uc-959 LAYER=sdk` |
+
+## Who is in it
+
+| Person | Role | Signs in as |
+|---|---|---|
+| The accounts payable builder | Builder | the `builder` profile |
+
+## The workflow file
+
+The run writes this file next to the code before it starts.
+
+```yaml title="workflow.yaml"
+schemaVersion: 2
+id: read_supplier_invoice
+name: Read a supplier invoice
+nodes:
+- id: start
+  type: ops.trigger.request
+  typeVersion: 1
+  parameters:
+    inputSchema:
+      type: object
+      required: [fileId]
+      properties:
+        fileId: { type: string, format: file }
+- id: read
+  type: ops.ai.extract
+  typeVersion: 1
+  parameters:
+    file: $.input.fileId
+    fields:
+    - { key: invoice_number, type: text }
+    - { key: supplier, type: text }
+    - { key: total, type: money }
+    - { key: due_date, type: date }
+- id: read_ok
+  type: ops.flow.end
+  typeVersion: 1
+  parameters: { outcome: read }
+- id: check
+  type: ops.flow.end
+  typeVersion: 1
+  parameters: { outcome: needs_check }
+- id: failed
+  type: ops.flow.end
+  typeVersion: 1
+  parameters: { outcome: failed, result: failed }
+connections:
+- { from: { node: start, port: payload }, to: { node: read, port: in } }
+- { from: { node: read, port: ok }, to: { node: read_ok, port: in } }
+- { from: { node: read, port: review }, to: { node: check, port: in } }
+- { from: { node: read, port: unreadable }, to: { node: failed, port: in } }
+- { from: { node: read, port: error }, to: { node: failed, port: in } }
+```
+
+## Before you start
+
+```python tab="Python" tab-group="language"
+from ops_ai import OpsAI
+
+ops = OpsAI(profile="builder")
+```
+
+## Steps
+
+### 1. Upload the invoice
+
+```python tab="Python" tab-group="language"
+# The invoice states every field plainly, so a correct read has one right answer.
+invoice = (b"INVOICE INV-2291\nSupplier: Northwind Paper Co.\nIssued: 2026-11-28\n"
+           b"Total due: 1,284.50 CAD\nDue date: 2026-12-28\n")
+uploaded = ops.upload("northwind-inv-2291.txt", invoice, mime="text/plain", purpose="case_attachment")
+file_id = uploaded["id"]
+```
+
+Expected: the file is stored and scanned clean.
+
+### 2. Save the workflow and test-run it on the invoice
+
+```python tab="Python" tab-group="language"
+# A test run reads the file with the team's model and writes nothing outside the run.
+ops.workflows.apply("workflow.yaml")
+run = ops.workflows.run("read_supplier_invoice", input={"fileId": file_id}, mode="test", wait=True)
+steps = {s["nodeId"]: s for s in ops.workflows.trace(run["id"])["steps"]}
+```
+
+Expected: the run ends.
+
+### 3. The values read match the invoice
+
+```python tab="Python" tab-group="language"
+# The point of the workflow is the values: a run that ends at Failed or reads the wrong total is a broken job.
+assert run["outcome"] in ("read", "needs_check"), run.get("failure")
+fields = steps["read"]["output"]["fields"]
+assert fields["invoice_number"]["value"] == "INV-2291"
+assert float(fields["total"]["value"]["amount"] if isinstance(fields["total"]["value"], dict) else fields["total"]["value"]) == 1284.50
+```
+
+Expected: the step read invoice INV-2291 with a total of 1,284.50.
+
+## Gaps
+
+| Product fix | Step | Tab | What is missing | Where |
+|---|---|---|---|---|
+| Extract from file answers on staging | 3 | Python | The step fails with "The answer did not match the fields asked for" on a plain-text invoice that states every field | card: bugs-workflows |
+
+## What proves it
+
+> [!IMPORTANT]
+> Step 3 fails when the extract step errors or reads a wrong value. The run still ends cleanly at the Failed end, so a
+> check on the run's status alone passes.
+
+## Details
+
+| | |
+|---|---|
+| Services the run starts | platform, files and agents services, the workflow worker and the team's model |
+| Test run | Reaches no real system and writes nothing outside the run |
