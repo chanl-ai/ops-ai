@@ -11599,7 +11599,7 @@
             "workflows": "cxdemprv"
           },
           "chat_user": {
-            "chat": "rV",
+            "chat": "DErV",
             "memory": "E"
           },
           "owner": {
@@ -11611,7 +11611,7 @@
             "agents": "xv",
             "approvals": "v",
             "cases": "cemv",
-            "chat": "xrV",
+            "chat": "xDErV",
             "connections": "v",
             "deployments": "v",
             "documents": "erv",
@@ -11638,7 +11638,7 @@
             "agents": "v",
             "approvals": "v",
             "cases": "ceMv",
-            "chat": "rV",
+            "chat": "DErV",
             "connections": "v",
             "deployments": "v",
             "documents": "erv",
@@ -13337,7 +13337,7 @@
         "description": "Reads the team's work and decides its reviews; in the Security team, decides module security reviews.",
         "id": "reviewer",
         "name": "Reviewer",
-        "permissionCount": 40
+        "permissionCount": 42
       },
       {
         "assignmentCount": 1,
@@ -13345,7 +13345,7 @@
         "description": "Reads the team's work and chats with its agents.",
         "id": "viewer",
         "name": "Viewer",
-        "permissionCount": 30
+        "permissionCount": 32
       },
       {
         "assignmentCount": 0,
@@ -13361,7 +13361,7 @@
         "description": "Chats with the agents published to the team and sees only their own threads; nothing else.",
         "id": "chat_user",
         "name": "Chat user",
-        "permissionCount": 3
+        "permissionCount": 5
       },
       {
         "assignmentCount": 0,
@@ -13533,7 +13533,7 @@
             "workflows": "cxdemprv"
           },
           "chat_user": {
-            "chat": "rV",
+            "chat": "DErV",
             "memory": "E"
           },
           "owner": {
@@ -13545,7 +13545,7 @@
             "agents": "xv",
             "approvals": "v",
             "cases": "cemv",
-            "chat": "xrV",
+            "chat": "xDErV",
             "connections": "v",
             "deployments": "v",
             "documents": "erv",
@@ -13572,7 +13572,7 @@
             "agents": "v",
             "approvals": "v",
             "cases": "ceMv",
-            "chat": "rV",
+            "chat": "DErV",
             "connections": "v",
             "deployments": "v",
             "documents": "erv",

@@ -1,0 +1,6 @@
+{
+  "date": "2026-11-30",
+  "title": "Everyone can rename and hide their own chats",
+  "description": "Workspaces made before this release now give Reviewer, Viewer and Chat user the same rights as new ones: rename, pin and hide their own conversations.",
+  "tag": "fix"
+}
