@@ -113,7 +113,7 @@ Expected: the saved agent holds the seven fields, and its prompt is made from th
 mentions = {**brief, "howToAnswer": "Start it with @workflow:ghost_dispute."}
 desk = builder.agents.apply({"name": "Workflow desk", "role": "Starts a workflow", "brief": mentions})
 found = builder.agents.publish_check(desk["id"])
-assert found["canRequest"] is True
+assert found["canRequest"] is False
 assert {"code", "message"} <= set(found["blockers"][0])
 ```
 
@@ -122,7 +122,7 @@ assert {"code", "message"} <= set(found["blockers"][0])
 const mentions = { ...brief, howToAnswer: 'Start it with @workflow:ghost_dispute.' };
 const desk = await builder.agents.apply({ name: 'Workflow desk', role: 'Starts a workflow', brief: mentions });
 const found = await builder.agents.publishCheck(desk.id);
-assert.equal(found.canRequest, true);
+assert.equal(found.canRequest, false);
 assert.ok(found.blockers[0].code && found.blockers[0].message);
 ```
 
@@ -130,7 +130,7 @@ assert.ok(found.blockers[0].code && found.blockers[0].message);
 # A brief that mentions a workflow the team lacks must be refused before a reviewer sees it.
 DESK=$(opsai agents apply workflow-desk.json --json | jq -r .id)
 opsai agents publish-check "$DESK" --json \
-  | jq -e '.canRequest == true and (.blockers[0] | has("code") and has("message"))'
+  | jq -e '.canRequest == false and (.blockers[0] | has("code") and has("message"))'
 ```
 
 Expected: `canRequest` is false and `blockers` holds one entry with a code and a message.

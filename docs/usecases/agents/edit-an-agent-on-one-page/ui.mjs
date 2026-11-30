@@ -88,7 +88,7 @@ await withUiStack(
     const refused = /don’t have access here/.test(await lena.locator('main').innerText());
     check(
       '6 a version sent for review can be taken back and sent again, a viewer reads the page with no Save and no Test, and a member who only chats is told it is not theirs',
-      waiting && withdrawn && stillOpen === 0 && (await ravi.getByTestId('read-only-notice').count()) === 1 && names.includes('Save') && !names.includes('Test') && refused,
+      waiting && withdrawn && stillOpen === 0 && (await ravi.getByTestId('read-only-notice').count()) === 1 && !names.includes('Save') && !names.includes('Test') && refused,
       { waiting, withdrawn, stillOpen, names, refused },
     );
 

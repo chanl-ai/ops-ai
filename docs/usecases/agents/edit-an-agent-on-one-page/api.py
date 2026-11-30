@@ -60,7 +60,7 @@ with scratch() as run, client("agents", "builder", run) as api:
         and edited.status_code == 200
         and after_view["version"] == read["version"] + 1
         and (waiting.get("savedAt"), waiting.get("changes")) == (waiting_before.get("savedAt"), waiting_before.get("changes")) and waiting.get("state") == "in_review"
-        and waiting.get("reviewId") is None
+        and waiting.get("reviewId") == asked["id"]
         and withdrawn.status_code == 200
         and again.status_code == 201,
         (asked["status"], edited.status_code, after_view.get("version"), waiting.get("state"), waiting_before.get("state"), waiting.get("reviewId"), withdrawn.status_code, again.status_code, again.text[:200]),
