@@ -102,3 +102,35 @@ def test_a_command_inside_a_slot_that_asks_for_the_same_kind_runs_at_once(tmp_pa
     outer = [sys.executable, str(SCRIPT), "1", "t", "--", "sh", "-c", inner]
     ran = subprocess.run(outer, env=_env(tmp_path), capture_output=True, text=True, timeout=20, check=False)
     assert ran.returncode == 0 and "inner" in ran.stdout, ran
+
+
+def test_a_run_learns_its_slot_so_it_can_keep_to_that_slots_ports(tmp_path: Path) -> None:
+    # The first run holds slot 0; a second run beside it must be told slot 1, not 0.
+    first = subprocess.Popen(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "2",
+            "t",
+            "--",
+            "sh",
+            "-c",
+            'echo "$OPS_SLOT_INDEX" > "$0"; sleep 5',
+            str(tmp_path / "a"),
+        ],
+        env=_env(tmp_path),
+    )
+    try:
+        assert _wait_for(lambda: (tmp_path / "a").exists() and (tmp_path / "a").read_text().strip())
+        second = subprocess.run(
+            [sys.executable, str(SCRIPT), "2", "t", "--", "sh", "-c", 'echo "$OPS_SLOT_INDEX"'],
+            env=_env(tmp_path),
+            capture_output=True,
+            text=True,
+            timeout=6,
+            check=False,
+        )
+    finally:
+        first.terminate()
+        first.wait(timeout=6)
+    assert (tmp_path / "a").read_text().strip() == "0" and second.stdout.strip() == "1", (second.stdout, second.stderr)
