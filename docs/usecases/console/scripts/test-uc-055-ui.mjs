@@ -44,7 +44,7 @@ async function chat(page, consoleUrl, text) {
   const box = page.getByLabel('Message');
   await box.waitFor({ timeout: 120_000 });
   await box.fill(text);
-  const sent = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/chat\/threads\/[^/]+\/messages$/.test(r.url()), { timeout: 120_000 }));
+  const sent = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 }));
   // The composer's Send is the one labelled Send; a message's own actions can carry the same text.
   await page.locator('button[aria-label="Send"]').click();
   const res = await sent;

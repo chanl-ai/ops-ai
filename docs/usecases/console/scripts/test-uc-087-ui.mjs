@@ -9,7 +9,7 @@ const LONG = 'What is the daily wire limit for a personal account opened by a mi
 const RAIL_PAGE = 30;
 const tokenFor = async (email) => (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'northfield-demo' }) })).json()).data.token;
 const armed = (p) => (p.catch(() => undefined), p);
-const MESSAGES = /\/chat\/threads\/[^/]+\/messages$/;
+const MESSAGES = /\/v1\/threads\/[^/]+\/runs\/stream$/;
 // A reply streams; wait for its end, but never past 60 s, so a stream that stays open cannot hang the run.
 const settled = async (p) => {
   const res = await p;
@@ -107,7 +107,7 @@ await withUiStack(
       for (let i = 0; i < RAIL_PAGE + 2; i++) await make();
       const total = (await (await fetch(`${agents}/chat/threads?pageSize=1`, { headers: J })).json()).data.pagination.total;
       const searches = [];
-      page.on('request', (r) => r.url().includes('/chat/threads?') && new URL(r.url()).searchParams.get('search') && searches.push(new URL(r.url()).searchParams.get('search')));
+      page.on('request', (r) => r.url().includes('/v1/threads?') && new URL(r.url()).searchParams.get('search') && searches.push(new URL(r.url()).searchParams.get('search')));
       await page.goto(`${consoleUrl}/chat`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       // Opened once, the column stays open in this browser.
       const ROWS = '[data-testid="chat-list-column"] a[href^="/chat/th_"]';
@@ -134,10 +134,10 @@ await withUiStack(
       check('the chats column shows a page of chats and reads the next as it scrolls, with no chat twice', first === RAIL_PAGE && offered && all.length === total && new Set(all).size === total && (await more.count()) === 0, { first, offered, shown: all.length, unique: new Set(all).size, total });
 
       // Error: the list cannot load; the column says so on a button that tries again, and it loads.
-      await page.route('**/chat/threads?*', (route) => (route.request().method() === 'GET' ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ success: false, error: { code: 'internal', message: 'Something went wrong.', status: 500 } }) }) : route.continue()));
+      await page.route('**/v1/threads?*', (route) => (route.request().method() === 'GET' ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ success: false, error: { code: 'internal', message: 'Something went wrong.', status: 500 } }) }) : route.continue()));
       await page.reload({ waitUntil: 'domcontentloaded' });
       const failed = await column.getByText(/Couldn’t load chats/).waitFor({ timeout: 60_000 }).then(() => true, () => false);
-      await page.unroute('**/chat/threads?*');
+      await page.unroute('**/v1/threads?*');
       if (failed) await column.getByRole('button', { name: 'Couldn’t load chats. Try again' }).click();
       const recovered = await rows.first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
       check('a list that cannot load says so on a button that tries again, and it loads', failed && recovered, { failed, recovered });

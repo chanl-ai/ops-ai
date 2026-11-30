@@ -35,7 +35,7 @@ await withUiStack(
       const box = page.getByRole('textbox', { name: 'Message' });
       await box.waitFor({ timeout: 120_000 });
       await box.fill('Should my client buy Harbor & Pine shares?');
-      const sent = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/chat\/threads\/[^/]+\/messages$/.test(r.url()), { timeout: 120_000 }));
+      const sent = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 }));
       await page.getByRole('button', { name: 'Send', exact: true }).click();
       const res = await sent;
       await replyDone(res, 60_000);
@@ -46,7 +46,7 @@ await withUiStack(
       // Step 4 in the chat: a hardship question loads the pinned skill and answers from it; loading a skill is the
       // assistant's own housekeeping, kept in the call log and never shown in the reply.
       await box.fill("My client lost her job and cannot make this month's mortgage payment. What can we do?");
-      const sentSkill = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/chat\/threads\/[^/]+\/messages$/.test(r.url()), { timeout: 120_000 }));
+      const sentSkill = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 }));
       await page.getByRole('button', { name: 'Send', exact: true }).click();
       const resSkill = await sentSkill;
       await replyDone(resSkill, 60_000);

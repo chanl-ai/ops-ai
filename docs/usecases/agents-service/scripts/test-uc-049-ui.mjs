@@ -65,7 +65,7 @@ await withUiStack(
       const box = james.getByRole('textbox', { name: /Message|Ask/ }).first();
       await box.waitFor({ timeout: 60_000 });
       await box.fill(`call ${WRITE} ${JSON.stringify({ accountId: 'CHQ-2219' })}`);
-      const sent = james.waitForResponse((r) => r.request().method() === 'POST' && /\/chat\/threads\/[^/]+\/messages$/.test(r.url()), { timeout: 120_000 }).catch(() => undefined);
+      const sent = james.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 }).catch(() => undefined);
       await james.locator('button[aria-label="Send"]').first().click();
       await sent;
       await james.waitForURL(/\/chat\/[^/?#]+$/, { timeout: 60_000 }).catch(() => undefined);

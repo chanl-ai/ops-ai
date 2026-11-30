@@ -15,7 +15,7 @@ async function ask(page, consoleUrl, agentId, question) {
   const box = page.getByRole('textbox', { name: /Message|Ask/ }).first();
   await box.waitFor({ timeout: 60_000 });
   await box.fill(question);
-  const sent = page.waitForResponse((r) => r.request().method() === 'POST' && /\/chat\/threads\/[^/]+\/messages$/.test(r.url()), { timeout: 120_000 }).catch(() => undefined);
+  const sent = page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 }).catch(() => undefined);
   await page.locator('button[aria-label="Send"]').first().click();
   const res = await sent;
   await replyDone(res, 60_000);

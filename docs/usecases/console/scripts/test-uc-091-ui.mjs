@@ -15,7 +15,7 @@ const PDF = fileURLToPath(new URL('../../../../services/kb-service/seed/pdfs/fee
 const ADDED = 'Answer in two sentences.';
 const raw = (path, init = {}) => fetch(`${agents}${path}`, { ...init, headers: { ...TEAM, 'Content-Type': 'application/json', ...(init.headers ?? {}) } });
 const api = async (path, init = {}) => (await raw(path, init)).json();
-const MESSAGES = /\/chat\/threads\/[^/]+\/messages$/;
+const MESSAGES = /\/v1\/threads\/[^/]+\/runs\/stream$/;
 
 await withUiStack(async (consoleUrl) => {
   // A published agent whose limits allow a temperature range, added instructions and switching lookup_account off.

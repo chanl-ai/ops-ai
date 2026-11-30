@@ -14,7 +14,7 @@ async function askInTest(page, consoleUrl, text) {
   await page.goto(`${consoleUrl}/agents/${AGENT}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
   const panel = page.getByTestId('agent-test-panel');
   await panel.waitFor({ timeout: 120_000 });
-  const started = page.waitForResponse((r) => r.request().method() === 'POST' && /\/chat\/threads$/.test(r.url()), { timeout: 60_000 }).catch(() => undefined);
+  const started = page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads$/.test(r.url()), { timeout: 60_000 }).catch(() => undefined);
   const box = panel.getByRole('textbox').first();
   await box.fill(text);
   await panel.getByRole('button', { name: 'Send', exact: true }).click();
@@ -48,7 +48,7 @@ await withUiStack(
       const chatBox = james.getByRole('textbox', { name: /Message|Ask/ }).first();
       await chatBox.waitFor({ timeout: 60_000 });
       await chatBox.fill(CHAT);
-      const chatMade = james.waitForResponse((r) => r.request().method() === 'POST' && /\/chat\/threads\/[^/]+\/messages$/.test(r.url()), { timeout: 90_000 }).catch(() => undefined);
+      const chatMade = james.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 90_000 }).catch(() => undefined);
       await james.locator('button[aria-label="Send"]').first().click();
       await chatMade;
       await james.goto(`${consoleUrl}/chat/conversations`, { waitUntil: 'domcontentloaded', timeout: 120_000 });

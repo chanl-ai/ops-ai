@@ -13,7 +13,7 @@ const SHOTS = evidenceDir('uc-959', 'ui');
 mkdirSync(SHOTS, { recursive: true });
 const armed = (p) => (p.catch(() => undefined), p);
 const seen = (locator, ms = 30_000) => locator.first().waitFor({ timeout: ms }).then(() => true, () => false);
-const MESSAGES = /\/chat\/threads\/[^/]+\/messages$/;
+const MESSAGES = /\/v1\/threads\/[^/]+\/runs\/stream$/;
 const CANCEL = /\/v1\/threads\/[^/]+\/runs\/[^/]+\/cancel$/;
 
 await withUiStack(

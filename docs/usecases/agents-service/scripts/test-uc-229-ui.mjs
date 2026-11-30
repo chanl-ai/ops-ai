@@ -20,7 +20,7 @@ await withUiStack(
         window.fetch = async (...args) => {
           const res = await original(...args);
           const url = String(args[0] instanceof Request ? args[0].url : args[0]);
-          if (!/\/chat\/threads\/[^/]+\/messages$/.test(url) || !res.body) return res;
+          if (!/\/v1\/threads\/[^/]+\/runs\/stream$/.test(url) || !res.body) return res;
           const [mine, theirs] = res.body.tee();
           (async () => {
             const reader = mine.getReader();

@@ -26,7 +26,7 @@ async function signIn(browser, consoleUrl, email, errors) {
 async function send(page, text) {
   const box = page.getByRole('textbox', { name: 'Message' });
   await box.fill(text);
-  const sent = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/chat\/threads\/[^/]+\/messages$/.test(r.url()), { timeout: 120_000 }));
+  const sent = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 }));
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   const res = await sent;
   await replyDone(res, 60_000);
@@ -72,7 +72,7 @@ await withUiStack(
       check('someone else cannot continue James’s chat, and an approver without chat.manage cannot raise it', otherContinue.status === 403 && otherRaise.status === 403, { otherContinue: otherContinue.status, otherRaise: otherRaise.status });
 
       // Continue: the paused turn answers and the card says who continued.
-      const answered = armed(james.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/chat/threads/${jt}/budget`), { timeout: 120_000 }));
+      const answered = armed(james.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/v1/threads/${jt}/runs/stream`), { timeout: 120_000 }));
       await card.getByTestId('budget-continue').click();
       const continued = (await answered)?.status();
       const done = await james.getByTestId('budget-answered').waitFor({ timeout: 60_000 }).then(() => true, () => false);
@@ -88,7 +88,7 @@ await withUiStack(
       await send(priya, 'And on weekends?');
       await priya.getByTestId('budget-raise').click({ timeout: 60_000 });
       await priya.getByLabel('New model-call cap').fill('5');
-      const raisedRes = armed(priya.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/chat/threads/${pt}/budget`), { timeout: 120_000 }));
+      const raisedRes = armed(priya.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/v1/threads/${pt}/runs/stream`), { timeout: 120_000 }));
       await priya.getByTestId('budget-raise-save').click();
       const raised = (await raisedRes)?.status();
       const note = await priya.getByTestId('budget-answered').innerText({ timeout: 60_000 }).catch(() => '');

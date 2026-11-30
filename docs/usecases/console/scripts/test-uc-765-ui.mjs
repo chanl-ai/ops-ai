@@ -31,7 +31,7 @@ await withUiStack(
       const sides = page.getByTestId('compare-side');
       const testVersions = [];
       page.on('request', (r) => {
-        if (r.method() !== 'POST' || !/\/chat\/threads$/.test(r.url())) return;
+        if (r.method() !== 'POST' || !/\/v1\/threads$/.test(r.url())) return;
         try {
           const body = JSON.parse(r.postData() ?? '{}');
           if (body.test) testVersions.push(body.testVersion ?? 'newest');

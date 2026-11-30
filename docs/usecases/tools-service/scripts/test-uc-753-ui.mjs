@@ -40,7 +40,7 @@ async function say(page, text) {
   const box = page.getByRole('textbox', { name: /Message|Ask/ }).first();
   await box.waitFor({ timeout: 60_000 });
   await box.fill(text);
-  const sent = page.waitForResponse((r) => r.request().method() === 'POST' && /\/chat\/threads\/[^/]+\/messages$/.test(r.url()), { timeout: 120_000 }).catch(() => undefined);
+  const sent = page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 }).catch(() => undefined);
   await page.locator('button[aria-label="Send"]').first().click();
   await sent;
   await page.getByRole('button', { name: 'Stop', exact: true }).waitFor({ state: 'hidden', timeout: 90_000 }).catch(() => undefined);
