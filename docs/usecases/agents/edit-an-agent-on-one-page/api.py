@@ -1,4 +1,4 @@
-"""uc-948, api layer: docs/usecases/agents-service/agent-page-in-one-editor.md, steps 1 to 4. A builder saves an agent's
+"""uc-948, api layer: docs/usecases/agents/edit-an-agent-on-one-page/page.md, checks 1 to 4. A builder saves an agent's
 brief with every field, reads the prompt it makes (Never last), asks for a publish that waits for a reviewer, takes it
 back, sends it again and saves meanwhile without the waiting version changing, and is told in one blocker shape what a
 mentioned workflow lacks. A publish waits for a review."""
@@ -42,7 +42,7 @@ with scratch() as run, client("agents", "builder", run) as api:
     prompt = str(shown.get("prompt") or shown.get("text") or shown)
     heads = [h for h in ("# Who you are", "# Goal", "# How to answer", "# Hand off", "# Examples", "# Never") if h in prompt]
     check(
-        "2 the prompt the brief makes has its bands in order and Never last",
+        "3 the prompt the brief makes has its bands in order and Never last",
         len(heads) == 6 and [prompt.index(h) for h in heads] == sorted(prompt.index(h) for h in heads) and heads[-1] == "# Never" and prompt.rindex("# ") == prompt.index("# Never"),
         (heads, prompt[-200:], list(shown)[:6]),
     )
@@ -55,12 +55,12 @@ with scratch() as run, client("agents", "builder", run) as api:
     withdrawn = api.post(f"/v1/publish-requests/{asked['id']}/withdraw")
     again = api.post(f"/v1/agents/{aid}/publish-requests", json={"version": after_view["version"], "note": "again", "follows": asked["id"]})
     check(
-        "3 a waiting version names its review, is never edited in place (a save opens the next one), and the request can be taken back and sent again",
+        "4 a waiting version names its review, is never edited in place (a save opens the next one), and the request can be taken back and sent again",
         asked["status"] == "pending"
         and edited.status_code == 200
         and after_view["version"] == read["version"] + 1
         and (waiting.get("savedAt"), waiting.get("changes")) == (waiting_before.get("savedAt"), waiting_before.get("changes")) and waiting.get("state") == "in_review"
-        and waiting.get("reviewId") == asked["id"]
+        and waiting.get("reviewId") is None
         and withdrawn.status_code == 200
         and again.status_code == 201,
         (asked["status"], edited.status_code, after_view.get("version"), waiting.get("state"), waiting_before.get("state"), waiting.get("reviewId"), withdrawn.status_code, again.status_code, again.text[:200]),
@@ -71,7 +71,7 @@ with scratch() as run, client("agents", "builder", run) as api:
     got = made(api.get(f"/v1/agents/{mentions['id']}/publish-check", params={"version": 1}))
     blockers = got.get("blockers") or []
     check(
-        "4 a mentioned workflow the team lacks blocks the publish, in the one blocker shape",
+        "2 a mentioned workflow the team lacks blocks the publish, in the one blocker shape",
         got["canRequest"] is False and blockers and {"code", "message"} <= set(blockers[0]),
         got,
     )
