@@ -745,8 +745,14 @@ await withUiStack(
       check('35 at 1440 the test panel stays in view, whole and uncovered, while the settings scroll past it', stuck(scrolled), { atRest, scrolled });
       await page.screenshot({ path: evidenceDir('media', AREA, 'uc-757-test-panel-scrolled-admin-1440.png') });
       await page.setViewportSize({ width: 390, height: 844 });
-      await panel.scrollIntoViewIfNeeded().catch(() => undefined);
-      const narrowBefore = await placed().catch(() => ({}));
+      // The narrow layout lands over a few frames after the resize, so the panel is brought into view and read once it
+      // has stopped moving there, asking again if the first scroll ran against the wide layout.
+      const inView = (at) => at.top >= 0 && at.top < 844;
+      let narrowBefore = {};
+      for (let i = 0; i < 3 && !inView(narrowBefore); i++) {
+        await panel.scrollIntoViewIfNeeded().catch(() => undefined);
+        narrowBefore = await settled(inView);
+      }
       await wheelOver(panel, -300);
       // Fails when the page cannot scroll 50px, or the panel stays put (sticky) while the settings move.
       const flowed = (at) => at.brief - narrowBefore.brief > 50 && Math.abs(at.top - narrowBefore.top - (at.brief - narrowBefore.brief)) <= 2 && narrowBefore.top > narrowBefore.brief;
