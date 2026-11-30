@@ -1,0 +1,4 @@
+make usecase-test UC=uc-115 LAYER=ui OPS_PORT_OFFSET=40300
+(check 1 made to expect the End a succeeded run did not reach to be marked passed)
+FAIL 1 a succeeded run marks its steps passed and the other End skipped: {"start":"passed","find":"passed","found":"passed","read":"passed","summarise":"passed","done":"passed","failed":"skipped","not_found":"skipped"}
+FAIL        uc-115 ui   1 check(s) failed; 6 passed, 1 failed

@@ -287,6 +287,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/workflows/build-a-workflow-and-publish-it/page.md` | uc-092: build a workflow, be told of a wiring mistake, publish it through a second person's review and watch a live run end with its output; on api, sdk, cli and ui |
 | `usecases/workflows/start-a-workflow-on-a-schedule/page.md` | uc-workflows-1: read a schedule rule in words, save and clear it, and a scheduler's tick starts one run per key; on api, sdk, cli and ui |
 | `usecases/workflows/read-a-workflow-step-in-plain-words/page.md` | uc-512: read what a workflow step receives in plain words with the last run's values, and pick a field by name; on api, sdk and ui |
+| `usecases/workflows/read-a-run-on-its-canvas/page.md` | uc-115: a run opens on its workflow's canvas with each step marked passed, failed or skipped, and a step's input and output one click away; on sdk, cli and ui |
 | `usecases/workflows/start-a-run-and-approve-its-wait/page.md` | uc-008: a run over the limit waits for a person, the approver approves it in Human Tasks and it finishes; on api, sdk, cli and ui |
 | `usecases/knowledge/knowledge-use-cases.md` | Every knowledge use case with what it proves, layers, state, merges and the SDK, CLI and MCP gaps |
 | `usecases/tools-and-apps/tools-use-cases.md` | Every tools and apps use case with what it proves, layers, state, merges and the SDK, CLI and MCP gaps |
@@ -403,7 +404,6 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/console/layout-rules-sweep.md` | uc-127: fields lighter than the page, the widget definition splits with a handle, tab labels fit, and record lists start with select-all and an id column |
 | `usecases/console/settings-tree-live.md` | uc-152: settings has its own sidebar with Find, and each moved page answers at its new route while the old route redirects |
 | `usecases/console/policies-page.md` | uc-170: Govern > Policies lists the workspace policies from platform-service; a Security admin saves one, a builder is refused in the server's words |
-| `usecases/console/run-on-the-canvas.md` | uc-115: a run opens on its workflow's canvas with each step marked passed, failed or skipped, and a step's input and output one click away |
 | `usecases/console/start-run-form.md` | uc-445: Start a run opens the chosen workflow's form at once, names fields by their titles, offers choices as selects, and uploads or picks a file |
 | `usecases/console/follow-an-email-run.md` | uc-477: an email-started run's page tells the email, the read beside the document and a row per run it started with its case and Human Task |
 | `usecases/console/case-story.md` | uc-500: a case says what is left, how its work began and what happened, for a card dispute, a notice by email and a case opened by hand |

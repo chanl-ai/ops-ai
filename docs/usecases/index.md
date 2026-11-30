@@ -81,7 +81,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-112 | console | A builder works the Files page on files-service: views, search, references, download, guarded delete, an admin's hold | ui | `console/files-page-on-files-service.md` |
 | uc-113 | console | A builder picks a knowledge base past the first hundred and a tool, searched on the server | ui | `console/pickers-search-the-server.md` |
 | uc-118 | platform-service | An admin reads the roles and their grids, what each person may do in shared teams, and a role change reaching the next token | api | `platform-service/roles-and-permissions.md` |
-| uc-115 | console | A run shows its workflow graph read-only with what passed, failed and was skipped | ui | `console/run-on-the-canvas.md` |
+| uc-115 | console | A run shows its workflow graph read-only with what passed, failed and was skipped | ui | `(no doc)` |
 | uc-114 | agents-service | An admin decides which publishes need a review: never publishes at once, always opens a review, a builder cannot change it | api, ui | `(no doc)` |
 | uc-121 | console | A builder designs a workflow on a canvas that fills the page at a readable zoom | ui | `(no doc)` |
 | uc-122 | console | A builder edits steps in a side sheet and adds them from a tabbed panel | ui | `(no doc)` |
@@ -195,7 +195,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-581 | tools-service | An agent queries Salesforce seven ways, a page at a time, and nothing it types changes a query | api, cli, ui | `tools-service/agents-query-salesforce-many-ways.md` |
 | uc-566 | agents-service | Agents starts and a chat turn saves its checkpoint | api | `agents-service/agents-starts-and-a-chat-turn-saves-its.md` |
 | uc-567 | agents-service | Every workflow run ends with a clear outcome: a run nothing is working on shows Stuck with the reason and Retry, and an email whose run will not start is set aside with Run again | api, ui | `agents-service/run-outcomes.md` |
-| uc-568 | agents-service | Document workflows: a builder reads any document as full text or proposed fields, shares a workflow as a form, runs it once per row of a CSV, and builds a two-source workflow from a description | api, cli, ui | `(no doc)` |
+| uc-568 | agents-service | Document workflows: a builder reads any document as full text or proposed fields, shares a workflow as a form, runs it once per row of a CSV, and builds a two-source workflow from a description | api, ui | `(no doc)` |
 | uc-580 | console | Superseded by uc-607: connecting systems from one grid and one large dialog; its steps moved to uc-607 and its script is removed | none | `console/connect-every-system.md` |
 | uc-588 | tools-service | A developer's plugin signs in every way a system asks, and its agents call it | api, sdk, cli, ui | `tools-service/plugin-sign-in-methods.md` |
 | uc-607 | console | A team connects apps from one catalog: a catalog of apps, Connect in a small window, an app's page where a person connects their own account and a tool runs with it | api, sdk, cli, ui | `console/connect-apps.md` |
@@ -280,7 +280,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-757 | agents-service | A builder writes a skill with steps and an agent brief, and a chat follows the steps | api, sdk, cli, ui | `agents-service/a-builder-writes-a-skill-with.md` |
 | uc-948 | agents-service | A builder edits an agent's brief and what it uses on one page; a viewer and a member read it | api, ui | `(no doc)` |
 | uc-949 | platform-service | A new workspace chats and writes with no extra setup; the first admin connects a model key | api, sdk, ui | `platform-service/a-new-workspace-chats-and-writes.md` |
-| uc-761 | console | A builder edits a workflow that saves itself, publishes it past its problems and compares its versions | sdk, cli, ui | `(no doc)` |
+| uc-761 | console | A builder edits a workflow that saves itself, publishes it past its problems and compares its versions | ui | `(no doc)` |
 | uc-762 | agents-service | A builder tries one path of a skill: reads run, a write is planned and sent once only when confirmed, and nothing is stored | api, ui | `agents-service/a-builder-tries-one-skill-path.md` |
 | uc-764 | console | An agent page shows its save state, its model, knowledge, tools and skills on the main page, and a channels tab | ui | `console/agent-page-settings-and-channels.md` |
 | uc-765 | console | A builder asks two versions of an agent one question and reads the replies side by side | ui | `console/agent-versions-side-by-side.md` |

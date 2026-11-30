@@ -11,7 +11,7 @@ and the command line, an `api.py` and a `ui.mjs` beside it, a named step that fa
 
 ## The jobs
 
-Moved as they were into job folders (ui and api scripts unchanged apart from the target): uc-121 [full-page canvas](see-a-workflow-on-a-full-page-canvas/page.md), uc-122 [side sheet](edit-a-workflow-step-in-a-side-sheet/page.md), uc-486 [layout](see-workflow-steps-laid-out-cleanly/page.md), uc-252 [archive and restore](archive-and-restore-a-workflow/page.md), uc-568 [read a document](read-a-document-in-a-workflow/page.md), uc-761 [edit a workflow that saves itself](edit-a-workflow-that-saves-itself/page.md), uc-756 [fill in a shared form signed out](fill-in-a-shared-form-signed-out/page.md), uc-262 [AI steps](run-ai-steps-in-a-workflow/page.md). For the last four only the ui script moved; their api, sdk and cli scripts stay in their service folders until a batch writes their tabs.
+Moved as they were into job folders (ui and api scripts unchanged apart from the target): uc-121 [full-page canvas](see-a-workflow-on-a-full-page-canvas/page.md), uc-122 [side sheet](edit-a-workflow-step-in-a-side-sheet/page.md), uc-486 [layout](see-workflow-steps-laid-out-cleanly/page.md), uc-252 [archive and restore](archive-and-restore-a-workflow/page.md). uc-568, uc-761, uc-756, uc-262 and uc-115 have Python, TypeScript or CLI tabs in their pages beside their ui scripts (see the table); the api scripts of uc-568, uc-756 and uc-262 stay in agents-service/scripts.
 
 | Id | Job | What it proves | Layers | Old ids it replaced |
 |---|---|---|---|---|
@@ -23,6 +23,11 @@ Moved as they were into job folders (ui and api scripts unchanged apart from the
 | uc-567 | [A run always ends with a clear outcome](a-run-always-ends-with-a-clear-outcome/page.md) | A finished run says its outcome, a waiting run says so until Cancel, Retry is refused on a run that is not Stuck, and Activity lists the retried run with how it ended; the Stuck run and the set-aside email stay in the ui and old api scripts | sdk, cli, ui | the old uc-567 scripts (api still in agents-service/scripts) |
 | uc-084 | [An agent finds and runs a workflow](an-agent-finds-and-runs-a-workflow/page.md) | A published workflow is offered to agents as a tool and a grant lands on the draft; the chat search and run are in the ui and old api scripts. The ui is red on an empty search (card: bugs-workflows) | sdk, cli, ui | the old uc-084 scripts (api still in agents-service/scripts) |
 | uc-512 | [Read a workflow step in plain words](read-a-workflow-step-in-plain-words/page.md) | A step lists what it receives, with the last run's values and the email masked, and a field is picked by name | api, sdk, ui | the old uc-512 page and three scripts |
+| uc-761 | [Edit a workflow that saves itself and compare its versions](edit-a-workflow-that-saves-itself/page.md) | A change saves itself and makes no version, a save on an older copy is refused as stale, the diff names the changed step and one call publishes the copy. The CLI cannot send an older base (card: bugs-workflows) | sdk, cli, ui | the old uc-761 ui script and the sdk and cli scripts in console/scripts |
+| uc-262 | [Run AI steps in a workflow](run-ai-steps-in-a-workflow/page.md) | An admin turns AI steps on, the dispute mail run ends Disputed, and each step's output keeps the amount, the fields and a reply about the dispute | sdk, cli, ui | the old uc-262 ui script (api still in agents-service/scripts) |
+| uc-568 | [Read a document in a workflow](read-a-document-in-a-workflow/page.md) | A CSV runs once per row with a dry run first and the failed row counted. Reading a document, the form and the builder skill stay in the ui and api scripts; the CLI has no verb for them (card: bugs-workflows) | sdk, cli, ui | the old uc-568 ui script (api still in agents-service/scripts; the old cli script, which ran the builder skill, is shadowed by the page's CLI tabs) |
+| uc-756 | [Fill in a shared form signed out](fill-in-a-shared-form-signed-out/page.md) | A signed-out client opens the shared link, a wrong token is refused, the submission starts a run stamped as the form's, and an approval finishes it held. No CLI tab: `opsai workflows form` is planned (card: bugs-workflows) | sdk, ui | the old uc-756 ui script (api still in agents-service/scripts) |
+| uc-115 | [Read a run on its canvas](read-a-run-on-its-canvas/page.md) | A run's steps are marked passed, failed or skipped, the failed step opens with its input and error, an unplaced workflow is laid out, and a workflow that will not load shows Retry; the SDK and CLI read the same from a run's steps | sdk, cli, ui | the old uc-115 page and ui script (moved from console) |
 
 ## Checks that moved to a service test
 
@@ -43,17 +48,17 @@ Decided 2026-11-30. A deleted id's reason is one of: a job that is gone, or one 
 | uc-233 | folded into uc-445 as ui check 2c (the run page links the uploaded file by its name); its form labels, upload, picker and file id are uc-445 checks 1b, 2a, 2b and 3. Deleted |
 | uc-228 | deleted: opening a run from the list is uc-445 check 1a, the run page is read by uc-567 ui checks 3 to 6, and the case page by uc-251 in Human tasks and cases; the screenshot set was a refactor comparison, which the walks do |
 | uc-466 | deleted: Files start and a re-upload reusing the file are uc-445 steps 2 and 3, the email run is uc-477, and a sub-workflow not offered is `services/agents-service/tests/api/test_workflow_start_kind.py` |
-| uc-756 | new job: [fill in a shared form signed out](fill-in-a-shared-form-signed-out/page.md), moved as it was |
+| uc-756 | new job: [fill in a shared form signed out](fill-in-a-shared-form-signed-out/page.md); Python and TypeScript tabs added, the api script stays |
 | uc-141 | check 1 (Activity lists the run by its workflow, kind and outcome) is uc-567 ui check 6c. The Kind filter, source link and row open belong to Team admin (the Activity page); the script stays in `console/scripts` for that list |
 | uc-763 | deleted: a killed worker, the takeover and the redrive from the failed step are `services/agents-service/tests/engine/test_redrive.py`, `tests/engine/test_run_reconciler.py` and `tests/api/test_run_redrive.py`; the Stuck run and Retry in the console are uc-567 |
-| uc-115, uc-123, uc-508, uc-477 | kept, not folded: a run's graph states (115), role-hidden controls (123, People and access), steps in sentences (508, Human tasks and cases) and an email-started run's page (477, Files and documents) add no step to uc-567. 115 is the one workflows job still to write: read a run on its canvas |
+| uc-115, uc-123, uc-508, uc-477 | not folded into uc-567: a run's graph states (115), role-hidden controls (123, People and access), steps in sentences (508, Human tasks and cases) and an email-started run's page (477, Files and documents) add no step to uc-567. 115 is now its own job, [read a run on its canvas](read-a-run-on-its-canvas/page.md) |
 | uc-525 | deleted: park and resume on a long read, a signed callback resuming once, a forged token refused and the time limit taking its own port are `tests/engine/test_external_wait.py` and `tests/engine/test_engine_waits.py`; Wait for a time or date is uc-400 |
 | uc-081 | deleted: a redrive reruns no finished step and sends no write twice is `tests/engine/test_redrive.py` and `tests/engine/test_journal_fence.py`; a run through the queue is uc-008 and uc-092 |
 | uc-401 | deleted: each step's output shape by port and a misspelt mapping warned are `packages/ops_engine/tests/test_output_shapes.py` |
 | uc-124, uc-620 | deleted: an uploaded document read as fields and a file that ends read or with a reason are uc-568's job, and `tests/engine/test_system_extract.py` and `tests/engine/test_seeded_file_runs.py` |
-| uc-568 | new job: [read a document in a workflow](read-a-document-in-a-workflow/page.md), moved as it was |
-| uc-262 | new job: [run AI steps in a workflow](run-ai-steps-in-a-workflow/page.md), moved as it was |
-| uc-761 | new job: [edit a workflow that saves itself and compare its versions](edit-a-workflow-that-saves-itself/page.md), moved as it was |
+| uc-568 | new job: [read a document in a workflow](read-a-document-in-a-workflow/page.md); batch tabs added in Python, TypeScript and CLI, the api script stays |
+| uc-262 | new job: [run AI steps in a workflow](run-ai-steps-in-a-workflow/page.md); tabs added in Python, TypeScript and CLI, the api script stays |
+| uc-761 | new job: [edit a workflow that saves itself and compare its versions](edit-a-workflow-that-saves-itself/page.md); its sdk and cli scripts are folded into the page's tabs and deleted from console/scripts |
 
 ## Ids this lane did not touch
 
