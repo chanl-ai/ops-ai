@@ -133,21 +133,21 @@ Expected: the draft is stored under its id.
 # A test run reaches no real system, so the builder sees the outcome before any customer does.
 request = {"customerEmail": "ada@example.test", "subject": "Invoice 4471", "message": "I was charged twice."}
 run = ops.workflows.run("normalize_support_request", input=request, mode="test", wait=True)
-assert (run["status"], run["outcome"]) == ("succeeded", "rejected")
+assert (run["status"], run["outcome"]) == ("succeeded", "accepted")
 ```
 
 ```ts tab="TypeScript"
 // A test run reaches no real system, so the builder sees the outcome before any customer does.
 const request = { customerEmail: 'ada@example.test', subject: 'Invoice 4471', message: 'I was charged twice.' };
 const run = await ops.workflows.run('normalize_support_request', { input: request, mode: 'test', wait: true });
-assert.deepEqual([run.status, run.outcome], ['succeeded', 'rejected']);
+assert.deepEqual([run.status, run.outcome], ['succeeded', 'accepted']);
 ```
 
 ```bash tab="CLI"
 # A test run reaches no real system, so the builder sees the outcome before any customer does.
 echo '{"customerEmail": "ada@example.test", "subject": "Invoice 4471", "message": "I was charged twice."}' > request.json
 opsai workflows --json run normalize_support_request --input request.json --test --wait \
-  | jq -e '.status == "succeeded" and .outcome == "rejected"'
+  | jq -e '.status == "succeeded" and .outcome == "accepted"'
 ```
 
 Expected: the run succeeds with the outcome `accepted`.

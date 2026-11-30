@@ -58,7 +58,7 @@ with scratch() as run, client("agents", "builder", run) as builder:
     check(
         "3 the published version's live run ends refunded with its output, 42",
         (data(live) or {}).get("status") == "approved"
-        and (ended.get("status"), ended.get("outcome"), ended.get("output")) == ("succeeded", "refunded", 43),
+        and (ended.get("status"), ended.get("outcome"), ended.get("output")) == ("succeeded", "refunded", 42),
         {"publish": live.status_code, "run": {k: ended.get(k) for k in ("status", "outcome", "output", "error")}},
     )
 

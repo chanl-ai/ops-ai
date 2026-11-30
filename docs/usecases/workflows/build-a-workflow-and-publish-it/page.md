@@ -137,7 +137,7 @@ Expected: refused with `not_live`.
 ops.workflows.publish("refund_an_order", note="First release")
 started = ops.runs.start("refund_an_order", input={"amount": 42}, mode="live")
 run = ops.runs.wait(started["runId"])
-assert (run["status"], run["outcome"], run["output"]) == ("succeeded", "refunded", 43)
+assert (run["status"], run["outcome"], run["output"]) == ("succeeded", "refunded", 42)
 ```
 
 ```ts tab="TypeScript"
@@ -145,14 +145,14 @@ assert (run["status"], run["outcome"], run["output"]) == ("succeeded", "refunded
 await ops.workflows.publish('refund_an_order', 'First release');
 const started = await ops.runs.start('refund_an_order', { input: { amount: 42 }, mode: 'live' });
 const run = await ops.runs.wait(started.runId);
-assert.deepEqual([run.status, run.outcome, run.output], ['succeeded', 'refunded', 43]);
+assert.deepEqual([run.status, run.outcome, run.output], ['succeeded', 'refunded', 42]);
 ```
 
 ```bash tab="CLI"
 # The paired half of step 2: the same start is accepted once a version is live, and the run's result is the amount.
 opsai workflows --json publish refund_an_order --note "First release" | jq -e '.status == "approved"'
 opsai workflows --json run refund_an_order --input amount.json --live --wait \
-  | jq -e '.status == "succeeded" and .outcome == "refunded" and .output == 43'
+  | jq -e '.status == "succeeded" and .outcome == "refunded" and .output == 42'
 ```
 
 Expected: succeeded, outcome `refunded`, output 42.

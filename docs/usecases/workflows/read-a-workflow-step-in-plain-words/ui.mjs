@@ -194,7 +194,7 @@ await withUiStack(
       await receives.getByText('42', { exact: true }).first().waitFor({ timeout: 30_000 }).catch(() => undefined);
       const text = await sheetText(page);
       check('6 Done reads in plain words: its summary, the Fields values from the run with the email masked, when it fails and what it gives',
-        /Ends the workflow/.test(text) && (await receives.innerText()).includes('43') && !text.includes('alex.moreau') && (await page.getByTestId('step-when-it-fails').isVisible()) && (await page.getByTestId('step-what-it-gives').isVisible()),
+        /Ends the workflow/.test(text) && (await receives.innerText()).includes('42') && !text.includes('alex.moreau') && (await page.getByTestId('step-when-it-fails').isVisible()) && (await page.getByTestId('step-what-it-gives').isVisible()),
         text.slice(0, 600));
 
       // 7. Text scan at 1440 and 390, on Done and on the Request trigger.

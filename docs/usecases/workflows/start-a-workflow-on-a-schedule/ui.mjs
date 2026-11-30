@@ -90,7 +90,7 @@ await withUiStack(
       const expected = await Promise.all(previewed.nextRuns.map(wall));
       const listed = await james.getByTestId('schedule-next-runs').locator('li').allInnerTexts();
       const words = await james.getByTestId('schedule-words').innerText();
-      check('21 Next runs lists three times in the chosen zone and the words equal the preview route\'s', listed.length === 3 && JSON.stringify(listed) === JSON.stringify(expected) && words === previewed.words && words === 'Every 20 minutes from 07:00, Europe/London', { listed, expected, words });
+      check('21 Next runs lists three times in the chosen zone and the words equal the preview route\'s', listed.length === 3 && JSON.stringify(listed) === JSON.stringify(expected) && words === previewed.words && words === 'Every 15 minutes from 07:00, Europe/London', { listed, expected, words });
 
       // 22. Saving by James applies at once and changes who changed it; a timeout here fails the step.
       await james.getByLabel('Every', { exact: true }).fill('30');

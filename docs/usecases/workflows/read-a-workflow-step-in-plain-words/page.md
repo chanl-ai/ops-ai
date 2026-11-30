@@ -113,7 +113,7 @@ started = builder.runs.start("refund_check", input={"amount": 42, "customer": "a
 builder.runs.wait(started["runId"])
 body, fields = fields_of(builder)
 assert body["run"]["id"] == started["runId"]
-assert fields["amount"]["sample"] == "43"
+assert fields["amount"]["sample"] == "42"
 assert "alex.moreau" not in str(fields["contact"]["sample"])
 ```
 
@@ -123,7 +123,7 @@ const started = await builder.runs.start('refund_check', { input: { amount: 42, 
 await builder.runs.wait(started.runId);
 const after = await fieldsOf(builder);
 assert.equal(after.body.run.id, started.runId);
-assert.equal(after.fields.amount.sample, '43');
+assert.equal(after.fields.amount.sample, '42');
 assert.ok(!String(after.fields.contact.sample).includes('alex.moreau'));
 ```
 

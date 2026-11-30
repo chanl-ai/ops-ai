@@ -91,21 +91,21 @@ RULE=(--kind every --set every=15 --set unit=minutes --set start=07:00 --set tz=
 ```python tab="Python" tab-group="language"
 # The preview writes nothing; it shows the words and the next three runs, so the rule is read before it is trusted.
 preview = ops.workflows.schedules.preview(**RULE)
-assert preview["words"] == "Every 20 minutes from 07:00, Europe/London"
+assert preview["words"] == "Every 15 minutes from 07:00, Europe/London"
 assert len(preview["nextRuns"]) == 3
 ```
 
 ```ts tab="TypeScript"
 // The preview writes nothing; it shows the words and the next three runs, so the rule is read before it is trusted.
 const preview = await ops.workflows.schedules.preview(rule);
-assert.equal(preview.words, 'Every 20 minutes from 07:00, Europe/London');
+assert.equal(preview.words, 'Every 15 minutes from 07:00, Europe/London');
 assert.equal(preview.nextRuns.length, 3);
 ```
 
 ```bash tab="CLI"
 # The preview writes nothing; it shows the words and the next three runs, so the rule is read before it is trusted.
 opsai workflows --json schedule preview "${RULE[@]}" \
-  | jq -e '.words == "Every 20 minutes from 07:00, Europe/London" and (.nextRuns | length == 3)'
+  | jq -e '.words == "Every 15 minutes from 07:00, Europe/London" and (.nextRuns | length == 3)'
 ```
 
 Expected: the rule in words and three next runs.

@@ -84,7 +84,7 @@ with (
         "2 after a run each field shows the run's value and the customer's email is masked",
         bool(ended)
         and (after.get("run") or {}).get("id") == started.get("runId")
-        and got.get("amount", {}).get("sample") == "43"
+        and got.get("amount", {}).get("sample") == "42"
         and got.get("contact", {}).get("sample") is not None
         and "alex.moreau" not in str(got["contact"]["sample"]),
         {"ended": bool(ended), "run": after.get("run"), "fields": got},

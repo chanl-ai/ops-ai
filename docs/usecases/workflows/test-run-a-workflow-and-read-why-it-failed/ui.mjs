@@ -46,7 +46,7 @@ await withUiStack(
       const status = (await page.getByTestId('run-status').innerText().catch(() => '')).toLowerCase();
       check(
         '6 the run page says the test run failed at the step that found no email and ended at No email, that retrying will not help, and shows no step id or code',
-        shown && /succeeded/.test(status) && /Read the customer email/.test(text) && /ended at No email/.test(text) && /retrying will not help/.test(text) && !/ended_as_failure|\bpick\b/.test(text) && errors.length === 0,
+        shown && /failed/.test(status) && /Read the customer email/.test(text) && /ended at No email/.test(text) && /retrying will not help/.test(text) && !/ended_as_failure|\bpick\b/.test(text) && errors.length === 0,
         { shown, status, text, errors },
       );
     } finally {

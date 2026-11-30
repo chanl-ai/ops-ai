@@ -66,7 +66,7 @@ with scratch() as run, client("agents", "builder", run) as builder:
     done = ended(str(started.get("runId")))
     check(
         "2 a test run of a full request succeeds with the outcome accepted",
-        (done.get("status"), done.get("outcome")) == ("succeeded", "rejected"),
+        (done.get("status"), done.get("outcome")) == ("succeeded", "accepted"),
         {"status": done.get("status"), "outcome": done.get("outcome"), "error": done.get("error")},
     )
 

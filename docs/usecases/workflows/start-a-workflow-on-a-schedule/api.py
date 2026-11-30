@@ -60,7 +60,7 @@ RULED_DEFINITION = {
     "connections": [{"from": {"node": "start", "port": "payload"}, "to": {"node": "done", "port": "in"}}],
 }
 RULE = {"kind": "every", "every": 15, "unit": "minutes", "start": "07:00", "tz": "Europe/London"}
-WORDS = "Every 20 minutes from 07:00, Europe/London"
+WORDS = "Every 15 minutes from 07:00, Europe/London"
 
 with scratch() as run, client("agents", "builder", run) as builder:
 
