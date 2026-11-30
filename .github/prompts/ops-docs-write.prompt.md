@@ -4,7 +4,7 @@ description: Write a public docs page to the user-docs pattern.
 agent: agent
 ---
 
-# ops-docs-write: write a user page for the docs site
+# ops-docs-write
 
 <!-- Generated from `docs/guide/skills/ops-docs-write.md` by `scripts/agent_skills.py`; change the page, not this file. -->
 
@@ -53,7 +53,7 @@ Page kinds and their example:
 A link to a source file is allowed only on a Contributing page, or as a single "See the code" link at the end of a
 Reference page.
 
-## Example: before and after
+## Before and after example
 
 Before (a source-code explanation):
 

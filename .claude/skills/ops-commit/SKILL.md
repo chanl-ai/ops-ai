@@ -4,7 +4,7 @@ description: Pass Ops AI's commit checks: console and docs checks, Python verify
 allowed-tools: Bash(make *) Bash(uv run *) Bash(python3 *) Read Grep Glob
 ---
 
-# ops-commit: pass the commit checks with a What's new entry
+# ops-commit
 
 <!-- Generated from `docs/guide/skills/ops-commit.md` by `scripts/agent_skills.py`; change the page, not this file. -->
 

@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 import io
 import shutil
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -257,6 +257,11 @@ async def test_a_page_refused_every_time_stops_after_its_retries(
     spend limit waits for the next day and spends no retry, since no call was paid for."""
     model = Seeing(refuse)
     s = make(Models(), Floor(), pictures=PictureReading(model, Policy()))
+    # A fixed midday start: `later` adds up to 55 minutes, which from the wall clock would cross UTC midnight in the
+    # last hour of the day, and a spent limit retries at midnight.
+    start = datetime(2026, 11, 3, 12, 0, tzinfo=UTC)
+    readings: Any = s.extractor.readings
+    readings.clock = lambda: start
     async with s.client as c:
         fid = await s.stored(pdf("text", "picture"), name="review.pdf", mime="application/pdf")
         body = await read_all(s, c, fid)

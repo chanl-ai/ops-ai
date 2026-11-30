@@ -1,4 +1,6 @@
-# ops-database: switch the database
+# ops-database
+
+Switch the database.
 
 Status: current. Proven by `make skills-proof`.
 

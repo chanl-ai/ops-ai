@@ -1,4 +1,6 @@
-# ops-commit: pass the commit checks with a What's new entry
+# ops-commit
+
+Pass the commit checks with a What's new entry.
 
 Status: current. Proven by `make skills-proof`.
 

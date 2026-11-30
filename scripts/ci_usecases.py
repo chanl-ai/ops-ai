@@ -283,6 +283,9 @@ def main(argv: list[str]) -> int:
     p = sub.add_parser("pick")
     p.add_argument("--base", default="origin/develop")
     p.add_argument("--head", default="HEAD")
+    p.add_argument(
+        "--shard", default="1/1", help="print only the Ith of N slices of the pick (the job's parallel runners)"
+    )
     a = sub.add_parser("all")
     a.add_argument("--shard", default="1/1")
     r = sub.add_parser("run")
@@ -311,6 +314,7 @@ def main(argv: list[str]) -> int:
         chosen, why = cap(chosen, own)
         if why:
             print(f"ci_usecases: {why}", file=sys.stderr)
+        chosen = shard(chosen, args.shard)
         if chosen:
             print("\n".join(chosen))
         return 0

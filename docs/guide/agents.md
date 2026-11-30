@@ -2,14 +2,10 @@
 
 Status: current.
 
-## Some work never follows the same steps twice
-
-A staff member asks a question, or a request needs a few lookups before anyone knows what to do. A fixed script cannot
-cover that, and a loose chatbot with no limits cannot be trusted near a customer's account. Without something in
-between, the team keeps answering the same questions by hand.
+If your team handles requests that never follow the same steps twice, an agent can choose its own next step within limits you set. This page shows how to write, test, publish and schedule one.
 
 An agent is a model with instructions, tools, knowledge, skills, guardrails and a budget, and inside those limits it
-chooses its own next step. You can reach it through chat or the API, and a workflow can call it with an agent step. If you give an agent no budget, no approval on its writes and no access to your documents, it has to guess. A risk
+chooses its own next step. You can reach it through chat or the API, and a workflow can call it with an agent step. An agent with no budget, no approval on its writes and no access to your documents has to guess, and a risk
 review will stop a guess that changes a customer's account.
 
 ## Write and test your first agent
@@ -34,7 +30,7 @@ opsai agents test <agent-id> --message "What documents open a business account?"
 
 The same agent opens under **Build › Agents** in the console, where its **Test** panel runs the same turn.
 
-## What an agent is made of
+## Parts of an agent
 
 Rows marked planned are designed and not yet built.
 
@@ -79,7 +75,7 @@ Sources for the headings (what each gave us):
 - Vapi, https://docs.vapi.ai/prompting-guide: identity, response guidelines, context and examples that include an error case.
 - OpenAI, https://developers.openai.com/api/docs/guides/prompt-engineering: identity, instructions, examples and context under markdown headers.
 
-## From draft to published agent
+## Publish an agent
 
 | Step | Command | What it does |
 |---|---|---|
@@ -116,7 +112,7 @@ are planned.
 
 [Agent examples](examples/agents.md) shows each of these in Python, TypeScript and the command line.
 
-## Choosing between an agent and a workflow
+## Agent or workflow
 
 <!-- site: decision caption="Whether a piece of work is an agent in chat or a workflow" -->
 - **Are the steps the same every time?**
@@ -130,7 +126,7 @@ are planned.
 When an agent drafts a write that needs approval, the chat shows Approve and Reject, and approving may ask for your
 password again ([Human tasks and approvals](human-tasks.md)).
 
-## What success looks like
+## Expected result
 
 Your agent answers from its instructions and cites the page and section of your documents. A change that needs approval
 waits for a person before it reaches your system. Your published version stays as it was while you edit the next one.
@@ -142,7 +138,7 @@ An agent runs on a schedule through a workflow with the agent as its step: from 
 ## Next
 
 <!-- site: cards -->
-- **[Build with Ops AI](build-with-ops-ai.md)**: work through example agents, from one question to one that starts a workflow.
-- **[Knowledge](knowledge.md)**: give the agent your team's documents.
-- **[Tools and apps](apps.md)**: let the agent read and change your systems.
-- **[Chat and channels](ops-assistant.md)**: see where people talk to it.
+- **[Build with Ops AI](build-with-ops-ai.md)**: Work through example agents, from one question to one that starts a workflow.
+- **[Knowledge](knowledge.md)**: Give the agent your team's documents.
+- **[Tools and apps](apps.md)**: Let the agent read and change your systems.
+- **[Chat and channels](ops-assistant.md)**: See where people talk to it.

@@ -1,11 +1,12 @@
-# Sign in with OAuth
+# OAuth
 
 Status: current.
 
-Most cloud apps, such as Salesforce, GitHub and Microsoft 365, let a person sign in on the app's own page and hand Ops AI
-a token. Nobody types a password into Ops AI, and nobody pastes a long-lived secret into a chat where it could be read
-later. This page covers the two kinds of OAuth sign-in, whose login a call uses, and how to use your own OAuth app
-instead of Ops AI's. Decide whose login an app uses before you build a workflow on it, because a scheduled run that needs a person's login is refused the first time it runs.
+If an app such as Salesforce, GitHub or Microsoft 365 lets a person sign in on the app's own page and hand Ops AI a
+token, this page shows how to connect it. Nobody types a password into Ops AI, and nobody pastes a long-lived secret into
+a chat where it could be read later. This page covers the two kinds of OAuth sign-in, whose login a call uses, and how to
+use your own OAuth app instead of Ops AI's. Decide whose login an app uses before you build a workflow on it, because a
+scheduled run that needs a person's login is refused the first time it runs.
 
 ## Connect an account
 
@@ -24,7 +25,7 @@ opsai apps connect plugin:opsai.github     # prints the link to open in a browse
 opsai apps mine                            # your own sign-ins, one row per account
 ```
 
-## The two kinds of OAuth sign-in
+## OAuth sign-in kinds
 
 | Kind | Who signs in | Use it for |
 |---|---|---|
@@ -69,7 +70,7 @@ set up for this system, so ask whoever runs your Ops AI to set it up, or bring y
 To have your app prove its identity with a certificate instead of a client secret, see [Sign in with a
 certificate](sign-in-certificates.md).
 
-## When a sign-in ends
+## Ended sign-ins
 
 | What happened | What people see | What to do |
 |---|---|---|
@@ -82,4 +83,4 @@ certificate](sign-in-certificates.md).
 <!-- site: cards -->
 - [Sign in with a key or password](sign-in-keys.md)
 - [Sign in with a certificate](sign-in-certificates.md)
-- [Apps](../apps.md): accounts, sandbox accounts and auth configs in the console.
+- [Apps](../apps.md): Accounts, sandbox accounts and auth configs in the console.
