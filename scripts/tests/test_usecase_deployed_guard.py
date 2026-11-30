@@ -46,11 +46,12 @@ def _run(
     uc: str = "uc-901",
     layer: str = "api",
     safe: bool = True,
+    mark: str | None = None,
     staging: str | None = "acme-web.fly.dev",
 ) -> tuple[int, str]:
     case = tmp / "usecases"
     case.mkdir(exist_ok=True)
-    mark = "safe" if safe else ""
+    mark = mark if mark is not None else ("safe" if safe else "")
     (case / "README.md").write_text(
         "| Id | Service | Title | Layers | Status | Deployed |\n|---|---|---|---|---|---|\n"
         f"| {uc} | agents-service | t | api, ui | passing | {mark} |\n"
@@ -185,3 +186,10 @@ def test_a_safe_row_refuses_a_layer_it_does_not_list(tmp_path: Path) -> None:
         "cli",
     )
     assert code != 0 and "uc-901 is not marked safe for a deployed host" in out, out
+
+
+def test_a_row_marked_safe_for_named_layers_refuses_the_others_with_the_one_message(tmp_path: Path) -> None:
+    code, out = _run(tmp_path, STAGING, "serve", layer="api", mark="safe: api")
+    assert code == 0 and f"base {STAGING}" in out, out
+    code, out = _run(tmp_path, STAGING, "serve", layer="ui", mark="safe: api")
+    assert code != 0 and "uc-901 is not marked safe for a deployed host" in out and "base " not in out, out

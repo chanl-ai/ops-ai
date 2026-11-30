@@ -438,6 +438,17 @@ test('a deployed run refuses the same way on every layer: a use case not marked 
   assert.deepEqual(await deployedRun(STAGING, 'uc-001', undefined), { code: EXIT.ok, ran: true });
 });
 
+test('a row marked safe for named layers runs those and refuses the others, with the one message', async () => {
+  const table = DEPLOYED_TABLE.replace('| uc-002 | agents-service | Approval with step-up | api, ui | passing |', '| uc-002 | agents-service | Approval with step-up | api, ui | passing | safe: api |');
+  assert.ok(table !== DEPLOYED_TABLE);
+  const { root, ran } = deployedRepo();
+  writeFileSync(join(root, 'docs/usecases/README.md'), table);
+  const run = (layer: string) => runUseCases(root, parseRegistry(table), 'uc-002', layer, { parent: { ...process.env, OPS_USECASE_BASE_URL: STAGING, OPS_USECASE_STAGING_HOST: 'acme-web.fly.dev' }, drop: async () => true });
+  assert.equal(await run('ui'), EXIT.usage);
+  assert.equal(ran(), false);
+  assert.equal(await run('api'), EXIT.ok);
+});
+
 test('a deployed run is refused when the staging host is unset or is a pattern', async () => {
   assert.deepEqual(await deployedRun(STAGING, 'uc-001', 'api', null), { code: EXIT.usage, ran: false });
   assert.deepEqual(await deployedRun(STAGING, 'uc-001', 'api', '*-web.fly.dev'), { code: EXIT.usage, ran: false });

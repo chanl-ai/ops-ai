@@ -105,7 +105,8 @@ async function runAll(
   for (const uc of targets) storiesOf(root, uc);
   const outcomes: Outcome[] = [];
   for (const uc of targets) {
-    const layers: Layer[] = layerArg ? [layerArg as Layer] : uc.layers;
+    // On a deployed host a run with no layer named takes only the layers the Deployed cell allows.
+    const layers: Layer[] = layerArg ? [layerArg as Layer] : targetEnv[BASE_URL_VAR] ? uc.deployedLayers : uc.layers;
     for (const layer of layers) {
       const r = resolveScript(root, uc, layer);
       if (r.kind === 'unavailable') {

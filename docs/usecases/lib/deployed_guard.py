@@ -36,9 +36,20 @@ def host_refusal(base_url: str, allowed: str | None) -> str | None:
     return None
 
 
+def mark_layers(cell: str, row_layers: str) -> set[str] | None:
+    """The layers a Deployed cell allows on a deployed host: `safe` is every layer the row lists, `safe: api, ui` only
+    those named (and listed); anything else is not safe (None)."""
+    listed = {layer.strip() for layer in row_layers.split(",") if layer.strip()}
+    head, _, named = cell.strip().lower().partition(":")
+    if head.strip() != "safe":
+        return None
+    only = {layer.strip() for layer in named.split(",") if layer.strip()}
+    return listed & only if only else listed
+
+
 def safe_layers(registry: str) -> dict[str, set[str]]:
-    """The registry rows whose Deployed column says `safe`, each with the layers its row lists; a use case with no
-    mark is not safe."""
+    """The registry rows whose Deployed column says `safe` (or `safe: <layers>`), each with the layers it allows; a use
+    case with no mark is not safe."""
     rows = [line for line in registry.splitlines() if line.strip().startswith("|")]
     # The README holds other tables before the registry; the registry's is the one whose header has Id and Deployed.
     start = next(
@@ -56,8 +67,8 @@ def safe_layers(registry: str) -> dict[str, set[str]]:
     safe: dict[str, set[str]] = {}
     for row in rows[start + 2 :]:
         cells = [c.strip().strip("`") for c in row.strip().strip("|").split("|")]
-        if len(cells) > col and cells[col].lower() == "safe":
-            safe[cells[0]] = {layer.strip() for layer in cells[layers_col].split(",") if layer.strip()}
+        if len(cells) > col and (marked := mark_layers(cells[col], cells[layers_col])) is not None:
+            safe[cells[0]] = marked
     return safe
 
 

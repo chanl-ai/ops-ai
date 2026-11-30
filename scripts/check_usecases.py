@@ -460,6 +460,14 @@ def deployed_safe(text: str) -> tuple[str, str] | None:
     return None
 
 
+def marked_layers(row: dict[str, str]) -> list[str]:
+    """The layers a row's Deployed cell allows: `safe` is every layer it lists, `safe: api, ui` only those named."""
+    head, _, named = (row.get("deployed") or "").lower().partition(":")
+    listed = [x.strip() for x in row.get("layers", "").split(",") if x.strip()]
+    only = [x.strip() for x in named.split(",") if x.strip()]
+    return [x for x in listed if not only or x in only] if head.strip() == "safe" else []
+
+
 def page_text(root: Path, uc: str) -> str:
     """The page whose use case table names `uc` (flat area pages), or ''."""
     mark = f"| Id | `{uc}` |"
@@ -534,15 +542,17 @@ def deployed_report(root: Path, write: bool) -> list[str]:
                 break
             cells = [c.strip() for c in lines[i].strip().strip("|").split("|")]
             if cells[0] in safe:
-                lines[i] = "| " + " | ".join([*cells[:5], "safe"]) + " |"
+                # Only the api script was judged, so a row with other layers is safe for api alone.
+                api_only = [x.strip() for x in cells[3].split(",")] == ["api"]
+                lines[i] = "| " + " | ".join([*cells[:5], "safe" if api_only else "safe: api"]) + " |"
         readme.write_text("\n".join(lines) + "\n")
     # Every row already marked safe is held to the same rule on each layer it lists.
-    marked = {uc: row for uc, row in registry.items() if (row.get("deployed") or "").lower() == "safe"}
+    marked = {uc: row for uc, row in registry.items() if marked_layers(row)}
     wrong = [
         f"{uc} {layer}: {why}"
         for uc, row in marked.items()
-        for layer in (x.strip() for x in row.get("layers", "").split(","))
-        if layer and (why := layer_unsafe(root, uc, layer))
+        for layer in marked_layers(row)
+        if (why := layer_unsafe(root, uc, layer))
     ]
     safe = [uc for uc in safe if not any(w.startswith(f"{uc} ") for w in wrong)]
     for uc in marked:
@@ -744,6 +754,9 @@ def self_test() -> int:
             "a write under scratch is safe": deployed_safe(mine + 'api.post("/v1/agents", json={})\n') is None,
             "members and settings are unsure": (deployed_safe(mine + 'api.put("/v1/settings/x")\n') or ("",))[0]
             == "unsure",
+            "safe: api allows api only": marked_layers({"layers": "api, ui", "deployed": "safe: api"}) == ["api"],
+            "safe allows every layer of the row": marked_layers({"layers": "api, ui", "deployed": "safe"})
+            == ["api", "ui"],
             "a page that lists its names is safe": layer_unsafe(page_root(GOOD_PAGE_DEPLOYED), "uc-990", "sdk") is None,
             "a page that creates unlisted names is not": layer_unsafe(
                 page_root(GOOD_PAGE_DEPLOYED.replace("| Names it makes | `x_flow` |\n", "")), "uc-990", "sdk"

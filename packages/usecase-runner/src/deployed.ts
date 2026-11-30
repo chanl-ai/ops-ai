@@ -47,13 +47,13 @@ export function requireStagingOrigin(origin: string | undefined, env: NodeJS.Pro
 /**
  * The refusal for a run of `targets` on `layer` against `baseUrl` (the staging host from `env`), or undefined when it may
  * go ahead. The same rule for every layer: a use case runs on a deployed host only when its Deployed column says `safe`
- * and it lists the layer asked for.
+ * and the cell names the layer asked for (`safe` is every layer of the row, `safe: api` only api).
  */
 export function deployedRefusal(baseUrl: string, env: NodeJS.ProcessEnv, targets: UseCase[], layer: string | undefined): string | undefined {
   const host = hostRefusal(baseUrl, env);
   if (host) return host;
   if (!targets.length) return `no use case is marked safe for a deployed host (the Deployed column of ${USECASE_DIR}/README.md)`;
-  const unsafe = targets.filter((uc) => !uc.deployed || (layer !== undefined && !uc.layers.includes(layer as UseCase['layers'][number])));
+  const unsafe = targets.filter((uc) => !uc.deployed || (layer !== undefined && !uc.deployedLayers.includes(layer as UseCase['layers'][number])));
   if (unsafe.length) return `${unsafe.map((u) => u.id).join(', ')} not marked safe for a deployed host (the Deployed column of ${USECASE_DIR}/README.md)`;
   return undefined;
 }
