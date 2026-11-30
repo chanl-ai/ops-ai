@@ -116,7 +116,6 @@ target docs/usecases/console/scripts/test-uc-058-api.py: not on the runner's tar
 target docs/usecases/console/scripts/test-uc-078-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/console/scripts/test-uc-079-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/console/scripts/test-uc-099-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
-target docs/usecases/console/scripts/test-uc-130-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/console/scripts/test-uc-460-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/console/scripts/test-uc-552-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/console/scripts/test-uc-560-api.py: not on the runner's target yet (client and scratch); moves in its section's batch

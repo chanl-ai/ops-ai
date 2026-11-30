@@ -348,7 +348,6 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/agents-service/team-default-agent.md` | uc-128: chat starts on the team's default agent, which asks specialists |
 | `usecases/agents-service/agent-remembers-each-person.md` | uc-134: an agent remembers each person, who lists, corrects, exports and forgets what it keeps |
 | `usecases/agents-service/people-manage-agent-memory.md` | uc-135: people see, correct, forget and export what an agent remembers, from the chat |
-| `usecases/console/embed-agent-chat-from-console.md` | uc-136: embedding an agent's chat works end to end from the console |
 | `usecases/console/publish-review-applies-at-once.md` | uc-137: a changed publish review setting applies to the next tool module publish |
 | `usecases/console/record-pages-follow-record-flags.md` | uc-138: knowledge, source and file pages follow each record's own flags |
 | `usecases/console/cases-console.md` | uc-139: the console works cases |
@@ -373,7 +372,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/console/table-column-kinds.md` | uc-257: tables size each column by what it holds, with names trimmed to one line, numbers right-aligned, a dash for an empty cell and the name pinned on a phone |
 | `usecases/console/shell-real-data.md` | uc-232: the sidebar's workspace name and Tools › Workflows come from the services, and the header does not repeat it, not the mock |
 | `usecases/console/run-with-files.md` | uc-233: Start run is a form from the trigger's input schema, with files uploaded or picked |
-| `usecases/console/agent-channels.md` | uc-130: an agent's Channels tab shows its chat default, embeds with sites, keys and usage, and calling workflows; an embed retires for good |
+| `usecases/agents/embed-an-agent/page.md` | uc-130, uc-136: embed an agent on a page, see each embed with its sites, keys and usage, and retire one for good |
 | `usecases/console/agent-shows-every-widget-kind.md` | uc-132: the agent shows every generic widget kind in a chat, each drawn once from its schema-checked data |
 | `usecases/console/widget-mint-keys.md` | uc-116: James creates an embed's mint key, the secret shown once; the server mints with it; revoked, it mints nothing; a viewer sees no key controls |
 | `usecases/console/embedded-chat-on-a-bank-page.md` | uc-119: a bank page opens the full chat through the loader and the embed app; a hold waits for Human Tasks; forged messages and unlisted pages refused |

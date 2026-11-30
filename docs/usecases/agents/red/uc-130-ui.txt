@@ -1,0 +1,2 @@
+make usecase-test UC=uc-130 LAYER=ui OPS_PORT_OFFSET=40300   (step 8 made to expect 2 keys)
+FAIL 8 the first embed shows its site, 1 key and 1 conversation, the second none: {"started":201,"keysShown":"1","usage":"1 conversation\nLast used just now","quiet":"0 conversations\nNot used yet"}
