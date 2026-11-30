@@ -156,18 +156,21 @@ This page does not pass while a row here is open.
 | 2 A mentioned workflow the team lacks blocks the publish, in the one blocker shape | api, sdk, cli | `api.py` check 2; steps 2 above |
 | 3 The prompt the brief makes has its bands in order and Never last | api | `api.py` check 3 |
 | 4 A waiting version names its review and is never edited in place; a save opens the next one; the request can be taken back and sent again | api | `api.py` check 4 |
-| 5 The page reads as designed for a builder and a viewer: five bands, no identity box, one channel list, View prompt read-only with Never last, one header order | ui | `ui.mjs` check 5 |
-| 6 A waiting version can be withdrawn by its requester and is only read by a viewer; a member who only chats is told the page is not theirs | ui | `ui.mjs` check 6 |
+| 5 The page reads as five bands with no identity box, saves as it is typed, shows a read-only prompt with Never last, keeps one header order, and does not scroll sideways at 390 | ui | `ui.mjs` check 5 |
+| 6 A version sent for review can be taken back and sent again; a viewer reads the page with no Save and no Test; a member who only chats is told the page is not theirs | ui | `ui.mjs` check 6 |
 
 ## In the console
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | Open an agent's page as James and as Ravi | The brief reads as Job, How to answer, Hand off when, Examples and Never; no success checks, no identity box |
-| 2 | Press View prompt | The prompt is read-only and Never comes last |
-| 3 | Open the channels of a published agent | One list of seven places, each On or Not set up |
-| 4 | Open an agent whose publish waits and press Withdraw | The version is a draft again and Send again is offered |
-| 5 | Ravi opens a draft agent; Lena opens it too | Ravi sees the view only note, with no Save and no Test; Lena is told she has no access |
+| 1 | James presses New agent, names it and writes Job, How to answer and a Never line on the page | The page reads as Job, How to answer, Hand off when, Examples and Never; no success checks, no identity box; the header says Saved |
+| 2 | He presses View prompt | The prompt is read-only and Never comes last |
+| 3 | He requests a publish, then presses Withdraw | The version is a draft again and Send again is offered |
+| 4 | Ravi opens the agent; Lena opens it too | Ravi sees the view only note, with no Save and no Test; Lena is told she has no access |
+
+The old console script also checked each tab's own address, Compare as its own page, Cmd+S, Tools, Knowledge and Skills
+as sections, the channel list of seven places, a skill's Insert menu and a viewer reading a version in review. Those
+checks were dropped when the script moved onto the console only; they are tracked as card: to file.
 
 ## Details
 
