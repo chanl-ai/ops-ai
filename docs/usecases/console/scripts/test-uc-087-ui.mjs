@@ -78,10 +78,11 @@ await withUiStack(
       const working = await stop.waitFor({ timeout: 3_000 }).then(() => true, () => false);
       const thinking = await page.getByText(/Thinking…|Searching .*…/).first().isVisible().catch(() => false);
       if (working) await stop.click();
-      const back = await page.getByRole('button', { name: 'Send', exact: true }).waitFor({ timeout: 5_000 }).then(() => true, () => false);
-      await new Promise((r) => setTimeout(r, 7_000));
-      const afterStop = (await thread(tid)).messages.length;
-      check('a slow reply shows the agent working with Stop, and Stop hands the composer back with nothing sent', held === 1 && working && thinking && back && afterStop === 2, { held, working, thinking, back, afterStop });
+      // Stop before the run is named is kept and cancels the run once it starts, so the question is stored with a
+      // stopped reply and Send comes back when that reply ends.
+      const back = await page.getByRole('button', { name: 'Send', exact: true }).waitFor({ timeout: 20_000 }).then(() => true, () => false);
+      const afterStop = (await thread(tid)).messages;
+      check('a slow reply shows the agent working with Stop, and Stop ends the reply and hands the composer back', held === 1 && working && thinking && back && afterStop.length === 4 && afterStop[2].content === 'Is anyone there?', { held, working, thinking, back, afterStop: afterStop.map((m) => `${m.role}: ${String(m.content).slice(0, 40)}`) });
       await page.unroute(MESSAGES);
 
       // Error: the send is refused; the typed message is kept with Retry, and Retry sends it.
@@ -97,7 +98,7 @@ await withUiStack(
       await settled(retried);
       await page.getByText('Check my limits').last().waitFor({ timeout: 30_000 }).catch(() => undefined);
       const afterRetry = await thread(tid);
-      check('a refused send shows why and keeps the message, and Retry sends it', refused && reason && afterRetry.messages.length === 4 && afterRetry.messages[2].content === 'Check my limits', { refused, reason, messages: afterRetry.messages.length });
+      check('a refused send shows why and keeps the message, and Retry sends it', refused && reason && afterRetry.messages.length === 6 && afterRetry.messages[4].content === 'Check my limits', { refused, reason, messages: afterRetry.messages.length });
 
       // The chats column pages by cursor as it scrolls, and search runs on the server: the oldest thread, past the first page, is found by
       // words in its question that its title does not show.

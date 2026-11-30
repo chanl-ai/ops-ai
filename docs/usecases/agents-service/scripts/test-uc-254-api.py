@@ -59,7 +59,9 @@ with agents() as api, engine_worker("uc254"):
     task = required(posted, "open a task on the copied type")
     check(
         "the task is opened (201) on v1 with a page URL that answers at once",
-        (task.get("version"), task.get("url", "")[:9], task.get("status")) == (1, "/reviews/", "waiting"),
+        # A post waits up to five seconds for the worker; on a loaded machine it answers "starting" and the page opens
+        # once the worker reaches the step, which the reads below wait for.
+        (task.get("version"), task.get("url", "")[:9]) == (1, "/reviews/") and task.get("status") in ("waiting", "starting"),
         posted.text[:300],
     )
     # The write itself was not passed: a warning, never a refusal.

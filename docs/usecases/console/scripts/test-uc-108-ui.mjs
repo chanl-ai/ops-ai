@@ -61,8 +61,9 @@ await withUiStack(
       const card = james.getByTestId('budget-card');
       const shown = await card.waitFor({ timeout: 60_000 }).then(() => true, () => false);
       const text = shown ? await card.innerText() : '';
-      const ledger = (await (await fetch(`${agents}/chat/threads/${jt}`, { headers: J })).json()).data.messages.find((m) => m.budget)?.budget;
-      const paused = { shown, text, ledger, raise: await james.getByTestId('budget-raise').count(), composer: await james.getByText('paused on its budget').count() };
+      const messages = (await (await fetch(`${agents}/chat/threads/${jt}`, { headers: J })).json()).data.messages;
+      const ledger = messages.find((m) => m.budget)?.budget;
+      const paused = { shown, text, ledger, messages: shown ? undefined : messages.map((m) => `${m.role}: ${String(m.content).slice(0, 60)}${m.errorCode ? ` [${m.errorCode}]` : ''}`), raise: await james.getByTestId('budget-raise').count(), composer: await james.getByText('paused on its budget').count() };
       // Builder and Admin hold chat.manage by default, so James's card offers Raise beside Continue.
       check('a spent budget shows a card with the server’s numbers, with Continue and, for a builder, Raise', shown && !!ledger && text.includes(`${ledger.spent} of ${ledger.cap} model calls`) && paused.raise === 1 && paused.composer > 0, paused);
 
@@ -99,7 +100,9 @@ await withUiStack(
       await browser.close();
     }
   },
-  { platform: true },
+  // A conversation's budget is kept by the model gateway, so turns run through models-service (the demo stack's fake
+  // OpenAI); the scripted model alone holds no budget.
+  { platform: true, demo: true },
 );
 
 finish();

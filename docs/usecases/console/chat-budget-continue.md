@@ -15,7 +15,8 @@ Design: [chat](../../console/chat.md).
 | PostgreSQL :5477 and OPA :8181 | `make db-up` |
 | James (builder), Priya (admin) and Maya on team_ops | platform-service dev seed |
 
-The script starts the stack with platform sign-in on the scripted model and creates an agent whose conversations may
+The script starts the demo stack with platform sign-in, so turns run through models-service, which keeps the
+conversation's budget, on the fake OpenAI. It creates an agent whose conversations may
 make one model call.
 
 ## Steps and expected results
