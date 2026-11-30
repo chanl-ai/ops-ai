@@ -43,7 +43,9 @@ await withUiStack(
     const created = await json(await fetch(`${agentsUrl}/v1/agents`, { method: 'POST', headers: J, body: JSON.stringify({ name: `Statements desk ${TAG}`, role: 'Reads statements' }) }));
     const granted = await saveAgent(agentsUrl, J, created.id, { toolIds: [tool.id, kept.id] });
     if (!granted.ok) throw new Error(`setup: granting answered ${granted.status}: ${await granted.text()}`);
-    const agent = await json(granted);
+    // A spec save answers { spec, version, digest }, so the agent's id comes from the create.
+    await json(granted);
+    const agent = created;
     // The module goes away, so its operation is no longer offered.
     const removed = await fetch(`${tools}/v1/tool-modules/${mid}`, { method: 'DELETE', headers: J });
     // agents-service drops the module from its cached catalogue within about 30 seconds.

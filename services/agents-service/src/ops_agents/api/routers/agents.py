@@ -481,6 +481,9 @@ async def update_agent(rt: Rt, me: Cl, agent_id: str, body: AgentPatch) -> JSONR
 
     409 `stale_base` when `baseVersion` and `baseDigest` are not the newest copy (its details name who saved it and
     when): read the agent again and repeat the change."""
+    reg = registry(rt)
+    # Who may edit is answered before what the body holds: a viewer gets 403, never a hint about the spec route.
+    row = await changeable(rt, me, agent_id, "edit")
     moved = [str(AgentPatch.model_fields[f].alias or f) for f in sorted(body.model_fields_set - _PATCHABLE)]
     if moved:
         raise Unprocessable(
@@ -488,8 +491,6 @@ async def update_agent(rt: Rt, me: Cl, agent_id: str, body: AgentPatch) -> JSONR
             code="use_spec",
             details={"fields": cast(list[JsonValue], moved)},
         )
-    reg = registry(rt)
-    row = await changeable(rt, me, agent_id, "edit")
     if body.template_id is not None or body.protection is not None:
         require_provisioner(caller_of(me), "agents")
     newest = await reg.version(agent_id, row.version)

@@ -105,6 +105,8 @@ def _undocumented(version: Json) -> Json:
     written = cast(Json, held.get("written") or {}) if isinstance(held, dict) else {}
     # A key a spec save writes at the value an older version reads it as when it is absent is no change.
     out = {k: v for k, v in version.items() if k != DOCUMENT_KEY and ABSENT_AS.get(k, ...) != v}
+    # A seed's fragments split its instructions; a spec save writes the instructions alone, and they are compared.
+    out.pop("fragments", None)
     return out | {f"{DOCUMENT_KEY}.{k}": written[k] for k in DOCUMENT_ONLY if k in written}
 
 

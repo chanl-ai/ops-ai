@@ -166,6 +166,19 @@ def test_first_publishes_guardrails_and_approval_fields_are_always_major(monkeyp
     assert not is_major("agents", {"name": "a", "role": "r"}, {"name": "b", "role": "r2"})
 
 
+def test_a_role_change_on_a_seeded_agent_is_minor_and_new_instructions_are_major() -> None:
+    # A seeded version carries its instructions split into fragments; a spec save writes the instructions alone.
+    seeded: dict[str, Any] = {
+        "name": "a",
+        "role": "r",
+        "instructions": "One.\n\nTwo.",
+        "fragments": [{"text": "One."}, {"text": "Two."}],
+    }
+    saved: dict[str, Any] = {"name": "a", "role": "r2", "instructions": "One.\n\nTwo."}
+    assert not is_major("agents", seeded, saved)
+    assert is_major("agents", seeded, {**saved, "instructions": "One."})
+
+
 async def test_dev_auto_approve_publishes_major_but_not_always(dev_client: AsyncClient) -> None:
     c = dev_client
     aid, v = await agent_at_v2(c, {"toolIds": ["lookup_account"]})
