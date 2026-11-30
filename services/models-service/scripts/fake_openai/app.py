@@ -33,6 +33,10 @@ GIST_WORDS = 12
 # The output tool a structured call (a guardrail or memory check) offers for its answer: not a tool to act with.
 ANSWER_TOOL = "final_result"
 _AGENT = re.compile(r"\bYou are ([^,.\n]+)")
+# The line the agents kernel answers a change with when the turn has no plan yet (ops_agent_kernel/modes.py PLAN_FIRST),
+# and its built-in plan tool. The fake does what a model does on reading it: writes a plan, then makes the call again.
+PLAN_FIRST = "Write the plan first with the plan tool"
+PLAN_TOOL = "plan"
 
 
 @dataclass(frozen=True)
@@ -124,6 +128,46 @@ def _last_call(messages: list[dict[str, Any]]) -> str | None:
     return None
 
 
+def _refused_for_plan(messages: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The call the last tool message refused because the turn had no plan, when it was that refusal."""
+    if not messages or messages[-1].get("role") != "tool" or PLAN_FIRST not in _text(messages[-1]):
+        return None
+    for m in reversed(messages[:-1]):
+        if m.get("role") == "assistant" and m.get("tool_calls"):
+            calls: list[dict[str, Any]] = list(m["tool_calls"])
+            wanted = messages[-1].get("tool_call_id")
+            return dict(next((c for c in calls if c.get("id") == wanted), calls[-1]))
+    return None
+
+
+def _plan_then_retry(messages: list[dict[str, Any]], offered: set[str]) -> Completion | None:
+    """A plan for a call refused for want of one, and once the plan is kept, the refused call again."""
+    prompt_tokens = sum(len(_text(m).split()) for m in messages)
+    refused = _refused_for_plan(messages)
+    if refused is not None and PLAN_TOOL in offered:
+        name = str(dict(refused.get("function") or {}).get("name") or "the change")
+        plan = {
+            "title": f"Run {name}",
+            "steps": [{"title": f"Run {name}", "status": "doing"}],
+            "why": "The request changes data.",
+        }
+        call: Json = {
+            "id": f"call_fake_{len(messages)}",
+            "type": "function",
+            "function": {"name": PLAN_TOOL, "arguments": json.dumps(plan)},
+        }
+        return Completion(None, prompt_tokens, 1, [call])
+    if _last_call(messages) != PLAN_TOOL:
+        return None
+    for i in range(len(messages) - 2, -1, -1):
+        again = _refused_for_plan(messages[: i + 1])
+        if again is not None:
+            function: dict[str, Any] = dict(again.get("function") or {})
+            retry: Json = {"id": f"call_fake_{len(messages)}", "type": "function", "function": function}
+            return Completion(None, prompt_tokens, 1, [retry])
+    return None
+
+
 def _fit(arguments: dict[str, Any], declared: dict[str, Any]) -> dict[str, Any]:
     """The rule's arguments cut to the properties the answer's schema declares, so one rule written for what a customer
     said can answer a classify, a summary and a draft step alike: each step keeps only the fields it asks for."""
@@ -211,6 +255,9 @@ async def answer(script: Script, model: str, body: dict[str, Any]) -> Completion
     schema: dict[str, Any] = dict(fmt.get("json_schema") or {})
     native = str(schema.get("name") or "") if fmt.get("type") == "json_schema" else ""
     last = messages[-1] if messages else {}
+    # Ahead of the rules: an `after` rule for the refused tool would otherwise answer as if the change had run.
+    if _refused_for_plan(messages) is not None and (planned := _plan_then_retry(messages, offered)) is not None:
+        return planned
     if (hit := _rule_for(script, messages, offered | ({native} if native else set()))) is not None:
         matched, captured = hit
         if matched.calls:
@@ -236,6 +283,8 @@ async def answer(script: Script, model: str, body: dict[str, Any]) -> Completion
             return Completion(None, prompt_tokens, 1, [call])
         text = str(_fill(matched.text, captured))
         return Completion(text, prompt_tokens, len(text.split()))
+    if (retried := _plan_then_retry(messages, offered)) is not None:
+        return retried
     if last.get("role") == "user":
         asked = _text(last)
         specialists = sorted(n for n in offered if n.startswith("agent__"))
