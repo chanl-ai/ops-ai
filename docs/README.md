@@ -274,6 +274,10 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/workflows/edit-a-workflow-step-in-a-side-sheet/page.md` | uc-122: edit a step in a side sheet and add steps from a tabbed panel |
 | `usecases/workflows/see-workflow-steps-laid-out-cleanly/page.md` | uc-486: steps laid out with no overlap and no line through a step |
 | `usecases/workflows/archive-and-restore-a-workflow/page.md` | uc-252: archive a workflow and restore it; api and ui |
+| `usecases/workflows/edit-a-workflow-that-saves-itself/page.md` | uc-761: edit a workflow that saves itself, publish past its problems and compare its versions; ui |
+| `usecases/workflows/fill-in-a-shared-form-signed-out/page.md` | uc-756: a signed-out person fills a shared form and the run finishes with a case; ui |
+| `usecases/workflows/read-a-document-in-a-workflow/page.md` | uc-568: read a document as text or fields, share a form, run a CSV batch; ui |
+| `usecases/workflows/run-ai-steps-in-a-workflow/page.md` | uc-262: a workflow classifies, summarises, extracts and drafts on the scripted model; ui |
 | `usecases/workflows/fork-wait-and-fan-out-in-a-workflow/page.md` | uc-400: fork and join, wait and remind, start one child per item; api and ui |
 | `usecases/workflows/start-a-run-from-a-form/page.md` | uc-445: start a run from a form built from the schema; ui |
 | `usecases/workflows/a-run-always-ends-with-a-clear-outcome/page.md` | uc-567: a stuck run says why and can be retried; api and ui |
@@ -294,7 +298,6 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/agents-service/chat-turn-with-citation.md` | uc-001: chat turn with citation |
 | `usecases/agents/test-an-agent-before-it-is-live/page.md` | uc-247: test an agent before it is live, in its page's test panel, and read what it did |
 | `usecases/agents-service/typed-human-tasks.md` | uc-254: A builder copies a task type and an API caller opens typed Human Tasks |
-| `usecases/agents-service/workflow-ai-steps.md` | uc-258 to uc-262: A workflow uses AI steps without a saved agent |
 | `usecases/agents-service/task-assist.md` | uc-263: A typed task opens with task assist when the team turns it on |
 | `usecases/tools-service/check-before-sending.md` | uc-266: A workflow's write is checked against the team's sending policy before it goes out |
 | `usecases/agents-service/calculate-a-levy-amount-and-deadline.md` | uc-231: A Calculate step works out a court order's amount and deadline |
@@ -401,7 +404,6 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/console/settings-tree-live.md` | uc-152: settings has its own sidebar with Find, and each moved page answers at its new route while the old route redirects |
 | `usecases/console/policies-page.md` | uc-170: Govern > Policies lists the workspace policies from platform-service; a Security admin saves one, a builder is refused in the server's words |
 | `usecases/console/run-on-the-canvas.md` | uc-115: a run opens on its workflow's canvas with each step marked passed, failed or skipped, and a step's input and output one click away |
-| `usecases/console/workflow-drafts-and-versions.md` | uc-761: the workflow editor saves a working copy with no version, publishes past listed problems, and compares and restores versions |
 | `usecases/console/start-run-form.md` | uc-445: Start a run opens the chosen workflow's form at once, names fields by their titles, offers choices as selects, and uploads or picks a file |
 | `usecases/console/follow-an-email-run.md` | uc-477: an email-started run's page tells the email, the read beside the document and a row per run it started with its case and Human Task |
 | `usecases/console/case-story.md` | uc-500: a case says what is left, how its work began and what happened, for a card dispute, a notice by email and a case opened by hand |
@@ -492,7 +494,6 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/platform-service/a-developer-installs-the-sample-team.md` | uc-563: A developer installs the sample team with one command, and a second run makes nothing |
 | `usecases/agents-service/a-sql-server-install-migrates-agents.md` | uc-565: A SQL Server install migrates agents to the head |
 | `usecases/agents-service/agents-starts-and-a-chat-turn-saves-its.md` | uc-566: Agents starts and a chat turn saves its checkpoint |
-| `usecases/agents-service/document-workflows.md` | uc-568: document workflows: full-text and proposed reads, hosted forms, CSV batches, describe-to-build |
 | `usecases/tools-service/a-developer-builds-a-rest-tool.md` | uc-611: A developer builds a REST tool and runs it for real |
 | `usecases/tools-service/an-install-turns-a-feature-on.md` | uc-612: An install turns a feature on or off from its config |
 | `usecases/platform-service/a-developer-calls-any-api-as.md` | uc-614: A developer calls any API as a standard dev user |
@@ -640,7 +641,6 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/tools-service/an-agent-reads-with-a-tool.md` | uc-753: An agent reads with a tool, asks for approval, and the write runs only after approval, in mock and real mode |
 | `usecases/tools-service/approval-fails-closed-when-the-approval.md` | uc-754: Approval fails closed: when the approval rules cannot be read, a write that needs approval is refused and never runs |
 | `usecases/tools-service/a-team-holding-only-a-workflow.md` | uc-755: A team holding only a workflow grant on another team's tool module uses it through the workflow and cannot edit, publish, run, revoke or delete it |
-| `usecases/agents-service/a-shared-form-filled-in-signed.md` | uc-756: A shared form filled in signed out starts a workflow with knowledge and a tool, a person approves a step, and the run finishes with a record |
 | `usecases/agents-service/a-builder-writes-a-skill-with.md` | uc-757: A builder writes a skill with steps and an agent brief, and a chat follows the steps |
 | `usecases/agents/edit-an-agent-on-one-page/page.md` | uc-948: an agent's brief, tools, knowledge, skills, channels and versions on one page that a builder edits and a viewer and a member read, on api, sdk, cli and ui |
 | `usecases/agents-service/a-builder-tries-one-skill-path.md` | uc-762: A builder tries one path of a skill, and no write runs until they confirm |

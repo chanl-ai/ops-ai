@@ -1,0 +1,3 @@
+make usecase-test UC=uc-262 LAYER=ui OPS_PORT_OFFSET=40300
+(check 2 made to expect an amount of 9000.00 in the summary)
+FAIL 2 the Summarise sheet's summary keeps the amount: {"port":"ok","attempts":1,"output":{"summary":"Ann Lee reports a 900.00 card payment to Acme she did not make on 14 October 2026."}}

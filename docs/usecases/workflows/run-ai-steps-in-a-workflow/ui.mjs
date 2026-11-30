@@ -1,5 +1,5 @@
 // uc-262 one workflow classifies, summarises, extracts and drafts on the fake model, ui layer:
-// docs/usecases/agents-service/workflow-ai-steps.md. Priya, the team's admin, turns AI steps on in Govern › Policies
+// docs/usecases/workflows/run-ai-steps-in-a-workflow/page.md. Priya, the team's admin, turns AI steps on in Govern › Policies
 // and James publishes a dispute mail workflow of the four AI steps. Its run's page ends Disputed, and each step's sheet
 // shows what it did: the fraud category, a summary with the amount, the fields read, and a reply about the dispute.
 // Platform sign-in, fake model only.

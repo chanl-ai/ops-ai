@@ -1,4 +1,4 @@
-// uc-568 document workflows, ui layer: docs/usecases/agents-service/document-workflows.md. The demo stack with
+// uc-568 document workflows, ui layer: docs/usecases/workflows/read-a-document-in-a-workflow/page.md. The demo stack with
 // the embed app and the three console switches on, a workflow worker, and a fake model that also answers a propose read
 // (the api script's rules, merged ahead of the demo's in a temporary folder). James Richardson, a team_ops builder,
 // reads a 12-page scan as full text and as proposed fields, saves the proposal as a document type, picks what an

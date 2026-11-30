@@ -1,0 +1,3 @@
+make usecase-test UC=uc-756 LAYER=ui OPS_PORT_OFFSET=40300
+(check 4 made to expect the run to finish released instead of held)
+FAIL 4 Maya approves in Human Tasks; the hold runs once and the run finishes held with a case: {"decided":200,"holds":1,"outcome":"held","caseId":"case_1e0116962485"}

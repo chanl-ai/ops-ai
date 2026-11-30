@@ -1,0 +1,3 @@
+make usecase-test UC=uc-568 LAYER=ui OPS_PORT_OFFSET=40300
+(check 32b made to expect 4 pages after a read of pages to 3)
+FAIL 32b Full text with Pages to read 3 shows pages 1 to 3, then every page on request: {"first":3,"said":"Pages 1 to 3 of 12 · 2 words read with low confidence markedShow every page","every":12}

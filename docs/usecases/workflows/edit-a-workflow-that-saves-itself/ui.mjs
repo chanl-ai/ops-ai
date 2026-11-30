@@ -1,5 +1,5 @@
 // uc-761 a builder edits a workflow that saves itself, publishes it past its problems and compares its versions, ui
-// layer: docs/usecases/console/workflow-drafts-and-versions.md. Signed in through platform-service: James (builder)
+// layer: docs/usecases/workflows/edit-a-workflow-that-saves-itself/page.md. Signed in through platform-service: James (builder)
 // edits, Priya (admin) saves on an old copy through the API, Maya approves reviews, Ravi (viewer) only looks.
 import { approvePublishRequest, check, chromium, consoleSignIn, finish, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { JAMES, MAYA, PASSWORD, PRIYA, agents, as, publishReviewOn } from '../../lib/workflow_ui.mjs';
