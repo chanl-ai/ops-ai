@@ -13,6 +13,7 @@ import hashlib
 import html
 import json
 import os
+import random
 import re
 import signal
 import socket
@@ -578,6 +579,18 @@ def seed_fixture_knowledge(kb_url: str, files_url: str, platform_url: str | None
 
 
 def free_port() -> int:
+    """A free port. Under scripts/at-most.py the slot's own thousand ports (from 20000), so runs side by side never
+    pick the same one between choosing and binding it; as isolation.ts does."""
+    slot = os.environ.get("OPS_SLOT_INDEX", "")
+    if slot.isdigit() and int(slot) < 10:
+        for _ in range(100):
+            port = 20000 + int(slot) * 1000 + random.randrange(1000)
+            with socket.socket() as s:
+                try:
+                    s.bind(("127.0.0.1", port))
+                except OSError:
+                    continue
+                return port
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return int(s.getsockname()[1])
