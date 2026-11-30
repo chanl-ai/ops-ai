@@ -39,10 +39,20 @@ def host_refusal(base_url: str, allowed: str | None) -> str | None:
 def deployed_use_cases(registry: str) -> set[str]:
     """The ids of the registry rows whose Deployed column says `safe`; a use case with no mark is not safe."""
     rows = [line for line in registry.splitlines() if line.strip().startswith("|")]
-    head = [c.strip().lower() for c in rows[0].strip().strip("|").split("|")] if rows else []
-    if "deployed" not in head:
+    # The README holds other tables before the registry; the registry's is the one whose header has Id and Deployed.
+    start = next(
+        (
+            i
+            for i, row in enumerate(rows)
+            if {"id", "deployed"} <= {c.strip().lower() for c in row.strip().strip("|").split("|")}
+        ),
+        None,
+    )
+    if start is None:
         return set()
+    head = [c.strip().lower() for c in rows[start].strip().strip("|").split("|")]
     col = head.index("deployed")
+    rows = rows[start:]
     safe: set[str] = set()
     for row in rows[2:]:
         cells = [c.strip().strip("`") for c in row.strip().strip("|").split("|")]
