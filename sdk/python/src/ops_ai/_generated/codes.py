@@ -16,6 +16,7 @@ CODES: dict[str, dict[str, Any]] = {
     "check_cap_reached": {"kind": "refused", "retryable": False},
     "conflict": {"kind": "input", "retryable": False},
     "ended_as_failure": {"kind": "refused", "retryable": False},
+    "files_unavailable": {"kind": "upstream", "retryable": True},
     "forbidden": {"kind": "refused", "retryable": False},
     "guardrail_blocked": {"kind": "refused", "retryable": False},
     "guardrail_unavailable": {"kind": "upstream", "retryable": True},

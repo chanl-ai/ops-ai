@@ -136,6 +136,9 @@ async def one_test_turn(
         "modes": [m.mode for m in result.modes],
         "output": cast(JsonValue, result.output),
     }
+    if result.error and not result.text.strip():
+        # A turn that failed without a reply says why (an eval shows it as No reply, not a fail).
+        out["error"] = result.error
     fired = result.guardrail if result.stop_reason == "guardrail" else None
     if fired is not None and fired.get("when") in ("before", "after"):
         out["blockedBy"] = {"name": fired["name"], "topic": fired["topic"], "when": fired["when"]}

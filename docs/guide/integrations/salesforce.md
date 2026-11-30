@@ -2,16 +2,14 @@
 
 Status: current.
 
-Your service team works cases in Salesforce, and your agents need to read and update the same cases, accounts and
-contacts, and to answer from your Knowledge articles. Without the app, someone copies case details into a chat by hand,
-or an agent gets a shared password that sees every record. The Salesforce app ships with Ops AI and signs in with a
-Salesforce user's own permissions, so an agent never sees a record that user could not see.
+If your agents need to read and update the same cases, accounts and contacts as your service team, and to answer from your
+Knowledge articles, the Salesforce app does that. It ships with Ops AI and signs in with a Salesforce user's own
+permissions, so an agent never sees a record that the user could not see, and nobody copies case details into a chat by
+hand or shares a password.
 
-## Turn it on
+## Connect Salesforce
 
-Before you start, a Salesforce admin installs Ops AI's connected app in your org and allows your users to use it under Manage
-Connected Apps. The
-commands below need the command line and a signed-in profile; see the [Quickstart](../quickstart.md).
+Before you start, ask a Salesforce admin to install Ops AI's connected app in your org and to allow your users to use it under Manage Connected Apps. The commands below need the command line and a signed-in profile, which the [Quickstart](../quickstart.md) explains.
 
 <!-- site: steps -->
 1. **Turn on the app.** A team admin opens **Data Gateway › Apps**, finds Salesforce and presses **Turn on**.
@@ -31,12 +29,11 @@ opsai apps connect plugin:opsai.salesforce            # each person runs this fo
 opsai apps test plugin:opsai.salesforce --team-account
 ```
 
-`apps on` prints how many read tools were added and a link to open in a browser. After you sign in there, the test
-passes. The test reads your org's API limits, so a pass shows that the sign-in reached your org.
+`apps on` prints how many read tools were added and a link to open in a browser. After you sign in there, the test runs and passes. The test reads your org's API limits, so a pass shows that the sign-in reached your org.
 
-## Check that an agent can read a case
+## Read a case
 
-The app reads **Connected**, and an agent that you grant its tools can answer from a case. To check it, open an agent's
+Once the app shows **Connected**, any agent you give its tools to can answer from a case. To check it, open an agent's
 Test panel and ask for the latest cases on an account. The reply lists them, and the call appears on the app's **Logs** tab
 with the login it ran as.
 
@@ -48,31 +45,30 @@ with the login it ran as.
 4. **Salesforce → Agent**: Returns the cases
 5. **Gateway → Logs**: Records the call and the login it ran as
 
-Without the app, nobody gets a case summary until someone pastes the case into a chat.
+Without the app, a case summary has to wait until someone pastes the case into a chat.
 
 ## Tools, articles and templates
 
 | Kind | What | Notes |
 |---|---|---|
-| Read tools | Run a query, find cases by status or change time, search accounts, contacts and cases, list an account's cases, list a list view's records, read one record, and read an object's fields and picklist values | Results are paged. A query an agent writes cannot change what it reads |
+| Read tools | Run a query, find cases by status or change time, search accounts, contacts and cases, list an account's cases, list a list view's records, read one record, and read an object's fields and picklist values | Results come in pages. A query that an agent writes cannot change the records it reads |
 | Write tools | Create, update, upsert and delete a record, and save several records in one all-or-nothing save | A deleted record goes to Salesforce's recycle bin |
-| Knowledge source | Published Knowledge articles and their attachments | Syncs daily at 02:00 by default, and fetches only the articles that changed |
+| Knowledge source | Published Knowledge articles and their attachments | Syncs daily at 02:00 by default and fetches only the articles that changed |
 | Templates | A Salesforce skill, a case helper agent and a case triage workflow | **Add to team** on the app's **Agents**, **Skills** or **Workflows** tab makes your own copy |
 
-A tool that changes a record runs straight away unless your team admin makes such changes wait for approval. [Hold a write for approval](../use-cases/approve-a-write.md)
-shows how.
+A tool that changes a record runs straight away, unless your team admin makes such changes wait for approval. [Hold a write for approval](../use-cases/approve-a-write.md) explains how.
 
 ## Settings
 
 | Setting | What it does | Default |
 |---|---|---|
 | Where do you sign in to Salesforce? | Where people sign in to Salesforce | login.salesforce.com |
-| Org address | Your org's address | Read from the sign-in, never typed |
-| API version | The Salesforce API version that calls use | 61.0. The person who runs Ops AI can fix it for every team |
+| Org address | Your org's address | Read from the sign-in, so you never type it |
+| API version | The Salesforce API version that calls use | 61.0. The person who runs Ops AI can set it for every team |
 | Article body field | The field that holds an article's text | `Body__c` |
 | Records per query page | Records per page when finding cases with deleted ones | 2000 |
 
-## What Ops AI asks Salesforce for
+## Permissions requested
 
 | Scope | Why |
 |---|---|
@@ -82,7 +78,7 @@ shows how.
 
 To use your own connected app instead of Ops AI's, see [Bring your own OAuth app](sign-in-oauth.md#bring-your-own-oauth-app).
 
-## When Salesforce refuses the sign-in
+## Sign-in refused
 
 | Message | What to do |
 |---|---|
@@ -92,17 +88,17 @@ To use your own connected app instead of Ops AI's, see [Bring your own OAuth app
 | This Salesforce user cannot use the API | The user needs the API Enabled permission, which Professional edition does not include |
 | Access was not given in Salesforce | Press **Connect** again and allow access |
 
-## What the app does not cover
+## Not covered
 
-- Accounts sign in through OAuth only. A username and password or a security token is not accepted.
+- Accounts sign in through OAuth only, so Ops AI does not accept a username and password or a security token.
 - A package installed inside your org, such as a lending package, runs as its own app on the org's account, and each one
   needs its own plugin.
 
 ## Next
 
 <!-- site: cards -->
-- [Connect an app and use it in an agent](../use-cases/connect-an-app.md): from turning Salesforce on to an agent that
+- [Connect an app and use it in an agent](../use-cases/connect-an-app.md): From turning Salesforce on to an agent that
   works a case in chat.
-- [Answer questions from your documents](../use-cases/answer-from-documents.md): add the articles source to a knowledge
+- [Answer questions from your documents](../use-cases/answer-from-documents.md): Add the articles source to a knowledge
   base.
-- [Apps](../apps.md): accounts, sandbox accounts and turning an app off.
+- [Apps](../apps.md): Accounts, sandbox accounts and turning an app off.

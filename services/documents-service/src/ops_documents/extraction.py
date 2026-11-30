@@ -31,6 +31,7 @@ from ops_contracts import readings as readings_contract
 from ops_contracts.field_values import FIELD_TYPES
 from ops_documents.errors import IdempotencyConflictError, InvalidRequestError, StateError
 from ops_documents.files import Files, Who
+from ops_documents.models import reading_words
 from ops_documents.pending import Pending
 from ops_documents.readings import READING_PROCESS, SYNC_BYTES, SYNC_PAGES, Readings, settings_of
 from ops_documents.store import ExtractionRow, ExtractionsStore
@@ -44,7 +45,7 @@ from ops_extract.pages import Pages
 from ops_extract.shapes import Box, Check, DocumentKind, FieldDefinition, Layout, SavedTemplate
 from ops_files_client import FileInfo
 from ops_identity import ServiceCallError, ServiceClient, ServiceUnreachable
-from ops_ingest.reading import Reading, read
+from ops_ingest.reading import Reading, ReadingError, read
 from ops_service_kit import narrow
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.listing import ListParams
@@ -89,6 +90,9 @@ REFUSALS = {
     "models_timeout": ("model_late", LATE),
     "provider_timeout": ("model_late", LATE),
 }
+# Stored for a read that failed on something other than the file: the exception's text can hold a host, a path or a
+# library's wording, so it goes to the log.
+FAILED_WORDS = "The read did not finish. Try it again."
 READS = ("fields", "propose")
 PROPOSE_PAGES = 5
 
@@ -259,17 +263,21 @@ class PlatformMasking:
 
 @dataclass
 class PlatformPageImages:
-    """The team's pageImages policy, read live from platform-service on each read that could send an image. A
-    policy that cannot be read counts as off: a failed read must never send a page."""
+    """The team's pageImages policy, read live from platform-service on each read that could send an image. For an
+    extraction a policy that cannot be read counts as off (`allowed`): a failed read must never send a page. A
+    reading tells the two apart (`read`), so a failed read does not make a second reading without pictures."""
 
     client: Callable[[str, str], ServiceClient]
 
     async def allowed(self, tenant: str, team: str) -> bool:
+        return await self.read(tenant, team) is True
+
+    async def read(self, tenant: str, team: str) -> bool | None:
         try:
             found = await self.client(tenant, team).get(f"/v1/policies/{PAGE_IMAGES_POLICY}")
         except (ServiceCallError, ServiceUnreachable) as e:
             log.warning("pageImages policy unread; no page image is sent", extra={"tenant": tenant, "error": str(e)})
-            return False
+            return None
         return team_on(an_object(found or {}, f"the {PAGE_IMAGES_POLICY} policy").get("value"), team)
 
 
@@ -589,6 +597,8 @@ class Extractor:
                 return 202, answer_of(held)
             assert pages is not None  # parsed above whenever the extraction runs now
             return 200, answer_of(await self._run(held, row, pages))
+        except ReadingError as e:
+            return 200, answer_of(await self._unreadable(held, e))
         except BaseException as e:
             # A read this request started and did not finish (an error, the request cancelled, its task not
             # started) is settled as failed, not left queued or running: a retry with the same key then runs again
@@ -599,7 +609,8 @@ class Extractor:
     async def _cut_off(self, extraction_id: str, cause: BaseException) -> None:
         """Settles a still-pending extraction as failed. Shielded, so a second cancel cannot leave it half settled,
         and a failure to settle is logged rather than raised over the cause."""
-        error = str(cause) or f"the read was cut off ({type(cause).__name__})"
+        log.info("extraction cut off", extra={"extraction": extraction_id, "cause": f"{type(cause).__name__}: {cause}"})
+        error = FAILED_WORDS
 
         async def settle() -> None:
             row = await self.store.get(extraction_id)
@@ -867,9 +878,22 @@ class Extractor:
             who = Who(tenant_id=row.tenant_id, team=row.team, actor=row.asked_by)
             file = await self.files.readable(who, row.file_id)
             await self._run(row, file, await self._pages(who, file, row.request))
+        except ReadingError as e:
+            await self._unreadable(row, e)
         except Exception as e:
             log.warning("extraction failed", extra={"extraction": row.id, "error": str(e)})
-            await self.store.finish(row.id, status="failed", at=self.clock(), error_code="failed", error=str(e))
+            await self.store.finish(row.id, status="failed", at=self.clock(), error_code="failed", error=FAILED_WORDS)
+
+    async def _unreadable(self, row: ExtractionRow, e: ReadingError) -> ExtractionRow:
+        """A file no reader can open (a broken PDF) settled as unreadable with the reader's reason, so the step takes
+        its Unreadable path and the run page says why; any other error is a failed read a retry may get past."""
+        log.info("extraction unreadable", extra={"extraction": row.id, "code": e.code, "detail": str(e)})
+        async with isolation.request_transaction():
+            await self.store.finish(
+                row.id, status="unreadable", outcome="unreadable", at=self.clock(),
+                result={"fileId": row.file_id, "reason": {"code": e.code, "message": reading_words(e.code)}},
+            )  # fmt: skip
+            return await self._row(row.tenant_id, row.id)
 
     async def _pages(self, who: Who, file: FileInfo, request: Json) -> Pages:
         """The text the model reads, from the file's reading: titles, headings and each table cell on lines of their
@@ -877,7 +901,9 @@ class Extractor:
         return page_text(layout_of(await self._reading(who, file, request)))
 
     async def _reading(self, who: Who, file: FileInfo, request: Json) -> Reading:
-        settings = settings_of(bool(request.get("ocr")))
+        # Unset reads as chat and knowledge read a file (OCR where a page has no text); only an explicit false is off.
+        ocr = request.get("ocr")
+        settings = settings_of(ocr if isinstance(ocr, bool | str) else None)
         if self.readings is not None:
             return await self.readings.of(who, file, settings)
         data = await self.files.read(who, file)
@@ -897,9 +923,13 @@ class Extractor:
         if not pages.texts:
             # No text layer and no OCR asked (or OCR found nothing): empty fields would pass as found.
             async with isolation.request_transaction():
+                reason: Json = {
+                    "code": "no_text",
+                    "message": f"No page of the file has text to read ({pages.count} pages).",
+                }
                 await self.store.finish(
                     eid, status="unreadable", outcome="unreadable", at=self.clock(),
-                    result={"fileId": row.file_id, "pages": pages.count},
+                    result={"fileId": row.file_id, "pages": pages.count, "reason": reason},
                 )  # fmt: skip
                 return await self._row(tenant, eid)
         many = bool(request["many"])
@@ -1180,7 +1210,9 @@ class Extractor:
         return {"name": str(raw.get("name") or ""), "fields": [*kept]}
 
     async def _refused(self, row: ExtractionRow, e: ModelCallError, usage: Usage | None = None) -> ExtractionRow:
-        code, message = REFUSALS.get(e.code or "", ("model_unavailable", str(e)))
+        # An answer the table has no words for says only that the model failed; its own text names the upstream.
+        code, message = REFUSALS.get(e.code or "", ("model_unavailable", "The model could not answer. Try again."))
+        log.info("extraction refused", extra={"extraction": row.id, "code": e.code, "detail": str(e)})
         if e.refusal:
             message = f"{message} It said: {e.refusal}"
         return await self._fail(row, code, message, usage=usage)

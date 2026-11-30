@@ -570,6 +570,8 @@ class Worker:
             await self._event(run, generation, "waiting_external", node, due)
             if isinstance(asked := payload.get("reading"), dict):
                 await self._reading_ended(run, waiting, cast(Json, asked))
+            if payload.get("after"):
+                await self._signed_in_since(run, waiting, payload)
         else:
             await self.runs.update(run.id, generation=generation, status="waiting", waiting=waiting)
             await self.runs.settle_parents(run.id, run.created_by)
@@ -619,6 +621,29 @@ class Worker:
             "resume",
             f"reading:{run.id}:{node}:{iteration}:{interrupt_id}",
             {"resume": {"event": {"status": now.get("status")}}, "interruptId": interrupt_id}
+            | {"node": node, "iteration": iteration},
+        )
+
+    async def _signed_in_since(self, run: RunRow, waiting: Json, payload: Json) -> None:
+        """A sign-in made between the gateway's refusal and the park reported its event before the wait was written, so
+        nothing woke: ask the gateway once the wait exists whether that sign-in happened since the refusal (`after`),
+        and wake the step if so. Its event arriving as well finds the pause already left, and is dropped."""
+        check = getattr(self.host.ports.tools, "signed_in", None)
+        if check is None:
+            return
+        try:
+            done = await check(str(payload.get("key")), str(payload.get("after")))
+        except Exception as e:  # the sign-in's own event still wakes the step
+            log.warning("engine_sign_in_recheck_failed", run=run.id, error=type(e).__name__)
+            return
+        if not done:
+            return
+        node, iteration, interrupt_id = waiting["node"], waiting["iteration"], waiting["interruptId"]
+        await self.queue.enqueue(
+            run.id,
+            "resume",
+            f"signed-in:{run.id}:{node}:{iteration}:{interrupt_id}",
+            {"resume": {"event": {"signedIn": True}}, "interruptId": interrupt_id}
             | {"node": node, "iteration": iteration},
         )
 

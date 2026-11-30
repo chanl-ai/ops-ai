@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+import httpx
 from PIL import Image
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
@@ -114,6 +115,19 @@ def main() -> None:
             "the scan with no text, even by OCR, does not hold up the sync and then fails with its reason",
             run["counts"].get("reading") == 1 and str((scan or {}).get("error", "")).startswith("no_text_layer"),
             {"run": run["status"], "counts": run["counts"], "scan": (scan or {}).get("error")},
+        )
+        # Settling the scan must not ask documents-service to read it again: a failed reading (no OCR installed) asked for
+        # again is read afresh, fails and is reported again, and the two services loop with the item never settled.
+        seen = []
+        with httpx.Client(base_url=k.documents_url, headers=TEAM, timeout=30) as documents:
+            for _ in range(8):
+                got = documents.get(f"/v1/documents/readings/{(scan or {}).get('externalId')}")
+                seen.append(got.json().get("data", {}).get("status") if got.status_code == 200 else got.status_code)
+                time.sleep(0.5)
+        check(
+            "the scan's reading is read once and stays finished (no reading asked for again)",
+            len(set(seen)) == 1 and seen[0] in ("done", "failed"),
+            seen,
         )
 
         answer = ask(k, kb_id, QUESTION)

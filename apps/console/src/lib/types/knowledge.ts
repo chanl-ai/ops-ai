@@ -125,7 +125,7 @@ export type SourceRow = Narrow<Reply<'sources_list_sources'>['data'][number], So
 
 /** `held`: missing metadata a reading knowledge base requires, so it is stored but not searchable. */
 export type ItemStatus = 'indexed' | 'pending' | 'processing' | 'failed' | 'partial' | 'excluded' | 'deleted' | 'held';
-export type ErrorClass = 'parse' | 'fetch' | 'permission' | 'too_large' | 'rate_limited';
+export type ErrorClass = 'parse' | 'fetch' | 'permission' | 'too_large' | 'rate_limited' | 'scan';
 
 export interface Chunk {
   index: number;
@@ -200,6 +200,10 @@ export interface ItemDetail {
   /** Every version of this document, newest first. */
   versions: ItemVersionRow[];
 }
+
+/** What was read from an item's file, by section, each block with its places on the page (GET /v1/items/{id}/text). */
+export type ItemText = Reply<'items_get_item_text'>;
+export type ItemTextBlock = ItemText['sections'][number]['blocks'][number];
 
 export type ItemWithDetail = Narrow<Reply<'items_get_item'>, ItemNarrow & { sourceType: SourceType; detail: ItemDetail; reading?: ItemReading | null; settingsUsed?: ItemSettingsUsed | null }> & ItemViewOnly;
 

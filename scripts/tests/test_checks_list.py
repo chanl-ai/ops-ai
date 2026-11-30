@@ -107,8 +107,10 @@ def staged_names(tmp_path: Path, *paths: str) -> list[str]:
 
 def test_staged_runs_a_check_only_when_a_staged_path_can_change_it(tmp_path: Path) -> None:
     # A markdown file can hold an image the docs site must load, so only the image check starts for it.
-    assert staged_names(tmp_path, "docs/usecases/README.md") == ["md-images"]
-    assert staged_names(tmp_path, "docs/usecases/notes.txt") == []
+    assert staged_names(tmp_path, "docs/guide/models.md") == ["md-images"]
+    assert staged_names(tmp_path, "docs/guide/notes.txt") == []
+    # A use case page is also linted, so both start for it.
+    assert set(staged_names(tmp_path, "docs/usecases/README.md")) == {"md-images", "usecase-lint"}
     names = staged_names(tmp_path, "services/kb-service/src/ops_kb/app.py")
     assert {"typed-boundaries", "config-literals", "access-exceptions", "lint-imports"} <= set(names), names
     assert "sdk-drift" not in names and "changelog-entries" not in names, names

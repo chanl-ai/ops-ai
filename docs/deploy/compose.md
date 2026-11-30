@@ -56,14 +56,17 @@ yet run on a client's servers.
 ## Connect a model
 
 Agents cannot answer until a model is connected. Do this after the first `up -d`, because the command runs inside the
-agents container. It binds the model alias `default` to your endpoint and prints a model key once. Run the command
-below twice, once with `--key-id purpose:agents` and once with `purpose:documents`. Put both keys in the settings file
-as `OPS_MODELS_KEY_AGENTS` and `OPS_MODELS_KEY_DOCUMENTS`, then start again.
+agents container. It signs in as the first admin, binds the account's model alias `default` to your endpoint and
+prints a model key once. It asks for the admin's password at the terminal (or reads it from stdin), never from the
+command line. Run the command below twice, once with `--key-id purpose:agents` and once with `purpose:documents`. Put
+both keys in the settings file as `OPS_MODELS_KEY_AGENTS` and `OPS_MODELS_KEY_DOCUMENTS`, then start again. Later
+changes to the model are made on Settings › Workspace › Models.
 
 ```bash
-$C run --rm -T --no-deps agents python /app/deploy/fly/connect_model.py --models-url http://models:8730 \
-  --base-url <endpoint>/v1 --key-ref <name of the stored key> --alias default --model <provider model id> \
-  --input-price <per million tokens> --output-price <per million tokens> --budget <cap> --key-id purpose:agents
+$C run --rm --no-deps -e OPS_INSTALL_ADMIN_EMAIL=<first admin email> agents python /app/deploy/fly/connect_model.py \
+  --models-url http://models:8730 --base-url <endpoint>/v1 --key-ref <name of the stored key> --alias default \
+  --model <provider model id> --input-price <per million tokens> --output-price <per million tokens> --budget <cap> \
+  --key-id purpose:agents --password-stdin
 # Run it again with --key-id purpose:documents.
 # Set OPS_MODELS_KEY_AGENTS and OPS_MODELS_KEY_DOCUMENTS in the settings file, then:
 $C up -d
@@ -72,7 +75,7 @@ $C up -d
 Each run prints one line, `OPS_MODELS_KEY=<secret>`, and shows it only once. If a key with that id already exists, the
 script says so and prints nothing to copy.
 
-Save your provider's key in the console, under Settings › Models › Connections, using the name you gave `--key-ref`.
+Save your provider's key in the console, under Settings › Workspace › Models › Connections, using the name you gave `--key-ref`.
 Outside development, Ops AI refuses a provider key in the settings file. Until a model is connected, the agents service
 reports itself as unhealthy.
 

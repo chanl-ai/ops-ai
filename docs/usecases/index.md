@@ -193,7 +193,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-445 | console | Start a run opens the chosen workflow's form at once, names fields by their titles, offers choices as selects, and uploads or picks a file | ui | `console/start-run-form.md` |
 | uc-466 | console | Start run draws the trigger's start form: a test email runs as a mailbox email does and reaches a Human Task; Files starts a workflow with a file; sub-workflows are not offered; a re-upload under another purpose reuses the file | ui | `console/start-from-the-trigger.md` |
 | uc-469 | console | A person lands on Chat's home, asks what needs them, approves a Human Task from its card and sees the run move on | ui | `console/chat-home.md` |
-| uc-460 | console | A reviewer works Human Tasks grouped by case, decides beside a fixed decision panel with step-up and options, moves to the case's next task, reassigns, and every old task link opens there | ui | `console/human-tasks-queue.md` |
+| uc-460 | console | A reviewer works Human Tasks grouped by case, decides beside a fixed decision panel with step-up and options, moves to the case's next task, reassigns, and every old task link opens there; each task says its step in words, the approvals it needs and what the reader may do, and search runs on the server | api, ui | `console/human-tasks-queue.md` |
 | uc-477 | console | An email-started run's page tells the email, the read beside the document and a row per run it started, named, with its case and Human Task; an unmatched debtor gets a No customer matched case and task | ui | `console/follow-an-email-run.md` |
 | uc-500 | console | A case says what is left, on whom and by when, how its work began (form, email or by hand), one timer, and one feed of what happened in the run page's sentences | ui | `console/case-story.md` |
 | uc-508 | console | Activity, a Human Task's write preview, the case list's first response and the run page read a step in the API's words: no tool, node or workflow id, the outcome in words | ui | `console/steps-in-sentences.md` |
@@ -325,4 +325,12 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-791 | models-service | A provider type added as a file shows in the add list | api, ui | `models-service/a-provider-type-added-as-a.md` |
 | uc-792 | models-service | An admin connects Anthropic and an agent's model settings reach its chat | api, ui | `models-service/an-admin-connects-anthropic-and-an.md` |
 | uc-agents-1 | agents-service | An agent's tools are chosen by app: searched, opened, all of an app's tools added in one save, and listed by app with counts | api, ui | `(no doc)` |
-| uc-agents-2 | agents-service | An agent is applied from a spec file, read back the same, and a bad file is refused with each field's path | api | `agents-service/an-agent-is-applied-from-a-spec-file.md` |
+| uc-agents-2 | agents-service | An agent is applied from a spec file, read back the same, and a bad file is refused with each field's path | api | `(no doc)` |
+| uc-950 | agents-service | A workflow stops on a value that never arrives and a review names its deciding role | api | `agents-service/a-workflow-stops-on-a-value.md` |
+| uc-951 | agents-service | A builder adds steps that join the selected one and keys act only on the canvas | ui | `agents-service/a-builder-adds-steps-that-join.md` |
+| uc-952 | models-service | Every account chats on the install's shared default model | api, sdk, ui | `models-service/every-account-chats-on-the-install.md` |
+| uc-953 | models-service | Only the install's holder changes the shared default model | api | `models-service/only-the-install-s-holder-changes.md` |
+| uc-955 | models-service | A key at its spending cap refuses the call that could pass it | api | `models-service/a-key-at-its-spending-cap.md` |
+| uc-954 | tools-service | Turning an app on again with each person signing in applies it | api | `tools-service/turning-an-app-on-again-with.md` |
+| uc-956 | kb-service | Open a document beside the text read from it | api, cli, ui | `kb-service/open-a-document-beside-the-text.md` |
+| uc-957 | kb-service | Open a deck or Word file as pages | api, cli, ui | `kb-service/open-a-deck-or-word-file-as-pages.md` |

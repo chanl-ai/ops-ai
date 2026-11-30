@@ -7,7 +7,7 @@ on one budget until it settles) and model_replays (the provider's answer under a
 generated tenant policy for ops_models_tenant (models_0009). The downgrade drops them.
 
 Revision ID: 20261126_1200_budgets_replays
-Revises: 20261122_2017_list_sort_indexes
+Revises: 20261129_0900_models_system
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from ops_store.dialect import db_now
 from ops_store.schema import TENANT_SCOPED, isolation_ddl, isolation_drop_ddl, mssql_predicates_ddl
 
 revision = "20261126_1200_budgets_replays"
-down_revision = "20261122_2017_list_sort_indexes"
+down_revision = "20261129_0900_models_system"
 branch_labels = None
 depends_on = None
 

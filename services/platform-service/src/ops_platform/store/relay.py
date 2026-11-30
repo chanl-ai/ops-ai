@@ -27,7 +27,10 @@ ROUTES: dict[str, tuple[str, ...]] = {
     API_KEY_CHANGED: ("agents",),
 }
 # The rights a subscriber checks before acting on each event; the relay's token for that service carries them.
-SCOPES: dict[str, list[str]] = {"tools": ["connections:delete", "tools:create"], "agents": ["agents:create"]}
+SCOPES: dict[str, list[str]] = {
+    "tools": ["connections:delete", "tools:create"],
+    "agents": ["agents:create"],
+}
 ROUTE = "/v1/platform-events"
 
 

@@ -23,49 +23,52 @@ from ops_models.store.tables import SPEND_KEPT_IDLE_S
 from ops_service_kit.logging import captured_logging
 from ops_store import background, isolation
 
-from .conftest import Models
+from .conftest import Models, accounts
 
 
 async def test_a_run_stops_at_its_ceiling_from_its_recorded_spend(models: Models) -> None:
     _, secret = await models.key(budget="5")
-    run = {"X-Run-Id": "run_faq_1", "X-Run-Spend-Cap": "0.00001"}
-    assert (await models.complete(secret, **run)).status_code == 200, "under the ceiling: answered"
-    refused = await models.complete(secret, **run)
+    run = {"X-Run-Id": "run_faq_1", "X-Run-Spend-Cap": "0.00007"}
+    assert (await models.complete_short(secret, **run)).status_code == 200, "under the ceiling: answered"
+    refused = await models.complete_short(secret, **run)
     assert refused.status_code == 429 and refused.json()["error"]["code"] == "run_spend_cap", refused.text
-    other = await models.complete(secret, **{**run, "X-Run-Id": "run_faq_2"})
+    other = await models.complete_short(secret, **{**run, "X-Run-Id": "run_faq_2"})
     assert other.status_code == 200, "another run has its own ceiling"
 
 
 async def test_a_key_stops_at_its_daily_cap(models: Models) -> None:
     key_id, secret = await models.key(budget="5")
-    await ModelKeys(models.engine).set_daily_cap(key_id, Decimal("0.00001"))
-    assert (await models.complete(secret)).status_code == 200
-    refused = await models.complete(secret)
+    await ModelKeys(models.engine).set_daily_cap(key_id, Decimal("0.00007"))
+    assert (await models.complete_short(secret)).status_code == 200
+    refused = await models.complete_short(secret)
     assert refused.status_code == 429 and refused.json()["error"]["code"] == "daily_spend_cap", refused.text
     await ModelKeys(models.engine).set_daily_cap(key_id, None)
-    assert (await models.complete(secret)).status_code == 200
+    assert (await models.complete_short(secret)).status_code == 200
 
 
 async def test_a_keys_caps_count_the_calls_it_made_for_every_tenant(models: Models) -> None:
     """A key spent for many tenants: its daily and run caps are the key's, so a tenant that never called is refused
     once another tenant's calls reached them, and its rate limit counts a refused call too."""
+    await accounts(models.engine, "t_a", "t_b", "t_c", "t_d")
     key_id, secret = await models.key(budget="5", rateLimitPerMinute=2)
-    run = {"X-Run-Id": "run_shared_1", "X-Run-Spend-Cap": "0.00001"}
-    assert (await models.complete(secret, **run, **{"X-Tenant-Id": "t_a"})).status_code == 200
-    refused = await models.complete(secret, **run, **{"X-Tenant-Id": "t_b"})
+    run = {"X-Run-Id": "run_shared_1", "X-Run-Spend-Cap": "0.00007"}
+    assert (await models.complete_short(secret, **run, **{"X-Tenant-Id": "t_a"})).status_code == 200
+    refused = await models.complete_short(secret, **run, **{"X-Tenant-Id": "t_b"})
     assert (refused.status_code, refused.json()["error"]["code"]) == (429, "run_spend_cap"), refused.text
-    over = await models.complete(secret, **{"X-Tenant-Id": "t_c"})
+    over = await models.complete_short(secret, **{"X-Tenant-Id": "t_c"})
     assert (over.status_code, over.json()["error"]["code"]) == (429, "rate_limited"), over.text
-    await ModelKeys(models.engine).set_daily_cap(key_id, Decimal("0.00001"))
-    daily = await models.complete(secret, **{"X-Tenant-Id": "t_d", "X-Run-Id": "run_shared_2"})
+    await ModelKeys(models.engine).set_daily_cap(key_id, Decimal("0.00004"))
+    daily = await models.complete_short(secret, **{"X-Tenant-Id": "t_d", "X-Run-Id": "run_shared_2"})
     assert (daily.status_code, daily.json()["error"]["code"]) == (429, "daily_spend_cap"), daily.text
 
 
 def _on_spend_write(models: Models, act: Any) -> Any:
     """Calls `act` at the settle's first write to the key's spend, after the provider answered."""
 
-    def hook(_c: object, _cur: object, statement: str, *_: object) -> None:
-        if "model_key_spend" in statement and not statement.lstrip().upper().startswith("SELECT"):
+    def hook(_c: object, _cur: object, statement: str, params: object, *_: object) -> None:
+        # The call's hold on its key's caps and its admission lock are rows of the same table, written first.
+        held = "'hold" in repr(params)
+        if "model_key_spend" in statement and not statement.lstrip().upper().startswith("SELECT") and not held:
             act()
 
     event.listen(models.engine.sync_engine, "before_cursor_execute", hook)
@@ -207,22 +210,15 @@ async def _ledgers(models: Models, key_id: str, *, per_tenant: bool, charged: De
     return {"period totals": today, "key spent": await models.spent(key_id), "tenant share": share}
 
 
-async def _untenanted_rows(models: Models, key_id: str) -> list[tuple[str, str]]:
-    async with models.engine.connect() as c:
-        found = await c.execute(
-            sa.text("SELECT outcome, reason FROM model_calls_untenanted WHERE key_id = :k"), {"k": key_id}
-        )
-        return [(r.outcome, r.reason) for r in found]
-
-
-@pytest.mark.parametrize("kind", ["one_budget", "per_tenant", "untenanted"])
+# A call that names no account is refused before it reaches a provider (400 tenant_required), so only a tenant's call
+# is ever billed and lost.
+@pytest.mark.parametrize("kind", ["one_budget", "per_tenant"])
 async def test_a_charge_both_settle_attempts_lost_is_replayed_once(models: Models, kind: str) -> None:
     """The settle and its fallback both fail after the provider billed: the log carries the whole charge, and its
     replay records it once in every ledger, however many times it runs (the call's id is the row's key)."""
     key_id, secret = await models.key(budget="5")
     if kind == "per_tenant":
         await ModelKeys(models.engine).set_tenant_budget(key_id, Decimal("2"))
-    tenant = {} if kind == "untenanted" else {"X-Tenant-Id": "local"}
 
     def fail() -> None:
         raise RuntimeError("the database went away")
@@ -230,7 +226,7 @@ async def test_a_charge_both_settle_attempts_lost_is_replayed_once(models: Model
     remove = _on_spend_write(models, fail)
     try:
         with captured_logging("models-settle-lost") as stream, contextlib.suppress(RuntimeError):
-            await models.complete(secret, **tenant)
+            await models.complete(secret, **{"X-Tenant-Id": "local"})
     finally:
         remove()
     lines = stream.getvalue().splitlines()
@@ -246,11 +242,7 @@ async def test_a_charge_both_settle_attempts_lost_is_replayed_once(models: Model
     assert await replay_lines(models.engine, masked) == (0, 0, 1)
     assert await replay_lines(models.engine, lines) == (1, 0, 0)
     assert await replay_lines(models.engine, lines) == (0, 1, 0), "a second replay of one call charged it again"
-    rows = (
-        await _untenanted_rows(models, key_id)
-        if kind == "untenanted"
-        else [(r["outcome"], r["reason"]) for r in await models.calls(key_id)]
-    )
+    rows = [(r["outcome"], r["reason"]) for r in await models.calls(key_id)]
     assert rows == [("error", "settle_failed")], rows
     ledgers = await _ledgers(models, key_id, per_tenant=kind == "per_tenant", charged=charged)
     assert ledgers == dict.fromkeys(ledgers, charged), f"the ledgers disagree on the {charged} charged: {ledgers}"
@@ -306,8 +298,9 @@ async def test_a_settle_racing_the_spend_sweep_counts_once(models: Models) -> No
     )
     waiting: list[bool] = []
 
-    def hook(_c: object, _cur: object, statement: str, *_: object) -> None:
-        if statement.lstrip().upper().startswith("DELETE FROM MODEL_KEY_SPEND"):
+    def hook(_c: object, _cur: object, statement: str, params: object, *_: object) -> None:
+        # Not the gate's delete of stale holds or the release of this call's own: the settle's delete is the signal.
+        if statement.lstrip().upper().startswith("DELETE FROM MODEL_KEY_SPEND") and "'hold" not in repr(params):
             waiting.append(True)
 
     event.listen(models.engine.sync_engine, "before_cursor_execute", hook)

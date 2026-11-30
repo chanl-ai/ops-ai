@@ -728,7 +728,7 @@ class GatewayCalls:
         try:
             # The caller's lease generation arrives as the X-Lease-Generation header; the fence is checked in the
             # claim's own transaction, before the dedup lookup (ADR-0016).
-            first = await self.log.claim(generation=generation, **row)
+            first = await self.log.claim(generation=generation, run_limit_s=self.registry.deadline(resolved), **row)
         except LeaseSupersededError:
             row.update(decision="deny", reasons=["lease superseded"])
             await self.log.record(**row, outcome="refused")

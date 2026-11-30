@@ -240,17 +240,19 @@ same prices (nine 256 MB and four 512 MB machines). **Unverified** against an in
 
 ## The model
 
-The models-service connection points at the fake on this machine, bound once after the first deploy:
+No step after a deploy. While public sign-up is off, models-service writes the install's shared default model at
+start-up from `[env]` in `deploy/fly/fly.toml`: `OPENAI_API_BASE` (the keyless fake on this machine,
+`http://127.0.0.1:8746/v1`), `OPS_PROVIDER_MODEL_ID` (`fake-chat`) and `OPS_PRICES` (the price of `default` and
+`assistant`). Every account with no default of its own calls it, so Chat answers on a fresh database with no one's
+action. Check it with `GET /v1/models/providers/shared` as any account admin, or on Settings, Models, Connections.
 
-```
-fly ssh console -a <your-app> -C 'sh -c "cd /app && OPS_SERVICE_SIGNING_KEY=\$OPS_SVC_KEY_AGENTS \
-  OPS_SERVICE_SIGNING_KID=svc-agents-1 /app/.venv/bin/python deploy/fly/connect_model.py \
-  --models-url http://127.0.0.1:8730 --base-url http://127.0.0.1:8746/v1 --alias default --model fake-chat \
-  --input-price 1 --output-price 1 --budget 5 --key-id purpose:agents"'
-```
+| To | Do |
+|---|---|
+| Point staging at a real provider | Set `OPENAI_API_TYPE` (`openai` or `azure`), `OPENAI_API_BASE`, `OPS_PROVIDER_MODEL_ID` and `OPS_PROVIDER_KEY_NAME` in `[env]`, save the key under that name in the install account (Settings, Models, Connections, Add key) and redeploy |
+| Change it without a deploy | The install account's Owner uses Change on the shared card. The next start-up rewrites it only when `[env]` itself changed |
+| Use an account's own model | That account's admin connects a provider and makes an alias named `default`; its calls use it instead |
 
-The existing keys stay. The per-service apps, if started again, need the same command run on `<app-prefix>-agents`
-with `--base-url http://<app-prefix>-fake.internal:8746/v1`.
+`deploy/fly/connect_model.py` still binds an account's own `default` alias; it is no longer needed for Chat to answer.
 
 ## Facts that shape it
 

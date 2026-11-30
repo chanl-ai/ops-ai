@@ -97,6 +97,15 @@ export function aliasNameProblem(name: string): string | undefined {
 /** A price the person typed: empty leaves it to the catalog (the dialog sends no price when both are empty), anything else a number of at least 0. */
 /** Where a refused alias save shows: by the error's code, since a message names the alias, and an alias may be called
  * "price-bot" or "named-x". A taken name goes on the name field of a new alias; a price refusal on the price field. */
+/**
+ * What saving the alias dialog does: a new alias, a new version of the account's own alias, or, for an alias only the
+ * install shares (`shared`), the account's own alias of the same name, which then overrides the shared one.
+ */
+export function aliasSaveMode(editing: { shared?: boolean } | null): 'new' | 'version' | 'team-copy' {
+  if (!editing) return 'new';
+  return editing.shared ? 'team-copy' : 'version';
+}
+
 export function aliasSaveErrors(e: { message: string; code?: string }, editing: boolean): { name?: string; inputPerMillion?: string; submit?: string } {
   if (e.code === 'alias_exists' && !editing) return { name: e.message };
   if (e.code === 'price_required' || e.code === 'price_incomplete') return { inputPerMillion: e.message };
@@ -109,10 +118,13 @@ export function priceProblem(value: string): string | undefined {
   return Number.isFinite(n) && n >= 0 ? undefined : 'Enter a price of 0 or more.';
 }
 
-/** Who may change aliases: they apply to every team in the install, so models-service asks for install.manage. */
-export const ALIAS_READ_ONLY_REASON = 'Only the workspace owner changes model aliases, because they apply to every team in the install.';
-export function aliasWriteAccess(canManageInstall: boolean | undefined): { editable: boolean; reason: string | null } {
-  return canManageInstall === true ? { editable: true, reason: null } : { editable: false, reason: canManageInstall === undefined ? null : ALIAS_READ_ONLY_REASON };
+/**
+ * Who sets up the account's models: connections, keys and aliases all take `settings.manage`, which the roles matrix
+ * gives an admin on the Security team. Every page that tells someone without it says so in these words.
+ */
+export const MODEL_SETUP_ROLE = 'an account admin';
+export function modelSetupOnly(what: string): string {
+  return `Only ${MODEL_SETUP_ROLE} sees and changes ${what}. Ask an admin on your account.`;
 }
 
 /** The Used by cell: a count of agents, or a dash when the service does not know (never 0, which would claim it is free to remove). */

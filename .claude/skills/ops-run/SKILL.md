@@ -4,7 +4,7 @@ description: Run the Ops AI stack locally, in the devcontainer or on a shared VM
 allowed-tools: Bash(make *) Bash(uv run *) Bash(python3 *) Read Grep Glob
 ---
 
-# ops-run: run Ops AI on a laptop, in the devcontainer or on the shared VM
+# ops-run
 
 <!-- Generated from `docs/guide/skills/ops-run.md` by `scripts/agent_skills.py`; change the page, not this file. -->
 
@@ -35,7 +35,7 @@ fake model and OpenAI.
 Inside the devcontainer (`OPS_INFRA=external`) the database and mail servers are side containers; the same targets
 apply.
 
-## Call an API as a dev user
+## Call an API as dev
 
 `make api GET /v1/me AS=viewer` calls any route as one of the standard dev users, the way the API's
 `make api-get ENDPOINT=…` does. Each role is a seeded person (`services/platform-service/seed/dev-roles.json`), acting

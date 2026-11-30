@@ -2,16 +2,11 @@
 
 Status: current.
 
-This guide starts with a single chat message and ends with an agent and a workflow that call each other, in seven
-steps you can run yourself.
+If you are new to Ops AI and have an agent or a workflow in mind without knowing where to begin, this guide starts with a single chat message and ends with an agent and a workflow that call each other, in seven steps you can run yourself. Each piece you will use (chat, knowledge, tools, agents and workflows) has its own page, and each page assumes you have read the one before it, so the guide takes the pieces in order.
 
-## Where to begin when you are new to Ops AI
+## How the steps run
 
-If you are new to Ops AI, you may already have an agent or a workflow in mind without knowing where to begin. Each
-of the pieces you will use (chat, knowledge, tools, agents and workflows) has its own page, and each of those pages
-assumes you have read the one before it.
-
-This guide takes you through the pieces in order, in seven short steps. You run each step from the Ops AI command
+The guide has seven short steps. You run each step from the Ops AI command
 line, and the same calls are available in the Python and TypeScript SDKs. Every step links to a runnable example
 folder in the repository that you can copy, and those examples are tested on every change.
 
@@ -60,13 +55,13 @@ such as `agent.yaml`, `workflow.yaml` and `request.json`.
 7. **An agent starts a workflow.** A chat calls a published workflow as one of its tools
    ([example](../../examples/compositions/02-agent-starts-workflow/README.md)).
 
-## What success looks like
+## Expected result
 
 At each step, the command prints the record it created or the answer it received. When a step is refused, the command
 tells you why. For example, if a workflow input is missing a required field, the message names that field. Once you
 have finished step 7, you have a chat that starts a published workflow and a workflow step that asks a published agent.
 
-## Why the order matters
+## Order of the steps
 
 If you skip ahead, you may build your first agent before you have run your first tool. A failure in one piece then
 looks like a failure in all of them. Because each step is small, a failure that happens along the way points you to
@@ -75,7 +70,7 @@ the piece that caused it.
 The [workflows](workflows.md) and [agents](agents.md) pages list every further example, including approvals,
 checklists, delegation and evaluations.
 
-## How agents and workflows meet
+## Agents and workflows together
 
 Agents and workflows call each other only through their public APIs. That means you can use either one on its own,
 without the other.
@@ -90,7 +85,7 @@ without the other.
   - **What runs**: The workflow's live version, for the signed-in person
   - **What comes back**: The run's result, or a handle when the run waits for a person
 
-## The same operations on every surface
+## Operations on every surface
 
 | Operation | Console | `opsai` | Python SDK | TypeScript SDK | HTTP API |
 |---|---|---|---|---|---|
@@ -103,8 +98,8 @@ without the other.
 ## Next
 
 <!-- site: cards -->
-- [Examples for builders](examples/README.md): short examples on each surface, in Python, TypeScript and the command line.
-- [Build your first tool](build-your-first-tool.md): a REST tool on your own API.
-- [Card disputes](use-cases/card-disputes.md): a full workflow with an agent and an approval.
-- [Python SDK](../sdk/python.md): every call from this guide in Python.
-- [TypeScript SDK](../sdk/typescript.md): the same calls in TypeScript.
+- [Examples for builders](examples/README.md): Short examples on each surface, in Python, TypeScript and the command line.
+- [Build your first tool](build-your-first-tool.md): A REST tool on your own API.
+- [Card disputes](use-cases/card-disputes.md): A full workflow with an agent and an approval.
+- [Python SDK](../sdk/python.md): Every call from this guide in Python.
+- [TypeScript SDK](../sdk/typescript.md): The same calls in TypeScript.

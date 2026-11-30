@@ -15,10 +15,10 @@ An admin answers access questions on screen: what a role allows, what a person c
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | Wanjiru opens Access › Roles, then Viewer | Every role with its permissions and holders; Viewer opens read-only (Built in), with View on Agents and no Edit, and no edit control |
-| 2 | She reads her own row on Members | Admin, and "Admin · every team" beside it |
+| 1 | Wanjiru opens Access › Roles, then Viewer | Every role with its permissions and holders; Viewer opens as a checkbox grid (Built in) with View on Agents ticked and Edit not, and Reset to default; a built-in role has no Rename or Delete |
+| 2 | She reads her own row on Members | Admin, and "Also Owner" under it for the roles she holds in every team; on a phone both stay under her pinned name |
 | 3 | She opens her row | Her page lists In every team (from Admin) and In Platform (from Admin) |
-| 4 | In Operations she opens Maya Okafor, checks Reviews › Decide asked for by Maya; the workspace then turns Requester may decide off and she checks again | Allowed, granted by Reviewer; then Not allowed: "You asked for this, so someone else has to decide it." |
+| 4 | In Operations she opens Maya Okafor, checks Reviews › Decide asked for by Maya; Operations then turns Requester may decide off (the policy is on by default and saved per team) and she checks again | Allowed, granted by Reviewer; then Not allowed: "You asked for this, so someone else has to decide it." |
 | 5 | James drafts an agent; Maya Okafor, a Reviewer, opens it and hovers the ⓘ beside Request publish | The button is disabled; the ⓘ says it needs Publish on Agents, which roles grant it, and who to ask |
 | 6 | James saves a workflow draft; Maya opens it and focuses the ⓘ beside Publish | Publish is disabled, not missing; the ⓘ says it needs Publish on Workflows and who to ask |
 

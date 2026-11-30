@@ -208,6 +208,9 @@ kb_items = sa.Table(
     sa.Column("read_with", sa.String(120)),
     # The digest of the cleaning, splitting and metadata settings its pieces were built under (index_key).
     sa.Column("indexed_with", sa.String(32)),
+    # The PDF documents-service drew a Word file or deck into; the item holds a Files reference on it as its source,
+    # released with the file (KnowledgeService._let_go_unused).
+    sa.Column("rendition_id", sa.String(64)),
     # The digest of its text after cleaning, and the newer item in a base it reads into that holds the same text:
     # search leaves an item out while it names one.
     sa.Column("content_digest", sa.String(80)),
@@ -429,6 +432,10 @@ def outbox_relay(engine: AsyncEngine, targets: Mapping[str, Poster]) -> Relay:
         team_in_token=frozenset({"platform"}),
         path_by_target={"platform": AUDIT_ROUTE},
     )
+
+
+class ItemSettled(Exception):
+    """The item left the status a write was guarded on: another worker settled it first."""
 
 
 class UnitWrite(TypedDict):
@@ -758,6 +765,7 @@ class ItemRow(Out):
     url: str | None
     read_with: str | None
     indexed_with: str | None
+    rendition_id: str | None = None
     content_digest: str | None
     duplicate_of: str | None
     folder: str | None
@@ -1007,6 +1015,7 @@ class ItemChanges(ItemFetched, total=False):
     processed_at: datetime | None
     read_with: str | None
     indexed_with: str | None
+    rendition_id: str | None
     content_digest: str | None
     duplicate_of: str | None
 
@@ -1465,10 +1474,12 @@ class KnowledgeStore(Store):
         *,
         new: bool,
         change: ChangeWrite | None = None,
+        only_if: str | None = None,
     ) -> int | None:
         """Writes one version of an item with its chunks, and withdraws the previous version's chunks, in one
         transaction: a reader sees the old version or the new one, never both, and the change row lands with the
-        version it records. Returns the version it replaced."""
+        version it records. Returns the version it replaced. With `only_if`, an existing item is written only while it
+        still has that status; otherwise ItemSettled is raised and nothing is written."""
         async with self.tx() as c:
             # The document, its version, chunks and change take its source's team.
             team = await self._team_of(c, kb_sources, tenant, str(item["source_id"]))
@@ -1481,7 +1492,10 @@ class KnowledgeStore(Store):
                 replaced = (
                     await c.execute(sa.select(kb_items.c.version).where(*key, team_visible(kb_items)))
                 ).scalar_one()
-                await c.execute(sa.update(kb_items).where(*key).values(**item, team_id=team))
+                guard = () if only_if is None else (kb_items.c.status == only_if,)
+                written = await c.execute(sa.update(kb_items).where(*key, *guard).values(**item, team_id=team))
+                if written.rowcount == 0:
+                    raise ItemSettled(str(item["id"]))
                 await c.execute(
                     sa.update(kb_item_versions)
                     .where(kb_item_versions.c.tenant_id == tenant, kb_item_versions.c.item_id == item["id"])
@@ -1554,27 +1568,24 @@ class KnowledgeStore(Store):
         q = sa.select(kb_sources.c.file_ids, kb_sources.c.file_names).where(*key, team_visible(kb_sources))
         return (await c.execute(q)).one()
 
-    async def add_file(self, tenant: str, source_id: str, file_id: str, name: str) -> set[str]:
-        """Adds the file under `name` and returns the files it took the place of, read in the same transaction, so a
-        caller lets go of exactly what this write removed and two writes of one name never both keep the same file."""
+    async def add_file(self, tenant: str, source_id: str, file_id: str, name: str) -> str:
+        """Adds the file under `name` as that document's newest version and returns the name the source holds it
+        under. An earlier file of the same name stays until the sync that indexes this one lets go of it, so Files
+        keeps the version that still answers through this one's scan. The same content under another name is the
+        same file: it keeps the name that holds it, and the caller learns that name."""
         async with self.tx() as c:
             key = (kb_sources.c.tenant_id == tenant, kb_sources.c.id == source_id)
             row = await self._files_of(c, key)
-            # A file uploaded under a name the source already holds is that document's next version: it takes the
-            # earlier file's place, so a sync reads one file per document. The same content under a second name is
-            # the same file, and it keeps the name that holds it, so a new version of the second name never takes
-            # the first name's file away.
-            known: dict[str, str] = dict(row.file_names or {})
-            replaced = {f for f, n in known.items() if n == name and f != file_id}
-            ids = [f for f in row.file_ids if f not in replaced]
-            names = {f: n for f, n in known.items() if f not in replaced}
-            names.setdefault(file_id, name)
+            names: dict[str, str] = dict(row.file_names or {})
+            held = names.setdefault(file_id, name)
+            ids = [f for f in row.file_ids if f != file_id]
+            # A file sent again under its own name is that name's newest version again; under another name it keeps
+            # its place, so the other name's newest version stays its newest.
+            ids = [*ids, file_id] if held == name or file_id not in row.file_ids else list(row.file_ids)
             await c.execute(
-                sa.update(kb_sources)
-                .where(*key)
-                .values(file_ids=ids if file_id in ids else [*ids, file_id], file_names=names)
+                sa.update(kb_sources).where(*key, team_visible(kb_sources)).values(file_ids=ids, file_names=names)
             )
-            return replaced
+            return held
 
     async def swap_files(self, tenant: str, source_id: str, moved: dict[str, str]) -> None:
         """Points a source at files copied to another store, keeping each file's place and uploaded name."""
@@ -1585,22 +1596,47 @@ class KnowledgeStore(Store):
             given: dict[str, str] = dict(row.file_names or {})
             ids = [moved.get(f, f) for f in held]
             names = {moved.get(f, f): n for f, n in given.items()}
-            await c.execute(sa.update(kb_sources).where(*key).values(file_ids=ids, file_names=names))
+            await c.execute(
+                sa.update(kb_sources).where(*key, team_visible(kb_sources)).values(file_ids=ids, file_names=names)
+            )
 
-    async def drop_files(self, tenant: str, source_id: str, file_ids: set[str]) -> None:
-        """Removes files from a source; the stored blobs stay, other sources may hold them."""
+    async def drop_files(
+        self,
+        tenant: str,
+        source_id: str,
+        file_ids: set[str],
+        *,
+        owner: str | None = None,
+        newest: dict[str, str] | None = None,
+    ) -> set[str] | None:
+        """Removes files from a source and returns those removed; the stored blobs stay, other sources may hold them.
+        With `owner`, nothing is removed (None) unless that run still holds the source's lease. With `newest` (each
+        name's file a sync read), a file is removed only while that name's newest file is still the one read, so a
+        version written during the sync is never dropped by it."""
         if not file_ids:
-            return
+            return set()
         async with self.tx() as c:
             key = (kb_sources.c.tenant_id == tenant, kb_sources.c.id == source_id)
             row = await self._files_of(c, key)
-            kept: list[str] = [f for f in row.file_ids if f not in file_ids]
+            if owner is not None:
+                q = sa.select(kb_sources.c.lease_owner).where(*key, team_visible(kb_sources))
+                holder = (await c.execute(q)).scalar_one_or_none()
+                if holder != owner:
+                    return None
             names: dict[str, str] = row.file_names or {}
+            now = {names.get(f): f for f in row.file_ids}  # each name's newest: the last of its files
+            gone = {
+                f
+                for f in file_ids
+                if newest is None or ((n := names.get(f)) in newest and now.get(n) == newest[n] and f != newest[n])
+            }
+            kept: list[str] = [f for f in row.file_ids if f not in gone]
             await c.execute(
                 sa.update(kb_sources)
-                .where(*key)
+                .where(*key, team_visible(kb_sources))
                 .values(file_ids=kept, file_names={f: n for f, n in names.items() if f in kept})
             )
+            return gone & set(row.file_ids) if newest is not None else gone
 
     async def refreshed(self, tenant: str, kb_ids: list[str]) -> None:
         if not kb_ids:
@@ -1633,21 +1669,26 @@ class KnowledgeStore(Store):
             team = await self._team_of(c, kb_sources, tenant, str(item["source_id"]))
             await c.execute(sa.insert(kb_items).values(**item, team_id=team))
 
-    async def reading_items(self, tenant: str, *, file_id: str | None = None) -> list[ItemRow]:
-        """The visible items waiting for their file's reading, one file's or all of them."""
+    async def reading_items(
+        self, tenant: str, *, file_id: str | None = None, statuses: tuple[str, ...] = ("reading",)
+    ) -> list[ItemRow]:
+        """The visible items waiting for their file's reading (or in `statuses`), one file's or all of them."""
         q = sa.select(*ITEM_COLUMNS).where(
-            kb_items.c.tenant_id == tenant, kb_items.c.status == "reading", team_visible(kb_items)
+            kb_items.c.tenant_id == tenant, kb_items.c.status.in_(statuses), team_visible(kb_items)
         )
         if file_id is not None:
             q = q.where(kb_items.c.file_id == file_id)
         async with self.tx() as c:
             return await rows(c, q.order_by(kb_items.c.created_at, kb_items.c.id), ItemRow)
 
-    async def update_item(self, tenant: str, item_id: str, values: ItemChanges) -> None:
+    async def update_item(self, tenant: str, item_id: str, values: ItemChanges, *, only_if: str | None = None) -> bool:
+        """With `only_if`, written only while the item still has that status, so of two workers settling one reading
+        the second writes nothing; whether a row was written."""
+        q = sa.update(kb_items).where(kb_items.c.tenant_id == tenant, kb_items.c.id == item_id)
+        if only_if is not None:
+            q = q.where(kb_items.c.status == only_if)
         async with self.tx() as c:
-            await c.execute(
-                sa.update(kb_items).where(kb_items.c.tenant_id == tenant, kb_items.c.id == item_id).values(**values)
-            )
+            return (await c.execute(q.values(**values))).rowcount > 0
 
     async def update_source(
         self, tenant: str, source_id: str, values: SourceChanges, *, audit: AuditEntry | None = None

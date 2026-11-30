@@ -1,4 +1,6 @@
-# ops-fix-the-class: fix every place with the same fault before committing
+# ops-fix-the-class
+
+Fix every place with the same fault before committing.
 
 Status: current. Proven by `make skills-proof`.
 

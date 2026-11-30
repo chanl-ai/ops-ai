@@ -43,7 +43,7 @@ await withUiStack(
         await page.setViewportSize({ width: 1280, height: 800 });
       };
 
-      await step('1 Access › Roles lists every role with what it grants and who holds it; a built-in role opens read-only', async () => {
+      await step('1 Access › Roles lists every role with what it grants and who holds it; a built-in role opens as an editable grid with Reset to default', async () => {
         await page.goto(`${consoleUrl}/access`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await page.getByText('Roles', { exact: true }).first().click();
         await page.waitForURL(/\/access\/roles$/);
@@ -54,14 +54,17 @@ await withUiStack(
         await page.getByTestId('role-row-viewer').click();
         await page.waitForURL(/\/access\/roles\/viewer$/);
         const kind = (await page.getByTestId('role-kind').innerText()).trim();
-        const viewCell = await page.getByTestId('cell-agents-view').count();
-        const editCell = await page.getByTestId('cell-agents-edit').count();
-        const editors = await page.getByRole('button', { name: /^(Edit|Save|Delete)/ }).count();
+        // Built-in roles are edited like custom ones (D22): the grid is a checkbox matrix and Reset to default puts
+        // the seed back; a built-in role is never renamed or deleted.
+        const viewCell = await page.getByTestId('cell-agents-view').getAttribute('data-state');
+        const editCell = await page.getByTestId('cell-agents-edit').getAttribute('data-state');
+        const reset = await page.getByTestId('role-reset').count();
+        const editors = await page.getByRole('button', { name: /^(Rename|Delete)/ }).count();
         await shoot('access-role');
         check(
-          '1 Access › Roles lists every role with what it grants and who holds it; a built-in role opens read-only',
-          names.includes('Viewer') && names.includes('Admin') && kind.startsWith('Built in · read-only') && viewCell === 1 && editCell === 0 && editors === 0,
-          { names, kind, viewCell, editCell, editors },
+          '1 Access › Roles lists every role with what it grants and who holds it; a built-in role opens as an editable grid with Reset to default',
+          names.includes('Viewer') && names.includes('Admin') && kind === 'Built in' && viewCell === 'checked' && editCell === 'unchecked' && reset === 1 && editors === 0,
+          { names, kind, viewCell, editCell, reset, editors },
         );
       });
 
@@ -86,7 +89,7 @@ await withUiStack(
         await page.setViewportSize({ width: 1280, height: 800 });
         check(
           '2 Members shows access beyond the team role and where it comes from, and keeps the role in view on a phone',
-          /Admin/.test(text) && /Admin · every team/.test(text) && !!box && box.x >= 0 && box.x + box.width <= 400 && /Admin · every team/.test(phone),
+          /Admin/.test(text) && /Also Owner/.test(text) && !!box && box.x >= 0 && box.x + box.width <= 400 && /Admin Also Owner/.test(phone),
           { text, phone, box },
         );
       });
@@ -175,7 +178,8 @@ await withUiStack(
           return out;
         };
         const before = await ask('access-check');
-        // The workspace stops a requester deciding their own request; the same check now refuses for that reason.
+        // Requester may decide is on by default and saved per team, so the two-person rule is turned on in Operations,
+        // where Maya asks; the same check now refuses for that reason.
         const token = (
           await (
             await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, {
@@ -187,7 +191,7 @@ await withUiStack(
         ).data.token;
         const off = await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/policies/requesterMayDecide`, {
           method: 'PUT',
-          headers: { Authorization: `Bearer ${token}`, 'X-Team-Id': 'team_platform', 'Content-Type': 'application/json' },
+          headers: { Authorization: `Bearer ${token}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' },
           body: JSON.stringify({ value: false }),
         });
         const after = await ask();

@@ -4779,6 +4779,8 @@ export interface components {
             blockedBy?: components["schemas"]["BlockedBy"] | null;
             /** Citations */
             citations: components["schemas"]["CitationView"][];
+            /** Error */
+            error?: string | null;
             /** Guardrails */
             guardrails?: components["schemas"]["ops_agents__api__schemas__NamedRef"][];
             /** Knowledgebases */
@@ -8194,6 +8196,8 @@ export interface components {
         EvalCaseOutcome: {
             /** Checks */
             checks: components["schemas"]["EvalCheckResult"][];
+            /** Error */
+            error?: string | null;
             /** Latencyms */
             latencyMs: number;
             /** Reply */
@@ -8202,7 +8206,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "pass" | "fail";
+            status: "pass" | "fail" | "no_reply";
         };
         /** EvalCaseResult */
         EvalCaseResult: {
@@ -9700,6 +9704,11 @@ export interface components {
             name: string;
             /** Outputpermillion */
             outputPerMillion?: string | null;
+            /**
+             * Shared
+             * @default false
+             */
+            shared: boolean;
         };
         /**
          * ModelAliasKnobs

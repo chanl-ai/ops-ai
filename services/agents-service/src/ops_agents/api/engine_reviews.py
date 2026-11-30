@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final, NotRequired, TypedDict, cast
 
+from ops_access import can
 from ops_engine.store import RUN_PREFIX, DefinitionRow, DefinitionStore, RunStore
 from ops_policy import input_hash
 from ops_service_kit.errors import Conflict, Forbidden, NotFound, ValidationFailed
@@ -32,6 +33,7 @@ from ..store.tenancy import current_team
 from .acting_for import person_of
 from .auth import (
     Principal,
+    caller_of,
     require_not_own,
     require_reviews_decide,
     require_step_up,
@@ -99,6 +101,7 @@ class ReviewPayload(TypedDict, total=False):
     onTimeout: JsonValue
     slaHours: JsonValue
     remindEveryHours: JsonValue
+    reviewerRole: JsonValue
     notDecidedBy: JsonValue
     requestedBy: JsonValue
     editable: JsonValue
@@ -1144,7 +1147,8 @@ async def _check_decider(
     rt: Runtime, approver: Principal, run: Json, calls: list[Json], paused: ReviewPayload | None = None
 ) -> None:
     """Who may decide a run's review: a reviewer or admin of the run's team, whatever the writes it decides (`calls`)
-    are, and not who started the run or whom the step names in requestedBy while requesterMayDecide is off.
+    are, and not who started the run or whom the step names in requestedBy while requesterMayDecide is off. A step that
+    names its reviewerRole is decided only by who holds that role in the run's team, by `can(role=)`.
     Anyone the step names in notDecidedBy is refused whatever the policy, such as whoever saved the version it
     approves."""
     del calls
@@ -1156,6 +1160,9 @@ async def _check_decider(
     if approver.email.lower() in barred:
         raise Forbidden("You are named as not deciding this review; another reviewer must.", code="not_decided_by")
     require_reviews_decide(review_teams(approver), str(run["team_id"]), "this review")
+    if role := paused.get("reviewerRole"):
+        team = str(run["team_id"])
+        can(caller_of(approver), "reviews", "decide", team=team, from_any_team=True, role=str(role), what="this review")
     # Who started the run, and whoever the step names as having asked (an event's requester), under the same policy.
     asked = [cast(str | None, run["created_by"]), *(str(x) for x in entries(paused.get("requestedBy")))]
     require_not_own(approver, asked, team=str(run["team_id"]), what="this run's review")

@@ -52,6 +52,9 @@ tenants = sa.Table(
     # Migration 0026: when and by whom the workspace was closed; a restore clears both.
     sa.Column("closed_at", sa.String(40)),
     sa.Column("closed_by", sa.String(64)),
+    # Migration 20261128_1200: an id starting with `_` names one of the install's own scopes (ops_service_kit.tenancy),
+    # so no account takes one.
+    sa.CheckConstraint("SUBSTRING(id, 1, 1) <> '_'", name="ck_tenants_id_not_reserved"),
     info=TENANT_SCOPED,
 )
 

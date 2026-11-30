@@ -1275,6 +1275,7 @@ class ModelAlias(TypedDict, closed=True):
     kind: Literal["chat"]
     name: str
     outputPerMillion: NotRequired[str | None]
+    shared: NotRequired[bool]
 
 
 class ModelAliasKnobs(TypedDict, closed=True):
@@ -3051,6 +3052,7 @@ class AgentSkills(TypedDict, closed=True):
 class AgentTestTurn(TypedDict, closed=True):
     blockedBy: NotRequired[BlockedBy | None]
     citations: list[CitationView]
+    error: NotRequired[str | None]
     guardrails: NotRequired[list[OpsAgentsApiSchemasNamedRef]]
     knowledgeBases: NotRequired[list[KnowledgeBaseRef]]
     model: str
@@ -3734,9 +3736,10 @@ class EnvelopeListWorkflowRef(TypedDict, closed=True):
 
 class EvalCaseOutcome(TypedDict, closed=True):
     checks: list[EvalCheckResult]
+    error: NotRequired[str | None]
     latencyMs: int
     reply: str
-    status: Literal["pass", "fail"]
+    status: Literal["pass", "fail", "no_reply"]
 
 
 class EvalCaseResult(TypedDict, closed=True):

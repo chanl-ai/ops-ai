@@ -56,6 +56,12 @@ def connected_key(connection_id: str, person: str) -> str:
     return f"{connection_id}:{person or TEAM}"
 
 
+def connected_key_parts(key: str) -> tuple[str, str]:
+    """The connection id and the token row's person (SHARED, empty, for the team's sign-in) a `connected_key` names."""
+    connection_id, _, person = key.partition(":")
+    return connection_id, "" if person == TEAM else person
+
+
 def connected_event(conn: Account, person: str) -> ServiceEvent:
     """`person` connected their own account of `conn`; names only, never what they gave."""
     connection_id = str(conn.id)

@@ -243,6 +243,10 @@ jobs:
           python: "false"
           node: "true"
       - run: pnpm verify
+      # Builds the embed app and looks for the console's API client and mock in it; pnpm verify type-checks the embed
+      # but never builds it, so an import that skips the `@/lib/api` alias only shows here.
+      - name: Embed bundle holds no console client
+        run: pnpm -C apps/embed check:bundle
 
   docs:
     needs: plan
@@ -493,6 +497,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Pick the use cases
         id: pick
         shell: bash
@@ -513,6 +518,7 @@ jobs:
           node: "true"
           browser: "true"
           infra: "true"
+          usecase_tools: "true"
       - if: steps.pick.outputs.ids != ''
         name: Run them on the scripted model
         env:

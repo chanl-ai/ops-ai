@@ -26,7 +26,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-IMAGES="platform agents tools models kb files documents runner opa proxy console"
+IMAGES="platform agents tools models kb files documents converter runner opa proxy console"
 REF=${REF:-HEAD}
 SRC=$ROOT
 if git -C "$ROOT" rev-parse --verify -q "$REF" >/dev/null; then
@@ -79,15 +79,16 @@ $SECRETS
 echo "proof: kubectl apply -k deploy/k8s/overlays/kind"
 kubectl --context kind-$CLUSTER apply -k "$OVERLAY" >/dev/null
 $KUBECTL wait --for=condition=complete job/migrate --timeout=300s
-for d in platform tools models kb files documents runner opa console proxy fake-model; do
+for d in platform tools models kb files documents converter runner opa console proxy fake-model; do
   $KUBECTL rollout status deploy/$d --timeout=300s >/dev/null
 done
 
 echo "proof: the fake model connected from agents-service, its keys into the Secrets"
 connect() {
-  $KUBECTL exec deploy/agents -- python /app/deploy/fly/connect_model.py --models-url http://models:8730 \
-    --base-url http://fake-model:8746/v1 --alias default --model fake-chat --input-price 1 --output-price 1 \
-    --budget 5 --key-id "$1" | sed -n 's/^OPS_MODELS_KEY=//p'
+  printf '%s\n' "$PASSWORD" | $KUBECTL exec -i deploy/agents -- python /app/deploy/fly/connect_model.py \
+    --models-url http://models:8730 --admin-email admin@k8s.example --base-url http://fake-model:8746/v1 \
+    --alias default --model fake-chat --input-price 1 --output-price 1 --budget 5 --key-id "$1" --password-stdin |
+    sed -n 's/^OPS_MODELS_KEY=//p'
 }
 printf 'OPS_MODELS_KEY_AGENTS=%s\nOPS_MODELS_KEY_DOCUMENTS=%s\n' "$(connect purpose:agents)" "$(connect purpose:documents)" > "$WORK/models.env"
 $SECRETS --models "$WORK/models.env"

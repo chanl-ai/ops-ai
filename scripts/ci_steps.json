@@ -17,7 +17,8 @@
       {"step": "failed=\"\"", "twin": "make test"}
     ],
     "console": [
-      {"step": "pnpm verify", "twin": "pnpm verify"}
+      {"step": "pnpm verify", "twin": "pnpm verify"},
+      {"step": "Embed bundle holds no console client", "twin": "pnpm -C apps/embed check:bundle"}
     ],
     "docs": [
       {"step": "make -s docs-verify", "twin": "make -s docs-verify"}

@@ -115,3 +115,47 @@ async def test_whoever_the_step_names_as_asking_decides_while_the_requester_poli
     await drain(w)
     with tenant_scope(tenant):
         assert ((await RunStore(tx).get(run_id)) or {}).get("outcome") == "approved"
+
+
+def _holding(role: str) -> Any:
+    """A signed-in reviewer of team_a holding `role` there, as a token carries it."""
+    who = caller_of(replace(M, dev=False, name="n@x", email="n@x", sub="usr_n"))
+    identity = who.model_copy(update={"roles": {}, "access": {"team_a": [role]}, "auth_method": "session"})
+    return replace(M, dev=False, name="n@x", email="n@x", sub="usr_n", identity=identity)
+
+
+async def test_a_step_that_names_its_reviewer_role_is_decided_only_by_who_holds_it(engine: AsyncEngine) -> None:
+    """reviewerRole: the approval step names the role that decides; a team Admin without it is refused by
+    can(role=), one holding it decides. Failure mode: the step could not name its approver, so any reviewer took it."""
+    named = parse(
+        {
+            **FLOW.wire(),
+            "id": "invoice_approval",
+            "nodes": [
+                n
+                if n["id"] != "review"
+                else {**n, "parameters": {"title": "Approve the invoice", "reviewerRole": "reviewer"}}
+                for n in FLOW.wire()["nodes"]
+            ],
+        }
+    )
+    tenant = f"t-{uuid4().hex[:8]}"
+    tx = EngineTransactions(engine)
+    with tenant_scope(tenant):
+        version, _ = await DefinitionStore(tx).publish(
+            named.id, name="Invoice", definition=named.wire(), digest=named.digest(), now="n", by="a@x", stage="live"
+        )
+        run_id = new_id("wfrun")
+        run = {"id": run_id, "team_id": "team_a", "workflow_id": named.id, "version": version, "digest": named.digest()}
+        await write_run(tx, run | {"run_key": run_id, "mode": "live", "input": {}, "created_by": "a@x"})
+    w = worker(engine, CountingTools(), InMemorySaver())
+    await drain(w)
+    rt: Any = SimpleNamespace(db=engine, settings=SimpleNamespace(lease_ttl_seconds=6.0))
+    with tenant_scope(tenant), pytest.raises(Forbidden) as refused:
+        await engine_reviews.decide(rt, _holding("admin"), run_id, decision="approved", reason=None)
+    assert refused.value.code == "role_required"
+    with tenant_scope(tenant):
+        await engine_reviews.decide(rt, _holding("reviewer"), run_id, decision="approved", reason=None)
+    await drain(w)
+    with tenant_scope(tenant):
+        assert ((await RunStore(tx).get(run_id)) or {}).get("outcome") == "approved"

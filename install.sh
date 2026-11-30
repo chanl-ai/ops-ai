@@ -82,6 +82,15 @@ A_DATABASE="" A_DB_MODE="" A_MODEL="" A_MODEL_NAME="" A_MODEL_API_KEY="" A_VERSI
 A_MODEL_INPUT_PRICE="" A_MODEL_OUTPUT_PRICE="" A_MODEL_BUDGET=""
 F_SET=" "
 flag() { eval "A_$1=\$2"; F_SET="$F_SET$1 "; }
+# The model setup signs in as the first admin. The password line is deleted from the settings file after the first
+# sign-in, so a later run asks for it at a terminal, or needs --admin-password-file.
+admin_password() {
+  A_ADMIN_PASSWORD=${A_ADMIN_PASSWORD:-$(getenv OPS_BOOTSTRAP_ADMIN_PASSWORD)}
+  [ -z "$A_ADMIN_PASSWORD" ] || return 0
+  [ -t 0 ] || die "connecting the model signs in as the first admin, and $(basename "$ENV_FILE") no longer holds OPS_BOOTSTRAP_ADMIN_PASSWORD: pass --admin-password-file with the admin's current password"
+  read -rsp "First admin's current password (to connect the model): " A_ADMIN_PASSWORD; echo
+  [ -n "$A_ADMIN_PASSWORD" ] || die "no password given; the model is not connected"
+}
 need() { [ $# -ge 2 ] || die "$1 needs a value"; }
 readfile() { [ -r "$1" ] || die "cannot read $1"; head -n 1 "$1" | tr -d '\r\n'; }
 while [ $# -gt 0 ]; do
@@ -507,6 +516,7 @@ connect_model() {
     base=$(getenv OPS_INSTALL_MODEL_URL)
     model=$(getenv OPS_INSTALL_MODEL_NAME)
     if [ -n "$A_MODEL_API_KEY" ]; then
+      admin_password
       OPS_INSTALL_ADMIN_EMAIL=$(getenv OPS_BOOTSTRAP_ADMIN_EMAIL) OPS_INSTALL_ADMIN_PASSWORD=$A_ADMIN_PASSWORD \
         OPS_INSTALL_SECRET_NAME=$SECRET_NAME OPS_INSTALL_SECRET_VALUE=$A_MODEL_API_KEY api secret
     fi
@@ -516,8 +526,12 @@ connect_model() {
   fi
   for kid in agents documents; do
     [ -z "$(getenv "OPS_MODELS_KEY_$(upper $kid)")" ] || continue
-    key=$(compose run --rm -T --no-deps agents python /app/deploy/fly/connect_model.py --models-url http://models:8730 \
-      --base-url "$base" ${ref[@]+"${ref[@]}"} --alias default --model "$model" "${prices[@]}" --key-id "purpose:$kid" |
+    admin_password
+    # As the first admin, who owns the account's model setup; the password goes on stdin, never on a command line.
+    key=$(printf '%s\n' "$A_ADMIN_PASSWORD" | compose run --rm -T --no-deps \
+      -e OPS_INSTALL_ADMIN_EMAIL="$(getenv OPS_BOOTSTRAP_ADMIN_EMAIL)" agents python /app/deploy/fly/connect_model.py \
+      --models-url http://models:8730 --base-url "$base" ${ref[@]+"${ref[@]}"} --alias default --model "$model" \
+      "${prices[@]}" --key-id "purpose:$kid" --password-stdin |
       sed -n 's/^OPS_MODELS_KEY=//p') || die "connecting the model for $kid failed"
     [ -n "$key" ] || die "models-service issued no key for purpose:$kid (it exists already: rotate it in the console, then set OPS_MODELS_KEY_$(upper $kid))"
     setenv "OPS_MODELS_KEY_$(upper $kid)" "$key"
@@ -547,6 +561,7 @@ Ops AI $TAG is running.
   Sign in:   $(getenv OPS_BOOTSTRAP_ADMIN_EMAIL)
   Password:  the one you gave$([ "${GENERATED_PASSWORD:-0}" = 1 ] && printf ', or the generated one: see OPS_BOOTSTRAP_ADMIN_PASSWORD in %s' "$(basename "$ENV_FILE")")
 
+Models:    change the model or add providers on Settings › Workspace › Models.
 Change the password after the first sign-in, then delete the OPS_BOOTSTRAP_ADMIN_PASSWORD line from $(basename "$ENV_FILE").
 Keep $(basename "$ENV_FILE") safe and with your backups: its keys unlock stored credentials.
 Next: ./install.sh status | backup | upgrade | logs [service]

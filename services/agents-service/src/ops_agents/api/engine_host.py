@@ -197,6 +197,11 @@ class GatewayTools:
                 return kind
         return "unsafe"
 
+    async def signed_in(self, key: str, after: str) -> bool:
+        """Whether the sign-in a parked step waits on (its connected event's key) was made at or after `after`."""
+        with outside_call():
+            return await self._gw().signed_in(key, after)
+
     async def find(self, key: str, operation: str) -> ToolResult | None:
         """The gateway's record of the write sent under `key`, decided on its claim (the effect row) alone; with no
         record the gateway abandons the key, so the call cannot run if it is still in flight. The log keeps no output,

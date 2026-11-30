@@ -4,7 +4,7 @@ description: Apply review findings to a docs page and tighten it.
 allowed-tools: Bash(make *) Bash(uv run *) Bash(python3 *) Read Grep Glob
 ---
 
-# ops-docs-edit: apply review findings and tighten a docs page
+# ops-docs-edit
 
 <!-- Generated from `docs/guide/skills/ops-docs-edit.md` by `scripts/agent_skills.py`; change the page, not this file. -->
 
@@ -15,7 +15,7 @@ Make targets: make docs-verify, pnpm -C apps/docs check:links, pnpm -C apps/docs
 A review returned `verdict: edit`, or a page is mostly right but reads as internal notes. A `verdict: rewrite` page
 goes back to `/ops-docs-write` instead.
 
-## Edits, with before and after
+## Before and after edits
 
 | Edit | Before | After |
 |---|---|---|

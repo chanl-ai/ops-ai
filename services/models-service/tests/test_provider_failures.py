@@ -17,7 +17,7 @@ import pytest
 from ops_models.app import create_models_app
 from ops_service_kit.contract import response_checker
 
-from .conftest import PRICE, SERVICE, Models
+from .conftest import ADMIN, PRICE, Models, save_key
 
 LEAKED_KEY = "sk-live-4f9a0c7d1e2b3a4c5d6e7f80"
 ADMIN_FIX = "Settings > Model providers"
@@ -45,16 +45,17 @@ Handler = Callable[[httpx.Request], httpx.Response]
 async def provider_rig(models: Models, handle: Handler) -> AsyncIterator[Rig]:
     """An OpenAI-compatible connection answered by `handle`, an alias on it and a model key."""
     upstream = httpx.AsyncClient(transport=httpx.MockTransport(handle))
-    app = create_models_app(models.engine, provider_secrets={"UPSTREAM_KEY": "sk-upstream"}, upstream=upstream)
+    app = create_models_app(models.engine, upstream=upstream)
     hooks = {"response": [response_checker(app)]}
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://models", event_hooks=hooks) as client:
+        await save_key(client, "UPSTREAM_KEY", "sk-upstream")
         conn = {"name": f"up-{uuid4().hex[:8]}", "type": "openai-compatible", "baseUrl": "http://up/v1"}
-        made = await client.post("/v1/models/providers", json={**conn, "keyRef": "UPSTREAM_KEY"}, headers=SERVICE)
+        made = await client.post("/v1/models/providers", json={**conn, "keyRef": "UPSTREAM_KEY"}, headers=ADMIN)
         alias = f"bank-up-{uuid4().hex[:8]}"
         version = {"name": alias, "providerId": made.json()["data"]["id"], "modelId": "gpt-up"}
         r = await client.post(
-            "/v1/models/aliases", json={**version, "clearedSensitivity": "internal", **PRICE}, headers=SERVICE
+            "/v1/models/aliases", json={**version, "clearedSensitivity": "internal", **PRICE}, headers=ADMIN
         )
         assert r.status_code == 201, r.text
         on_app = Models(client, models.engine, app)

@@ -1029,6 +1029,15 @@ class SignInValue(TypedDict, closed=True):
     value: str
 
 
+class SignedInIn(TypedDict, closed=True):
+    after: str
+    key: str
+
+
+class SignedInResult(TypedDict, closed=True):
+    signedIn: bool
+
+
 class SigningCertificate(TypedDict, closed=True):
     expiresSoon: bool
     notAfter: str
@@ -1701,6 +1710,11 @@ class EnvelopeSignInEnded(TypedDict, closed=True):
 
 class EnvelopeSignInStart(TypedDict, closed=True):
     data: SignInStart
+    success: Literal[True]
+
+
+class EnvelopeSignedInResult(TypedDict, closed=True):
+    data: SignedInResult
     success: Literal[True]
 
 

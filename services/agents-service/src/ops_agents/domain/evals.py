@@ -43,6 +43,8 @@ MODE_DIRECT: Final = "direct"
 
 CHECK_STATUS_PASS: Final = "pass"
 CHECK_STATUS_FAIL: Final = "fail"
+# A case whose turn ended with no reply (the model or a tool failed): not scored, so not a fail of the agent.
+CASE_STATUS_NO_REPLY: Final = "no_reply"
 EVAL_STATUS_COMPLETE: Final = "complete"
 EVAL_RUN_PREFIX: Final = "evr"
 CHECK_UNKNOWN_CODE: Final = "unknown_check_type"
@@ -119,6 +121,8 @@ class TurnView:
     interrupt_tool: str | None = None
     interrupt_kind: str | None = None
     cost_usd: float | None = None
+    # Why the turn ended without a reply, from the test turn's `error`; None when it answered.
+    error: str | None = None
 
 
 @dataclass(frozen=True)
@@ -145,6 +149,7 @@ class CaseOutcome:
     reply: str
     checks: tuple[CheckResult, ...]
     latency_ms: int
+    error: str | None = None
 
 
 def check_label(check: EvalCheck) -> str:
@@ -220,7 +225,10 @@ def needs_judge(case: EvalCase, turn: TurnView) -> bool:
 
 
 def score_case(case: EvalCase, turn: TurnView, judged: Mapping[int, Judged] | None = None) -> CaseOutcome:
-    """`judged` holds the verdict for each judge check, by its index in `case.checks`."""
+    """`judged` holds the verdict for each judge check, by its index in `case.checks`. A turn that ended with an error
+    and no reply is `no_reply` with that error and no checks: scoring nothing as a fail hid why it had no reply."""
+    if turn.error and not turn.reply.strip():
+        return CaseOutcome(CASE_STATUS_NO_REPLY, "", (), turn.latency_ms, turn.error)
     verdicts = judged or {}
     checks = tuple(score_check(check, turn, verdicts.get(i)) for i, check in enumerate(case.checks))
     failed = any(item.status == CHECK_STATUS_FAIL for item in checks)
@@ -291,6 +299,7 @@ def turn_from_test(data: Json) -> TurnView:
         interrupt_tool=str(paused["tool"]) if paused.get("tool") else None,
         interrupt_kind=str(paused.get("kind") or "approval") if paused else None,
         cost_usd=float(cast(int | float | str, raw_cost)) if raw_cost is not None else None,
+        error=str(data["error"]) if data.get("error") else None,
     )
 
 

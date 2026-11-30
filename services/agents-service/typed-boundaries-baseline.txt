@@ -1,5 +1,4 @@
-# 116 boundaries crossed without a model in services/agents-service (scripts/check_typed_boundaries.py). A row may only fall.
-1 body agents_platform_event
+# 115 boundaries crossed without a model in services/agents-service (scripts/check_typed_boundaries.py). A row may only fall.
 1 body forms_upload_public
 1 reply health_health
 2 dict-any services/agents-service/src/ops_agents/activities/shaper.py

@@ -511,12 +511,14 @@ erDiagram
   model_keys ||--o{ model_call_log : records
   provider_connections {
     string id PK
-    string name UK
+    string tenant_id "the account; unique with name"
+    string name
     string type
     string base_url
     string key_ref "credential name in the secrets store"
   }
   model_aliases {
+    string tenant_id PK
     string name PK
     int version PK
     string provider_id FK
@@ -546,8 +548,8 @@ erDiagram
 
 | Table | Holds | Status |
 |---|---|---|
-| `provider_connections` | A model provider endpoint and the name of its credential | built |
-| `model_aliases` | Versioned aliases with prices and the data sensitivity each is cleared for | built |
+| `provider_connections` | An account's model provider endpoint and the name of its credential, held to its tenant | built |
+| `model_aliases` | An account's versioned aliases with prices and the data sensitivity each is cleared for, held to the account by the database | built |
 | `model_keys` | Gateway keys per identity, with budget, rate limit and rotation | built |
 | `model_call_log` | Metadata for every call: alias, tokens, cost, latency, outcome | built |
 
@@ -774,7 +776,7 @@ erDiagram
 
 | Table | Holds | Status |
 |---|---|---|
-| `documents_readings` | One file's reading per team, digest, reader version and OCR settings, with its pages (`documents_reading_pages`) and the files holding the bytes (`documents_reading_files`); layouts are drawn from it | built |
+| `documents_readings` | One file's reading per team, digest, reader version and OCR settings, with its pages (`documents_reading_pages`, each with how often its picture was refused for a reason that passes, so that page alone is described again) and the files holding the bytes (`documents_reading_files`); layouts are drawn from it | built |
 | `extractions` | Each read: the fields with their boxes, the path (template or model), image calls, measured tokens and, for a model read, its layout fingerprint for template offers. Unique on the idempotency key | built |
 | `extraction_corrections` | A person's correction of one field, with the original value and confidence kept | built |
 | `document_types, document_type_versions` | A team's document types and their immutable versions: fields with rules and key fields, templates, checks, date order, page images | built |

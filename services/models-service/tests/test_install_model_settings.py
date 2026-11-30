@@ -2,20 +2,24 @@
 OPENAI_API_REGION, one test per rule: a plain base starts as an OpenAI-compatible endpoint,
 Azure needs its endpoint and api-version, the region is optional, an unknown type or a base that is not a URL stops
 models-service naming the variable, the old OPENAI_BASE_URL name still works, nothing set changes nothing, a dev restart
-moves openai-local to what the settings name, and no other service reads any of it."""
+rewrites the shared default to what the settings name, and no other service reads any of it."""
 
 from __future__ import annotations
 
 import pytest
 import sqlalchemy as sa
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from ops_models.connection_settings import OPENAI_LOCAL, ModelConnectionSettings
-from ops_models.seed import install_connection, seed
-from ops_models.store import provider_connections
+from ops_models.connection_settings import ModelConnectionSettings
+from ops_models.shared_default import SHARED_CONNECTION, install_connection, write_shared_default
+from ops_models.store import ProviderKeyStore, provider_connections
 from ops_models.store.providers import InstallConnection
+from ops_service_kit.credentials import credential_store
 from ops_service_kit.settings import Settings
+from ops_service_kit.tenancy import SHARED_SCOPE
+
+from .conftest import as_account
 
 NAMES = ("OPENAI_API_TYPE", "OPENAI_API_BASE", "OPENAI_BASE_URL", "OPENAI_API_VERSION", "OPENAI_API_REGION")
 AZURE = {
@@ -38,6 +42,11 @@ def _connection(monkeypatch: pytest.MonkeyPatch, env: dict[str, str]) -> Install
     return install_connection(ModelConnectionSettings())
 
 
+def _settings(monkeypatch: pytest.MonkeyPatch, env: dict[str, str]) -> ModelConnectionSettings:
+    _env(monkeypatch, env)
+    return ModelConnectionSettings()
+
+
 def _refused(monkeypatch: pytest.MonkeyPatch, env: dict[str, str], named: str) -> None:
     _env(monkeypatch, env)
     with pytest.raises(ValidationError, match=named):
@@ -50,7 +59,8 @@ def test_a_base_alone_starts_as_an_openai_compatible_endpoint(monkeypatch: pytes
     assert _connection(monkeypatch, vllm) == {
         "type": "openai-compatible",
         "base_url": "http://10.0.0.7:8000/v1",
-        "key_ref": "openai",
+        # No OPS_PROVIDER_KEY_NAME: the shared default signs in with no key, as the keyless fake on staging needs.
+        "key_ref": None,
         "api_version": None,
         "region": None,
     }
@@ -93,19 +103,26 @@ def test_no_other_service_fails_on_them(monkeypatch: pytest.MonkeyPatch) -> None
     assert Settings().openai_api_type == "azure"
 
 
-async def test_a_dev_restart_moves_openai_local_to_the_azure_resource(
+async def test_a_dev_restart_rewrites_the_shared_default_to_the_azure_resource(
     database_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     engine = create_async_engine(database_url)
-    # A dev database that already holds openai-local on the fake.
-    await seed(engine, "http://127.0.0.1:6199/v1")
-    await seed(engine, "http://127.0.0.1:6199/v1", _connection(monkeypatch, AZURE))
-    async with engine.begin() as c:
-        q = sa.select(provider_connections).where(provider_connections.c.id == OPENAI_LOCAL)
+    # The dev stack saves OPENAI_API_KEY as `openai`, so a real provider in dev names that key.
+    settings = Settings().model_copy(
+        update={
+            "environment": "dev",
+            "models_fake_openai_url": "http://127.0.0.1:6199/v1",
+            "model_provider_keys": {"openai": SecretStr("sk-test")},
+        }
+    )
+    keys = ProviderKeyStore(engine, credential_store(settings))
+    await write_shared_default(engine, settings, _settings(monkeypatch, {}), keys)
+    assert await write_shared_default(engine, settings, _settings(monkeypatch, AZURE), keys)
+    async with as_account(engine, SHARED_SCOPE) as c:
+        q = sa.select(provider_connections).where(provider_connections.c.id == SHARED_CONNECTION)
         row = (await c.execute(q)).mappings().one()
-        # Back on the fake, as every other test of this database expects openai-local.
-        back = {"type": "openai-compatible", "api_version": None, "region": None, "key_ref": None}
-        await c.execute(provider_connections.update().where(provider_connections.c.id == OPENAI_LOCAL).values(**back))
+    # Back on the fake, as every other test of this database expects the shared default.
+    await write_shared_default(engine, settings, _settings(monkeypatch, {}), keys)
     assert (row["type"], row["base_url"], row["api_version"], row["region"], row["key_ref"]) == (
         "azure-openai",
         AZURE["OPENAI_API_BASE"],

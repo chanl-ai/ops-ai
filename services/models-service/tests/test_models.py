@@ -13,7 +13,7 @@ from sqlalchemy.exc import IntegrityError
 
 from ops_models.store import model_aliases, model_keys
 
-from .conftest import LOCAL, PRICE, SERVICE, Models
+from .conftest import ADMIN, LOCAL, PRICE, SERVICE, Models, accounts, as_account
 
 
 async def admit(m: Models, key_id: str, **extra: object) -> tuple[int, str | None]:
@@ -38,12 +38,13 @@ async def test_a_key_at_its_budget_is_refused(models: Models) -> None:
 
 
 async def test_spend_reaches_the_cap_and_the_next_call_is_refused(models: Models) -> None:
-    # Below one call's cost: the check runs before the call, so the first call may overshoot the cap by itself.
-    key_id, secret = await models.key(budget="0.000040")
-    first = await models.complete(secret)
+    # Below one call's cost: the call is held at its ceiling (one reply token here) and admitted, then its reply costs
+    # more than the budget, so the next is refused.
+    key_id, secret = await models.key(budget="0.00007")
+    first = await models.complete_short(secret)
     assert first.status_code == 200, first.text
     assert await models.spent(key_id) > 0
-    second = await models.complete(secret)
+    second = await models.complete_short(secret)
     assert second.status_code == 429
 
 
@@ -100,7 +101,7 @@ async def test_an_image_reaches_only_an_alias_cleared_for_images_and_every_call_
         "clearedSensitivity": "internal",
         **PRICE,
     }
-    made = await models.client.post("/v1/models/aliases", json={**alias, "images": True}, headers=SERVICE)
+    made = await models.client.post("/v1/models/aliases", json={**alias, "images": True}, headers=ADMIN)
     assert made.status_code == 201, made.text
     versions = (await models.client.get(f"/v1/models/aliases/{name}/versions", headers=SERVICE)).json()["data"]["data"]
     assert [v["images"] for v in versions] == [True]
@@ -163,7 +164,7 @@ async def test_an_alias_name_may_contain_a_dot(models: Models) -> None:
         "clearedSensitivity": "internal",
         **PRICE,
     }
-    r = await models.client.post("/v1/models/aliases", json=body, headers=SERVICE)
+    r = await models.client.post("/v1/models/aliases", json=body, headers=ADMIN)
     assert r.status_code == 201, r.text
     versions = (await models.client.get("/v1/models/aliases/gpt-5.5/versions", headers=SERVICE)).json()["data"]["data"]
     assert versions[0]["modelId"] == "scripted-standard"
@@ -178,9 +179,9 @@ async def test_alias_versions_are_immutable_and_the_newest_serves(models: Models
         "clearedSensitivity": "internal",
         **PRICE,
     }
-    assert (await models.client.post("/v1/models/aliases", json=body, headers=SERVICE)).status_code == 201
+    assert (await models.client.post("/v1/models/aliases", json=body, headers=ADMIN)).status_code == 201
     v2 = {"providerId": "prov_scripted", "modelId": "scripted-b", "clearedSensitivity": "internal", **PRICE}
-    r = await models.client.post(f"/v1/models/aliases/{name}/versions", json=v2, headers=SERVICE)
+    r = await models.client.post(f"/v1/models/aliases/{name}/versions", json=v2, headers=ADMIN)
     assert r.json()["data"]["version"] == 2
     versions = (await models.client.get(f"/v1/models/aliases/{name}/versions", headers=SERVICE)).json()["data"]["data"]
     assert [v["modelId"] for v in versions] == ["scripted-a", "scripted-b"]
@@ -202,13 +203,14 @@ async def test_one_tenant_spending_its_share_of_a_shared_key_leaves_other_tenant
     """Files-service extracts for every tenant on one key; a tenant that spends its share is refused while the
     next tenant still reads, and a call that names no tenant is refused rather than charged to the whole key."""
     key_id, secret = await models.key(budget="1")
+    await accounts(models.engine, "t_a", "t_b")
     async with models.engine.begin() as c:
         # Below one call's cost, as above: the first call by a tenant overshoots its share, the next is refused.
-        await c.execute(model_keys.update().where(model_keys.c.id == key_id).values(tenant_budget=Decimal("0.000040")))
-    first = await models.complete(secret, **{"X-Tenant-Id": "t_a"})
-    again = await models.complete(secret, **{"X-Tenant-Id": "t_a"})
-    other = await models.complete(secret, **{"X-Tenant-Id": "t_b"})
-    nobody = await models.complete(secret)
+        await c.execute(model_keys.update().where(model_keys.c.id == key_id).values(tenant_budget=Decimal("0.00007")))
+    first = await models.complete_short(secret, **{"X-Tenant-Id": "t_a"})
+    again = await models.complete_short(secret, **{"X-Tenant-Id": "t_a"})
+    other = await models.complete_short(secret, **{"X-Tenant-Id": "t_b"})
+    nobody = await models.complete(secret, **{"X-Tenant-Id": ""})
     assert first.status_code == 200 and other.status_code == 200, (first.text, other.text)
     assert (again.status_code, again.json()["error"]["code"]) == (429, "tenant_budget_exhausted"), again.text
     assert (nobody.status_code, nobody.json()["error"]["code"]) == (400, "tenant_required"), nobody.text
@@ -224,10 +226,10 @@ async def test_a_new_version_retires_the_one_serving_and_only_one_is_current(mod
         "clearedSensitivity": "internal",
         **PRICE,
     }
-    assert (await models.client.post("/v1/models/aliases", json=body, headers=SERVICE)).status_code == 201
+    assert (await models.client.post("/v1/models/aliases", json=body, headers=ADMIN)).status_code == 201
     for model in ("scripted-b", "scripted-c"):
         v = {"providerId": "prov_scripted", "modelId": model, "clearedSensitivity": "internal", **PRICE}
-        assert (await models.client.post(f"/v1/models/aliases/{name}/versions", json=v, headers=SERVICE)).is_success
+        assert (await models.client.post(f"/v1/models/aliases/{name}/versions", json=v, headers=ADMIN)).is_success
     versions = (await models.client.get(f"/v1/models/aliases/{name}/versions", headers=SERVICE)).json()["data"]["data"]
     assert [(v["modelId"], v["status"]) for v in versions] == [
         ("scripted-a", "retired"),
@@ -235,5 +237,5 @@ async def test_a_new_version_retires_the_one_serving_and_only_one_is_current(mod
         ("scripted-c", "current"),
     ]
     with pytest.raises(IntegrityError):
-        async with models.engine.begin() as c:
+        async with as_account(models.engine, "local") as c:
             await c.execute(model_aliases.update().where(model_aliases.c.name == name).values(status="current"))

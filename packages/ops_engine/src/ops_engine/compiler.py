@@ -335,7 +335,49 @@ def _holds(condition: Mapping[str, JsonValue]) -> bool:
         return False  # a comparison across types (None > 100) is false, not a failed run
 
 
+def _absent(path: str, scope: Mapping[str, JsonValue]) -> bool:
+    """Whether `path` names a key its parent lacks: a field the run's input or a step that ran never had. A value
+    present as null is not absent, and neither is anything under a step that did not run (a branch not taken), which
+    a rule after a merge may read."""
+    parts = path[len(MAPPING_PREFIX) :].split(".")
+    if parts[0] == "nodes" and (
+        len(parts) < 2 or parts[1] not in cast(Mapping[str, JsonValue], scope.get("nodes") or {})
+    ):
+        return False
+    here: Any = scope
+    for part in parts:
+        if isinstance(here, Mapping):
+            if part not in here:
+                return True
+            here = cast(Mapping[str, JsonValue], here)[part]
+        elif isinstance(here, list) and part.isdigit():
+            if int(part) >= len(cast(list[Any], here)):
+                return True
+            here = cast(list[Any], here)[int(part)]
+        else:
+            return here is not None
+    return False
+
+
+def _refuse_missing_reads(call: NodeCall, raw: JsonValue) -> None:
+    """A rule that reads a field the run does not have fails the step. Taken as false, a missing value sent the run
+    the other way, past an approval, and the run still ended green. Exists and Is empty are the rules that ask; a
+    value present as null still compares as before (`_holds`)."""
+    for cond in cast(list[Mapping[str, JsonValue]], raw if isinstance(raw, list) else []):
+        if str(cond.get("op")) in ("exists", "empty"):
+            continue
+        for side in ("left", "right"):
+            path = cond.get(side)
+            if isinstance(path, str) and path.startswith(MAPPING_PREFIX) and _absent(path, call.scope):
+                name = call.node.name or call.node.id
+                raise StepError(
+                    f"{name} could not decide: it reads {path}, which this run does not have.",
+                    f"{call.node.id}: {side} {path} read nothing",
+                )
+
+
 async def flow_if(call: NodeCall) -> Outcome:
+    _refuse_missing_reads(call, call.node.parameters.get("conditions"))
     conditions = cast(list[Mapping[str, JsonValue]], call.params.get("conditions") or [])
     results = [_holds(c) for c in conditions]
     passed = any(results) if call.params.get("combine") == "any" else all(results)
@@ -345,6 +387,8 @@ async def flow_if(call: NodeCall) -> Outcome:
 async def flow_switch(call: NodeCall) -> Outcome:
     """The first way out whose rules hold, in the order the builder listed them; otherwise when none does. Otherwise
     carries every rule it tried, with the value each read, so a run shows why no case matched."""
+    for raw in cast(list[Mapping[str, JsonValue]], call.node.parameters.get("cases") or []):
+        _refuse_missing_reads(call, raw.get("conditions"))
     cases = cast(list[Mapping[str, JsonValue]], call.params.get("cases") or [])
     for case in cases:
         results = [_holds(c) for c in cast(list[Mapping[str, JsonValue]], case.get("conditions") or [])]
@@ -659,6 +703,8 @@ async def review_open(call: NodeCall) -> Outcome:
             given = call.params.get(key)
             named = cast(list[Any], given) if isinstance(given, list) else [given]
             payload[key] = [*sorted({str(x).strip().lower() for x in named if x})]
+    if role := call.params.get("reviewerRole"):
+        payload["reviewerRole"] = str(role)
     editable = "editable" in call.node.parameters
     if editable:
         payload["editable"] = {"path": call.node.parameters["editable"], "value": call.params.get("editable")}
@@ -772,7 +818,8 @@ async def ai_extract(call: NodeCall) -> Outcome:
     request: Json = {
         "fields": list(cast(list[Any], call.params.get("fields") or [])),
         "many": bool(call.params.get("many")),
-        "ocr": bool(call.params.get("ocr")),
+        # OCR where a page has no text layer, as chat and knowledge read a file, unless the step turns it off.
+        "ocr": call.params.get("ocr") is not False,
         "reviewBelow": float(below) if isinstance(below, int | float) else None,
     }
     # A documentType whose id resolved to nothing (a read request that named no type) is no type at all.
@@ -857,7 +904,7 @@ async def _full_text(call: NodeCall, documents: DocumentsPort, file_id: str) -> 
     """Full text: the file's one shared reading (every caller of the same file and OCR choice gets it, and no model is
     asked), trimmed as documents-service trims a read (ops_contracts.readings.within), each page with its text and
     tables. A reading still under way parks the step on reading.finished; the pass after its end reads it as it is."""
-    ocr = "auto" if call.params.get("ocr") else "off"
+    ocr = "off" if call.params.get("ocr") is False else "auto"
     reading = await documents.reading(call.run_id, file_id, ocr=ocr, ask=False)
     status = reading.get("status")
     if status == "none" or (status == "failed" and woken_with() is None):

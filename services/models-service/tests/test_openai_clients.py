@@ -16,7 +16,7 @@ from openai.types.chat import ChatCompletionChunk, ChatCompletionToolParam
 
 from ops_models.app import create_models_app
 
-from .conftest import PRICE, SERVICE, Models
+from .conftest import ADMIN, PRICE, SERVICE, Models, save_key
 
 
 def _openai(models: Models, secret: str) -> AsyncOpenAI:
@@ -181,18 +181,19 @@ def _upstream(seen: list[dict[str, object]]) -> httpx.AsyncClient:
 @pytest.mark.parametrize("stream", [False, True])
 async def test_an_openai_compatible_provider_gets_the_tools_and_returns_the_calls(models: Models, stream: bool) -> None:
     seen: list[dict[str, object]] = []
-    app = create_models_app(models.engine, provider_secrets={"UPSTREAM_KEY": "sk-upstream"}, upstream=_upstream(seen))
+    app = create_models_app(models.engine, upstream=_upstream(seen))
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://models") as client:
+        await save_key(client, "UPSTREAM_KEY", "sk-upstream")
         conn = {
             "name": f"upstream-{uuid4().hex[:8]}",
             "type": "openai-compatible",
             "baseUrl": "http://up/v1",
             "keyRef": "UPSTREAM_KEY",
         }
-        pid = (await client.post("/v1/models/providers", json=conn, headers=SERVICE)).json()["data"]["id"]
+        pid = (await client.post("/v1/models/providers", json=conn, headers=ADMIN)).json()["data"]["id"]
         alias = f"bank-up-{uuid4().hex[:8]}"
         version = {"name": alias, "providerId": pid, "modelId": "gpt-up", "clearedSensitivity": "internal", **PRICE}
-        assert (await client.post("/v1/models/aliases", json=version, headers=SERVICE)).status_code == 201
+        assert (await client.post("/v1/models/aliases", json=version, headers=ADMIN)).status_code == 201
         key_id, secret = await models.key(budget="5")
         agent = _agent(Models(client, models.engine, app), secret, alias=alias)
         text = await agent.run("look it up", stream=stream)
@@ -209,20 +210,21 @@ async def test_an_alias_version_sets_the_reasoning_effort_a_request_leaves_unset
     # Chat latency on shared, 2026-10-18: gpt-5-nano at its default effort thought for 10 to 24 s before the first
     # word. The alias names the effort; a caller that sets its own keeps it, and an alias without one sends nothing.
     seen: list[dict[str, object]] = []
-    app = create_models_app(models.engine, provider_secrets={"UPSTREAM_KEY": "sk-upstream"}, upstream=_upstream(seen))
+    app = create_models_app(models.engine, upstream=_upstream(seen))
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://models") as client:
+        await save_key(client, "UPSTREAM_KEY", "sk-upstream")
         conn = {
             "name": f"up-{uuid4().hex[:8]}",
             "type": "openai-compatible",
             "baseUrl": "http://up/v1",
             "keyRef": "UPSTREAM_KEY",
         }
-        pid = (await client.post("/v1/models/providers", json=conn, headers=SERVICE)).json()["data"]["id"]
+        pid = (await client.post("/v1/models/providers", json=conn, headers=ADMIN)).json()["data"]["id"]
         fast, plain = f"fast-{uuid4().hex[:8]}", f"plain-{uuid4().hex[:8]}"
         for name, effort in ((fast, "minimal"), (plain, None)):
             version = {"name": name, "providerId": pid, "modelId": "gpt-up", "clearedSensitivity": "internal", **PRICE}
             made = await client.post(
-                "/v1/models/aliases", json=version | ({"reasoningEffort": effort} if effort else {}), headers=SERVICE
+                "/v1/models/aliases", json=version | ({"reasoningEffort": effort} if effort else {}), headers=ADMIN
             )
             assert made.status_code == 201, made.text
             listed = (await client.get(f"/v1/models/aliases/{name}/versions", headers=SERVICE)).json()["data"]["data"]

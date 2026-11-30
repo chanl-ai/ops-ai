@@ -2,10 +2,10 @@
 
 Status: current.
 
-Your team uses a system that has no app in the catalog, such as a ticket desk, and every agent that needs it would otherwise
-carry its own copy of the request details and its own key. A plugin brings the system in once. It is one package that says
-how a team signs in, which tools agents may call, and what knowledge a knowledge base can take from it. Most plugins are a
-single manifest file with no code, because each tool is a request template that the gateway runs.
+If your team uses a system that has no app in the catalog, such as a ticket desk, a plugin brings it in once, so no agent
+carries its own copy of the request details and its own key. A plugin is one package that says how a team signs in, which
+tools agents may call, and what knowledge a knowledge base can take from it. Most plugins are a single manifest file with
+no code, because each tool is a request template that the gateway runs.
 
 <!-- site: compare caption="A tool on a custom app, and a plugin" -->
 - **Tool on a custom app**: Built on **Add custom app** for your own team.
@@ -15,7 +15,7 @@ single manifest file with no code, because each tool is a request template that 
   - **Who can use it**: Every team, once its admin turns the app on
   - **Made of**: One manifest, usually with no code
 
-## From manifest to a working app
+## Manifest to working app
 
 <!-- site: steps -->
 1. **Write the manifest.** It names the sign-in, the settings, the hosts the plugin may reach and the tools.
@@ -24,7 +24,7 @@ single manifest file with no code, because each tool is a request template that 
 4. **Turn the app on.** After a restart, the app shows in **Data Gateway › Apps** for every team, and a team admin turns it
    on like any other app.
 
-## A plugin in four files
+## Plugin files
 
 This plugin signs in with an API key and has one read tool.
 
@@ -98,7 +98,7 @@ plugin = Plugin.beside(__file__)
 `tests/test_tools.py` calls each tool against a fake of the system. Copy the worked test for this plugin from [Building a
 plugin](../plugins.md), because `test` has nothing to run without it.
 
-## Check, test and install it
+## Check, test and install
 
 The plugin commands come from the plugin kit, a separate package installed beside the command line with `ops-ai[plugin]`.
 From a checkout of Ops AI, run them with `uv run`, as below. Without the kit, `opsai plugin` stops with an install hint.
@@ -121,7 +121,7 @@ is not copied. Restart tools-service and kb-service after installing, `install` 
 every team, and a team admin turns it on as any other app. [Install and turn on a plugin](../plugins-install.md) shows how
 an operator installs and pins plugins on Compose and Kubernetes.
 
-## What a manifest holds
+## Manifest fields
 
 | Part | What it says |
 |---|---|
@@ -135,7 +135,7 @@ an operator installs and pins plugins on Compose and Kubernetes.
 Python is needed only where a manifest cannot say what a tool does, such as several requests in a row or a binary answer.
 The [full manifest reference](../plugins.md) lists every field.
 
-## What a plugin cannot do yet
+## Not supported yet
 
 - Python tools run inside the tools service, not in a separate process.
 - A plugin cannot yet declare inbound webhooks. This is planned.
@@ -144,5 +144,5 @@ The [full manifest reference](../plugins.md) lists every field.
 ## Next
 
 <!-- site: cards -->
-- [Plugin manifest reference](../plugins.md): every field, paging, sign-in steps and updates.
-- [Integrations](overview.md): the apps that Ops AI ships with, as worked examples.
+- [Plugin manifest reference](../plugins.md): Every field, paging, sign-in steps and updates.
+- [Integrations](overview.md): The apps that Ops AI ships with, as worked examples.

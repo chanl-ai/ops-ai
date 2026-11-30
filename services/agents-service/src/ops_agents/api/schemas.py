@@ -366,10 +366,12 @@ class EvalCheckResult(Out):
 
 
 class EvalCaseOutcome(Out):
-    status: Literal["pass", "fail"]
+    # no_reply: the turn ended with an error and no reply, which `error` says; its checks were not scored.
+    status: Literal["pass", "fail", "no_reply"]
     reply: str
     checks: list[EvalCheckResult]
     latency_ms: int
+    error: str | None = None
 
 
 class EvalCaseResult(Out):
@@ -484,6 +486,8 @@ class AgentTestTurn(Out):
     # The modes the turn used, in order (direct, plan, helpers, sandbox), and its typed answer when it has one.
     modes: list[str] = Field(default_factory=list[str])
     output: JsonValue | None = None
+    # Why the turn ended with no reply (a model or tool failure); absent on a turn that answered.
+    error: str | None = None
 
 
 class Tool(Out):
@@ -633,6 +637,8 @@ class ModelAlias(Out):
     cleared_sensitivity: str | None = None
     input_per_million: str | None = None
     output_per_million: str | None = None
+    # The install's shared alias, served because the account has no alias of this name of its own.
+    shared: bool = False
 
 
 class ModelAliasKnobs(Out):

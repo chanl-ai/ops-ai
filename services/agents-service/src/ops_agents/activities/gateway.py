@@ -262,6 +262,12 @@ class GatewayClient:
             raise
         return dict(cast(dict[str, Json], data)["out"]), None
 
+    async def signed_in(self, key: str, after: str) -> bool:
+        """Whether the account a sign-in refusal named under `key` was signed in at or after `after`
+        (POST /v1/sign-ins/check)."""
+        found = cast(Json, await self.tools.post("/v1/sign-ins/check", {"key": key, "after": after}))
+        return bool(found.get("signedIn"))
+
     async def abandon(self, key: str, tool: str, thread: str | None) -> Json:
         """The gateway's call under idempotency key `key`, or, when it has none, the key abandoned so that call is
         refused if it arrives later: `{abandoned, call}` (POST /v1/calls/abandon). How a workflow run settles a write

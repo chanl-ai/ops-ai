@@ -13,7 +13,7 @@ integration tests (pytest in the Python services); use cases only drive what a c
 | Prerequisite: PostgreSQL :5477 and OPA :8181 | `make db-up` |
 | One use case, every layer it lists | `make usecase-test UC=uc-001` |
 | One layer | `make usecase-test UC=uc-002 LAYER=ui` |
-| An api script against a deployed host | `OPS_USECASE_BASE_URL=https://<host> make usecase-test UC=uc-002 LAYER=api`: the script calls that origin for every service and starts nothing, runs no migration or seed and makes no database; a script that needs the services' internal ports or a fake provider cannot run there. The host must be exactly the one in `OPS_USECASE_STAGING_HOST` (the staging workflow sets it from its app variable; unset, every host is refused, and a name that says production is refused even then), only `LAYER=api` runs, only a use case whose `Deployed` column says `safe` runs (unmarked is not safe; none is marked yet), and a seed is refused. The runner and `lib/deployed_guard.py` apply the same rules |
+| An api script against a deployed host | `OPS_USECASE_BASE_URL=https://<host> make usecase-test UC=uc-002 LAYER=api`: the script calls that origin for every service and starts nothing, runs no migration or seed and makes no database; a script that needs the services' internal ports or a fake provider cannot run there. The host must be exactly the one in `OPS_USECASE_STAGING_HOST` (the staging workflow sets it from its app variable; unset, every host is refused, and a name that says production is refused even then), only `LAYER=api` runs, only a use case whose `Deployed` column says `safe` runs (unmarked is not safe; none is marked yet: staging runs `OPS_AUTH_MODE=platform` and the real model, so a script that sends dev headers, starts a fake or changes a seeded person cannot run there, and `make usecase-lint DEPLOYED=1` lists why each api script is left out), and a seed is refused. The runner and `lib/deployed_guard.py` apply the same rules |
 | All of them | `make usecase-test` |
 | Registry, one entry, coverage | `make usecase-list`, `make usecase-show UC=uc-002`, `make usecase-coverage SERVICE=agents-service` |
 | Register a new one | `make usecase-add AREA=<area> TITLE="<short title>" [LAYERS=api,sdk,cli]` (`usecase-new` is the older form) |
@@ -40,6 +40,7 @@ This folder holds docs and their scripts together, so its agent guidance lives h
 | An api or sdk script | Python, `<service>/scripts/test-uc-NNN-api.py`, on the checks and scripted services in `lib/usecase_harness.py` |
 | A ui script | Node, `<service>/scripts/test-uc-NNN-ui.mjs`, with `withUiStack`, `chromium` and `check` from `@ops-ai/usecase-runner/harness`; headless Chromium against a production build of the console (example: `console/scripts/test-uc-047-ui.mjs`) |
 | Run it | `make usecase-test UC=<id> LAYER=<layer>`; stories from the latest runs: `make usecase-report UC=<id>` |
+| Lint the use cases | `make usecase-lint` (also in `make checks`) checks every page's layout, the doc-grade tabs (at most 40 lines a block, real names, no harness, a why-comment per step, a named proving step) and that each use case has a check that can fail; `LEDGER=<ledger.json> make usecase-lint` adds the red-run evidence. Findings it tolerates are in `scripts/usecase-lint-baseline.txt`, which only shrinks. `make usecase-lint DEPLOYED=1` lists which api scripts could carry `safe` in the Deployed column |
 | Lint | ruff skips `docs/usecases` (`pyproject.toml`, `extend-exclude`); run `uv run ruff check docs/usecases/<service>/scripts/<file>.py` on a script you change |
 | Try a behaviour on the live stack first | The make targets (`api`, `chat`, `kb-*`, `apps-*`, `tools-*`, `runs-*`, `tasks-*`, `memories-*`) call the routes the console uses, as a seeded person (`AS=`), in place of an ad-hoc script or SQL; `make test-data-clean` removes what they made (`make/CLAUDE.md`) |
 | A scripted chat on the live stack | `make chat-script FILE=docs/usecases/chat/<x>.yaml AS=james` prints PASS or FAIL per turn. These files are not run by `make usecase-test`, and each turn reaches whatever model the stack's aliases point at. They are `.yaml`, since `check-docs.mjs` accepts only `.md`, `.html`, `.pdf`, `.png`, `.svg`, `.gif` and `.yaml` names here |
@@ -414,3 +415,11 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-792 | models-service | An admin connects Anthropic and an agent's model settings reach its chat | api, ui | current |
 | uc-agents-1 | agents-service | An agent's tools are chosen by app: searched, opened, all of an app's tools added in one save, and listed by app with counts | api, ui | draft |
 | uc-agents-2 | agents-service | An agent is applied from a spec file, read back the same, and a bad file is refused with each field's path | api | draft |
+| uc-950 | agents-service | A workflow stops on a value that never arrives and a review names its deciding role | api | current |
+| uc-951 | agents-service | A builder adds steps that join the selected one and keys act only on the canvas | ui | current |
+| uc-952 | models-service | Every account chats on the install's shared default model | api, ui, sdk | draft |
+| uc-953 | models-service | Only the install's holder changes the shared default model | api | draft |
+| uc-955 | models-service | A key at its spending cap refuses the call that could pass it | api | draft |
+| uc-954 | tools-service | Turning an app on again with each person signing in applies it | api | draft |
+| uc-956 | kb-service | Open a document beside the text read from it | api, cli, ui | passing |
+| uc-957 | kb-service | Open a deck or Word file as pages | api, cli, ui | passing |
