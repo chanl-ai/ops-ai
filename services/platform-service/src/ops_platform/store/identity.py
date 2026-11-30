@@ -13,7 +13,7 @@ from typing import ClassVar
 
 import sqlalchemy as sa
 
-from ops_access import ANY_TEAM, OWNER, active, encode_grid
+from ops_access import ANY_TEAM, OWNER, access_role, active, encode_grid
 from ops_service_kit.http import Out
 from ops_service_kit.ids import new_id, now_iso
 from ops_store import Guarantee
@@ -234,8 +234,9 @@ class IdentityStore(TenantDb):
         held = await RoleStore(self).holdings(tenant_id, user_id)
         out: dict[str, list[str]] = {}
         for a in active(held.assignments, now):
-            if a.role_id not in out.setdefault(a.team_id, []):
-                out[a.team_id].append(a.role_id)
+            role = access_role(a.role_id, a.via)
+            if role not in out.setdefault(a.team_id, []):
+                out[a.team_id].append(role)
         return out
 
     async def grids(

@@ -267,19 +267,33 @@ FIXED_ROLES = frozenset({ADMIN.id, SECURITY_ADMIN.id, OWNER.id})
 # Cells a group's assignment never carries, so editing a group at the identity provider never makes anyone an admin:
 # changing who may do what (every `access` action but reading it, which every member holds), the workspace itself, and
 # what every team may reach (the Security team's actions).
-# `secrets_egress.decide` (a module's security review) and a secret's create, edit and delete count only where they
-# grant something beyond one team: in the Security team or every team. So a group may still give Reviewer or Builder in
-# an ordinary team, while a group Builder in the Security team could write every team's secrets once
-# `securityTeamAddsSecrets` moves those writes there.
+# `secrets_egress.decide` (a module's security review) counts only where it grants something, in the Security team or
+# every team, so a group may still give Reviewer in an ordinary team.
 PRIVILEGED = frozenset(
     {
         *(("access", action) for action in ACTIONS if action != "view"),
         *OWNER_CELLS,
         *SECURITY_TEAM_ACTIONS,
-        *(("secrets_egress", action) for action in ("create", "edit", "delete")),
     }
 )
-_ONLY_IN_SECURITY_TEAM = frozenset({("secrets_egress", action) for action in ("decide", "create", "edit", "delete")})
+_ONLY_IN_SECURITY_TEAM = frozenset({("secrets_egress", "decide")})
+
+# A team's secret writes. With `securityTeamAddsSecrets` on they are decided by the role held in the Security team, so
+# a Builder an identity provider's group puts there (or in every team) must not carry them into it: the token names
+# such a role `builder@group` (`access_role`), which holds Builder's cells everywhere but these in the Security team.
+SECRET_WRITES = frozenset(("secrets_egress", action) for action in ("create", "edit", "delete"))
+GROUP_SUFFIX = "@group"
+
+
+def access_role(role_id: str, via: str) -> str:
+    """The role id a token's `access` claim carries for an assignment: Builder given through a group is
+    `builder@group`, every other assignment its own id."""
+    return f"{role_id}{GROUP_SUFFIX}" if via == "group" and role_id == "builder" else role_id
+
+
+def base_role(role_id: str) -> str:
+    """The role whose grid a token's role id reads (`builder@group` reads Builder's)."""
+    return role_id.removesuffix(GROUP_SUFFIX)
 
 
 def privileged_cells(grants: Iterable[Grant], *, team: str, security_team: str | None) -> list[str]:
