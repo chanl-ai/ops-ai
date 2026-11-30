@@ -1,0 +1,3 @@
+make usecase-test UC=uc-084 LAYER=cli OPS_PORT_OFFSET=40300
+(step 2 of the CLI tab made to expect the grant to leave the draft with no tools)
+FAIL CLI step 2: Grant it to an agent (docs/usecases/workflows/an-agent-finds-and-runs-a-workflow/page.md:119): exit 1 at docs/usecases/workflows/an-agent-finds-and-runs-a-workflow/page.md:139
