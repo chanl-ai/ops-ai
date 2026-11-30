@@ -101,9 +101,9 @@ def main() -> None:
     # With OPS_MODELS_URL and OPS_MODELS_KEY in the environment, turns go to models-service, whose dev seed answers
     # every alias with its scripted provider; still no provider call.
     through_models = settings.models_url is not None and settings.models_key is not None
-    # Without models-service the runtime alias stands for a catalogued chat model, so its settings save and are checked
-    # as they are on a real stack (a model's temperature, 0 to 2).
-    aliases = None if through_models else StaticModelAliases({settings.model_alias}, SCRIPTED_KNOBS)
+    # With OPS_MODELS_URL alone models-service still says which aliases an agent may name. Without it the runtime alias
+    # stands for a catalogued chat model, so its settings save and are checked as on a real stack (temperature 0 to 2).
+    aliases = None if settings.models_url is not None else StaticModelAliases({settings.model_alias}, SCRIPTED_KNOBS)
     app = create_app(
         settings,
         model=None if through_models else scripted_model(),
