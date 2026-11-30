@@ -346,8 +346,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/agents-service/levy-on-the-runner.md` | uc-210: a court order notice runs on the workflow runner from its mailbox |
 | `usecases/agents-service/mailed-documents-become-cases.md` | uc-223: documents emailed to a team mailbox become cases, and the sender gets a reply |
 | `usecases/agents/the-default-agent-asks-specialists/page.md` | uc-128: chat starts on the team's default agent, which asks specialists; an @ hands the chat over and back |
-| `usecases/agents-service/agent-remembers-each-person.md` | uc-134: an agent remembers each person, who lists, corrects, exports and forgets what it keeps |
-| `usecases/agents-service/people-manage-agent-memory.md` | uc-135: people see, correct, forget and export what an agent remembers, from the chat |
+| `usecases/agents/an-agent-remembers-each-person/page.md` | uc-135, uc-134, uc-561: an agent remembers each person across the team's agents, and people see, correct, export and forget what it keeps |
 | `usecases/console/publish-review-applies-at-once.md` | uc-137: a changed publish review setting applies to the next tool module publish |
 | `usecases/console/record-pages-follow-record-flags.md` | uc-138: knowledge, source and file pages follow each record's own flags |
 | `usecases/console/cases-console.md` | uc-139: the console works cases |
@@ -494,7 +493,6 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/tools-service/plugin-sign-in-with-a-certificate.md` | uc-583: a team connects a system that allows only certificate sign-in (an Entra app's signed assertion, a Google or DocuSign signed JWT grant) |
 | `usecases/tools-service/plugin-manifest-fields.md` | uc-584: a plugin sends the headers, forms, sign-in steps and limits a system needs (headers, form bodies, basic client auth, sign-in parameters, a lookup after sign-in, amount limits) |
 | `usecases/tools-service/plugin-updates.md` | uc-609: a team reviews a plugin update before its tools change (each team keeps its version, the review, who uses each tool, the take) |
-| `usecases/agents-service/memory-follows-a-person-across-a.md` | uc-561: Memory follows a person across a team's agents and they take it back |
 | `usecases/agents-service/run-outcomes.md` | uc-567: every workflow run ends with a clear outcome: Stuck with Retry, uncertain writes, outages, set-aside emails |
 | `usecases/agents-service/plugin-templates.md` | uc-590: a team installs a plugin's agent, skill, workflow and document type as its own copies |
 | `usecases/platform-service/a-developer-installs-the-sample-team.md` | uc-563: A developer installs the sample team with one command, and a second run makes nothing |

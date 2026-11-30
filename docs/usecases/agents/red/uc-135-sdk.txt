@@ -1,0 +1,2 @@
+make usecase-test UC=uc-135 LAYER=sdk OPS_PORT_OFFSET=40300   (step 6 made to expect the memory still listed after a forget)
+FAIL Python step 6: She forgets it (docs/usecases/agents/an-agent-remembers-each-person/page.md:179): AssertionError:  at docs/usecases/agents/an-agent-remembers-each-person/page.md:184
