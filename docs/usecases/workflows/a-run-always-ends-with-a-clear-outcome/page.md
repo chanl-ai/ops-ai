@@ -6,15 +6,14 @@ Status: draft. In this example, a builder at a bank's operations desk sees that 
 |---|---|
 | Id | `uc-567` |
 | Area | Workflows |
-| Runs | api, ui |
+| Runs | ui; the api script is still in agents-service/scripts |
 | Run it | `make usecase-test UC=uc-567` |
 
 ## Stories
 
 | # | Story | Layer | Steps | Proved by |
 |---|---|---|---|---|
-| S1 | A run nothing works on shows Stuck with its reason and Retry; an email whose run will not start is set aside with Run again | api | 1-n | see api.py |
-| S2 | The same on the run page and the mailbox page | ui | 1-n | see ui.mjs |
+| S1 | The same on the run page and the mailbox page | ui | 1-n | see ui.mjs |
 
 ## Who is in it
 
@@ -30,12 +29,12 @@ The ui layer starts its own stack on the scripted model and signs in on the logi
 
 ### 1. Read the checks
 
-The numbered checks in the scripts carry the steps, in order, with the words each prints. This job moved here from its service folder as it was; its steps are unchanged.
+The numbered checks in ui.mjs carry the steps, in order, with the words each prints. This job moved here from its service folder as it was; its steps are unchanged.
 
 ## What proves it
 
 > [!IMPORTANT]
-> Each numbered check in api.py and ui.mjs fails when its part breaks; the first check of each file proves the setup the rest depend on.
+> Each numbered check in ui.mjs fails when its part breaks; the first check of each file proves the setup the rest depend on.
 
 ## Details
 

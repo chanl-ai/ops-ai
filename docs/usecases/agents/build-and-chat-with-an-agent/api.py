@@ -44,13 +44,14 @@ with (
         {"instructions": "Search the knowledge base before you answer.", "toolIds": ["search_knowledge"]},
     )
     edited = data(saved) if saved.status_code == 200 else {}
-    turn = data(builder.post(f"/v1/agents/{aid}/test", json={"message": ASK}))
+    tested = builder.post(f"/v1/agents/{aid}/test", json={"message": ASK})
+    turn = (data(tested) if tested.status_code == 200 else None) or {}
     check(
         "3 the edit stays in the draft, and its test turn calls the tool on the alias its publisher chose",
         edited.get("publishedVersion") is None
         and [c["name"] for c in turn.get("toolCalls") or []] == ["search_knowledge"]
         and turn.get("model") == "bank-assist",
-        {"save": saved.status_code, "published": edited.get("publishedVersion"), "turn": turn},
+        {"save": saved.status_code, "published": edited.get("publishedVersion"), "test": tested.status_code, "turn": turn or tested.text[:300]},
     )
 
     stray = data(

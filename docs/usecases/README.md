@@ -108,7 +108,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-012 | tools-service | A builder imports tools from OpenAPI and MCP and calls them on allowed hosts only | api, ui | passing |
 | uc-013 | tools-service | Connect an app with an API key | api, sdk, cli, ui | passing |
 | uc-015 | tools-service | Tool module details page | ui | passing |
-| uc-018 | agents-service | Chat with an agent | api, sdk, cli, ui | passing | safe |
+| uc-018 | agents-service | Chat with an agent | api, sdk, cli, ui | passing | |
 | uc-019 | agents-service | Create a workflow from draft JSON, validate, test, publish and start it | api | passing |
 | uc-020 | agents-service | Chat starts a workflow | api | passing |
 | uc-021 | platform-service | Sign in, session, refresh, sign out | api, ui | passing |
