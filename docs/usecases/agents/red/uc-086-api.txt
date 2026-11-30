@@ -1,0 +1,3 @@
+make usecase-test UC=uc-086 LAYER=api OPS_PORT_OFFSET=40300
+(check 14 made to expect one tool more granted than offered)
+FAIL 14 every tool of the app is granted in one save, and the agent's apps are that one app with every tool counted and marked: {'apps': [('Mailboxes', 2)], 'granted': [True, True]}

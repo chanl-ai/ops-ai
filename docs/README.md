@@ -311,7 +311,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/knowledge/knowledge-base-end-to-end.md` | uc-096: James creates a knowledge base, adds files and a page, watches them index (a scan fails with its reason), tests a question in the playground and retires the base |
 | `usecases/console/new-row-shows-after-add.md` | uc-710: a Security admin adds a host to a full, sorted, searched Egress list and sees it first, marked New; a member reads the list |
 | `usecases/console/edit-an-operation.md` | uc-090: James edits an operation's input in a form (a wrong-typed default refused on its field, an optional field minor, a required one major), sets step-up and access, and sees the secrets it reads as set or not |
-| `usecases/agents/an-agent-with-three-tools.md` | uc-086: James stores the bank's keys as secrets, imports its OpenAPI document, Nadia approves it on the module page, a second version publishes, the agent reads and holds, Maya approves and the bank holds once; the call log names actor, approver and outcome |
+| `usecases/agents/give-an-agent-its-tools/page.md` | uc-086 (with uc-048, uc-610 and uc-agents-1): James stores the bank's keys as secrets, imports its OpenAPI document, Nadia approves it on the module page, a second version publishes, the agent reads and holds, Maya approves and the bank holds once; the call log names actor, approver and outcome |
 | `usecases/console/chat-find-start-continue.md` | uc-087: James starts a chat from a suggested prompt, regenerates, stops a slow reply, retries a refused send, pages his chats by cursor and finds an old one by its question through server search |
 | `usecases/console/chat-overrides-within-limits.md` | uc-091: the thread settings panel offers only what the agent allows; a switched-off tool is not offered; each turn records its settings; an attached PDF is cited by page |
 | `usecases/console/stale-grants-removed.md` | uc-056: a grant whose operation is no longer offered shows in the grant dialog and saving drops it |
@@ -417,12 +417,10 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/agents-service/workflow-draft-publish-start.md` | uc-019: create a workflow from draft JSON, validate, test, publish and start it |
 | `usecases/agents-service/chat-starts-a-workflow.md` | uc-020: chat starts a workflow |
 | `usecases/agents-service/approval-outlives-its-token.md` | uc-027: an approval outlives its token |
-| `usecases/agents-service/agent-calls-registry-operations.md` | uc-048: an agent is granted a published tools-service operation and calls it through the gateway |
 | `usecases/agents-service/write-approval-policy.md` | uc-049: a write runs only after as many distinct people as its operation's policy names approve it |
 | `usecases/agents-service/levy-from-mailbox.md` | uc-076, retired: the v1 court order flow from the mailbox deployment; uc-210 replaces it |
 | `usecases/agents-service/workflow-runner-basic-nodes.md` | uc-081: basic workflow nodes run through the queue and survive a worker crash |
 | `usecases/agents-service/agent-runs-a-workflow-by-search.md` | uc-084: an agent finds a workflow with search_tools and runs it; its agent step answers by schema |
-| `usecases/agents-service/an-agent-finds-its-tool-by-search.md` | uc-610: An agent with many tools finds the one it needs by searching, and runs it through the same checks |
 | `usecases/tools-service/an-agent-reads-a-team-file.md` | uc-613: An agent reads a team's file and a document's fields by its type, and never another team's |
 | `usecases/agents-service/agent-guardrails-blocked-topics.md` | uc-085: an agent refuses a blocked topic before answering, through a guardrail it pins by version |
 | `usecases/kb-service/knowledge-cited-answers.md` | uc-080: uploaded PDFs indexed by page and section; a granted agent cites them in chat; a replaced document leaves a change row |
@@ -604,7 +602,6 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/agents-service/a-builder-asks-the-first-three.md` | uc-622: A builder asks the first three published agents |
 | `usecases/agents-service/a-builder-validates-applies-and-test.md` | uc-623: A builder validates, applies and test-runs the three-node workflow |
 | `usecases/agents-service/a-builder-reads-why-a-test-run-failed.md` | uc-workflows-2: A builder reads why a test run failed, at the API, the SDK and the CLI |
-| `usecases/agents-service/an-agents-tools-are-chosen-by-app.md` | uc-agents-1: An agent's tools are chosen by app, at the API and in the console |
 | `usecases/agents-service/a-builder-runs-the-two-composition.md` | uc-624: A builder runs the two composition Examples |
 | `usecases/tools-service/sign-in-return-any-window.md` | uc-625: Connect comes back Connected in any window, for every sign-in app |
 | `usecases/tools-service/apps-screens-for-each-role.md` | uc-626: Apps screens offer only what you may do, in plain words |

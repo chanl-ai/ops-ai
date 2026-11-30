@@ -1,0 +1,3 @@
+make usecase-test UC=uc-086 LAYER=sdk OPS_PORT_OFFSET=40300
+(product red, not patched: the SDK cannot import from a stored discovery (see the page's Gaps))
+FAIL Python step 3: Import the OpenAPI document, tick place_hold, untick get_statement, save the draft (docs/usecases/agents/give-an-agent-its-tools/page.md:118): ValueError: the document has no operation named get_account, place_hold at docs/usecases/agents/give-an-agent-its-tools/page.md:123

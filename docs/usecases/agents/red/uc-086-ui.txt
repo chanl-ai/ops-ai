@@ -1,0 +1,3 @@
+make usecase-test UC=uc-086 LAYER=ui OPS_PORT_OFFSET=40300
+(check 13 made to expect four granted tools)
+FAIL 13 the agent page lists its tools under their app and Add tools finds a tool through its app: {"count":"3 of 10 tools","apps":[["module:mod_21c7a180b184",["place_hold"]]],"shown":true}
