@@ -305,6 +305,32 @@ def _bank_stack(stack: ExitStack, names: list[str]) -> dict[str, dict[str, Any]]
     return out
 
 
+def _agent_step_stack(stack: ExitStack, names: list[str]) -> dict[str, dict[str, Any]]:
+    """The stack of the agent-step pages (agent_step_stack.py): a published agent that holds a bank write needing
+    approval, a workflow worker, and the builder and the approver signed in to Operations."""
+    from agent_step_stack import agent_step_stack
+    from usecase_harness import AGENTS_PORT, PLATFORM_PORT, TOOLS_PORT, signed_in
+
+    s = stack.enter_context(agent_step_stack("page"))
+    people = {"builder": "j.richardson@harborpine.example", "approver": "m.okafor@harborpine.example"}
+    services = {
+        "platform": f"http://127.0.0.1:{PLATFORM_PORT}",
+        "tools": f"http://127.0.0.1:{TOOLS_PORT}",
+        "agents": f"http://127.0.0.1:{AGENTS_PORT}",
+    }
+    out: dict[str, dict[str, Any]] = {}
+    for name in (n for n in names if n in people):
+        session = signed_in(s.accounts, people[name])
+        out[name] = {
+            "baseUrl": f"http://127.0.0.1:{PLATFORM_PORT}",
+            "team": "team_ops",
+            "services": services,
+            "accessToken": session.get("token"),
+            "refreshToken": session.get("refreshToken"),
+        }
+    return out
+
+
 def _platform_stack(stack: ExitStack, names: list[str], worker: bool = False) -> dict[str, dict[str, Any]]:
     """The services the real stack runs, for a page whose row names no stack of its own: platform-service signing the
     page's people in, models-service, tools-service and agents-service (on the scripted model, gateway to that
@@ -399,6 +425,12 @@ def main() -> None:
             profiles = agents_stack(
                 stack, ns.profiles.split(","), "MCP" in ns.services, "fake Salesforce" in ns.services
             )
+            Path(ns.config).write_text(json.dumps({"profiles": profiles, "current": next(iter(profiles))}))
+            print("READY", flush=True)
+            sys.stdin.read()
+            return
+        if "agent step" in ns.services:
+            profiles = _agent_step_stack(stack, ns.profiles.split(","))
             Path(ns.config).write_text(json.dumps({"profiles": profiles, "current": next(iter(profiles))}))
             print("READY", flush=True)
             sys.stdin.read()
