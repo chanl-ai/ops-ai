@@ -45,7 +45,7 @@ erDiagram
   TENANT ||--o{ AUDIT_ENTRY : records
 ```
 
-*Who owns what. A version is immutable once published, and a run or a chat thread keeps the version it started on.*
+*Which records own which. A published version cannot be changed, and a run or a chat thread keeps the version it started on.*
 
 ```mermaid
 erDiagram
@@ -110,7 +110,7 @@ do inside a team, and no role gives access to another team's data.
 
 | Store | Where the bytes go | What protects them | Status |
 |---|---|---|---|
-| Files | A volume on the host, until a Security admin points each upload purpose at a target: local, S3 or an S3-compatible store, or Azure Blob Storage. Each target is tested with a write, a read and a delete before it is saved | The type is judged from the bytes. Size and type limits apply per tenant, and each team keeps one stored copy per content. Storage credentials are encrypted with AES-256-GCM. A reference from a case or a run blocks deletion | Built |
+| Files | A volume on the host, until a Security admin points each upload purpose at a target: local, S3 or an S3-compatible store, or Azure Blob Storage. Each target is tested with a write, a read and a delete before it is saved | The type is judged from the bytes. Size and type limits apply per tenant, and each team keeps one stored copy of identical content. Storage credentials are encrypted with AES-256-GCM. A reference from a case or a run blocks deletion | Built |
 | Malware scanning | A hook that your scanner calls back on, with files held as pending until it answers, and a test engine that recognises the EICAR test file (a standard, harmless antivirus test file). Scanning cannot be turned off outside development | No scanner ships in the package, so you connect your own | Partial |
 | Knowledge | Source files on the knowledge volume, and their text split into chunks in the database. It reads PDF (each file once, with OCR for scanned pages, half-scanned pages and images, and with filled form fields), Word, Excel, CSV, HTML, text and Markdown, up to 50 MB each | Search uses PostgreSQL full-text ranking and search by meaning. Every answer cites its page and section, and a knowledge base belongs to one team | Built |
 | Vector search | Each piece of knowledge is embedded through the environment's embedding alias on the AI gateway and stored in PostgreSQL with pgvector | Results combine meaning and keywords, and each result says which one found it | Built on PostgreSQL, not built on SQL Server |

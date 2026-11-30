@@ -1,6 +1,6 @@
 # Get help with Ops AI
 
-Status: placeholder. The support contact is still to be named.
+Status: placeholder.
 
 If something goes wrong in your install, collect the facts that anyone helping you will ask for, so that they do not
 have to ask one at a time. This page lists what to collect and where to send a report. Ops AI has not published a named

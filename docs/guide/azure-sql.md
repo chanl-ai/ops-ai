@@ -53,4 +53,4 @@ After these three scripts, your DBA should find the schema, the logins and the t
 | The worker's queue claim and the timer poller | The claim happens before the tenant is known, which SQL Server's block predicate refuses; the timer poller starts only on PostgreSQL | Planned |
 | Tenant policies for the tools, models, knowledge, files and documents tables | The same gap as on PostgreSQL ([Tenants and teams](data-and-database.md#tenant-and-team-separation)) | Planned |
 | Signing in to the database with Microsoft Entra ID or a managed identity | The scripts use SQL logins | Planned |
-| A drift check against a live SQL Server | `make db-drift` is a make target, so it runs from a source clone, and it works for PostgreSQL only. On SQL Server the comparison runs from the test image, also from a source clone | Planned |
+| A drift check against a live SQL Server | `make db-drift` is a make target, so it runs from a source clone and not from a release package, and it works for PostgreSQL only. On SQL Server the comparison runs from the test image, which also needs a source clone | Planned |

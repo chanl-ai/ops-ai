@@ -50,7 +50,7 @@ start as `plugin_failed` with its error, and every other plugin still loads.
 ### Plugins in a built image
 
 The release image can carry plugins of its own, in `/app/plugins`, which is its `OPS_PLUGINS_DIR`. It bakes in the
-plugins that the file `deploy/plugins.json` pins, and that list is empty today, so a release image holds no plugin until
+plugins pinned in `deploy/plugins.json`. That list is empty today, so a release image holds no plugin until
 you install one or mount a folder at `OPS_PLUGINS_DIR`. Each pin names a GitHub repository, a full commit, the plugin's
 folder in it and the sha256 digest of that folder:
 
@@ -102,15 +102,15 @@ and the accounts that sign in with it point at that row.
 | Who | Call | What it does |
 |---|---|---|
 | Platform admin | Install config `OPS_PLUGIN_LOCKED='{"opsai.salesforce": {"api_version": "61.0"}}'`, then restart the tools service | Fixes a lockable setting for every team. Taking the plugin out of the plugins folder stops every team's calls, which then read "isn't installed on this system" |
-| Team admin (`connections.manage`) | tools service `PUT /v1/apps/plugin:opsai.salesforce/team` with `{enabled, settings, signIn, kind, credentials, clientId, clientSecret}` | Turns the app on for the team and makes the team's default account, whole, for its sign-in kind (below). Turning it off again keeps the account and settings |
+| Team admin (`connections.manage`) | tools service `PUT /v1/apps/plugin:opsai.salesforce/team` with `{enabled, settings, signIn, kind, credentials, clientId, clientSecret}` | Turns the app on for the team and makes the team's complete default account in one call, for its sign-in kind (see below). Turning it off again keeps the account and settings |
 | Team admin | `POST /v1/apps/plugin:opsai.salesforce/accounts` with `{name, sandbox: true, ...}` and the same sign-in fields | Adds a sandbox account, such as a Salesforce sandbox org. Test runs use it and live runs never do. Its sign-in address and the instance its sign-in names are its own |
 | Security | Nothing to list for the plugin's own hosts | The hosts in the manifest's `egress` (filled in with the team's settings) are reached by that plugin's sign-in, token, test and tool requests without being listed. No other call reaches them unlisted. Private, loopback, link-local and metadata addresses stay refused |
 | Team admin | `POST /v1/apps/plugin:opsai.salesforce/accounts/{id}/sign-in`, then `POST /v1/sign-ins/complete` | Signs the team in. Settings marked `from_token` are read from the token answer here and kept on that account |
 
 The first time a team admin turns the app on, one call creates the account, whatever kind of sign-in the plugin uses.
 The `kind` field picks one of the plugin's `connection.kinds` (the first when left out) and cannot change once the account exists (`kind_fixed`). `credentials`
-holds the kind's own fields. A key is sealed and never answered back, and a later turn-on that sends one part replaces
-only that part. Test connection reads the manifest's `health_check` for every kind.
+holds the kind's own fields. A key is stored sealed and is never sent back in a response. If a later turn-on sends only one part, only that part is
+replaced. Test connection reads the manifest's `health_check` for every kind.
 
 | Kind | `credentials` | What the tools service adds to each call |
 |---|---|---|
@@ -146,7 +146,7 @@ My apps, and calls act as them. A plugin lists which of these it allows. The tea
 person: `person_or_team` and `teamBackup: true` are refused, and an account stored with them reads as `person`. One
 team's app, connection or token never serves another team, and one person's token never serves anyone else.
 
-On a connection that each person signs in to, a key, password or token kind asks each person for their own. The team
+When each person signs in to a connection that uses a key, password or token, each person gives their own. The team
 gives the address and how the key is sent, but no key of its own. A person gives theirs with
 `PUT /v1/me/accounts/{id}/credentials` and `{credentials: {key}}` (`{username, password}` for `basic`, `{token}` for
 `bearer`), from the chat card that asks for it or from My accounts. It is sealed in their own row and never answered
@@ -159,14 +159,14 @@ it.
 ### Use several accounts of one app
 
 A team can keep several named accounts of one app, such as two Salesforce orgs or two GitHub servers. Each account has a
-name that no other account of the app in the team holds, ignoring case and spaces. Two adds at the same moment make one
-account, and the other is refused with 409 `account_name_taken`.
+name that no other account of the app in the team holds, ignoring case and spaces. If two requests add an account with the
+same name at the same moment, only one account is made and the other request is refused with 409 `account_name_taken`.
 
 | Who | Call | What it does |
 |---|---|---|
 | Whoever holds `connections.manage` | `POST /v1/apps/{app}/accounts` with `{name, settings, makeDefault}` | Adds a live account that signs in where its `settings` say, at its own sign-in address. `makeDefault` makes it the team's default. A test account cannot be the default |
 | Any member | `POST /v1/me/accounts/{id}/another` with `{name, settings}` | Adds a second account of their own, signing in where `settings` say. It only works for apps that sign in with an account. With no body, it is named "<person>'s other account" and signs in where `{id}` does |
-| Any caller | `GET /v1/apps/{app}/accounts?usable=1&name=…&mine=1` | Lists the accounts a call may name, each with an `identity`. `usable` keeps the team's live accounts (what a workflow step or an agent names), `mine` adds the caller's own, and `name` keeps the one so named |
+| Any caller | `GET /v1/apps/{app}/accounts?usable=1&name=…&mine=1` | Lists the accounts a call may name, each with an `identity`. `usable` keeps the team's live accounts (what a workflow step or an agent names), `mine` adds the caller's own, and `name` keeps only the account with that name |
 | A run | `POST /v1/calls` with `runContext.accounts: {appId: name}` | Each app's call uses the account named for its app. `runContext.account` (one name) is still read |
 | A builder | An `ops.action.tool` step's `accounts` parameter, or an agent's `accounts` (`PATCH /v1/agents/{id}`) | The step's or agent's choice for each app. Publishing checks each one with the tools service and refuses 422 `account_name_unknown`, though a draft may name an account that is not made yet |
 | A person | `PUT /chat/threads/{id}/connectors` with `{off, accounts}` | The chat's choice for each app, kept on the chat. `GET` lists each app's accounts when it has two or more, and the `account` in use |
@@ -203,9 +203,9 @@ that account). A member's Accounts tab lists the team's accounts and counts thei
 In the console, an account row's Settings dialog changes the name, who signs in and the auth config, and the star on the
 row makes it the team default. "Each person signs in" shows the count against the team's members, and a rename or a
 change of who signs in first shows how many drafts and published versions name the account. A first turn-on through
-Ops AI's own app keeps the sign-in address it asked for as a default on the auth config, so a second account may type its
-own. A team whose first turn-on kept the address fixed keeps it fixed, and adds an auth config that holds the address as
-a default for a second org.
+Ops AI's own app keeps the sign-in address it asked for as a default on the auth config, so a second account can enter a
+different address. If a team's first turn-on fixed the address, the address stays fixed, and the team adds an auth config
+that holds an address as a default for a second org.
 
 ### Package apps
 

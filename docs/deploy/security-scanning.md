@@ -16,7 +16,7 @@ repository's public workflows, and the badges show the latest result on the main
 
 ## Verify a release
 
-You need `cosign` and the GitHub CLI (`gh`). Each command prints a verified result. If one fails, do not deploy that image.
+You need `cosign` and the GitHub CLI (`gh`). When a check passes, its command prints a verified result. If one fails, do not deploy that image.
 
 Replace `<version>` with the release number, for example `1.0.0`, and `<image>` with one of platform, agents, tools,
 models, kb, files, documents, runner, opa, proxy, console or db-scripts.

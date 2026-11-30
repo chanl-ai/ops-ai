@@ -55,14 +55,14 @@ them. It also needs `--admin-url-file <file>` to take the backup.
 - Some steps move rows that the running release still writes, so stop the services before the database step and start
   only the new release after it. The step that rewrites stored skill step tools is the exception. It works through skill
   and agent versions one batch at a time, so you can leave the services running while it runs. If the earlier release
-  saves a version after that step's last pass, the version is refused when someone publishes or attaches it, until its
-  builder marks the step's tool.
+  saves a version after that step's last pass, Ops AI refuses to publish or attach that
+  version until the person who built it marks the step's tool.
 
 ## Roll back
 
 Migrations do not roll back on their own. You can restore the backup taken before the upgrade, or your DBA can run the
-release's `downgrade.sql` where every step has one. Then start the previous images. When its check fails, the script
-does all of this for you. Restoring the backup drops anything that people did after the upgrade began.
+release's `downgrade.sql` where every step has one. Then start the previous images. If the script's own check fails after an
+upgrade, the script does all of this for you. Restoring the backup drops anything that people did after the upgrade began.
 
 ## Limits
 
