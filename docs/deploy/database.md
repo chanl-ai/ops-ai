@@ -113,7 +113,9 @@ sqlcmd -S <server> -U ops_migrator -b -I -d ops -i grants.sql
 
 ## Limits
 
-- The upgrade scripts refuse a step that crosses a data change that cannot be written as SQL, and they name it. For a
-  database that far behind, upgrade through the schema job.
+- The upgrade scripts refuse an upgrade that crosses any of 13 named steps in the agents, tools and platform schemas,
+  because those steps cannot be written as SQL. The error lists each one and says to install the baseline of a later
+  release instead. All 13 come before 1.0.0, so an upgrade that starts at 1.0.0 or later is not refused. The schema job
+  runs the migrations directly, so it has no such limit.
 - The drift check runs only from a source clone and only against PostgreSQL. A packaged command is planned.
 - Signing in to the database with Microsoft Entra ID or a managed identity is planned. The scripts use SQL logins.

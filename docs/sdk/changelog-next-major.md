@@ -1,7 +1,7 @@
 # SDK 1.0.0 route-by-route record
 
 Status: current, 2026-11-17. For contributors: each changed route with the code that follows it. Callers read the
-[SDK 1.0.0 changelog](changelog.md) instead.
+[changelog](changelog.md#sdk-and-api-changes-in-100) instead.
 
 Both SDKs (`ops-ai` 0.1.0 to 1.0.0, `@chanl-ai/ops-ai` 0.1.0 to 1.0.0) and the `opsai` command line (it ships in `ops-ai`)
 take the major version; the number is in `sdk/python/pyproject.toml`, `sdk/python/src/ops_ai/__init__.py` and

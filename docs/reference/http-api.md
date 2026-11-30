@@ -81,4 +81,4 @@ Each page is generated from the area's published API description, so it matches 
 <!-- site: cards -->
 - **[Python SDK](../sdk/python.md)**: The same routes as typed calls, with paging and retries handled.
 - **[The opsai command line](cli.md)**: The same routes from a terminal.
-- **[SDK 1.0.0 changelog](../sdk/changelog.md)**: What changed in the routes for 1.0.0.
+- **[Changelog](../sdk/changelog.md#sdk-and-api-changes-in-100)**: What changed in the routes for 1.0.0.

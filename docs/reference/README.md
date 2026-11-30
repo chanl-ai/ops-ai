@@ -51,5 +51,5 @@ Agents over MCP are planned, and so are the public package indexes for the SDKs.
 
 <!-- site: cards -->
 - **[Quickstart](../guide/quickstart.md)**: Run Ops AI and your first workflow before reaching for the reference.
-- **[Upgrading to 1.0.0](../sdk/upgrading.md)**: What changed in the SDKs and how to move to it.
-- **[SDK 1.0.0 changelog](../sdk/changelog.md)**: What changed for callers in 1.0.0, route by route.
+- **[Upgrading](../sdk/upgrading.md)**: What to do for each release, and how to move the SDKs to 1.0.0.
+- **[Changelog](../sdk/changelog.md)**: What each release added, and the 1.0.0 changes for callers route by route.

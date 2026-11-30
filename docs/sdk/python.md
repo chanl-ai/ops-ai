@@ -173,7 +173,7 @@ field) for a rule under the install's shortest interval or a trigger whose input
 `opsai` ships with this package and uses the same saved sign-in as `OpsAI(profile=...)`. Every area and verb is on
 [the opsai command line](../reference/cli.md) page.
 
-Moving from 0.1.0: see [Upgrading to 1.0.0](upgrading.md).
+Moving from 0.1.0: see [Upgrading to 1.0.0](upgrading.md#upgrade-to-100).
 
 ## When a call is refused
 
@@ -210,4 +210,4 @@ unless you pass `timeout=`.
 <!-- site: cards -->
 - **[TypeScript SDK](typescript.md)**: The same client for Node and the browser.
 - **[HTTP API](../reference/http-api.md)**: The routes under every call, for `raw` operations.
-- **[Upgrading to 1.0.0](upgrading.md)**: Paging, closed bodies and the one error format.
+- **[Upgrading to 1.0.0](upgrading.md#upgrade-to-100)**: Paging, closed bodies and the one error format.

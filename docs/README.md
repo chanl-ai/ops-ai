@@ -187,7 +187,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `deploy/fly-staging.md` | Staging on one Fly machine: what runs, the facts that shape the image, the commands that create the app, first-run steps, deploy and roll back, and a local run |
 | `deploy/demo-mailbox.md` | A demo mailbox on Fly: the Stalwart mail server, its DNS records, secrets, sending a test, rotating the password and the cost |
 | `deploy/docs-site.md` | The docs site (`apps/docs`) on Vercel: project settings, the static build under `/docs`, and serving it at a path of another host |
-| `deploy/release.md` | Releasing with gitflow: `release/X.Y.Z` cut from develop, tested on staging, merged into main with a merge commit, tagged and merged back; hotfixes; what each push or tag starts; the checks after; the branch protection to set |
+| `deploy/release.md` | Releasing with gitflow: `release/X.Y.Z` cut from develop, tested on staging, merged into main with a merge commit, tagged and merged back; hotfixes; the plugins pinned in the image; what each push or tag starts; the checks after; the branch protection to set |
 | `deploy/release-package.md` | The release package a client team installs from: `make release-package`, what it holds, the proof from the tarball alone, the facts that shape it and what pushing the images would need |
 | `deploy/security-scanning.md` | Every security scan (CodeQL, Scorecard, the dependency check, the release image scan), the SBOM, signatures and build provenance on each release, the settings the owner switches on, and how to verify a release |
 | `deploy/upgrade.md` | Upgrade an install to a new release with the script or by hand, how the schema check behaves, and roll back |
@@ -224,7 +224,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `guide/operate.md` | Health, logs, upgrade and roll back, back up and restore, scaling, what to watch, key rotation |
 | `guide/azure-sql.md` | Azure SQL: the scripts ready for review and what is still to come |
 | `guide/apps.md` | Tools and apps: what an app, a tool and an account are, sandbox and live, reads and writes, where tools come from, who may do what |
-| `guide/apps-setup.md` | Set up an app: its states, turning it on, the first time for a plugin's app, auth configs and secrets, a run waiting for a person, turning it off |
+| `guide/apps-setup.md` | Set up an app: its states, turning it on, the first time for a plugin's app, accounts and sign-in kinds, auth configs and secrets, a run waiting for a person, turning it off |
 | `guide/whats-built-today.md` | Built, partial or planned, capability by capability |
 | `guide/knowledge.md` | Knowledge: bases, sources, presets and sync settings, and what is not enforced yet |
 | `guide/watch-a-folder.md` | Watch a folder: pick an app's folders, what arrives in Files, versions, failed files and what to do, Check now, stopping, and who may do it |
@@ -249,8 +249,8 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `guide/skills/ops-handback.md` | Developer skill for Claude Code and GitHub Copilot (ops-handback): a builder's last step, stop its preview, push, remove its worktree and pass `make agent-handback-check`; generated into `.claude/skills/ops-handback/SKILL.md` and `.github/prompts/ops-handback.prompt.md` by `scripts/agent_skills.py` |
 | `guide/skills/ops-commit.md` | Developer skill for Claude Code and GitHub Copilot (ops-commit): pass the commit checks with a What's new entry; generated into `.claude/skills/ops-commit/SKILL.md` and `.github/prompts/ops-commit.prompt.md` by `scripts/agent_skills.py` |
 | `guide/skills/ops-database.md` | Developer skill for Claude Code and GitHub Copilot (ops-database): switch the database; generated into `.claude/skills/ops-database/SKILL.md` and `.github/prompts/ops-database.prompt.md` by `scripts/agent_skills.py` |
-| `guide/plugins.md` | Building a plugin: the manifest and request templates, paging, sign-in steps, settings, Python tools, knowledge sources, `opsai plugin validate` and `test`, and trying it on a local stack against a fake |
-| `guide/plugins-install.md` | Installing a plugin (plugins folder, a built image's pins, a laptop and a box), turning it on for a team, the platform and team OAuth apps, several accounts, package apps and plugin updates |
+| `guide/plugins.md` | Building a plugin: the manifest and request templates, package apps, paging, sign-in steps, settings, Python tools, knowledge sources, `opsai plugin validate` and `test`, and trying it on a local stack against a fake |
+| `guide/plugins-install.md` | Installing a plugin (plugins folder), turning it on for a team, the platform and team OAuth apps, and plugin updates |
 | `guide/build-your-first-tool.md` | Build your first tool: a REST Tool on an App, a request with a form body, Mock then Real, to an agent that uses it; Mock and Real compared; what is not built yet |
 | `console/page-plan.md` | Console pages and the rules every page follows |
 | `console/standards.md` | Console UI standard: tokens, layout primitives, compose-from-shadcn, designed states, responsive, one-screen create, and the review checks |
@@ -568,8 +568,8 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `sdk/python.md` | Python SDK: connect with an API key, run workflows and decide their tasks, the client's resources and errors |
 | `sdk/typescript.md` | TypeScript SDK: the same client for Node, typed from the API reference |
 | `sdk/changelog-next-major.md` | For contributors: the SDK 1.0.0 route-by-route record, each changed route and the code that follows it; its breaking block is generated |
-| `sdk/changelog.md` | SDK 1.0.0 changelog for callers: what changes for every caller, the SDK nouns and CLI commands, and each route's change |
-| `sdk/upgrading.md` | Upgrading to SDK 1.0.0: list paging and the 50-row cap, unknown body fields refused, the error format, each with before and after code |
+| `sdk/changelog.md` | Changelog: what each release from 1.0.0 to 1.2.2 lets people do, then the 1.0.0 changes for callers (every caller, SDK nouns and CLI commands, each route) |
+| `sdk/upgrading.md` | Upgrading: what to do for each release from 1.0.0 to 1.2.2, with before and after code for 1.0.0 (list paging and the 50-row cap, unknown body fields refused, the error format) |
 | `reference/http-api.md` | HTTP API: the address, sign-in headers, list paging, the error body, and links into each area's generated routes |
 | `reference/cli.md` | The opsai command line: sign-in, the options every command takes, every area and its verbs, exit codes |
 | `reference/mcp.md` | MCP: a team's tools and MCP links for outside assistants, sign-in, test runs, held writes, the install switch |

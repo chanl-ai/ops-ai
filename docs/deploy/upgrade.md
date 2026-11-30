@@ -5,8 +5,8 @@ Status: current.
 If a new release is out and you need to move your install to it without losing work in progress, this page shows how.
 The database changes first and the services follow. A run that is waiting for a person resumes on the new release, with
 the workflow or agent version it started on. The script takes a backup first and rolls back by itself if its check
-fails. Its upgrade, rollback and same-version rerun have been run end to end on one machine. An upgrade across two
-releases that change the schema has not run yet, because 1.0.0 is the first release.
+fails. Its upgrade, rollback and same-version rerun have been run end to end on one machine. A separate proof upgrades a database
+built from a schema older than 1.0.0 with the generated database scripts and compares the result with the current schema.
 
 ## Upgrade with the script
 

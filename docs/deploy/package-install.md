@@ -106,5 +106,30 @@ Then open the public address and sign in as the first admin.
 | Status | `$C ps` |
 | Logs | `$C logs --since 1h [service]` |
 | Stop | `$C down` (keeps the volumes; `down -v` deletes the data) |
-| Upgrade | Unpack the next package beside this one; your DBA applies its `db/postgres/upgrade-from-<your version>/upgrade.sql` and `grants.sql`; load its images; point `OPS_IMAGE_TAG` at the new version; `$C up -d` |
+| Upgrade | See [Upgrade](#upgrade) |
 | Back up | The database with `pg_dump`, the `files-data` and `kb-data` volumes, and `ops-ai.env` (the secrets key in it unlocks every stored credential) |
+
+## Upgrade
+
+The package holds the full schema of its own release in `db/postgres/`: `roles.sql`, `bundle.sql` and `grants.sql`. It
+holds no scripts that move an older database forward, so you get those from the schema job or from a clone of the
+repository.
+
+1. **Back up and stop.** Back up as the table above says, then run `$C stop`. Some upgrade steps move rows that the old
+   release still writes.
+2. **Load the new images.** Unpack the next package beside this one and run `docker load -i` on its images file. Then
+   point `OPS_IMAGE_TAG` in `ops-ai.env` at the new version.
+3. **Upgrade the database.** Choose one route.
+
+   | Route | How |
+   |---|---|
+   | The schema job, when you gave the install a login that may change the schema | Set `OPS_DATABASE_URL` in `ops-ai.env` to that login, leave `compose/dba.yaml` out of `C`, and run `$C up -d migrate`. The job applies the upgrade before the services start |
+   | Your DBA, from a clone of the repository | In the clone, run `make db-upgrade-sql FROM=<your version tag> TO=<new version tag> OUT=<folder>`. Your DBA runs `upgrade-roles.sql` as a superuser, then `upgrade.sql` and the new package's `db/postgres/grants.sql` as `ops_migrator` |
+
+   Each step of `upgrade.sql` checks the version it starts from, so running it twice is refused before it changes
+   anything. A database older than 1.0.0 may cross steps that cannot be written as SQL. The command refuses and names
+   them, and [Database](https://github.com/chanl-ai/ops-ai/blob/main/docs/deploy/database.md#limits) says what to do.
+4. **Start the new version.** Run `$C up -d`.
+
+To go back, restore the backup and set `OPS_IMAGE_TAG` to the old version. Every service refuses to start on a schema
+older than its build and names the upgrade that is missing.

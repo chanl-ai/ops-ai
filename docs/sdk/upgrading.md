@@ -1,13 +1,76 @@
-# Upgrading to 1.0.0
+# Upgrading
 
 Status: current. The Python snippets on this page run in the SDK's own tests.
 
-Your reconciliation script used to read 200 agents in one call and compare them with another system. After the upgrade it
-reads 50, reports no error, and the comparison quietly drops three quarters of the rows. Version 1.0.0 of both SDKs and
-the opsai command line follows API changes with no old-name fallback, and three patterns cover almost every caller. The
-full list, route by route, is in the [SDK 1.0.0 changelog](changelog.md).
+If you run Ops AI, or call its API, SDKs or command line from your own code, this page lists what to do for each
+release from 1.0.0 to 1.2.2. Most releases need nothing from you. The ones that do are marked in the tables, with who
+is affected and what to change. What each release adds is in the [changelog](changelog.md).
 
-## Move your code over
+## Upgrade a release
+
+<!-- site: steps -->
+1. **Back up.** Follow [Back up and restore](../deploy/backup-and-restore.md).
+2. **Read each section from your version to the one you move to.** Below, the newest release comes first.
+3. **Upgrade the install.** [Upgrade to a new release](../deploy/upgrade.md) has the script, the DBA path and the rollback.
+4. **Upgrade your code.** Install the same version of the Python or TypeScript SDK, then make the changes your sections list.
+
+## Upgrade to 1.2.2
+
+| Who | What changes | What to do |
+|---|---|---|
+| Admins of every account | The upgrade deletes every model connection and every alias. Provider keys stay. Calls that name an alias go to the install's shared alias of the same name where there is one | Make the connections and aliases again in Models, and check each agent's model |
+| Admins of every account | Account admins, not only the workspace owner, make and re-point their account's own aliases | Nothing |
+| Team admins | Only Admin, or a custom role given the Team settings permission, changes a team's default agent. Builders lose it, and every Admin role gets the permission | Give the permission to a custom role that needs it |
+| People who run the upgrade | An upgrade from 1.1 or older finishes when the database login that runs it owns the tables but is not a superuser. Steps that create roles still run as a superuser, in `upgrade-roles.sql` | Nothing |
+| Code that calls the models routes | The lists of connections, provider keys, aliases, alias versions and keys answer a page of 20 rows by default and 50 at most, where they answered one array | Follow `pagination.hasNext`, or ask with `ids` or `search`. The SDK nouns already page |
+| Code that makes aliases | A version's `inputPerMillion` and `outputPerMillion` go together or not at all. With neither, the model catalog's price applies, where an unpriced alias used to let every budget pass | Send both prices or neither |
+| Scripts that use a service token | The tools service's tool lookup, sign-in check, fence and abandon routes answer 403 `scope_required` without the `tools:view` scope | Add the scope to the token |
+
+## Upgrade to 1.2.1
+
+| Who | What changes | What to do |
+|---|---|---|
+| People who start workflows | A review step in a workflow you started waits in Human Tasks for your Approve click. | Approve from Human Tasks, or plan for the wait in scheduled work |
+
+## Upgrade to 1.2.0
+
+| Who | What changes | What to do |
+|---|---|---|
+| Code that saves a schedule | A schedule with a field its kind does not have, such as `at` for `time`, answers an error that names the field and the ones allowed. Before, it saved with the default time | Use the field names the kind lists |
+| Code that connects models | A connection whose address is not a web address is refused. Adding one with `secrets` for a key another connection already signs in with answers 409 `key_ref_in_use` | Use a web address and a key name no other connection uses |
+| Admins | In 1.2.0 only the workspace owner makes or re-points model aliases. 1.2.2 returns this to account admins | Move to 1.2.2 if your account admins need it |
+
+## Upgrade to 1.1.1
+
+| Who | What changes | What to do |
+|---|---|---|
+| People who create API keys | The form offers Read and Write, the two scopes a key is checked against. Read looks things up. Write also starts runs and changes records | Pick the scope the key needs |
+| Scripts that read run pages or result downloads | Values named as an SSN, an account, a card or a tax ID, such as an SSN's last four, are masked there and in logs. In Human Tasks, people who may decide a task still see the real values | Read the real values from the source system |
+
+## Upgrade to 1.1.0
+
+| Who | What changes | What to do |
+|---|---|---|
+| Team admins | People decide their own requests where their role lets them, and an admin always may | To require someone else, turn on the two-person rule under Approvals, Advanced |
+| Team admins | An app set to Each person signs in cannot be called by a run no person started, such as a schedule. The team login is no longer a backup | Set the app to Everyone uses the team's login, or have a person start the run |
+| Workspaces that sign in through a company provider | The members list marks a member who has no linked sign-in and no password | Send that member a new invite |
+| Code that calls list routes | `GET /v1/teams`, `GET /v1/templates` and `GET /v1/me/memories` answer a page, where they answered one array | Follow `pagination.hasNext`, or ask with `ids` or `search` |
+| Code that looks up names | `GET /v1/team-names` needs `ids` and `GET /v1/people-names` needs `emails`, each with 1 to 1000 values. Before, they answered every team or person | Ask for the ones your page shows |
+| Code that reads runs and workflows | Reading runs, run events and workflows needs the `workflows.view` permission where a request acts for a person. A Chat user or a Security admin gets 403 `forbidden`. API keys are unchanged | Give the role the `workflows.view` permission |
+| Code that saves agents, skills or workflows | A save names the copy it was made on. Another save in between answers 409 `stale_base`. Python `agents.update(id, fields)` reads first and sends it for you | Send the `version` and `digest` you read, and on a 409 read again and repeat |
+| Code that saves a workflow from the editor's copy | The route that made a version from the editor's copy is gone. The editor saves a working copy, and a publish makes the next version | Save the working copy, then publish naming its `baseVersion` and `baseDigest` |
+| Code that starts runs | A run's input is held to its trigger's schema, whichever way it starts. A value of the wrong type or a missing required field is refused, and a number typed as text is read as the number | Send values of the declared type |
+| Code that discovers tools | `POST /v1/tool-modules/discover` no longer answers the operations | Read them a page at a time from the discovery's operations route |
+| Code that creates skills | An `ownerTeam` that is not a team you may create skills in answers 400 `unknown_owner_team` | Send a team id from `ownerTeams`, or leave it out |
+
+## Upgrade to 1.0.0
+
+A script that read 200 agents in one call now gets 50 and no error, so a comparison with another system quietly drops
+three quarters of the rows. Version 1.0.0 of both SDKs and the opsai command line follows API changes with no old-name
+fallback, and four patterns cover almost every caller. The full list, route by route, is in the
+[changelog](changelog.md#sdk-and-api-changes-in-100).
+
+### Move your code over
 
 <!-- site: steps -->
 1. **Upgrade the package.** Install the 1.0.0 `ops-ai` Python package or `@chanl-ai/ops-ai` for TypeScript, as the SDK pages show.
@@ -17,7 +80,7 @@ full list, route by route, is in the [SDK 1.0.0 changelog](changelog.md).
 
 If you skip the list step, nothing fails. The script keeps running on the first 50 rows, so check it against a count in the console.
 
-## Lists answer a page of at most 50 rows
+### Lists answer a page of at most 50 rows
 
 Every list route answers `{data, pagination, facets}`, where `facets` counts rows per filter value. The default page is 20 rows and the largest is 50, and a larger
 `pageSize` is answered at 50.
@@ -59,7 +122,7 @@ for await (const agent of ops.agents.list({ search: 'support' })) rows.push(agen
 
 A list that pages by cursor (`GET /v1/tools/options`) answers `nextCursor`; `ops.agents.tool_options()` follows it.
 
-## A body with a field the API does not name is refused
+### A body with a field the API does not name is refused
 
 Request bodies are typed and closed. A field that is not declared answers 400 `validation_failed` where it used to be
 ignored. Send the declared fields only; the nouns do.
@@ -72,7 +135,7 @@ ops.raw.agents.batches_start_batch(workflow_id, {"fileId": file_id, "note": "nig
 ops.workflows.start_batch(workflow_id, file_id, mode="test")
 ```
 
-## Errors have one format
+### Errors have one format
 
 Every refusal answers `{success: false, error: {code, message, status, requestId, kind, retryable, details}}` with a
 status that matches the code. The SDK turns it into one class per status (`BadRequest`, `NotFound`, `Conflict`, ...). Branch on the class or on `code`. A 500 that used to stand for a missing team or an unscanned file is now a 400 or 409 with its own code.

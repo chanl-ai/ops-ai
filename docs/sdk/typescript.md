@@ -140,7 +140,7 @@ The rule is its `kind` and that kind's own fields. A save applies at once to the
 naming the field) for a rule under the install's shortest interval or a trigger whose input schema needs more than
 `dueAt`.
 
-Moving from 0.1.0: see [Upgrading to 1.0.0](upgrading.md).
+Moving from 0.1.0: see [Upgrading to 1.0.0](upgrading.md#upgrade-to-100).
 
 ## When a call is refused
 
@@ -164,4 +164,4 @@ try {
 <!-- site: cards -->
 - **[Python SDK](python.md)**: Every attribute and verb, with the Python spelling.
 - **[HTTP API](../reference/http-api.md)**: The routes under every call, for `raw` operations.
-- **[Upgrading to 1.0.0](upgrading.md)**: Paging, closed bodies and the one error format.
+- **[Upgrading to 1.0.0](upgrading.md#upgrade-to-100)**: Paging, closed bodies and the one error format.
