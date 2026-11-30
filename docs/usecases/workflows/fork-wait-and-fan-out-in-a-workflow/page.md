@@ -387,7 +387,7 @@ None open.
 ## What proves it
 
 > [!IMPORTANT]
-> Check 2 fails when the step after a Join runs more than once or without both branches' outputs; check 8 fails when a waiting review is not reminded; check 11 fails when the children are not one per item.
+> Step 1 fails when the step after a Join runs more than once or without both branches' answers. Step 3 fails when a timed Wait does not go on by itself, and step 4 fails when the intake does not open one child per person. The api checks 8 (a review left waiting is reminded) and 11 hold the longer paths.
 
 ## Details
 
