@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from apps_walk import AUTH, ops_cli
-from usecase_harness import agents, as_role, check, data, finish, platform
+from usecase_harness import agents, as_role, check, data, finish, platform, new_agent
 
 # The scripted model's alias needs a price, or every run costs 0 and unpriced.
 PRICED = {"OPS_PRICES": json.dumps({"default": {"input": "1000", "output": "3000"}})}
@@ -34,7 +34,7 @@ def main() -> None:
     folder = Path(tempfile.mkdtemp(prefix="uc751-cli-"))
     with platform() as (accounts, _), agents(env={**AUTH, **PRICED}) as api:
         builder = as_role(accounts, "builder")
-        made = data(api.post("/v1/agents", json={"name": "Fee desk", "role": "Answers questions about fees"}, headers=builder))
+        made = data(api.post("/v1/agents", json=new_agent("Fee desk", "Answers questions about fees"), headers=builder))
         aid = made["id"]
         for name, body in (("failing", FAILING), ("passing", PASSING)):
             (folder / f"{name}.json").write_text(json.dumps(body))

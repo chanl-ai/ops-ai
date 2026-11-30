@@ -16,6 +16,7 @@ from .errors import NotFound, OpsError
 _BACKGROUND: set[asyncio.Task[None]] = set()
 
 PLANNED = "This command is planned; the public API for it is not shipped."
+SPEC_VERSION = "ops.ai/v2"
 
 
 def _agent_graph(id: str) -> str:
@@ -62,6 +63,15 @@ def _read(base: dict[str, Any] | None) -> bool:
     return bool(base and base.get("digest"))
 
 
+def _is_spec(data: dict[str, Any]) -> bool:
+    """An agent spec document (docs/design/agents-v2/agent-spec-file.md) names its apiVersion."""
+    return data.get("apiVersion") == SPEC_VERSION
+
+
+def _applied(action: str, agent_id: str, version: int) -> dict[str, Any]:
+    return {"action": action, "agentId": agent_id, "version": version}
+
+
 def _eval_body(cases: Any, trigger: str | None) -> dict[str, Any]:
     """The eval-run body: no cases runs the saved ones, so `cases` is left out rather than sent empty."""
     body: dict[str, Any] = {}
@@ -77,13 +87,13 @@ class Agents:
         self._raw = raw
 
     def list(self, **query: Any) -> Iterator[Any]:
-        return iter_pages(self._raw.agents.agents_list_agents, **query)
+        return iter_pages(self._raw.agents.agents_list, **query)
 
     def get(self, id: str) -> Any:
-        return self._raw.agents.agents_get_agent(id)
+        return self._raw.agents.agents_get(id)
 
     def create(self, body: Any) -> Any:
-        return self._raw.agents.agents_create_agent(body)
+        return self._raw.agents.agents_create(body)
 
     def validate(self, definition: Definition) -> dict[str, Any]:
         """Local required-field checks. The service validates again on apply."""
@@ -112,10 +122,60 @@ class Agents:
     def update(self, id: str, fields: dict[str, Any], *, base: dict[str, Any] | None = None) -> Any:
         """Saves `fields` on the agent's draft. `base` is the agent as last read, naming the copy the change was made
         on; left out, the agent is read first. A save from an older copy is refused with `stale_base`."""
-        return self._raw.agents.agents_update_agent(id, based(fields, base if _read(base) else self.get(id)))
+        return self._raw.agents.agents_update(id, based(fields, base if _read(base) else self.get(id)))
+
+    def spec(self, id: str, *, version: int | None = None) -> dict[str, Any]:
+        """The agent as a spec document, with the `version` and `digest` a save names as its base."""
+        return self._raw.agents.agents_read_spec(id, version=version)  # type: ignore[no-any-return]
+
+    def validate_spec(self, spec: Definition) -> dict[str, Any]:
+        """Every rule a save checks, with nothing saved: `ok` and each problem with its JSON pointer."""
+        return self._raw.agents.agents_validate_spec({"spec": load_definition(spec)})  # type: ignore[no-any-return]
+
+    def diff(self, id: str, spec: Definition, *, against: str = "draft") -> dict[str, Any]:
+        """What saving `spec` would change on the draft (or the live version), one change per JSON pointer."""
+        body = {"spec": load_definition(spec), "against": against}
+        return self._raw.agents.agents_diff_spec(id, body)  # type: ignore[no-any-return]
+
+    def loops(self) -> list[dict[str, Any]]:
+        """The loop kinds a spec may name, with what each needs."""
+        return self._raw.agents.agents_list_loops()  # type: ignore[no-any-return]
+
+    def save_spec(self, id: str, spec: Definition, *, base: dict[str, Any], note: str = "") -> dict[str, Any]:
+        """Saves `spec` as the draft. `base` is the spec view it was made on; a newer copy raises StaleBase."""
+        body = {"spec": load_definition(spec), "baseVersion": base["version"], "baseDigest": base["digest"]}
+        if note:
+            body["note"] = note
+        return self._raw.agents.agents_save_spec(id, body)  # type: ignore[no-any-return]
+
+    def _spec_of(self, data: dict[str, Any]) -> dict[str, Any] | None:
+        if data.get("id"):
+            try:
+                return self.spec(str(data["id"]))
+            except NotFound:
+                pass
+        named = self._named(str(data.get("name") or ""))
+        return self.spec(str(named["id"])) if named else None
+
+    def apply_spec(self, spec: Definition, *, note: str = "") -> dict[str, Any]:
+        """Creates the agent from `spec`, or saves it on the agent with its id (else its name) based on the copy read
+        here. A spec that changes nothing saves nothing. Answers `action` (created, saved or unchanged), `agentId`
+        and `version`."""
+        data = load_definition(spec)
+        current = self._spec_of(data)
+        if current is None:
+            made = self._raw.agents.agents_create({"spec": data})
+            return _applied("created", str(made["id"]), int(made["version"]))
+        aid = str(current["agentId"])
+        if not self.diff(aid, data)["changes"]:
+            return _applied("unchanged", aid, int(current["version"]))
+        saved = self.save_spec(aid, data, base=current, note=note)
+        return _applied("saved", aid, int(saved["version"]))
 
     def apply(self, definition: Definition) -> Any:
         data = load_definition(definition)
+        if _is_spec(data):
+            return self.apply_spec(data)
         current = None
         wanted = data.get("id") or data.get("slug")
         if wanted:
@@ -127,7 +187,7 @@ class Agents:
             current = self._named(str(data["name"]))
         if current:
             return self.update(str(current["id"]), _update_body(data), base=current)
-        created = self._raw.agents.agents_create_agent(_agent_body(definition))
+        created = self._raw.agents.agents_create(_agent_body(definition))
         extra = _update_body(data)
         extra = {key: extra[key] for key in extra if key not in CREATE_KEYS}
         if extra and created.get("id"):
@@ -197,7 +257,8 @@ class Agents:
         return self._raw.agents.agents_set_paused(id, {"paused": False})
 
     def export(self, id: str) -> Any:
-        return self.get(id)
+        """The agent as a spec document, the file `apply` takes back."""
+        return self.spec(id)["spec"]
 
     def chat(self, id: str, message: str, *, thread_id: str | None = None) -> Any:
         """Starts or continues a chat thread on the published agent and returns the collected reply."""
@@ -215,7 +276,7 @@ class Agents:
         """Starts the published agent on the existing thread routes. wait drains the stream, stream keeps events,
         background returns a run id and drains in another thread so the caller can re-attach."""
         if thread_id is None:
-            created = self._raw.agents.threads_create_thread({"graph": _agent_graph(id)})
+            created = self._raw.agents.threads_create({"graph": _agent_graph(id)})
             thread_id = created.get("threadId") or created.get("id")
         rid = run_id or f"run_{uuid.uuid4().hex[:16]}"
         body = {"input": {"message": message}, "runId": rid}
@@ -240,19 +301,19 @@ class Agents:
 
     def eval_cases(self, id: str) -> Any:
         """The agent's saved eval cases."""
-        return self._raw.agents.assurance_agent_cases(id)
+        return self._raw.agents.agents_evals_cases(id)
 
     def add_eval_cases(self, id: str, cases: Any) -> Any:
         """Adds cases to the agent's saved ones; `cases` is a list or `{"cases": [...]}`."""
-        return self._raw.agents.assurance_add_agent_cases(id, _eval_body(cases, None))
+        return self._raw.agents.agents_evals_add_cases(id, _eval_body(cases, None))
 
     def eval_runs(self, id: str, *, page: int = 1, page_size: int = 25) -> Any:
         """The agent's kept runs, newest first, as rows without the case results."""
-        return self._raw.agents.assurance_agent_eval_runs(id, page=page, page_size=page_size)
+        return self._raw.agents.agents_evals_runs_list(id, page=page, page_size=page_size)
 
     def eval_run(self, run_id: str) -> Any:
         """One kept run with its case results."""
-        return self._raw.agents.assurance_eval_run(run_id)
+        return self._raw.agents.agents_evals_run(run_id)
 
     def schedule(self, id: str, message: str, *, due_at: str | None = None, key: str = "job") -> Any:
         """Arm one due tick on the existing timer clock. A repeated key is one run."""
@@ -270,7 +331,7 @@ class Agents:
         )
 
     def test(self, id: str, message: str) -> Any:
-        return self._raw.agents.agents_test_agent(id, {"message": message})
+        return self._raw.agents.agents_test(id, {"message": message})
 
     def trace(self, id: str, *, limit: int = 20) -> Any:
         return self._raw.agents.agents_recent_runs(id, limit=limit)
@@ -281,13 +342,13 @@ class AsyncAgents:
         self._raw = raw
 
     def list(self, **query: Any) -> AsyncIterator[Any]:
-        return iter_pages_async(self._raw.agents.agents_list_agents, **query)
+        return iter_pages_async(self._raw.agents.agents_list, **query)
 
     async def get(self, id: str) -> Any:
-        return await self._raw.agents.agents_get_agent(id)
+        return await self._raw.agents.agents_get(id)
 
     async def create(self, body: Any) -> Any:
-        return await self._raw.agents.agents_create_agent(body)
+        return await self._raw.agents.agents_create(body)
 
     async def validate(self, definition: Definition) -> dict[str, Any]:
         data = load_definition(definition)
@@ -314,10 +375,53 @@ class AsyncAgents:
 
     async def update(self, id: str, fields: dict[str, Any], *, base: dict[str, Any] | None = None) -> Any:
         read = base if _read(base) else await self.get(id)
-        return await self._raw.agents.agents_update_agent(id, based(fields, read))
+        return await self._raw.agents.agents_update(id, based(fields, read))
+
+    async def spec(self, id: str, *, version: int | None = None) -> dict[str, Any]:
+        return await self._raw.agents.agents_read_spec(id, version=version)  # type: ignore[no-any-return]
+
+    async def validate_spec(self, spec: Definition) -> dict[str, Any]:
+        return await self._raw.agents.agents_validate_spec({"spec": load_definition(spec)})  # type: ignore[no-any-return]
+
+    async def diff(self, id: str, spec: Definition, *, against: str = "draft") -> dict[str, Any]:
+        body = {"spec": load_definition(spec), "against": against}
+        return await self._raw.agents.agents_diff_spec(id, body)  # type: ignore[no-any-return]
+
+    async def loops(self) -> list[dict[str, Any]]:
+        return await self._raw.agents.agents_list_loops()  # type: ignore[no-any-return]
+
+    async def save_spec(self, id: str, spec: Definition, *, base: dict[str, Any], note: str = "") -> dict[str, Any]:
+        body = {"spec": load_definition(spec), "baseVersion": base["version"], "baseDigest": base["digest"]}
+        if note:
+            body["note"] = note
+        return await self._raw.agents.agents_save_spec(id, body)  # type: ignore[no-any-return]
+
+    async def _spec_of(self, data: dict[str, Any]) -> dict[str, Any] | None:
+        if data.get("id"):
+            try:
+                return await self.spec(str(data["id"]))
+            except NotFound:
+                pass
+        named = await self._named(str(data.get("name") or ""))
+        return await self.spec(str(named["id"])) if named else None
+
+    async def apply_spec(self, spec: Definition, *, note: str = "") -> dict[str, Any]:
+        """As Agents.apply_spec."""
+        data = load_definition(spec)
+        current = await self._spec_of(data)
+        if current is None:
+            made = await self._raw.agents.agents_create({"spec": data})
+            return _applied("created", str(made["id"]), int(made["version"]))
+        aid = str(current["agentId"])
+        if not (await self.diff(aid, data))["changes"]:
+            return _applied("unchanged", aid, int(current["version"]))
+        saved = await self.save_spec(aid, data, base=current, note=note)
+        return _applied("saved", aid, int(saved["version"]))
 
     async def apply(self, definition: Definition) -> Any:
         data = load_definition(definition)
+        if _is_spec(data):
+            return await self.apply_spec(data)
         current = None
         wanted = data.get("id") or data.get("slug")
         if wanted:
@@ -329,7 +433,7 @@ class AsyncAgents:
             current = await self._named(str(data["name"]))
         if current:
             return await self.update(str(current["id"]), _update_body(data), base=current)
-        created = await self._raw.agents.agents_create_agent(_agent_body(definition))
+        created = await self._raw.agents.agents_create(_agent_body(definition))
         extra = _update_body(data)
         extra = {key: extra[key] for key in extra if key not in CREATE_KEYS}
         if extra and created.get("id"):
@@ -394,7 +498,7 @@ class AsyncAgents:
         return await self._raw.agents.agents_set_paused(id, {"paused": False})
 
     async def export(self, id: str) -> Any:
-        return await self.get(id)
+        return (await self.spec(id))["spec"]
 
     async def chat(self, id: str, message: str, *, thread_id: str | None = None) -> Any:
         return await self.run(id, message, mode="wait", thread_id=thread_id)
@@ -409,7 +513,7 @@ class AsyncAgents:
         run_id: str | None = None,
     ) -> Any:
         if thread_id is None:
-            created = await self._raw.agents.threads_create_thread({"graph": _agent_graph(id)})
+            created = await self._raw.agents.threads_create({"graph": _agent_graph(id)})
             thread_id = created.get("threadId") or created.get("id")
         rid = run_id or f"run_{uuid.uuid4().hex[:16]}"
         body = {"input": {"message": message}, "runId": rid}
@@ -436,16 +540,16 @@ class AsyncAgents:
         return await self._raw.agents.agents_create_eval_run(id, _eval_body(cases, trigger))
 
     async def eval_cases(self, id: str) -> Any:
-        return await self._raw.agents.assurance_agent_cases(id)
+        return await self._raw.agents.agents_evals_cases(id)
 
     async def add_eval_cases(self, id: str, cases: Any) -> Any:
-        return await self._raw.agents.assurance_add_agent_cases(id, _eval_body(cases, None))
+        return await self._raw.agents.agents_evals_add_cases(id, _eval_body(cases, None))
 
     async def eval_runs(self, id: str, *, page: int = 1, page_size: int = 25) -> Any:
-        return await self._raw.agents.assurance_agent_eval_runs(id, page=page, page_size=page_size)
+        return await self._raw.agents.agents_evals_runs_list(id, page=page, page_size=page_size)
 
     async def eval_run(self, run_id: str) -> Any:
-        return await self._raw.agents.assurance_eval_run(run_id)
+        return await self._raw.agents.agents_evals_run(run_id)
 
     async def schedule(self, id: str, message: str, *, due_at: str | None = None, key: str = "job") -> Any:
         op = {
@@ -462,7 +566,7 @@ class AsyncAgents:
         )
 
     async def test(self, id: str, message: str) -> Any:
-        return await self._raw.agents.agents_test_agent(id, {"message": message})
+        return await self._raw.agents.agents_test(id, {"message": message})
 
     async def trace(self, id: str, *, limit: int = 20) -> Any:
         return await self._raw.agents.agents_recent_runs(id, limit=limit)

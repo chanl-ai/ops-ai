@@ -137,14 +137,14 @@ Expected: the first passage is from the manual and quotes the limit.
 ### 5. Retire the base
 
 ```python tab="Python" tab-group="language"
-ops.raw.kb.knowledge_bases_remove_knowledge_base(branch["id"])
+ops.raw.kb.knowledge_bases_remove(branch["id"])
 with pytest.raises(NotFound):
-    ops.raw.kb.knowledge_bases_get_knowledge_base(branch["id"])
+    ops.raw.kb.knowledge_bases_get(branch["id"])
 ```
 
 ```ts tab="TypeScript"
-await ops.raw.kb.knowledge_bases_remove_knowledge_base({ path: { kb_id: branch.id } });
-await assert.rejects(ops.raw.kb.knowledge_bases_get_knowledge_base({ path: { kb_id: branch.id } }));
+await ops.raw.kb.knowledge_bases_remove({ path: { kb_id: branch.id } });
+await assert.rejects(ops.raw.kb.knowledge_bases_get({ path: { kb_id: branch.id } }));
 ```
 
 ```bash tab="CLI"

@@ -39,6 +39,12 @@ properties:
           additionalProperties: false
           required: [heading, text]
           properties:
+            kind:
+              description: >-
+                A fixed heading (purpose, goal, how_to_answer, hand_off, examples, never, success; the last three one
+                item a line), a menu section id from the workspace's list, or custom (the default).
+              type: string
+              pattern: "^[a-z][a-z0-9_]{0,39}$"
             heading: { type: string, minLength: 1, maxLength: 80 }
             text: { type: string, maxLength: 8000 }
   promptMode:
@@ -94,19 +100,19 @@ properties:
     maxProperties: 20
     additionalProperties: { type: string, minLength: 1, maxLength: 200 }
   guardrails:
-    description: Blocked-topic guardrail records, by id. A version pins one; left out, the newest published one is used.
-    type: array
-    maxItems: 50
-    items:
-      anyOf:
-        - { type: string, pattern: "^gr_[a-z0-9_]+$" }
-        - type: object
-          additionalProperties: false
-          required: [id]
-          properties:
-            id: { type: string, pattern: "^gr_[a-z0-9_]+$" }
-            version: { type: integer, minimum: 1 }
-            enabled: { type: boolean, default: true }
+    description: >-
+      Guardrail records, by id, as a list; or an object with those rules and the topics the agent refuses. A version
+      pins one; left out, the newest published one is used.
+    oneOf:
+      - $ref: "#/$defs/guardrailRules"
+      - type: object
+        additionalProperties: false
+        properties:
+          rules: { $ref: "#/$defs/guardrailRules" }
+          blockedTopics:
+            type: array
+            maxItems: 50
+            items: { type: string, minLength: 1, maxLength: 200 }
   privacy:
     type: object
     additionalProperties: false
@@ -167,6 +173,21 @@ properties:
         type: array
         items: { type: string }
       callersMayAddInstructions: { type: boolean, default: false }
+      conversationBudget:
+        description: One chat conversation's budget. Left out, the platform default applies, never unlimited.
+        type: object
+        additionalProperties: false
+        properties:
+          maxModelCalls: { type: integer, minimum: 1 }
+          maxCostUsd: { type: number, exclusiveMinimum: 0 }
+      switchableWidgetIds:
+        description: Pinned widgets a caller may switch off; a caller never adds one.
+        type: array
+        items: { type: string }
+      publicKeyMay:
+        description: What a public widget key may override. Left out, all five.
+        type: array
+        items: { enum: [tools, knowledge, budget, outputSchema, variables] }
   loop:
     description: How the agent works. Left out, it is automatic.
     oneOf:
@@ -290,6 +311,19 @@ properties:
         maxItems: 200
         items: { $ref: "#/$defs/evalCase" }
 $defs:
+  guardrailRules:
+    type: array
+    maxItems: 50
+    items:
+      anyOf:
+        - { type: string, pattern: "^gr_[a-z0-9_]+$" }
+        - type: object
+          additionalProperties: false
+          required: [id]
+          properties:
+            id: { type: string, pattern: "^gr_[a-z0-9_]+$" }
+            version: { type: integer, minimum: 1 }
+            enabled: { type: boolean, default: true }
   policyIds:
     type: array
     uniqueItems: true

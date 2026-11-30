@@ -42,7 +42,7 @@ def cases_main(argv: list[str]) -> int:
         if ns.verb == "types":
             return table(ns, ops.case_types.list(search=ns.search), "id", "name", "description")
         if ns.verb == "show":
-            return emit(ns, cases.cases_get_case(ns.case))
+            return emit(ns, cases.cases_get(ns.case))
         return emit(ns, cases.cases_add_event(ns.case, {"kind": "note", "text": ns.text}))
     except Exception as exc:
         return refuse(exc)
@@ -84,10 +84,10 @@ def files_main(argv: list[str]) -> int:
         if ns.verb == "watch":
             return _watch(ns, ops)
         if ns.verb == "list":
-            rows = every_page(files.files_list_files, search=ns.search, purpose=ns.purpose)
+            rows = every_page(files.files_list, search=ns.search, purpose=ns.purpose)
             return table(ns, rows, "id", "name", "purpose", "size", "uploadedBy", "scan.status")
         if ns.verb == "show":
-            return emit(ns, files.files_get_file(ns.file))
+            return emit(ns, files.files_get(ns.file))
         if ns.verb == "limits":
             return emit(ns, files.files_upload_limits())
         return emit(ns, upload_file(ops, Path(ns.path), ns.purpose, marked(ns, Path(ns.path).name)))
@@ -131,9 +131,9 @@ def documents_main(argv: list[str]) -> int:
     try:
         docs = client(ns).raw.documents
         if ns.verb == "types":
-            return table(ns, every_page(docs.document_types_list_types), "id", "name", "status", "liveVersion")
+            return table(ns, every_page(docs.document_types_list), "id", "name", "status", "liveVersion")
         if ns.verb == "type":
-            return emit(ns, docs.document_types_get_type(ns.type))
+            return emit(ns, docs.document_types_get(ns.type))
         if ns.verb == "extractions":
             rows = every_page(docs.documents_file_extractions, file_id=ns.file)
             return table(ns, rows, "id", "fileId", "documentType", "status", "createdAt")

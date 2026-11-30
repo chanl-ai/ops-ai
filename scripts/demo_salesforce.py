@@ -410,7 +410,7 @@ def add_templates() -> int:
             f"{t['title']} as the team's {t['kind']} {got['copy']['recordId']}"
             + (f" (left to bind: {left})" if left else ""),
         )
-    agent = ops.raw.agents.agents_get_agent(made["agent"]) if "agent" in made else None
+    agent = ops.raw.agents.agents_get(made["agent"]) if "agent" in made else None
     if agent and (agent.get("memory") or {}).get("enabled", True):
         # The stack's memory alias is a real model; the demo's chat stays on the fake one.
         agent = ops.agents.update(made["agent"], {"memory": {"enabled": False}})
@@ -437,7 +437,7 @@ def install(ops: Any, template_id: str, body: dict[str, Any]) -> Any:
 
     for attempt in range(45):
         try:
-            return ops.raw.agents.resources_copy_resource(f"{SOURCE}:{template_id}", body)
+            return ops.raw.agents.resources_copy(f"{SOURCE}:{template_id}", body)
         except BadRequest as e:
             if "unknown_tool" not in str(e) or attempt == 44:
                 raise
@@ -447,7 +447,7 @@ def install(ops: Any, template_id: str, body: dict[str, Any]) -> Any:
 
 def publish_decided(approver: Any, review: dict[str, Any], name: str) -> None:
     if review.get("status") == "pending":
-        approver.raw.agents.reviews_decide_publish_request(review["id"], {"decision": "approved"})
+        approver.raw.agents.publish_requests_decide(review["id"], {"decision": "approved"})
         say("MADE", f"{name} published (approved by {APPROVER})")
     else:
         say("MADE", f"{name} published ({review.get('status')})")

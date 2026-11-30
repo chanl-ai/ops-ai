@@ -44,7 +44,7 @@ answering tasks. Every command is a thin layer over the Python SDK and prints ei
 | `opsai agents try -f FILE "MESSAGE"` | One test turn of an unsaved spec; prints the reply and the modes | `agents.try_spec` |
 | `opsai agents loops` | Lists the loop kinds | `agents.loops` |
 | `opsai agents eval ID_OR_NAME [--case NAME]... [--repeat N] [--wait/--no-wait]` | Runs evals and prints one line per case as it finishes; exit 0 at or above the gate, 1 below | `agents.eval` |
-| `opsai agents publish ID_OR_NAME [--note TEXT]` | As today; exit 3 with the gate's reason on `eval_gate` | `agents.publish` |
+| `opsai agents publish ID [--note TEXT] [--no-eval]` | Runs the spec's eval cases, then requests publish; prints published or waiting for review with the request id; exit 3 on `cannot_publish`, one line per problem (`eval_failed`, `eval_not_run`, `eval_no_cases`) | `agents.eval`, `agents.publish` |
 | `opsai agents trace THREAD RUN` | Prints the turn's steps: model calls with tokens and cost, tools, modes, pauses, and from 1.5.0 commands and network requests | `chat.trace` |
 
 Removed: `opsai agents grant-tools`, `add-reference` and the definition form of `apply`. A spec file replaces them.
@@ -99,7 +99,7 @@ Exit codes. The map from an error's kind to an exit status exists today and is u
 | 0 | Done | |
 | 1 | A check did not pass | `agents diff` found changes; `agents eval` below the pass rate; a failed team test |
 | 2 | The input was refused (`input`) | `spec_invalid`, an unreadable file, `use_spec` |
-| 3 | The server refused the action (`refused`) | `eval_gate` on publish, `stale_base`, `not_assignee`, `task_closed`, a permission |
+| 3 | The server refused the action (`refused`) | `cannot_publish` with an eval blocker on publish, `stale_base`, `not_assignee`, `task_closed`, a permission |
 | 4 | Something the server depends on failed (`upstream`) | `sandbox_unavailable`, a model provider error |
 | 5 | Timed out (`timeout`) | A `--wait` that outlived its limit |
 | 6 | An internal error (`internal`) | |
@@ -180,7 +180,7 @@ No new setting. `OPSAI_PROFILE` and the profile file are unchanged.
 
 | # | Failure mode | Test proves |
 |---|---|---|
-| 1 | A failed gate exits 0 | `agents eval` below the pass rate exits 1; `agents publish` on `eval_gate` exits 3 |
+| 1 | A failed gate exits 0 | `agents eval` below the pass rate exits 1; `agents publish` on `cannot_publish` exits 3 |
 | 2 | `--json` output is not parseable | Every new command's `--json` output parses as one document with nothing else on stdout |
 | 3 | `apply --dry-run` saves | After a dry run the agent's version is unchanged |
 | 4 | An export cannot be applied | `export` piped to `apply -f -` creates no new version |

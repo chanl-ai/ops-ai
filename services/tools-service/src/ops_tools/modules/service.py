@@ -814,6 +814,9 @@ class ModuleService:
     # A tool page's Real run (`GatewayCalls.console_run`), set by create_gateway_app: Real goes through the gateway's
     # checks, never a path of its own.
     real_runs: Callable[..., Awaitable[ConsoleRan | ConsoleRefused]] | None = None
+    # The code runner's check of a function's imports (CodeExecutor.check_imports), set where the gateway is built.
+    # A registry built without a code executor runs no functions, so it saves them unchecked.
+    imports_check: Callable[..., Awaitable[None]] | None = None
     # The gateway's own reader of the team's approval settings, set by create_gateway_app: a test run waits exactly
     # when the same call from chat would. Left as is, the settings cannot be read and every write without its own
     # answer waits.
@@ -1688,6 +1691,7 @@ class ModuleService:
             # A code module's functions run on runner-service: no endpoint and no egress host of its own.
             if not i.function:
                 raise ValidationFailed("Write the module's first function.")
+            await self._imports_available(who, i.function.code.source)
             ops_in = [_code_operation(i.function)]
         endpoint: str = i.endpoint
         if i.source and ops_in:
@@ -2023,6 +2027,8 @@ class ModuleService:
     ) -> ModuleDetail:
         """`fields` names the keys the caller sent, so `binding: null` (remove it) differs from leaving it out."""
         _can(who, "tools", "edit", what="tools")
+        if "code" in fields and patch.code is not None:
+            await self._imports_available(who, patch.code.source)
         levels = await self._levels(who.tenant_id, who.team)
         m = await self._changeable(who, module_id)
         o = next((x for x in m["operations"] if x["id"] == op_id), None)
@@ -2262,9 +2268,14 @@ class ModuleService:
         kind = "binding_changed" if added else "settings"
         return [{"operation": o["name"], "kind": kind, "detail": detail, "major": bool(added)}]
 
+    async def _imports_available(self, who: Caller, source: str) -> None:
+        if self.imports_check is not None:
+            await self.imports_check(source, tenant=who.tenant_id, team=who.team.id)
+
     async def add_function(self, who: Caller, module_id: str, f: CodeOperationIn) -> ModuleDetail:
         """Adds a function to a code module."""
         _can(who, "tools", "edit", what="tools")
+        await self._imports_available(who, f.code.source)
         levels = await self._levels(who.tenant_id, who.team)
         m = await self._changeable(who, module_id)
         if kind_of(m) != "code" or m["connection_id"]:

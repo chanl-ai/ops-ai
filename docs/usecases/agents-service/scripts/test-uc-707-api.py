@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from several_accounts import SF, add_org, code_of, flow, retail_on, rig, save_and_publish
 from steps import required
-from usecase_harness import check, data, finish, save_agent
+from usecase_harness import check, data, finish, save_agent, new_agent
 
 FLOW = "uc707_eu"
 
@@ -30,7 +30,7 @@ with rig("uc-707", with_agents=True) as r:
     # 3. An agent naming EU org keeps it from being deleted after the step names Retail org.
     _, moved = save_and_publish(r, flow(FLOW, {SF: "Retail org"}))
     assert r.api is not None
-    agent = required(r.api.post("/v1/agents", json={"name": "Case desk", "role": "Finds cases"}, headers=r.priya), "/v1/agents")
+    agent = required(r.api.post("/v1/agents", json=new_agent("Case desk", "Finds cases"), headers=r.priya), "/v1/agents")
     aid = str(agent.get("id") or "ag_missing")
     named = save_agent(r.api, aid, {"toolIds": ["salesforce_query"], "accounts": {SF: "EU org"}}, headers=r.priya)
     held = r.gw.delete(f"/v1/apps/{SF}/accounts/{r.ids['EU org']}", headers=r.priya)

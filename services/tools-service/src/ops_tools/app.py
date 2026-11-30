@@ -395,6 +395,8 @@ def create_gateway_app(
         # A tool page's Real run is this gateway's call, never a path of the registry's own.
         modules.real_runs = calls.console_run
         modules.approvals = calls.approvals
+        if code is not None:
+            modules.imports_check = code.check_imports
 
     resolved_auth = auth or Auth.from_settings(Settings(), audience="tools")
     mcp = (
@@ -490,7 +492,7 @@ def create_gateway_app(
             return Health(status="policy_drift")
         return Health(status="ok")
 
-    @app.get("/health/background", tags=["health"], response_model=BackgroundHealthOut)
+    @app.get("/health/background", name="background", tags=["health"], response_model=BackgroundHealthOut)
     async def health_background() -> dict[str, list[ProcessReport]]:  # pyright: ignore[reportUnusedFunction]
         """This service's background processes and their state; counts and error types only, no record's data."""
         return {"processes": background_report(await LOCAL_BEATS.read(), "tools", time.time())}

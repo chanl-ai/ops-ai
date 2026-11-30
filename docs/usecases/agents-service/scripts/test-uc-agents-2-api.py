@@ -13,11 +13,11 @@ from __future__ import annotations
 import secrets
 from typing import Any
 
-from usecase_harness import TEAM, agents, check, data, finish
+from usecase_harness import TEAM, agents, check, data, finish, new_agent
 
 with agents() as api:
     name = f"Claims intake {secrets.token_hex(2)}"
-    made = api.post("/v1/agents", json={"name": name, "role": "Drafted"}, headers=TEAM)
+    made = api.post("/v1/agents", json=new_agent(name, "Drafted"), headers=TEAM)
     assert made.status_code == 201, made.text[:300]
     agent = str(data(made)["id"])
     path = f"/v1/agents/{agent}/spec"

@@ -19,7 +19,9 @@ from ops_agents.activities.agent_limits import check_limits, limits_of
 from ops_agents.activities.knowledge import KnowledgeUnavailable
 from ops_agents.activities.tool_directory import ToolsUnavailable
 from ops_agents.app import agent_spec as checks
+from ops_agents.app import instruction_sections
 from ops_agents.app.agent_spec import HelperFacts, Versions
+from ops_agents.app.instruction_sections import SectionList, headings
 from ops_agents.domain import agent_spec as doc
 from ops_contracts.loops import LoopKindOut, Requirement
 from ops_identity.fastapi import Tx
@@ -28,6 +30,7 @@ from ops_service_kit.http import Envelope, Json, JsonList
 from ops_service_kit.ids import now_iso
 
 from ...store.agent_registry import AgentRow, digest_of, refuse_stale
+from ...store.instruction_sections import InstructionSections
 from ..agent_registry import AgentSpec as StoredSpec
 from ..agent_registry import registry
 from ..agent_spec_schemas import SpecCheck, SpecDiff, SpecDiffIn, SpecIn, SpecSave, SpecView
@@ -94,6 +97,9 @@ class RouteRecords:
         held = doc.exported((await reg.version(agent_id, served)).spec, agent_id).get("agents") or []
         helpers = frozenset(str(cast(Json, h)["id"]) for h in cast(JsonList, held))
         return HelperFacts(team_id=row.team_id, published=row.published_version is not None, helpers=helpers)
+
+    async def sections(self) -> SectionList:
+        return await instruction_sections.effective(InstructionSections(self.rt.db))
 
     async def aliases(self) -> set[str]:
         assert self.rt.model_aliases is not None
@@ -194,8 +200,7 @@ async def _stored_from(rt: Runtime, me: Principal, spec: doc.AgentSpec, raw: Jso
         grants["skillPins"] = cast(JsonList, pins)
     skill_pins = cast(list[Json], grants["skillPins"])
     wanted: list[Json] = []
-    for g in spec.guardrails or []:
-        ref_g = g if isinstance(g, doc.GuardrailRef) else doc.GuardrailRef(id=g)
+    for ref_g in doc.guardrail_refs(spec):
         wanted.append({"guardrailId": ref_g.id, "version": ref_g.version or 0, "enabled": ref_g.enabled})
     guardrail_pins = await resolve_pins(rt, wanted, cast(list[Json], held.get("guardrailPins") or []))
     widget_pins: list[Json] = []
@@ -207,10 +212,19 @@ async def _stored_from(rt: Runtime, me: Principal, spec: doc.AgentSpec, raw: Jso
     resolved = doc.Resolved(
         skill_pins=skill_pins, guardrail_pins=cast(list[Json], guardrail_pins), widget_pins=widget_pins
     )
-    stored = doc.to_stored(spec, raw, resolved, kept=held)
+    listing = await instruction_sections.effective(InstructionSections(rt.db))
+    stored = doc.to_stored(spec, raw, resolved, kept=held, headings=headings(listing))
     if "limits" in stored:
         check_limits(limits_of(stored), stored)
     return stored
+
+
+async def stored_for_new(rt: Runtime, me: Principal, team_id: str, raw: Json) -> Json:
+    """A new agent's first version from its document, refused as a save refuses it."""
+    found = await checks.check(raw, RouteRecords(rt), team_id=team_id, agent_id=None)
+    if found.problems or found.spec is None:
+        raise _refuse(found.problems)
+    return await _stored_from(rt, me, found.spec, raw, {})
 
 
 @router.put("/{agent_id}/spec", response_model=Envelope[SpecView])

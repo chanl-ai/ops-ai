@@ -249,6 +249,7 @@ def create_documents_app(
 
     @app.get(
         "/health",
+        name="get",
         tags=["health"],
         response_model=Health,
         response_model_exclude_none=True,
@@ -263,7 +264,7 @@ def create_documents_app(
             return Health(status="degraded", reason="ocr")
         return Health(status="ok")
 
-    @app.get("/health/background", tags=["health"], response_model=BackgroundHealthOut)
+    @app.get("/health/background", name="background", tags=["health"], response_model=BackgroundHealthOut)
     async def health_background() -> BackgroundHealthOut:  # pyright: ignore[reportUnusedFunction]
         """This service's background processes and their state; counts and error types only, no record's data."""
         return BackgroundHealthOut.model_validate(
@@ -445,7 +446,9 @@ def create_documents_app(
     types = APIRouter(prefix="/v1/document-types", tags=["document-types"], responses=errors)
     copies = TemplateCopies(engine)
 
-    @types.post("", status_code=201, response_model=Envelope[DocumentType], dependencies=[service_scope("edit")])
+    @types.post(
+        "", name="create", status_code=201, response_model=Envelope[DocumentType], dependencies=[service_scope("edit")]
+    )
     async def create_type(body: DocumentTypeIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """A document type and its version 1; the name is unique in the team."""
         try:
@@ -460,18 +463,20 @@ def create_documents_app(
             await document_types.add_sample(who, str(made["id"]), {"fileId": body.sample_file_id, "expected": {}})
         return ok(made, 201)
 
-    @types.get("", response_model=Envelope[DocumentTypeList], dependencies=[service_scope("view")])
+    @types.get("", name="list", response_model=Envelope[DocumentTypeList], dependencies=[service_scope("view")])
     async def list_types(who: Caller, _: Tx, q: ListQuery) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """The team's types on the shared list contract, by name and searched on it, and whether the caller may add
         one (the console's New type). sortBy name or latestVersion with sortOrder sets the order; equal versions
         keep name order."""
         return ok(await document_types.page(who, q))
 
-    @types.get("/{type_id}", response_model=Envelope[DocumentType], dependencies=[service_scope("view")])
+    @types.get("/{type_id}", name="get", response_model=Envelope[DocumentType], dependencies=[service_scope("view")])
     async def get_type(type_id: str, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(found(await document_types.get(who, type_id), "Document type"))
 
-    @types.delete("/{type_id}", status_code=204, response_class=Response, dependencies=[service_scope("edit")])
+    @types.delete(
+        "/{type_id}", name="delete", status_code=204, response_class=Response, dependencies=[service_scope("edit")]
+    )
     async def delete_type(type_id: str, who: Caller) -> Response:  # pyright: ignore[reportUnusedFunction]
         """Deletes the team's type with its versions and samples; reads already made keep their fields. 409 `in_use`
         while a workflow of the team reads it, naming each in `details.usedBy`. An app's resource row reads not added

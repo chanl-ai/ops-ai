@@ -58,6 +58,7 @@ CODES: dict[str, dict[str, Any]] = {
     "schema_mismatch": {"kind": "input", "retryable": False},
     "sensitivity_not_cleared": {"kind": "refused", "retryable": False},
     "sign_in_needed": {"kind": "refused", "retryable": True},
+    "spec_invalid": {"kind": "input", "retryable": False},
     "stale_base": {"kind": "input", "retryable": False},
     "step_too_long": {"kind": "timeout", "retryable": True},
     "step_up_required": {"kind": "refused", "retryable": True},

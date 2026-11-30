@@ -2996,7 +2996,7 @@
   "paths": {
     "/health": {
       "get": {
-        "operationId": "health_health",
+        "operationId": "health_get",
         "responses": {
           "200": {
             "content": {
@@ -3009,7 +3009,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Health",
+        "summary": "Get",
         "tags": [
           "health"
         ],
@@ -3019,7 +3019,7 @@
     "/health/background": {
       "get": {
         "description": "This service's background processes and their state; counts and error types only, no record's data.",
-        "operationId": "health_health_background",
+        "operationId": "health_background",
         "responses": {
           "200": {
             "content": {
@@ -3032,7 +3032,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Health Background",
+        "summary": "Background",
         "tags": [
           "health"
         ],
@@ -3183,7 +3183,7 @@
     "/v1/models/aliases": {
       "get": {
         "description": "Each alias's serving version, by name. `search` matches the name, the kind or the model; `ids` names\naliases by name. `usedBy`: how many agents name the alias, for a person; null for a service or when\nagents-service did not answer. The install's shared aliases no own alias of the same name shadows are listed\nwith `shared` true, while the install offers its shared default.",
-        "operationId": "aliases_list_aliases",
+        "operationId": "aliases_list",
         "parameters": [
           {
             "in": "query",
@@ -3446,7 +3446,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Aliases",
+        "summary": "List",
         "tags": [
           "aliases"
         ],
@@ -4527,7 +4527,7 @@
     "/v1/models/budgets/query": {
       "post": {
         "description": "The budgets of up to 200 ids in one read, by id; an id the tenant has no budget for is left out.",
-        "operationId": "budgets_query_budgets",
+        "operationId": "budgets_query",
         "parameters": [
           {
             "in": "header",
@@ -4658,7 +4658,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Query Budgets",
+        "summary": "Query",
         "tags": [
           "budgets"
         ],
@@ -4667,7 +4667,7 @@
     },
     "/v1/models/budgets/{budget_id}": {
       "get": {
-        "operationId": "budgets_get_budget",
+        "operationId": "budgets_get",
         "parameters": [
           {
             "in": "path",
@@ -4797,7 +4797,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Get Budget",
+        "summary": "Get",
         "tags": [
           "budgets"
         ],
@@ -4805,7 +4805,7 @@
       },
       "put": {
         "description": "Creates the budget, or moves its caps and expiry: a repeat with the same caps changes nothing, and spend\nnever changes here.",
-        "operationId": "budgets_put_budget",
+        "operationId": "budgets_put",
         "parameters": [
           {
             "in": "path",
@@ -4947,7 +4947,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Put Budget",
+        "summary": "Put",
         "tags": [
           "budgets"
         ],
@@ -4957,7 +4957,7 @@
     "/v1/models/calls": {
       "get": {
         "description": "The tenant's calls, newest first (`sortBy=createdAt` with `sortOrder`), and `byKey`: per key, how many\ncalls match and what they cost, across every page.",
-        "operationId": "calls_list_calls",
+        "operationId": "calls_list",
         "parameters": [
           {
             "in": "query",
@@ -5284,7 +5284,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Calls",
+        "summary": "List",
         "tags": [
           "calls"
         ],
@@ -5482,7 +5482,7 @@
     },
     "/v1/models/chat/completions": {
       "post": {
-        "operationId": "completions_completions",
+        "operationId": "completions_create",
         "parameters": [
           {
             "in": "header",
@@ -5788,7 +5788,7 @@
             "description": "The provider did not answer in time (`provider_timeout`)"
           }
         },
-        "summary": "Completions",
+        "summary": "Create",
         "tags": [
           "completions"
         ],
@@ -6049,7 +6049,7 @@
     "/v1/models/keys": {
       "get": {
         "description": "The model keys by id, never a secret or its hash. `search` matches the id, the kind or the status; `ids`\nnames keys by id.",
-        "operationId": "keys_list_keys",
+        "operationId": "keys_list",
         "parameters": [
           {
             "in": "query",
@@ -6264,14 +6264,14 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Keys",
+        "summary": "List",
         "tags": [
           "keys"
         ],
         "x-ops-public": "internal"
       },
       "post": {
-        "operationId": "keys_issue_key",
+        "operationId": "keys_issue",
         "parameters": [
           {
             "in": "header",
@@ -6402,7 +6402,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Issue Key",
+        "summary": "Issue",
         "tags": [
           "keys"
         ],
@@ -6411,7 +6411,7 @@
     },
     "/v1/models/keys/{key_id}/rotate": {
       "post": {
-        "operationId": "keys_rotate_key",
+        "operationId": "keys_rotate",
         "parameters": [
           {
             "in": "path",
@@ -6551,7 +6551,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Rotate Key",
+        "summary": "Rotate",
         "tags": [
           "keys"
         ],
@@ -6561,7 +6561,7 @@
     "/v1/models/provider-types": {
       "get": {
         "description": "The provider types a connection can be made of, by label: the fields each takes as a JSON Schema (an\n`x-secret` field is saved as a provider key and never returned), and whether its models can be listed and are\nin the model catalog.",
-        "operationId": "providers_list_provider_types",
+        "operationId": "providers_list_types",
         "parameters": [
           {
             "in": "header",
@@ -6730,7 +6730,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Provider Types",
+        "summary": "List Types",
         "tags": [
           "providers"
         ],
@@ -6740,7 +6740,7 @@
     "/v1/models/providers": {
       "get": {
         "description": "The provider connections by name: where their calls go and the name of the key each signs in with, never\na key. `search` matches the name or the type; `ids` names connections by id.",
-        "operationId": "providers_list_providers",
+        "operationId": "providers_list",
         "parameters": [
           {
             "in": "query",
@@ -7022,7 +7022,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Providers",
+        "summary": "List",
         "tags": [
           "providers"
         ],
@@ -7030,7 +7030,7 @@
       },
       "post": {
         "description": "Adds a connection of a registry type; 400 naming the field its type refuses (an Azure OpenAI connection\nneeds its endpoint and api-version; a Bedrock one its region). `secrets` are saved as the account's provider\nkey `keyRef` names, one value for a type with one secret field, else a JSON object of them.",
-        "operationId": "providers_create_provider",
+        "operationId": "providers_create",
         "parameters": [
           {
             "description": "install: act on the install's shared default model, for a holder of install.manage",
@@ -7228,7 +7228,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Create Provider",
+        "summary": "Create",
         "tags": [
           "providers"
         ],
@@ -7417,7 +7417,7 @@
     "/v1/models/providers/{provider_id}": {
       "put": {
         "description": "Points a connection at another endpoint, credential name, api-version and region. Every alias version bound\nto it follows on its next call, which is how one alias moves between a fake and the real provider without a\nnew version.",
-        "operationId": "providers_rebind_provider",
+        "operationId": "providers_rebind",
         "parameters": [
           {
             "in": "path",
@@ -7624,7 +7624,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Rebind Provider",
+        "summary": "Rebind",
         "tags": [
           "providers"
         ],
@@ -7976,7 +7976,7 @@
     "/v1/provider-keys": {
       "get": {
         "description": "The account's model provider keys by name; a value is never returned. `search` and `ids` match the name.",
-        "operationId": "provider_keys_list_provider_keys",
+        "operationId": "provider_keys_list",
         "parameters": [
           {
             "in": "query",
@@ -8258,7 +8258,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Provider Keys",
+        "summary": "List",
         "tags": [
           "provider-keys"
         ],
@@ -8268,7 +8268,7 @@
     "/v1/provider-keys/{name}": {
       "delete": {
         "description": "Deletes a key no provider connection names; 409 naming the connection that still does.",
-        "operationId": "provider_keys_delete_provider_key",
+        "operationId": "provider_keys_delete",
         "parameters": [
           {
             "in": "path",
@@ -8459,7 +8459,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Delete Provider Key",
+        "summary": "Delete",
         "tags": [
           "provider-keys"
         ],
@@ -8467,7 +8467,7 @@
       },
       "put": {
         "description": "Saves a key under the name a provider connection's keyRef gives, or replaces its value. The next call\nthrough a connection naming it uses the new value.",
-        "operationId": "provider_keys_save_provider_key",
+        "operationId": "provider_keys_save",
         "parameters": [
           {
             "in": "path",
@@ -8675,7 +8675,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Save Provider Key",
+        "summary": "Save",
         "tags": [
           "provider-keys"
         ],
@@ -8685,7 +8685,7 @@
     "/v1/provider-keys/{name}/check": {
       "post": {
         "description": "Asks the provider for what the saved key reaches: ok with how many models or deployments, or not ok with\nthe provider's reason. Nothing is called with the key otherwise. With ?scope=install only the address the\nshared connection saved is tested, whatever the body names.",
-        "operationId": "provider_keys_check_provider_key",
+        "operationId": "provider_keys_check",
         "parameters": [
           {
             "in": "path",
@@ -8893,7 +8893,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Check Provider Key",
+        "summary": "Check",
         "tags": [
           "provider-keys"
         ],
@@ -8903,7 +8903,7 @@
     "/v1/provider-keys/{name}/models": {
       "get": {
         "description": "The models (OpenAI, Anthropic, Gemini, Bedrock) or deployments (Azure OpenAI) the saved key reaches, for\nchoosing which one an alias uses; 422 key_refused with the provider's reason. With ?scope=install only the\naddress the shared connection saved is asked.",
-        "operationId": "provider_keys_list_provider_models",
+        "operationId": "provider_keys_list_models",
         "parameters": [
           {
             "in": "path",
@@ -9163,7 +9163,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Provider Models",
+        "summary": "List Models",
         "tags": [
           "provider-keys"
         ],

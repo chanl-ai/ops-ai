@@ -29,7 +29,7 @@ export function ConnectWait({ review }: { review: Review }) {
     onFailed: (why) => toast.error('Couldn’t sign you in', { description: why }),
   });
   const asTeam = useMutation({
-    mutationFn: () => sdk((ops) => ops.raw.agents.reviews_run_as_team_account({ path: { thread_id: review.id } })),
+    mutationFn: () => sdk((ops) => ops.raw.agents.tasks_run_as_team({ path: { thread_id: review.id } })),
     onSuccess: () => {
       toast.success('The run goes on with the team login');
       void qc.invalidateQueries({ queryKey: ['reviews'] });

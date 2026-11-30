@@ -946,7 +946,7 @@ async def send(rt: Rt, me: Me, thread_id: str, body: SendInput) -> EventSourceRe
             yield item
 
     async def reply(extraction: asyncio.Future[Extraction] | None) -> AsyncIterator[dict[str, str]]:
-        yield _frame(StartEvent(user_message=user_message, message_id=assistant.id))
+        yield _frame(StartEvent(user_message=user_message, message_id=assistant.id, run_id=run_id))
         # The turn runs for this person: a workflow tool is offered and started only if they may start it.
         # The turn's id keys its model calls and writes, so a worker that continues it pays and sends nothing twice.
         cards: list[tuple[ChatStreamEvent, ApprovalWidget]] = []

@@ -71,6 +71,10 @@ class SchemaMismatch(Exception):
     """The final answer did not match the turn's output schema, after one more try."""
 
 
+class TurnStopped(Exception):
+    """A person stopped the run while it ran (`run`'s `stopped`): no model call or tool call started after it."""
+
+
 class ReplyEnded(Exception):
     """The provider ended a reply with no whole answer: `length` (its length limit) or `content_filter`."""
 

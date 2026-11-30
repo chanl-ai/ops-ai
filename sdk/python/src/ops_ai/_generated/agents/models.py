@@ -53,16 +53,6 @@ class AgentControls(TypedDict, closed=True):
     ]
 
 
-class AgentInput(TypedDict, closed=True):
-    channels: NotRequired[list[Literal["voice", "chat", "email", "api"]]]
-    instructions: NotRequired[str | None]
-    model: NotRequired[str]
-    name: str
-    protection: NotRequired[Literal["system", "managed"] | None]
-    role: str
-    templateId: NotRequired[str | None]
-
-
 class AgentPrompt(TypedDict, closed=True):
     text: str
     version: int
@@ -528,13 +518,6 @@ class CopyRef(TypedDict, closed=True):
     version: int
 
 
-class CostTotals(TypedDict, closed=True):
-    calls: int
-    cost: str
-    inputTokens: int
-    outputTokens: int
-
-
 class CustomerRef(TypedDict, closed=True):
     href: str
     id: str
@@ -990,6 +973,20 @@ class GuardrailsOutput(TypedDict, closed=True):
     whenUnsure: Literal["handoff", "ask", "decline"]
 
 
+class HandoffData(TypedDict, closed=True):
+    message: str
+    to: str
+    toName: str
+
+
+class HandoffFrame(TypedDict, closed=True):
+    data: HandoffData
+    event: Literal["handoff"]
+    node: NotRequired[str | None]
+    runId: str
+    seq: int
+
+
 class Health(TypedDict, closed=True):
     checkedAt: str
     reason: NotRequired[str | None]
@@ -1439,6 +1436,12 @@ class PlanRefusal(TypedDict, closed=True):
     suggestion: NotRequired[str | None]
 
 
+class PlanStepData(TypedDict, closed=True):
+    note: NotRequired[str | None]
+    status: Literal["todo", "doing", "done", "blocked", "skipped"]
+    title: str
+
+
 class PlatformEventIn(TypedDict, closed=True):
     actor: NotRequired[str | None]
     key: str
@@ -1812,19 +1815,6 @@ class RunInput(TypedDict, closed=True):
     runId: NotRequired[str | None]
 
 
-class RunJournalEntry(TypedDict, closed=True):
-    cost: CostTotals | None
-    crashed: dict[str, JsonValue] | None
-    createdAt: str
-    finishedAt: str | None
-    generation: int | None
-    kind: str
-    nodes: list[str]
-    owner: str | None
-    runId: str
-    status: str
-
-
 class RunLink(TypedDict, closed=True):
     href: str
     id: str
@@ -1855,6 +1845,12 @@ class RunStep(TypedDict, closed=True):
     label: str
     nodeId: str
     status: Literal["done", "waiting", "failed", "skipped"]
+
+
+class RunStopping(TypedDict, closed=True):
+    runId: str
+    status: Literal["stopping"]
+    threadId: str
 
 
 class RunWaiting(TypedDict, closed=True):
@@ -2306,6 +2302,15 @@ class StepUpToken(TypedDict, closed=True):
     token: str
 
 
+class StepUsage(TypedDict, closed=True):
+    calls: int
+    cost: str | None
+    inputTokens: int
+    model: str | None
+    outputTokens: int
+    seconds: float | None
+
+
 class Stopped(TypedDict, closed=True):
     at: str
     reason: str
@@ -2546,6 +2551,14 @@ class ThreadEvent(TypedDict, closed=True):
     type: Literal["customer_reply"]
 
 
+class ThreadFrame(TypedDict, closed=True):
+    data: NotRequired[JsonValue]
+    event: str
+    node: NotRequired[str | None]
+    runId: str
+    seq: int
+
+
 class ThreadInput(TypedDict, closed=True):
     budget: NotRequired[BudgetInput | None]
     deploymentId: NotRequired[str | None]
@@ -2659,12 +2672,6 @@ class TryStep(TypedDict, closed=True):
     sampleFrom: NotRequired[Literal["last_run", "schema", "none"]]
     test: NotRequired[str | None]
     tool: NotRequired[str | None]
-
-
-class TurnUsage(TypedDict, closed=True):
-    inputTokens: int
-    model: str
-    outputTokens: int
 
 
 class TypeRef(TypedDict, closed=True):
@@ -2996,6 +3003,17 @@ class ActorView(TypedDict, closed=True):
     via: NotRequired[AgentRef | None]
 
 
+class AgentInput(TypedDict, closed=True):
+    channels: NotRequired[list[Literal["voice", "chat", "email", "api"]]]
+    instructions: NotRequired[str | None]
+    model: NotRequired[str]
+    name: NotRequired[str | None]
+    protection: NotRequired[Literal["system", "managed"] | None]
+    role: NotRequired[str | None]
+    spec: NotRequired[dict[str, JsonValue] | None]
+    templateId: NotRequired[str | None]
+
+
 class AgentLimits(TypedDict, closed=True):
     allowedKnowledgeBaseIds: NotRequired[list[str]]
     allowedModels: list[str]
@@ -3064,7 +3082,7 @@ class AgentTestTurn(TypedDict, closed=True):
     tookMs: int
     toolCalls: list[ToolCallView]
     tools: NotRequired[list[HeldTool]]
-    usage: TurnUsage
+    usage: StepUsage
     wouldPause: NotRequired[WouldPause | None]
 
 
@@ -3599,6 +3617,11 @@ class EnvelopeRunStarted(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeRunStopping(TypedDict, closed=True):
+    data: RunStopping
+    success: Literal[True]
+
+
 class EnvelopeScheduleView(TypedDict, closed=True):
     data: ScheduleView
     success: Literal[True]
@@ -3716,11 +3739,6 @@ class EnvelopeListOptionView(TypedDict, closed=True):
 
 class EnvelopeListPromptVariable(TypedDict, closed=True):
     data: list[PromptVariable]
-    success: Literal[True]
-
-
-class EnvelopeListRunJournalEntry(TypedDict, closed=True):
-    data: list[RunJournalEntry]
     success: Literal[True]
 
 
@@ -3965,6 +3983,14 @@ class MemoryExport(TypedDict, closed=True):
     person: str
 
 
+class ModeFrame(TypedDict, closed=True):
+    data: ModeStep
+    event: Literal["mode"]
+    node: NotRequired[str | None]
+    runId: str
+    seq: int
+
+
 class NodeTypeView(TypedDict, closed=True):
     description: str
     effects: str
@@ -4000,6 +4026,20 @@ class OverviewCounts(TypedDict, closed=True):
     runsInFlight: list[OverviewRunRow]
     urgentReviews: list[dict[str, JsonValue]]
     waitingForMe: list[OverviewTaskRow]
+
+
+class PlanData(TypedDict, closed=True):
+    revision: int
+    steps: list[PlanStepData]
+    title: str
+
+
+class PlanFrame(TypedDict, closed=True):
+    data: PlanData
+    event: Literal["plan"]
+    node: NotRequired[str | None]
+    runId: str
+    seq: int
 
 
 class PlanItem(TypedDict, closed=True):
@@ -4112,6 +4152,19 @@ class RunDecision(TypedDict, closed=True):
     nodeId: str
     reason: str | None
     reviewId: str
+
+
+class RunJournalEntry(TypedDict, closed=True):
+    cost: StepUsage | None
+    crashed: dict[str, JsonValue] | None
+    createdAt: str
+    finishedAt: str | None
+    generation: int | None
+    kind: str
+    nodes: list[str]
+    owner: str | None
+    runId: str
+    status: str
 
 
 class RunList(TypedDict, closed=True):
@@ -4376,7 +4429,7 @@ class ThreadEventResult(TypedDict, closed=True):
 
 class ThreadState(TypedDict, closed=True):
     budget: BudgetCaps | None
-    cost: CostTotals | None
+    cost: StepUsage | None
     digest: str | None
     graph: str
     interrupt: dict[str, JsonValue] | None
@@ -4965,6 +5018,11 @@ class EnvelopeListGraphInfo(TypedDict, closed=True):
 
 class EnvelopeListNodeTypeView(TypedDict, closed=True):
     data: list[NodeTypeView]
+    success: Literal[True]
+
+
+class EnvelopeListRunJournalEntry(TypedDict, closed=True):
+    data: list[RunJournalEntry]
     success: Literal[True]
 
 

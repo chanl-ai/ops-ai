@@ -21,7 +21,9 @@ from typing import Annotated, Final, Literal, cast
 from pydantic import Field, ValidationError, model_validator
 
 from ops_agent_kernel.layout import LayoutError, check_schema
-from ops_service_kit.http import In, Json, JsonValue
+from ops_agent_kernel.prompt_writer import DEFAULT_HEADINGS, Brief, BriefSection, Heading, head, section_problem
+from ops_agents.domain.evals import spec_case
+from ops_service_kit.http import In, Json, JsonList, JsonValue
 from ops_service_kit.ids import canonical_json
 from ops_service_kit.names import Name, Name80
 
@@ -47,6 +49,11 @@ SecretName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
 
 
 class Section(In):
+    """One headed section. `kind` is a fixed heading of the brief (purpose, goal, how_to_answer, hand_off, examples,
+    never, success), the id of a menu section in the workspace's list, or `custom` for a heading of the builder's
+    own. A list heading (hand_off, never, success) holds one item a line."""
+
+    kind: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")] = "custom"
     heading: str = Field(min_length=1, max_length=80)
     text: str = Field(max_length=8000)
 
@@ -64,6 +71,18 @@ class GuardrailRef(In):
     id: Annotated[str, Field(pattern=r"^gr_[a-z0-9_]+$")]
     version: int | None = Field(default=None, ge=1)
     enabled: bool = True
+
+
+GuardrailItem = Annotated[str, Field(pattern=r"^gr_[a-z0-9_]+$")] | GuardrailRef
+
+
+class GuardrailSet(In):
+    """The object form of `guardrails`: the rule pins and the topics the agent refuses, side by side."""
+
+    rules: list[GuardrailItem] = Field(default_factory=list[GuardrailItem], max_length=50)
+    blocked_topics: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(
+        default_factory=list[str], max_length=50
+    )
 
 
 class Privacy(In):
@@ -96,8 +115,18 @@ class Temperature(In):
     max: float | None = Field(default=None, le=2)
 
 
+class ConversationBudget(In):
+    """One chat conversation's budget; a missing value is the platform default, never unlimited."""
+
+    max_model_calls: int | None = Field(default=None, ge=1)
+    max_cost_usd: float | None = Field(default=None, gt=0)
+
+
 class Limits(In):
     budget: Budget | None = None
+    conversation_budget: ConversationBudget | None = None
+    switchable_widget_ids: list[str] | None = None
+    public_key_may: list[Literal["tools", "knowledge", "budget", "outputSchema", "variables"]] | None = None
     allowed_models: list[str] | None = None
     temperature: Temperature | None = None
     allowed_knowledge_base_ids: list[str] | None = None
@@ -296,9 +325,7 @@ class AgentSpec(In):
     )
     skill_menu: Literal["team", "attached", "off"] = "team"
     accounts: dict[str, Annotated[str, Field(min_length=1, max_length=200)]] | None = Field(default=None, max_length=20)
-    guardrails: list[Annotated[str, Field(pattern=r"^gr_[a-z0-9_]+$")] | GuardrailRef] | None = Field(
-        default=None, max_length=50
-    )
+    guardrails: list[GuardrailItem] | GuardrailSet | None = Field(default=None)
     privacy: Privacy | None = None
     when_unsure: Literal["handoff", "ask", "decline"] = "handoff"
     memory: Memory | None = None
@@ -310,6 +337,15 @@ class AgentSpec(In):
     hooks: Hooks | None = None
     output: Output | None = None
     evals: Evals | None = None
+
+
+def guardrail_refs(spec: AgentSpec) -> list[GuardrailRef]:
+    held = spec.guardrails.rules if isinstance(spec.guardrails, GuardrailSet) else spec.guardrails or []
+    return [g if isinstance(g, GuardrailRef) else GuardrailRef(id=g) for g in held]
+
+
+def blocked_topics(spec: AgentSpec) -> list[str]:
+    return list(spec.guardrails.blocked_topics) if isinstance(spec.guardrails, GuardrailSet) else []
 
 
 @dataclass(frozen=True)
@@ -434,6 +470,9 @@ def document_problems(spec: AgentSpec) -> list[Problem]:
                 f"The default budget {budget.default_usd} is above the ceiling {budget.ceiling_usd}.",
             )
         )
+    thinking = (spec.model_settings or {}).get("thinking")
+    if thinking is not None and thinking not in THINKING:
+        out.append(Problem("/modelSettings/thinking", "thinking_unknown", f"thinking is one of {', '.join(THINKING)}."))
     fallback = (spec.model_settings or {}).get("fallback")
     if fallback is not None and fallback == spec.model:
         out.append(Problem("/modelSettings/fallback", "fallback_same", "The fallback alias is the agent's own model."))
@@ -496,12 +535,70 @@ class Resolved:
     widget_pins: list[Json]
 
 
-def to_stored(spec: AgentSpec, raw: Json, resolved: Resolved, *, kept: Mapping[str, JsonValue]) -> Json:
+# The brief's fixed headings a section may name as its kind, and those that hold one item a line.
+BRIEF_TEXT: Final = frozenset({"purpose", "goal", "how_to_answer", "examples"})
+BRIEF_LISTS: Final = frozenset({"hand_off", "never", "success"})
+
+
+def brief_problems(spec: AgentSpec, headings: tuple[Heading, ...], custom_max: int) -> list[Problem]:
+    """What the brief breaks as the runtime stores it, each at the section that breaks it: a fixed heading named twice,
+    a section longer than its field holds, a menu section the workspace's list lacks; and brief mode with no brief."""
+    if spec.brief is None:
+        if spec.prompt_mode == "brief":
+            return [Problem("/promptMode", "brief_missing", "Brief mode needs a brief; add one or use full.")]
+        return []
+    kinds = [s.kind for s in spec.brief.sections]
+    for i, k in enumerate(kinds):
+        if (k in BRIEF_TEXT or k in BRIEF_LISTS) and k in kinds[:i]:
+            return [Problem(f"/brief/sections/{i}", "brief_section", f"The brief has {k} twice. Keep one.")]
+    try:
+        brief = stored_brief(spec)
+    except ValidationError as exc:
+        error = exc.errors()[0]
+        loc = [str(part) for part in error["loc"]]
+        own = [i for i, k in enumerate(kinds) if k not in BRIEF_TEXT and k not in BRIEF_LISTS]
+        at = own[int(loc[1])] if loc[0] == "sections" and len(loc) > 1 else kinds.index(loc[0])
+        return [Problem(f"/brief/sections/{at}", "brief_section", str(error["msg"]))]
+    assert brief is not None
+    if problem := section_problem(brief.sections, headings, custom_max):
+        return [Problem("/brief/sections", "brief_section", problem)]
+    return []
+
+
+def stored_brief(spec: AgentSpec) -> Brief | None:
+    """The brief the runtime reads for the document's: each fixed heading in its field, every other section as a
+    section of the brief. The purpose is the role when no section holds it."""
+    if spec.brief is None:
+        return None
+    fields: dict[str, str | list[str]] = {"purpose": spec.role}
+    added: list[BriefSection] = []
+    for s in spec.brief.sections:
+        if s.kind in BRIEF_TEXT:
+            fields[s.kind] = s.text
+        elif s.kind in BRIEF_LISTS:
+            fields[s.kind] = [line.strip() for line in s.text.splitlines() if line.strip()]
+        else:
+            added.append(BriefSection(kind=s.kind, name=s.heading if s.kind == "custom" else "", text=s.text))
+    return Brief.model_validate({**fields, "sections": added})
+
+
+def to_stored(
+    spec: AgentSpec,
+    raw: Json,
+    resolved: Resolved,
+    *,
+    kept: Mapping[str, JsonValue],
+    headings: tuple[Heading, ...] = DEFAULT_HEADINGS,
+) -> Json:
     """The version a save stores for `spec`: today's keys, written from the document, plus the document itself.
-    `kept` is the previous version; only what the document never holds (suggestions, the console's patterns) is
-    carried over."""
+    `kept` is the previous version; only what the document never holds (suggestions) is carried over. The patterns
+    the runtime reads are written from `modelSettings.thinking` and `loop.parallelReads`. A brief is stored as the
+    brief editor and the runtime read it; in brief mode the role and the instructions are written from it in
+    `headings`' order, as a save from the brief editor writes them."""
     loop = spec.loop if not isinstance(spec.loop, LoopWorkflow) else None
-    settings = {k: v for k, v in (spec.model_settings or {}).items() if k != "fallback"}
+    conversation = spec.limits.conversation_budget if spec.limits is not None else None
+    # The fallback and the thinking level are not model knobs: each has its own stored key the runtime reads.
+    settings = {k: v for k, v in (spec.model_settings or {}).items() if k not in ("fallback", "thinking")}
     out: Json = {
         "name": spec.name,
         "role": spec.role,
@@ -520,10 +617,10 @@ def to_stored(spec: AgentSpec, raw: Json, resolved: Resolved, *, kept: Mapping[s
             "redactPii": spec.privacy.mask_personal_data if spec.privacy is not None else True,
             "maxToolCallsPerTurn": loop.max_tool_calls if loop is not None else None,
             "maxModelCallsPerTurn": (loop.max_steps if loop is not None else None) or DEFAULT_STEPS,
-            "maxModelCallsPerConversation": None,
-            "maxCostPerConversation": None,
+            "maxModelCallsPerConversation": conversation.max_model_calls if conversation is not None else None,
+            "maxCostPerConversation": conversation.max_cost_usd if conversation is not None else None,
             "whenUnsure": spec.when_unsure,
-            "blockedTopics": [],
+            "blockedTopics": cast(JsonValue, blocked_topics(spec)),
         },
     }
     if spec.accounts:
@@ -541,8 +638,18 @@ def to_stored(spec: AgentSpec, raw: Json, resolved: Resolved, *, kept: Mapping[s
         out["widgets"] = {"compose": spec.widgets.compose, "perTurn": spec.widgets.per_turn}
     if spec.limits is not None:
         out["limits"] = _stored_limits(spec)
-    if "patterns" in kept:
-        out["patterns"] = kept["patterns"]
+    out["patterns"] = {
+        "thinking": str((spec.model_settings or {}).get("thinking") or "default"),
+        "parallelReads": loop.parallel_reads if loop is not None else True,
+    }
+    if (brief := stored_brief(spec)) is not None:
+        out["brief"] = brief.model_dump(by_alias=True)
+        out["promptMode"] = spec.prompt_mode or "brief"
+        if out["promptMode"] == "brief":
+            out["role"] = brief.purpose.strip()[:400]
+            out["instructions"] = head(spec.name, brief, headings)
+    elif spec.prompt_mode is not None:
+        out["promptMode"] = spec.prompt_mode
     doc = written(raw)
     out[DOCUMENT_KEY] = {"written": doc, "digests": {}}
     canon = canonical(out)
@@ -572,7 +679,10 @@ def _stored_limits(spec: AgentSpec) -> Json:
         ),
         "switchableToolIds": list(lim.switchable_tool_ids or []),
         "callersMayAddInstructions": lim.callers_may_add_instructions,
+        "switchableWidgetIds": list(lim.switchable_widget_ids or []),
     }
+    if lim.public_key_may is not None:
+        out["publicKeyMay"] = list(lim.public_key_may)
     if lim.budget is not None:
         out["budget"] = {
             "ceilingUsd": lim.budget.ceiling_usd,
@@ -582,11 +692,14 @@ def _stored_limits(spec: AgentSpec) -> Json:
         low = lim.temperature.min if lim.temperature.min is not None else 0.0
         high = lim.temperature.max if lim.temperature.max is not None else 2.0
         set_to = (spec.model_settings or {}).get("temperature")
-        default = min(max(float(set_to), low), high) if isinstance(set_to, int | float) else low
+        # Kept as set, so check_limits refuses a default outside the range instead of the save moving it.
+        default = float(set_to) if isinstance(set_to, int | float) else low
         out["temperature"] = {"min": low, "max": high, "default": default}
     return out
 
 
+# The thinking levels a turn runs at (ops_agent_kernel.prompt_writer.Patterns).
+THINKING: Final = ("default", "low", "medium", "high")
 # The document's fields in the order export writes them.
 FIELDS: Final = (
     "name",
@@ -617,7 +730,7 @@ FIELDS: Final = (
     "evals",
 )
 # Kept only in the document: today's version has no key for them.
-DOCUMENT_ONLY: Final = frozenset({"brief", "promptMode", "agents", "sandbox", "hooks", "output", "evals"})
+DOCUMENT_ONLY: Final = frozenset({"agents", "sandbox", "hooks", "output", "evals"})
 
 
 def _digest(value: JsonValue) -> str:
@@ -629,6 +742,26 @@ def _doc(stored: Mapping[str, JsonValue]) -> tuple[Json, Json]:
     if not isinstance(held, dict):
         return {}, {}
     return cast(Json, held.get("written") or {}), cast(Json, held.get("digests") or {})
+
+
+@dataclass(frozen=True)
+class EvalSet:
+    """A version's `evals` as its document holds them: the saved cases' bodies and the gate's pass rate, if set."""
+
+    cases: list[Json]
+    pass_rate: float | None
+
+
+def eval_set(stored: Mapping[str, JsonValue]) -> EvalSet | None:
+    """The eval cases a version's spec document holds, which a kept run scores and the publish gate counts; None for a
+    version whose document names no `evals` (an agent the console made keeps its cases in the case table)."""
+    doc, _ = _doc(stored)
+    evals = doc.get("evals")
+    if not isinstance(evals, dict):
+        return None
+    cases = [spec_case(cast(Json, c)) for c in cast(JsonList, evals.get("cases") or []) if isinstance(c, dict)]
+    rate = cast(Json, evals.get("gate") or {}).get("passRate")
+    return EvalSet(cases=cases, pass_rate=float(rate) if isinstance(rate, int | float) else None)
 
 
 def canonical(stored: Mapping[str, JsonValue]) -> Json:
@@ -646,15 +779,21 @@ def canonical(stored: Mapping[str, JsonValue]) -> Json:
     settings = dict(cast(Json, stored.get("modelSettings") or {}))
     if stored.get("modelFallback") is not None:
         settings["fallback"] = stored["modelFallback"]
+    patterns = cast(Json, stored.get("patterns") or {})
+    if patterns.get("thinking") not in (None, "default"):
+        settings["thinking"] = patterns["thinking"]
     if settings:
         out["modelSettings"] = settings
     if pins := cast(list[Json], stored.get("skillPins") or []):
         out["skills"] = [{"id": p["skillId"], "version": p["version"]} for p in pins]
-    if pins := cast(list[Json], stored.get("guardrailPins") or []):
-        out["guardrails"] = [
-            {"id": p["guardrailId"], "version": p["version"], **({} if p.get("enabled", True) else {"enabled": False})}
-            for p in pins
-        ]
+    rules: list[JsonValue] = [
+        {"id": p["guardrailId"], "version": p["version"], **({} if p.get("enabled", True) else {"enabled": False})}
+        for p in cast(list[Json], stored.get("guardrailPins") or [])
+    ]
+    if topics := cast(list[JsonValue], caps.get("blockedTopics") or []):
+        out["guardrails"] = {"rules": rules, "blockedTopics": topics}
+    elif rules:
+        out["guardrails"] = rules
     if "redactPii" in caps:
         out["privacy"] = {"maskPersonalData": bool(caps["redactPii"])}
     if caps.get("whenUnsure"):
@@ -668,28 +807,66 @@ def canonical(stored: Mapping[str, JsonValue]) -> Json:
         out["widgets"] = dict(widgets)
     if isinstance(limits := stored.get("limits"), dict):
         out["limits"] = _limits_of(cast(Json, limits))
-    if (loop := _loop_of(doc, caps)) is not None:
+    budget: Json = {}
+    if caps.get("maxModelCallsPerConversation") is not None:
+        budget["maxModelCalls"] = caps["maxModelCallsPerConversation"]
+    if caps.get("maxCostPerConversation") is not None:
+        budget["maxCostUsd"] = caps["maxCostPerConversation"]
+    if budget:
+        out["limits"] = {**cast(Json, out.get("limits") or {}), "conversationBudget": budget}
+    if (loop := _loop_of(doc, caps, patterns)) is not None:
         out["loop"] = loop
     for key in DOCUMENT_ONLY:
         if key in doc:
             out[key] = doc[key]
+    if stored.get("promptMode") in ("brief", "full"):
+        out["promptMode"] = stored["promptMode"]
+    if stored.get("promptMode") == "brief" and isinstance(stored.get("brief"), dict):
+        # In brief mode the prompt is written from the brief, so the document gives the brief and not its text.
+        out["brief"] = spec_brief(cast(Json, stored["brief"]), str(stored.get("role") or ""))
+        out.pop("instructions", None)
     return out
+
+
+_FIXED_TITLES: Final = {h.id: h.label for h in DEFAULT_HEADINGS if h.kind == "fixed"} | {"success": "Success checks"}
+
+
+def spec_brief(stored: Json, role: str) -> Json:
+    """A stored brief as the document's sections, the inverse of `stored_brief`: each fixed heading that holds text,
+    in the brief's order, then the added sections. The purpose is left out when it is the role."""
+    sections: list[JsonValue] = []
+    for kind in ("purpose", "goal", "how_to_answer", "hand_off", "examples", "never", "success"):
+        value = stored.get(kind)
+        text = "\n".join(str(v) for v in cast(list[JsonValue], value)) if isinstance(value, list) else str(value or "")
+        if text.strip() and not (kind == "purpose" and text == role):
+            sections.append({"kind": kind, "heading": _FIXED_TITLES[kind], "text": text})
+    for added in cast(list[Json], stored.get("sections") or []):
+        kind = str(added.get("kind") or "custom")
+        sections.append({"kind": kind, "heading": str(added.get("name") or kind), "text": str(added.get("text") or "")})
+    return {"sections": sections}
+
+
+# What a public widget key may override when the agent says nothing (activities/agent_limits.py PUBLIC_KEY_DEFAULT).
+_PUBLIC_KEY_DEFAULT: Final[list[JsonValue]] = ["tools", "knowledge", "budget", "outputSchema", "variables"]
 
 
 def _limits_of(limits: Json) -> Json:
     out: Json = {}
-    for key in ("budget", "allowedModels", "allowedKnowledgeBaseIds", "switchableToolIds"):
+    for key in ("budget", "allowedModels", "allowedKnowledgeBaseIds", "switchableToolIds", "switchableWidgetIds"):
         if limits.get(key) not in (None, []):
             out[key] = limits[key]
     if isinstance(t := limits.get("temperature"), dict):
         out["temperature"] = {"min": t.get("min"), "max": t.get("max")}
     if limits.get("callersMayAddInstructions"):
         out["callersMayAddInstructions"] = True
+    if limits.get("publicKeyMay") is not None and limits["publicKeyMay"] != _PUBLIC_KEY_DEFAULT:
+        out["publicKeyMay"] = limits["publicKeyMay"]
     return out
 
 
-def _loop_of(doc: Json, caps: Json) -> Json | None:
-    """The loop as written, with its step and tool caps as the stored caps say now (the console edits those)."""
+def _loop_of(doc: Json, caps: Json, patterns: Json) -> Json | None:
+    """The loop as written, with its step and tool caps and whether reads run together as the stored caps and
+    patterns say now (the console edits those)."""
     loop = dict(cast(Json, doc.get("loop") or {}))
     steps, tools = caps.get("maxModelCallsPerTurn"), caps.get("maxToolCallsPerTurn")
     if loop.get("kind") == "workflow":
@@ -702,6 +879,10 @@ def _loop_of(doc: Json, caps: Json) -> Json | None:
         loop["maxToolCalls"] = tools
     else:
         loop.pop("maxToolCalls", None)
+    if patterns.get("parallelReads") is False:
+        loop["parallelReads"] = False
+    else:
+        loop.pop("parallelReads", None)
     if not loop:
         return None
     loop.setdefault("kind", "auto")

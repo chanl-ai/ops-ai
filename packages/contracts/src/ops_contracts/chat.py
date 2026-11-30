@@ -376,16 +376,18 @@ class ChatOverrides(WireModel):
     accounts: dict[str, str] | None = None
 
 
-class ReplyUsage(WireModel):
-    """What one reply spent: its model calls, tokens and cost from the model call records, and the seconds from
-    its run starting to finishing."""
+class StepUsage(ServiceShape):
+    """What a run, a reply, a test turn or a trace step spent, one shape for all of them: model calls and tokens from
+    the model call records. Cost is set where the gateway's call log prices it (a reply, a thread, a run), seconds on
+    a reply from its run starting to finishing, model on a test turn as the alias it ran on."""
 
     calls: int
     input_tokens: int
     output_tokens: int
     # Two decimal places of the workspace currency, as a string so no float rounds it.
-    cost: str
+    cost: str | None = None
     seconds: float | None = None
+    model: str | None = None
 
 
 class EffectiveSettings(WireModel):
@@ -481,7 +483,7 @@ class ChatMessage(WireModel):
     # The settings the turn ran on; absent on turns from before overrides.
     settings: EffectiveSettings | None = None
     # What the reply spent; absent when no model call was recorded for it.
-    usage: ReplyUsage | None = None
+    usage: StepUsage | None = None
     # The conversation's budget ran out during this turn; the turn waits until it is continued or raised.
     budget: BudgetPause | None = None
     # The agent that wrote this reply: after a handover it is not the agent the conversation started on.
@@ -642,6 +644,8 @@ class StartEvent(WireModel):
     type: Literal["start"] = "start"
     user_message: ChatMessage | None = None
     message_id: str
+    # The run this reply is, which `POST /v1/threads/{thread}/runs/{run}/cancel` stops.
+    run_id: str | None = None
 
 
 class StatusEvent(WireModel):

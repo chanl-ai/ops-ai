@@ -1,11 +1,18 @@
-"""`opsai agents` over the public SDK: apply, publish, chat, test, trace, references and the publish check."""
+"""`opsai agents` over the public SDK: the spec verbs (apply, export, validate, diff, loops), publish, eval, chat,
+test, trace, references and the publish check.
+
+Exit codes of the spec verbs (docs/design/agents-v2/cli.md): 0 done, 1 a check failed (validate found problems), 2 the
+service refused the input (a spec that breaks a rule), 3 the service refused the call (a newer copy was saved since the
+file was read), 4 a dependency could not answer, 5 timed out."""
 
 from __future__ import annotations
 
 import argparse
+import sys
 
-from ops_ai._agents import agent_file
-from ops_ai._io import load_data
+from ops_ai._agents import _is_spec, agent_file
+from ops_ai._io import dump_definition, load_data, load_definition
+from ops_ai.errors import BadRequest, StaleBase
 
 from .common import client, emit, parser, refuse, verb_options
 
@@ -18,16 +25,36 @@ def main(argv: list[str]) -> int:
     # The connection options are also read after the verb, as the other nouns take them.
     common = [verb_options()]
     for name, help_text in (
-        ("validate", "check a local agent file"),
-        ("apply", "create or update a draft"),
+        ("validate", "check an agent spec file against every rule a save checks; exit 1 when one fails"),
+        ("apply", "create the agent from a spec file, or save the file on it; exit 3 when a newer copy was saved"),
     ):
         p = sub.add_parser(name, parents=common, help=help_text)
-        p.add_argument("definition")
-    export = sub.add_parser("export", parents=common, help="print a stored agent")
+        p.add_argument("definition", nargs="?")
+        p.add_argument("-f", "--file", dest="file", help="the agent spec file (YAML or JSON)")
+        if name == "apply":
+            p.add_argument("--note", default="")
+    export = sub.add_parser("export", parents=common, help="print an agent as a spec file")
     export.add_argument("id")
-    publish = sub.add_parser("publish", parents=common, help="request publish")
+    export.add_argument("--format", default="yaml", choices=("yaml", "json"))
+    export.add_argument("--version", type=int)
+    diff = sub.add_parser("diff", parents=common, help="what applying a spec file would change on the agent")
+    diff.add_argument("id")
+    diff.add_argument("-f", "--file", dest="file", required=True)
+    diff.add_argument("--against", default="draft", choices=("draft", "live"))
+    sub.add_parser("loops", parents=common, help="the loop kinds a spec may name")
+    publish = sub.add_parser(
+        "publish",
+        parents=common,
+        help="run the eval cases, then request publish; exit 3 when something blocks it",
+        description=(
+            "Runs the newest version's eval cases (as `eval` does, kept as a cli run), then requests publish. Prints "
+            "published, or waiting for review with the request id when the team reviews publishes. Exit 3 when the "
+            "eval gate or another rule blocks it, with each problem on its own line."
+        ),
+    )
     publish.add_argument("id")
     publish.add_argument("--note", default="")
+    publish.add_argument("--no-eval", action="store_true", help="request publish without running the cases first")
     for name in ("pause",):
         sub.add_parser(name, parents=common).add_argument("id")
     chat = sub.add_parser("chat", parents=common, help="send one message on the published agent")
@@ -86,7 +113,7 @@ def main(argv: list[str]) -> int:
     try:
         return _dispatch(ns)
     except Exception as exc:
-        return refuse(exc, refused=2 if ns.verb == "eval" else 1)
+        return refuse(exc, refused=2 if ns.verb == "eval" else None)
 
 
 def _dispatch(ns: argparse.Namespace) -> int:
@@ -94,14 +121,27 @@ def _dispatch(ns: argparse.Namespace) -> int:
     agents = ops.agents
     if ns.verb == "list":
         return emit(ns, list(agents.list(search=ns.search)))
-    if ns.verb == "validate":
-        return emit(ns, agents.validate(agent_file(ns.definition)))
-    if ns.verb == "apply":
-        return emit(ns, agents.apply(agent_file(ns.definition)))
+    if ns.verb in ("validate", "apply"):
+        source = ns.file or ns.definition
+        if not source:
+            raise ValueError(f"opsai agents {ns.verb} needs a spec file: -f agent.yaml")
+        data = load_definition(agent_file(source))
+        if not _is_spec(data):
+            return emit(ns, agents.validate(data) if ns.verb == "validate" else agents.apply(data))
+        if ns.verb == "validate":
+            return _validate(ns, agents, data)
+        return _apply(ns, agents, data)
     if ns.verb == "export":
-        return emit(ns, agents.export(ns.id))
+        spec = agents.spec(ns.id, version=ns.version)["spec"]
+        return emit(ns, spec, text=dump_definition(spec, ns.format).rstrip("\n"))
+    if ns.verb == "diff":
+        found = agents.diff(ns.id, load_definition(agent_file(ns.file)), against=ns.against)
+        lines = [f"{c['op']} {c['path']}" for c in found["changes"]] or ["no changes"]
+        return emit(ns, found, text="\n".join(lines))
+    if ns.verb == "loops":
+        return emit(ns, agents.loops(), text="\n".join(f"{k['kind']}  {k.get('label', '')}" for k in agents.loops()))
     if ns.verb == "publish":
-        return emit(ns, agents.publish(ns.id, note=ns.note))
+        return _publish(ns, agents)
     if ns.verb == "pause":
         return emit(ns, agents.pause(ns.id))
     if ns.verb == "chat":
@@ -134,6 +174,23 @@ def _dispatch(ns: argparse.Namespace) -> int:
     return 2
 
 
+def _validate(ns: argparse.Namespace, agents, data: dict) -> int:
+    found = agents.validate_spec(data)
+    lines = [f"{p['path']}: {p['code']}: {p['message']}" for p in found["problems"]] or ["ok"]
+    emit(ns, found, text="\n".join(lines))
+    return 0 if found["ok"] else 1
+
+
+def _apply(ns: argparse.Namespace, agents, data: dict) -> int:
+    try:
+        done = agents.apply_spec(data, note=ns.note)
+    except StaleBase as exc:
+        who = f" by {exc.saved_by}" if exc.saved_by else ""
+        sys.stderr.write(f"stale_base: version {exc.version} was saved{who} after this file was read; export again\n")
+        return 3
+    return emit(ns, done, text=f"{done['action']} {done['agentId']} version {done['version']}")
+
+
 def _outcome(result: dict) -> tuple[bool, str]:
     """Whether a case passed on the draft, and the reasons of its failed checks (a judge's reason when it judged)."""
     draft = result["draft"]
@@ -143,6 +200,22 @@ def _outcome(result: dict) -> tuple[bool, str]:
         if c.get("status") == "fail"
     )
     return draft["status"] == "pass", why
+
+
+def _publish(ns: argparse.Namespace, agents) -> int:
+    """Runs the cases first so the gate reads a run of this version; with none, the request says whether it may go."""
+    if not ns.no_eval:
+        try:
+            agents.eval(ns.id, trigger="cli")
+        except BadRequest as exc:
+            if exc.code != "empty_cases":
+                raise
+    req = agents.publish(ns.id, note=ns.note)
+    if req.get("status") == "approved":
+        text = f"published {ns.id}"
+    else:
+        text = f"waiting for review: request {req.get('id')} ({req.get('status')})"
+    return emit(ns, req, text=text)
 
 
 def _eval(ns: argparse.Namespace, agents) -> int:

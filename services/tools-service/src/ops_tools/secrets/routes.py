@@ -266,7 +266,7 @@ def secrets_router(
         if who.principal is not None:
             may_write_secret(who.principal, action, owner, protection=protection)
 
-    @r.get("", response_model=Envelope[SecretList], dependencies=[Depends(reader_of("secrets_egress"))])
+    @r.get("", name="list", response_model=Envelope[SecretList], dependencies=[Depends(reader_of("secrets_egress"))])
     async def list_secrets(  # pyright: ignore[reportUnusedFunction]
         who: Annotated[Person, Depends(caller)],
         _: Tx,
@@ -289,7 +289,7 @@ def secrets_router(
             configs = await _configs(who.tenant_id, owner)
             return ok({**page, "data": [_meta(x, users, configs) for x in found]})
 
-    @r.post("", response_model=Envelope[SecretMeta], status_code=201)
+    @r.post("", name="create", response_model=Envelope[SecretMeta], status_code=201)
     async def create_secret(body: SecretIn, who: Annotated[Person, Depends(caller)], _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         if "teams" in body.model_fields_set:
             raise ValidationFailed(
@@ -310,7 +310,7 @@ def secrets_router(
                 raise Conflict(f"A secret named {body.name} already exists. Rotate it to change its value.")
             return ok(await _one(who, owner, body.name), 201)
 
-    @r.post("/{name}/rotate", response_model=Envelope[SecretMeta])
+    @r.post("/{name}/rotate", name="rotate", response_model=Envelope[SecretMeta])
     async def rotate_secret(  # pyright: ignore[reportUnusedFunction]
         name: str, body: RotateIn, who: Annotated[Person, Depends(caller)], _: Tx, team_id: TeamQuery = None
     ) -> JSONResponse:
@@ -327,7 +327,7 @@ def secrets_router(
                 raise NotFound(f"Secret {name}")
             return ok(await _one(who, owner, name))
 
-    @r.post("/{name}/rename", response_model=Envelope[SecretMeta])
+    @r.post("/{name}/rename", name="rename", response_model=Envelope[SecretMeta])
     async def rename_secret(  # pyright: ignore[reportUnusedFunction]
         name: str, body: RenameIn, who: Annotated[Person, Depends(caller)], _: Tx, team_id: TeamQuery = None
     ) -> JSONResponse:
@@ -353,7 +353,7 @@ def secrets_router(
                 raise NotFound(f"Secret {name}")
             return ok(await _one(who, owner, body.name))
 
-    @r.delete("/{name}", status_code=204, response_class=Response)
+    @r.delete("/{name}", name="delete", status_code=204, response_class=Response)
     async def delete_secret(  # pyright: ignore[reportUnusedFunction]
         name: str, who: Annotated[Person, Depends(caller)], _: Tx, team_id: TeamQuery = None
     ) -> Response:

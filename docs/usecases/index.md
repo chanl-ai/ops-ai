@@ -74,7 +74,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-103 | console | A builder edits a widget with forms; JSON stays the advanced view | ui | `console/widget-edited-with-forms.md` |
 | uc-104 | console | A guardrail has its own page and an agent pins one of its versions | ui | `console/guardrail-record-page.md` |
 | uc-105 | console | A Security admin sets where each purpose stores its files and with which credential | ui | `console/storage-settings-per-purpose.md` |
-| uc-108 | console | A chat shows when its budget is spent and the person continues; an admin raises it | ui | `console/chat-budget-continue.md` |
+| uc-108 | console | A chat shows when its budget is spent and the person continues; an admin raises it | sdk, ui | `console/chat-budget-continue.md` |
 | uc-109 | console | An agent embedded on an intranet page answers from another origin; an unlisted origin is refused | ui | `console/widget-embed-second-origin.md` |
 | uc-116 | console | A builder issues and revokes the mint key a bank's server starts widget sessions with; a viewer sees no key controls | ui | `console/widget-mint-keys.md` |
 | uc-119 | console | A bank page shows the full chat through the loader and the embed app; approvals wait for Human Tasks; forged messages and other pages are refused | ui | `console/embedded-chat-on-a-bank-page.md` |
@@ -325,7 +325,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-791 | models-service | A provider type added as a file shows in the add list | api, ui | `models-service/a-provider-type-added-as-a.md` |
 | uc-792 | models-service | An admin connects Anthropic and an agent's model settings reach its chat | api, ui | `models-service/an-admin-connects-anthropic-and-an.md` |
 | uc-agents-1 | agents-service | An agent's tools are chosen by app: searched, opened, all of an app's tools added in one save, and listed by app with counts | api, ui | `(no doc)` |
-| uc-agents-2 | agents-service | An agent is applied from a spec file, read back the same, and a bad file is refused with each field's path | api | `(no doc)` |
+| uc-agents-2 | agents-service | An agent is applied from a spec file, read back the same, and a bad file is refused with each field's path | api, sdk, cli | `(no doc)` |
 | uc-950 | agents-service | A workflow stops on a value that never arrives and a review names its deciding role | api | `agents-service/a-workflow-stops-on-a-value.md` |
 | uc-951 | agents-service | A builder adds steps that join the selected one and keys act only on the canvas | ui | `agents-service/a-builder-adds-steps-that-join.md` |
 | uc-952 | models-service | Every account chats on the install's shared default model | api, sdk, ui | `models-service/every-account-chats-on-the-install.md` |
@@ -334,3 +334,5 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-954 | tools-service | Turning an app on again with each person signing in applies it | api | `tools-service/turning-an-app-on-again-with.md` |
 | uc-956 | kb-service | Open a document beside the text read from it | api, cli, ui | `kb-service/open-a-document-beside-the-text.md` |
 | uc-957 | kb-service | Open a deck or Word file as pages | api, cli, ui | `kb-service/open-a-deck-or-word-file-as-pages.md` |
+| uc-959 | agents-service | A test chat streams typed events and a turn can be stopped | api, sdk | `agents-service/a-test-chat-streams-typed-events.md` |
+| uc-960 | tools-service | Upload a Python function as a code tool | sdk | `tools-service/a-developer-uploads-a-python-function.md` |

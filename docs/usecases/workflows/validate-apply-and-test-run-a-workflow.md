@@ -65,10 +65,12 @@ ops = OpsAI(profile="builder")
 ```ts tab="TypeScript"
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { parse } from 'yaml';
 import { OpsAI } from '@chanl-ai/ops-ai';
 
+// The TypeScript SDK takes the definition as an object; the script reads the YAML with its own parser.
 const ops = new OpsAI({ profile: 'builder' });
-const definition = readFileSync('workflow.yaml', 'utf8');
+const definition = parse(readFileSync('workflow.yaml', 'utf8'));
 ```
 
 ```bash tab="CLI"
@@ -148,7 +150,8 @@ assert refused.value.details["path"] == "customerEmail"
 ```ts tab="TypeScript"
 await assert.rejects(
   ops.workflows.run('normalize_support_request', { input: { subject: 'Invoice 4471', message: '?' }, mode: 'test' }),
-  { code: 'invalid_input', details: { path: 'customerEmail' } },
+  // A function, not an object: assert.rejects compares a nested object whole, and details also lists what is missing.
+  (e) => e.code === 'invalid_input' && e.details.path === 'customerEmail',
 );
 ```
 
@@ -166,8 +169,6 @@ This page does not pass while a row here is open. Each open gap is a product cha
 
 | Product fix | Step | Tab | What is missing | Where |
 |---|---|---|---|---|
-| The TypeScript SDK reads the saved profile | All | TypeScript | `new OpsAI({ profile })` cannot read the saved sign-in profile | `sdk/typescript/src/client.ts:257-263` |
-| The TypeScript SDK reads workflow YAML | 1, 2 | TypeScript | `workflows.validate` and `apply` take JSON, not the YAML file | `sdk/typescript/src/workflows.ts:3` |
 
 ## What proves it
 

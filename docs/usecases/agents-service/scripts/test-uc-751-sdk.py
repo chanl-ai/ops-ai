@@ -44,25 +44,25 @@ with platform(), agents(env={**AUTH, **PRICED}):
     viewer = OpsAI.sign_in("r.menon@harborpine.example", PASSWORD, team="team_ops", **CONN)
     outsider = OpsAI.sign_in("w.kamau@harborpine.example", PASSWORD, team="team_platform", **CONN)
 
-    james.raw.agents.assurance_save_agent_cases(AGENT, CASES)
+    james.raw.agents.agents_evals_save_cases(AGENT, CASES)
     run = james.raw.agents.agents_create_eval_run(AGENT, {})
     again = james.raw.agents.agents_create_eval_run(AGENT, {})
     check("11 James saves a case and runs it twice through the SDK: two different runs", run["id"] != again["id"], [run["id"], again["id"]])
 
-    runs = viewer.raw.agents.assurance_list_runs()
+    runs = viewer.raw.agents.agents_evals_list_runs()
     check(
         "12 a viewer reads the two runs, newest first, with the asset's name",
         [r["id"] for r in runs["data"]] == [again["id"], run["id"]] and runs["tabCounts"]["runs"] == 2,
         runs["tabCounts"],
     )
 
-    suites = viewer.raw.agents.assurance_list_suites(result=["not_run"])
+    suites = viewer.raw.agents.agents_evals_list_suites(result=["not_run"])
     check("13 filtering suites to not run lists none, and the facet counts say why", suites["data"] == [] and "not_run" not in suites["facets"]["result"], suites["facets"])
 
-    save = refused(lambda: viewer.raw.agents.assurance_save_agent_cases(AGENT, CASES))
+    save = refused(lambda: viewer.raw.agents.agents_evals_save_cases(AGENT, CASES))
     check("14 a viewer's save is refused (403)", save is not None and save.status == 403, save and save.status)
 
-    theirs = outsider.raw.agents.assurance_list_suites()
+    theirs = outsider.raw.agents.agents_evals_list_suites()
     cant = refused(lambda: outsider.raw.agents.agents_create_eval_run(AGENT, {}))
     check("15 another team sees no suites and cannot run the agent (404)", theirs["data"] == [] and cant is not None and cant.status == 404, cant and cant.status)
 

@@ -771,13 +771,18 @@ exactly as it did.</p>
 <thead><tr><th>Step</th><th>Command</th><th>What it does</th></tr></thead>
 <tbody>
 <tr><td>Check</td><td><code>opsai agents validate agent.yaml</code></td><td>Checks the file and lists every problem</td></tr>
-<tr><td>Save a draft</td><td><code>opsai agents apply agent.yaml</code></td><td>Creates or updates the draft</td></tr>
+<tr><td>Save a draft</td><td><code>opsai agents apply agent.yaml</code></td><td>Creates the agent, saves a changed file as its draft, or prints <code>unchanged</code></td></tr>
+<tr><td>Compare</td><td><code>opsai agents diff &lt;id&gt; -f agent.yaml</code></td><td>Each field the file would change; <code>--against live</code> compares with the published version</td></tr>
+<tr><td>Read back</td><td><code>opsai agents export &lt;id&gt;</code></td><td>The agent as a file, the same shape <code>apply</code> takes; <code>--format json</code> and <code>--version N</code></td></tr>
 <tr><td>Try the draft</td><td><code>opsai agents test &lt;id&gt; --message &quot;...&quot;</code></td><td>One test turn, as the Test panel runs it</td></tr>
 <tr><td>Publish</td><td><code>opsai agents publish &lt;id&gt; --note &quot;Ready&quot;</code></td><td>Requests the publish. A second person reviews it unless the team&#39;s publish policy says otherwise</td></tr>
 <tr><td>Chat</td><td><code>opsai agents chat &lt;id&gt; --message &quot;...&quot;</code></td><td>One message to the published agent</td></tr>
 <tr><td>Run</td><td><code>opsai agents run &lt;id&gt; --message &quot;...&quot; --mode wait</code></td><td>Starts the published agent and waits; <code>--mode stream</code> streams the answer, <code>--mode background</code> returns at once</td></tr>
 <tr><td>Look back</td><td><code>opsai agents trace &lt;id&gt;</code></td><td>The agent&#39;s recent runs</td></tr>
 </tbody></table></div>
+<p>Exit codes for <code>validate</code>, <code>apply</code> and <code>diff</code>: 1 the file fails a check, 2 the file is refused (each field&#39;s path is
+printed), 3 someone saved the agent after your file was read (export again and reapply), 4 a service the agent uses is
+down, 5 timed out. From the SDKs, that last-saved case raises <code>StaleBase</code>, which names the newer version.</p>
 <p>A published version does not change. Editing makes a new draft, and a conversation already under way keeps the version
 it started on.</p>
 <p>From Python:</p>

@@ -452,6 +452,8 @@ class TurnResult:
         "no_output",
         "guardrail",
         "guardrail_unavailable",
+        # A person stopped the turn while it ran (KernelPorts.stop).
+        "cancelled",
     ]
     text: str
     tool_calls: list[ToolCallRecord]

@@ -49,9 +49,9 @@ from ops_contracts.chat import (
     RecordWidget,
     RememberedItem,
     ReplaceEvent,
-    ReplyUsage,
     SignedIn,
     StatusEvent,
+    StepUsage,
     TextEvent,
     ToolCall,
     ToolEndEvent,
@@ -372,6 +372,8 @@ class AssistantBuilder:
                     m.follow_ups = [*(m.follow_ups or [])[: MAX_FOLLOW_UPS - 1], THINK_HARDER]
                 if d.get("noAnswer"):
                     m.no_answer = True
+                if d.get("stopReason") == "cancelled":
+                    m.stopped = True  # a person stopped it (POST .../runs/{run}/cancel)
                 if d.get("status") == "failed":
                     m.error = cast(str, d.get("error") or "The reply failed.")
                     m.error_code = cast(str | None, d.get("errorCode"))
@@ -527,7 +529,10 @@ async def _thread_messages(
             builder.apply(e.type, e.data, e.at)
         if not builder.ended and run.status != "running":
             reply.stopped = True  # the client left mid-reply, or the process died before the run ended
-        if reply.content or reply.tool_calls or reply.widgets or reply.error or reply.budget or run.status == "running":
+        # A reply a person stopped is kept though it said nothing, so the thread shows where it stopped.
+        stopped_by_person = bool(reply.stopped and builder.ended)
+        shown = reply.content or reply.tool_calls or reply.widgets or reply.error or reply.budget or stopped_by_person
+        if shown or run.status == "running":
             messages.append(reply)
         for e in finished_children.get(run.id, []):
             d = json_object(e.data)
@@ -560,7 +565,7 @@ async def _with_usage(rt: Runtime, thread_id: str, runs: list[RunRow], messages:
             if started and finished
             else None
         )
-        m.usage = ReplyUsage(
+        m.usage = StepUsage(
             calls=spent.calls,
             input_tokens=spent.input_tokens,
             output_tokens=spent.output_tokens,

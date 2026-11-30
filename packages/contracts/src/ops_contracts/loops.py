@@ -7,9 +7,9 @@ from typing import Literal
 
 from pydantic import JsonValue
 
-from .chat import ModeName, ModeStep, ServiceShape
+from .chat import ModeName, ModeStep, ServiceShape, StepUsage
 
-__all__ = ["LoopKindOut", "ModeName", "ModeStep", "RunTrace", "TraceStep"]
+__all__ = ["LoopKindOut", "ModeName", "ModeStep", "RunTrace", "StepUsage", "TraceStep"]
 Requirement = Literal["agents", "sandbox", "workflow", "rubric"]
 StepKind = Literal["model", "tool", "mode", "plan", "agent_asked", "handoff", "interrupt", "guardrail"]
 

@@ -72,10 +72,10 @@ from .skills import SkillCreateInput
 from .template_types import OfferedTemplate
 from .tool_catalog import known_tools
 
-router = APIRouter(prefix="/v1/templates", tags=["templates"])
+router = APIRouter(prefix="/v1/templates")
 # Add to team in the screen's words: a resource is an agent, skill or workflow an app brings, copied into the
 # team. documents-service answers the same copy route for document types.
-resources = APIRouter(prefix="/v1/resources", tags=["resources"])
+resources = APIRouter(prefix="/v1/resources")
 Rt: TypeAlias = Annotated[Runtime, Depends(runtime)]  # noqa: UP040 - FastAPI reads Annotated aliases
 Me: TypeAlias = Annotated[Principal, Depends(caller)]  # noqa: UP040
 
@@ -337,7 +337,7 @@ async def _record_digest(rt: Runtime, kind: str, record_id: str) -> str | None:
     return found.digest if found else None
 
 
-@router.get("", response_model=Envelope[ListResult[TemplateView]])
+@router.get("", tags=["templates"], name="list", response_model=Envelope[ListResult[TemplateView]])
 async def list_templates(
     rt: Rt,
     me: Annotated[Principal, Depends(reader_of("agents"))],
@@ -683,6 +683,8 @@ def _template(offered: dict[str, OfferedTemplate], source: str, template_id: str
 
 @resources.post(
     "/{resource}/copies",
+    tags=["resources"],
+    name="copy",
     response_model=Envelope[Installation],
     status_code=201,
     responses={200: {"model": Envelope[Installation], "description": "The team already holds a copy of this version"}},
@@ -759,7 +761,7 @@ async def copy_resource(rt: Rt, me: Maker, resource: str, body: InstallInput) ->
     return ok({"copy": _copy_view(row), "created": True, "needs": needs}, status=201)
 
 
-@resources.post("/plan", response_model=Envelope[Plan])
+@resources.post("/plan", name="plan", tags=["resources"], response_model=Envelope[Plan])
 async def plan_resources(rt: Rt, me: Me, body: PlanInput) -> JSONResponse:
     """The preview of Add selected: each ticked resource and each one it brings with it, the ones the team already
     holds (used as they are), the tools each uses, the bindings to fill, and anything the caller would be refused, in

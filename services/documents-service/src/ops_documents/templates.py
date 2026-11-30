@@ -284,6 +284,7 @@ def templates_router(
 
     @router.get(
         "/v1/templates",
+        name="list",
         tags=["templates"],
         response_model=Envelope[ListResult[TemplateView]],
         dependencies=[scope("view")],
@@ -407,6 +408,7 @@ def templates_router(
 
     @router.post(
         "/v1/resources/{resource}/copies",
+        name="copy",
         tags=["resources"],
         response_model=Envelope[Installation],
         status_code=201,

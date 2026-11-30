@@ -13,7 +13,7 @@ from typing import Any
 os.environ["OPS_REGISTRY_AUTO_APPROVE"] = "false"
 os.environ["OPS_DEV_POLICIES"] = '{"requesterMayDecide": false}'
 
-from usecase_harness import TEAM, agents, check, data, finish, save_agent
+from usecase_harness import TEAM, agents, check, data, finish, save_agent, new_agent
 
 RUN = int(time.time())
 BRIEF: dict[str, Any] = {
@@ -34,7 +34,7 @@ def made(res: Any) -> dict[str, Any]:
 
 
 with agents() as api:
-    agent = made(api.post("/v1/agents", json={"name": f"Dispute desk {RUN}", "role": "Answers disputes"}, headers=TEAM))
+    agent = made(api.post("/v1/agents", json=new_agent(f"Dispute desk {RUN}", "Answers disputes"), headers=TEAM))
     aid = str(agent["id"])
     saved = made(save_agent(api, aid, {"brief": BRIEF}, headers=TEAM))
     read = made(api.get(f"/v1/agents/{aid}", headers=TEAM))
@@ -73,7 +73,7 @@ with agents() as api:
         (asked["status"], edited.status_code, after_view.get("version"), waiting.get("state"), waiting_before.get("state"), waiting.get("reviewId"), withdrawn.status_code, again.status_code, again.text[:200]),
     )
 
-    mentions = made(api.post("/v1/agents", json={"name": f"Workflow desk {RUN}", "role": "Starts a workflow"}, headers=TEAM))
+    mentions = made(api.post("/v1/agents", json=new_agent(f"Workflow desk {RUN}", "Starts a workflow"), headers=TEAM))
     made(save_agent(api, mentions["id"], {"brief": {**BRIEF, "howToAnswer": "Start the dispute with @workflow:ghost_dispute."}}, headers=TEAM))
     got = made(api.get(f"/v1/agents/{mentions['id']}/publish-check", params={"version": 1}, headers=TEAM))
     blockers = got.get("blockers") or []

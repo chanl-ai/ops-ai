@@ -110,7 +110,7 @@ with ExitStack() as stack:
     check("5 SVC=agents sends it to agents-service", out.startswith("GET agents/v1/templates as builder"), out[:200])
 
     # 6. One Python SDK call as the approver.
-    code, out = make("sdk-call", 'CALL=ops.raw.platform.me_me()["user"]["email"]', "AS=approver")
+    code, out = make("sdk-call", 'CALL=ops.raw.platform.me_get()["user"]["email"]', "AS=approver")
     check("6 make sdk-call runs the SDK as the approver", code == 0 and ROLES["approver"] in out, out[-300:])
 
     # 7. No password in what was printed or kept.

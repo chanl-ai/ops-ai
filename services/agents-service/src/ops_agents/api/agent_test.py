@@ -14,6 +14,7 @@ from ops_agents.activities.overrides import limits_for
 from ops_agents.activities.tool_directory import grants_for
 from ops_agents.activities.tools import fill
 from ops_agents.graphs.common import needs_step_up
+from ops_contracts.chat import StepUsage
 from ops_service_kit.errors import ApiError, ServiceUnavailable
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.ids import new_id
@@ -121,11 +122,12 @@ async def one_test_turn(
         "tookMs": round((time.perf_counter() - started) * 1000),
         "model": req.settings.model_alias,
         # What the turn spent, on the alias it ran on, so an eval run can price it (app/evals.py).
-        "usage": {
-            "inputTokens": result.usage.input_tokens,
-            "outputTokens": result.usage.output_tokens,
-            "model": req.settings.model_alias,
-        },
+        "usage": StepUsage(
+            calls=result.usage.requests,
+            input_tokens=result.usage.input_tokens,
+            output_tokens=result.usage.output_tokens,
+            model=req.settings.model_alias,
+        ).model_dump(mode="json", by_alias=True),
         "knowledgeBases": [{"id": k, "name": kb_names.get(k, k)} for k in req.kb_ids],
         "tools": [_held(rt, g) for g in req.tools],
         # The kernel's LoadedSkill is a TypedDict of JSON values.

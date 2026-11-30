@@ -55,7 +55,7 @@ from ..auth import (
     started_by,
 )
 from ..chat_budget import cap_at_agent, run_api_answer
-from ..chat_threads import may_read_thread, thread_reader
+from ..chat_threads import CHAT_GRAPH, may_read_thread, thread_reader
 from ..child_runs import acting_for
 from ..deps import Runtime, runtime
 from ..envelope import ok
@@ -69,11 +69,13 @@ from ..schemas import (
     GraphVersion,
     Migrated,
     RunJournalEntry,
+    RunStopping,
     ThreadCreated,
     ThreadState,
     ThreadView,
 )
 from ..timers import sla_view
+from ..turn_stop import request_stop, stop_of
 from ..usage import budget_view, totals_view
 from ..workflow_registry import held as registry_held
 from ..workflow_registry import move_pointer, thread_pin
@@ -161,6 +163,8 @@ def _thread_view(row: Json) -> Json:
 
 @router.post(
     "",
+    name="create",
+    tags=["threads"],
     response_model=Envelope[ThreadCreated],
     status_code=201,
     responses={200: {"model": Envelope[ThreadCreated], "description": "An existing thread with that external key"}},
@@ -182,7 +186,7 @@ async def create_thread(rt: Rt, me: Me, _: Tx, body: ThreadInput) -> JSONRespons
     key_pin = require_key_reaches(me, *graph_target(body.graph))
     if key_pin is not None and body.version not in (None, key_pin):
         raise Forbidden(f"This API key starts version {key_pin} of {body.graph} only.", code="key_target")
-    store = _store(rt)
+    store = graph_store(rt)
     # The per-key ledger belongs to the models service; until then the port admits every key (E12).
     refusal = await rt.keys.admit(f"user:{me.email}")
     if refusal is not None:
@@ -263,7 +267,7 @@ async def _thread_for(rt: Runtime, me: Principal, thread_id: str) -> tuple[dict[
     return row, graph
 
 
-@router.get("", response_model=Envelope[ListResult[ThreadView]])
+@router.get("", name="list", tags=["threads"], response_model=Envelope[ListResult[ThreadView]])
 async def list_threads(rt: Rt, me: Me, _: Tx, q: ListQuery, graph: str | None = None) -> JSONResponse:
     """The threads the caller may read on the shared list contract, of one graph when `graph` is given: newest update
     first (`sortBy` updatedAt), then by id. Who reads which thread (`may_read_thread`) is decided in the
@@ -288,7 +292,7 @@ async def _worded_failure(rt: Runtime, values: Json) -> Json:
     return {**values, "tool_error": worded}
 
 
-@router.get("/{thread_id}/state", response_model=Envelope[ThreadState])
+@router.get("/{thread_id}/state", name="state", tags=["threads"], response_model=Envelope[ThreadState])
 async def thread_state(rt: Rt, me: Me, thread_id: str) -> JSONResponse:
     """One transaction for the thread, its checkpoint, timers and usage. The tool directory is asked after it, with
     nothing open, for the wording of a refused call and of a step's options; a step with options then reads its
@@ -333,12 +337,29 @@ def _frame(event: Json) -> dict[str, str]:
     return {"data": json.dumps(jsonable_encoder(event), ensure_ascii=False)}
 
 
+async def _require_turn(rt: Runtime, me: Principal, row: Json) -> None:
+    """Who may start a turn on the thread, and so stop one: on an agent's thread `require_agent_turn`, on any other
+    `runs.start` in the thread's team."""
+    team = str(row["team_id"] or "") or None
+    what, graph = f"thread {row['id']}", str(row["graph"])
+    if graph.startswith("agent:"):
+        require_agent_turn(
+            me,
+            team_id=team,
+            agent_team_id=await agent_team(rt, graph.removeprefix("agent:")),
+            owner=str(an_object(row["meta"] or {}, "thread meta").get("ownerEmail") or ""),
+            what=what,
+        )
+    else:
+        require_runs_start(me, team_id=team, what=what)
+
+
 @router.post("/{thread_id}/runs/stream", response_model=None, responses=SSE_RESPONSE)
 async def stream_run(rt: Rt, me: Me, thread_id: str, body: RunInput) -> EventSourceResponse:
     """A run of the thread, streamed as it goes. No request transaction: the run calls models and tools while it
     streams, and each step's store call (the run's journal, the lease, the thread's status) commits on its own so a
     frame sent is a frame kept even if the stream breaks."""
-    store = _store(rt)
+    store = graph_store(rt)
     row, graph = await _thread_for(rt, me, thread_id)
     if (body.input is None) == (body.resume is None):
         raise ValidationFailed("Send exactly one of input or resume.")
@@ -415,17 +436,7 @@ async def stream_run(rt: Rt, me: Me, thread_id: str, body: RunInput) -> EventSou
     else:
         if waiting:
             raise Conflict("This thread is waiting for a decision; resume it instead.", code="run_waiting")
-        team = str(row["team_id"] or "") or None
-        if row["graph"].startswith("agent:"):
-            require_agent_turn(
-                me,
-                team_id=team,
-                agent_team_id=await agent_team(rt, row["graph"].removeprefix("agent:")),
-                owner=str(an_object(row["meta"] or {}, "thread meta").get("ownerEmail") or ""),
-                what=f"thread {thread_id}",
-            )
-        else:
-            require_runs_start(me, team_id=team, what=f"thread {thread_id}")
+        await _require_turn(rt, me, row)
         # A paused agent takes no new turn on its own graph or the shared wrapper; a turn already under way finishes.
         agent_id = None
         if row["graph"].startswith("agent:"):
@@ -466,7 +477,35 @@ async def stream_run(rt: Rt, me: Me, thread_id: str, body: RunInput) -> EventSou
     return EventSourceResponse(stream(), sep="\n", ping=15)
 
 
-@router.get("/{thread_id}/runs", response_model=Envelope[list[RunJournalEntry]])
+@router.post(
+    "/{thread_id}/runs/{run_id}/cancel", name="cancel_run", tags=["threads"], response_model=Envelope[RunStopping]
+)
+async def cancel_run(rt: Rt, me: Me, thread_id: str, run_id: str) -> JSONResponse:
+    """Stops the thread's run while it runs, from any process: the run's turn makes no further model call, starts no
+    further tool, and ends with stop reason `cancelled` (api/turn_stop.py). Who may start a turn on the thread may stop
+    it, on a chat who may send it a message; a caller who cannot read the thread gets 404. A run that ended or paused is
+    refused (409 run_finished); a second stop of a run still stopping answers as the first did.
+    No request transaction: the flag is written through the store's own, as a routing request is."""
+    row, _ = await _thread_for(rt, me, thread_id)
+    store = graph_store(rt)
+    run = await store.run(run_id)
+    if run is None or run.thread_id != thread_id:
+        raise NotFound(f"Run {run_id}")
+    if row["graph"] == CHAT_GRAPH:
+        # A chat reply is stopped by who may send its next message: the thread's owner (`_thread_for`), with chat.run
+        # in its agent's team, as the chat route checks.
+        agent = str(an_object(row["meta"] or {}, "thread meta").get("agentId") or "")
+        require_chat_use(me, team_id=await agent_team(rt, agent) if agent else row["team_id"] or None)
+    else:
+        await _require_turn(rt, me, row)
+    if run.status != "running":
+        raise Conflict(f"Run {run_id} has already ended ({run.status}).", code="run_finished")
+    if stop_of(await store.meta(thread_id), run_id) is None:
+        await request_stop(store, thread_id, run_id, me.email)
+    return ok({"threadId": thread_id, "runId": run_id, "status": "stopping"})
+
+
+@router.get("/{thread_id}/runs", name="runs", tags=["threads"], response_model=Envelope[list[RunJournalEntry]])
 async def thread_runs(rt: Rt, me: Me, _: Tx, thread_id: str) -> JSONResponse:
     """The thread's run journal: each run's kind (input, resume, recovery), status and node sequence."""
     await _thread_for(rt, me, thread_id)

@@ -45,9 +45,9 @@ These restate the standards for routes; a new route that breaks one fails an exi
 
 | Method | Path | Release | Change | Models | Specified in |
 |---|---|---|---|---|---|
-| GET | `/v1/agents/{agent_id}/spec` | 1.4.0 | New. Query `version`, `format=json\|yaml` | `SpecView` | [Agent spec file](agent-spec-file.md) |
+| GET | `/v1/agents/{agent_id}/spec` | 1.4.0 | New. Query `version`; JSON only, the SDK and CLI read and write YAML files | `SpecView` | [Agent spec file](agent-spec-file.md) |
 | PUT | `/v1/agents/{agent_id}/spec` | 1.4.0 | New. Saves a draft version from a spec | `SpecSave` → `SpecView` | same |
-| POST | `/v1/agents` | 1.4.0 | Changed. Accepts `{spec}`; the field-by-field create body is removed | `SpecSave` → `SpecView` | same |
+| POST | `/v1/agents` | 1.4.0 | Changed. Accepts `{spec}`, with optional `templateId` and `protection` (`system` or `managed`) for agents made from a template; the field-by-field create body is removed | `SpecSave` → `SpecView` | same |
 | PATCH | `/v1/agents/{agent_id}` | 1.4.0 | Changed. Only name, description, owner team and archive state. Behaviour fields are refused with `use_spec` | | same |
 | POST | `/v1/agents/spec/validate` | 1.4.0 | New | `{spec}` → `SpecCheck` | same |
 | POST | `/v1/agents/{agent_id}/spec/diff` | 1.4.0 | New. Against the draft or the live version | `{spec, against}` → `SpecDiff` | same |
@@ -154,7 +154,8 @@ This table is the one list of codes and statuses. Other pages use these and do n
 | `interrupt_closed`, `own_request` | 409, 403 | `POST …/approvals` | Already answered; the tenant's approval policy does not let this person decide |
 | `stale_base` | 409 | `PUT …/spec` | The draft changed since it was read |
 | `use_spec` | 422 | `PATCH /v1/agents/{id}` | A behaviour field was sent |
-| `eval_gate` | 409 | Publish | No run for this draft, or below the pass rate |
+| `cannot_publish` with blockers `eval_not_run`, `eval_no_cases`, `eval_failed` | 422 | Publish | The version's cases have not run since it changed; it has none and the team requires them; or its run is below the pass rate. Each blocker carries the failing steps. No separate eval events are stored: the eval run is the record |
+| `import_not_available`, `runner_unavailable` | 422, 503 | Tool module routes that save a code function | An import the sandbox's Python build lacks (`details.module`); the runner could not be asked, nothing saved, retryable |
 | `budget_reached`, `check_cap_reached`, `budget_not_found`, `budget_header_invalid`, `budget_required`, `replay_key_required` | 429, 429, 404, 422, 422, 422 | Completions | See the model gateway page |
 | `no_sandbox` | 404 | Thread sandbox routes | The conversation has no sandbox |
 | `sandbox_unavailable` | 503 | Thread sandbox routes | The sandbox service or its backend is down; retryable |
@@ -203,7 +204,7 @@ sequenceDiagram
     C->>A: PUT /v1/agents/{id}/spec {spec with an unknown tool}
     A-->>C: 422 spec_invalid {problems: [{path: /toolIds/2, code: unknown_tool}]}
     C->>A: POST /v1/agents/{id}/publish-requests
-    A-->>C: 409 eval_gate {reason, passRate, required}
+    A-->>C: 422 cannot_publish {blockers: [{kind: eval_failed, steps}]}
 ```
 
 ## Settings
@@ -246,5 +247,5 @@ The use cases are on each component page. The `api` layer of each is a script un
 
 | # | Open point | Settled by |
 |---|---|---|
-| 1 | Whether `GET …/spec?format=yaml` is worth serving, or the SDK and CLI convert | Owner; the CLI converts either way |
+| 1 | Settled: the routes speak JSON and the SDK and CLI convert YAML files | Done |
 | 2 | A sandbox network grant is asked for with a tool call that pauses the turn, so it needs no route of its own. In 1.5.0 it appears in the existing reviews list and in 1.6.0 under `/v1/tasks` | Confirm when the 1.5.0 lane starts |

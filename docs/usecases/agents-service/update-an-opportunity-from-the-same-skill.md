@@ -81,21 +81,21 @@ const priya = new OpsAI({ profile: 'priya' });
 ### 1. The team's Salesforce skill has three parts
 
 ```python tab="Python" tab-group="language"
-rows = priya.raw.agents.agents_list_skills()
+rows = priya.raw.agents.skills_list()
 made = next(s for s in (rows["data"] if isinstance(rows, dict) else rows) if s["name"] == "Salesforce")
-parts = [p["slug"] for p in (priya.raw.agents.agents_get_skill(made["id"]).get("parts") or [])]
+parts = [p["slug"] for p in (priya.raw.agents.skills_get(made["id"]).get("parts") or [])]
 assert parts == ["prepare-meeting", "client-brief", "update-opportunity"], parts
 ```
 ```ts tab="TypeScript" tab-group="language"
-const rows = (await priya.raw.agents.agents_list_skills()) as any;
+const rows = (await priya.raw.agents.skills_list()) as any;
 const made = (Array.isArray(rows) ? rows : rows.data).find((s: any) => s.name === 'Salesforce');
-const got = (await priya.raw.agents.agents_get_skill({ path: { skill_id: made.id } } as any)) as any;
+const got = (await priya.raw.agents.skills_get({ path: { skill_id: made.id } } as any)) as any;
 assert.deepEqual((got.parts ?? []).map((p: any) => p.slug), ['prepare-meeting', 'client-brief', 'update-opportunity']);
 ```
 ```python tab="MCP"
-rows = priya.raw.agents.agents_list_skills()
+rows = priya.raw.agents.skills_list()
 made = next(s for s in (rows["data"] if isinstance(rows, dict) else rows) if s["name"] == "Salesforce")
-parts = [p["slug"] for p in (priya.raw.agents.agents_get_skill(made["id"]).get("parts") or [])]
+parts = [p["slug"] for p in (priya.raw.agents.skills_get(made["id"]).get("parts") or [])]
 assert parts == ["prepare-meeting", "client-brief", "update-opportunity"], parts
 ```
 
@@ -131,7 +131,7 @@ Expected: the second part is picked, the first is carried. Over MCP the same par
 ### 3. The assistant gets the second part as its own prompt
 
 ```python tab="Python" tab-group="language"
-part = next(p for p in priya.raw.agents.agents_get_skill(made["id"])["parts"] if p["slug"] == "update-opportunity")
+part = next(p for p in priya.raw.agents.skills_get(made["id"])["parts"] if p["slug"] == "update-opportunity")
 assert [i["name"] for i in part["inputs"]] == ["client", "note"], part["inputs"]
 ```
 ```ts tab="TypeScript" tab-group="language"

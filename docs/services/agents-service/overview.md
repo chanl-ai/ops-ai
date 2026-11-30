@@ -83,7 +83,8 @@ State is saved after every node by the checkpointer, so a pause survives a resta
 | Call | Does |
 |---|---|
 | `POST /v1/threads` `{graph, metadata}` | Creates a thread for `agent_wrapper`, `simple_workflow` or `complex_workflow` |
-| `POST /v1/threads/{id}/runs/stream` `{input}` or `{resume}` | Runs or resumes; SSE of `{event, runId, seq, node?, data?}`; a repeated `runId` replays |
+| `POST /v1/threads/{id}/runs/stream` `{input}` or `{resume}` | Runs or resumes; SSE of `{event, runId, seq, node?, data?}`; a repeated `runId` replays. The document types each frame (`ops_contracts/thread_events.py`): `plan`, `mode` and `handoff` data typed, any other event an envelope with open data |
+| `POST /v1/threads/{id}/runs/{runId}/cancel` | Stops a running run from any process (`api/turn_stop.py`): its agent turn makes no further model or tool call and ends with `turn.stopReason` `cancelled`; a chat reply reads `stopped: true`. 409 `run_finished` once it ended or paused; 404 for a thread the caller cannot read. SDK `ops.chat.stop(thread, run)`, CLI `opsai chat stop THREAD RUN`; the run id is the `runId` of the chat's `start` frame |
 | `GET /v1/threads/{id}/state` | Values, next nodes, pending interrupt |
 | `GET /v1/threads?graph=` | Lists threads |
 

@@ -814,11 +814,11 @@ def create_models_app(
             summary=summary,
         )
 
-    @app.get("/health", tags=["health"], response_model=Health)
+    @app.get("/health", name="get", tags=["health"], response_model=Health)
     async def health() -> Health:  # pyright: ignore[reportUnusedFunction]
         return Health(status="ok")
 
-    @app.get("/health/background", tags=["health"], response_model=BackgroundHealthOut)
+    @app.get("/health/background", name="background", tags=["health"], response_model=BackgroundHealthOut)
     async def health_background() -> BackgroundHealthOut:  # pyright: ignore[reportUnusedFunction]
         """This service's background processes and their state; counts and error types only, no record's data."""
         listed = background_report(await LOCAL_BEATS.read(), "models", time.time())
@@ -828,6 +828,7 @@ def create_models_app(
 
     @app.get(
         "/v1/models/providers",
+        name="list",
         dependencies=[connections_guard],
         tags=["providers"],
         response_model=Envelope[ListResult[ProviderOut]],
@@ -896,6 +897,7 @@ def create_models_app(
 
     @app.post(
         "/v1/models/providers",
+        name="create",
         dependencies=[connections_guard],
         tags=["providers"],
         status_code=201,
@@ -962,6 +964,7 @@ def create_models_app(
 
     @app.get(
         "/v1/models/provider-types",
+        name="list_types",
         dependencies=[connections_guard],
         tags=["providers"],
         response_model=Envelope[list[ProviderTypeOut]],
@@ -993,6 +996,7 @@ def create_models_app(
 
     @app.put(
         "/v1/models/providers/{provider_id}",
+        name="rebind",
         dependencies=[connections_guard],
         tags=["providers"],
         response_model=Envelope[ProviderOut],
@@ -1046,6 +1050,7 @@ def create_models_app(
 
     @app.get(
         "/v1/provider-keys",
+        name="list",
         tags=["provider-keys"],
         response_model=Envelope[ListResult[ProviderKeyOut]],
         responses=key_errors,
@@ -1060,6 +1065,7 @@ def create_models_app(
 
     @app.put(
         "/v1/provider-keys/{name}",
+        name="save",
         tags=["provider-keys"],
         response_model=Envelope[ProviderKeyOut],
         responses=key_errors,
@@ -1126,6 +1132,7 @@ def create_models_app(
 
     @app.post(
         "/v1/provider-keys/{name}/check",
+        name="check",
         tags=["provider-keys"],
         response_model=Envelope[KeyCheckOut],
         responses=error_responses({403: "Not an account admin", 404: "No key saved under that name"}),
@@ -1158,6 +1165,7 @@ def create_models_app(
 
     @app.get(
         "/v1/provider-keys/{name}/models",
+        name="list_models",
         tags=["provider-keys"],
         response_model=Envelope[list[ProviderModelOut]],
         responses=error_responses({403: "Not an account admin", 422: "The provider refused the key"}),
@@ -1318,6 +1326,7 @@ def create_models_app(
 
     @app.delete(
         "/v1/provider-keys/{name}",
+        name="delete",
         tags=["provider-keys"],
         status_code=204,
         response_class=Response,
@@ -1369,6 +1378,7 @@ def create_models_app(
 
     @app.get(
         "/v1/models/aliases",
+        name="list",
         dependencies=[connections_guard],
         tags=["aliases"],
         response_model=Envelope[ListResult[AliasOut]],
@@ -1534,6 +1544,7 @@ def create_models_app(
 
     @app.get(
         "/v1/models/keys",
+        name="list",
         dependencies=[guard],
         tags=["keys"],
         response_model=Envelope[ListResult[KeyOut]],
@@ -1548,6 +1559,7 @@ def create_models_app(
 
     @app.post(
         "/v1/models/keys",
+        name="issue",
         dependencies=[guard],
         tags=["keys"],
         status_code=201,
@@ -1573,6 +1585,7 @@ def create_models_app(
 
     @app.post(
         "/v1/models/keys/{key_id}/rotate",
+        name="rotate",
         dependencies=[guard],
         tags=["keys"],
         response_model=Envelope[KeyRotated],
@@ -1589,6 +1602,7 @@ def create_models_app(
 
     @app.get(
         "/v1/models/calls",
+        name="list",
         dependencies=[calls_guard],
         tags=["calls"],
         response_model=Envelope[CallPage],
@@ -1664,6 +1678,7 @@ def create_models_app(
 
     @app.put(
         "/v1/models/budgets/{budget_id}",
+        name="put",
         tags=["budgets"],
         response_model=Envelope[BudgetOut],
         responses=budget_errors,
@@ -1690,6 +1705,7 @@ def create_models_app(
 
     @app.get(
         "/v1/models/budgets/{budget_id}",
+        name="get",
         tags=["budgets"],
         response_model=Envelope[BudgetOut],
         responses=budget_errors,
@@ -1702,6 +1718,7 @@ def create_models_app(
 
     @app.post(
         "/v1/models/budgets/query",
+        name="query",
         tags=["budgets"],
         response_model=Envelope[list[BudgetOut]],
         responses=budget_errors,
@@ -2233,6 +2250,7 @@ def create_models_app(
     }
     app.post(
         "/v1/models/chat/completions",
+        name="create",
         tags=["completions"],
         response_model=ChatCompletion,
         response_model_exclude_unset=True,
