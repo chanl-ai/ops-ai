@@ -1,0 +1,5 @@
+make usecase-test UC=uc-756 LAYER=sdk OPS_PORT_OFFSET=40300
+(step 2 made to expect a wrong token to open the form)
+FAIL Python step 2: A signed-out customer opens the link and a wrong token is refused (docs/usecases/workflows/fill-in-a-shared-form-signed-out/page.md:118): AssertionError:  at docs/usecases/workflows/fill-in-a-shared-form-signed-out/page.md:128
+FAIL TypeScript step 2: A signed-out customer opens the link and a wrong token is refused (docs/usecases/workflows/fill-in-a-shared-form-signed-out/page.md:118): The expression evaluated to a falsy value: assert.ok(page.title === 'Hold my account' && refused === 0)  at docs/usecases/workflows/fill-in-a-shared-form-signed-out/page.md:135
+FAIL        uc-756 sdk  2 check(s) failed; 2 passed, 2 failed
