@@ -279,8 +279,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/README.md` | Use case registry: how to run, rules (scripted model only, PASS needs evidence), layout, exit codes |
 | `usecases/index.md` | Generated index of every use case: id, area, short title, layers, doc (`make usecase-index`) |
 | `usecases/agents-service/chat-turn-with-citation.md` | uc-001: chat turn with citation |
-| `usecases/agents-service/test-an-agent-on-a-real-thread.md` | uc-247: A builder tests an agent on a real chat thread the server marks test |
-| `usecases/agents-service/test-an-agent-in-its-page-panel.md` | uc-253: A builder tests an agent in the right panel of its page, with the chat page's components |
+| `usecases/agents/test-an-agent-before-it-is-live/page.md` | uc-247: test an agent before it is live, in its page's test panel, and read what it did |
 | `usecases/agents-service/typed-human-tasks.md` | uc-254: A builder copies a task type and an API caller opens typed Human Tasks |
 | `usecases/agents-service/workflow-ai-steps.md` | uc-258 to uc-262: A workflow uses AI steps without a saved agent |
 | `usecases/agents-service/task-assist.md` | uc-263: A typed task opens with task assist when the team turns it on |
@@ -347,7 +346,6 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/agents-service/levy-on-the-runner.md` | uc-210: a court order notice runs on the workflow runner from its mailbox |
 | `usecases/agents-service/mailed-documents-become-cases.md` | uc-223: documents emailed to a team mailbox become cases, and the sender gets a reply |
 | `usecases/agents-service/team-default-agent.md` | uc-128: chat starts on the team's default agent, which asks specialists |
-| `usecases/agents-service/agent-test-shows-steps.md` | uc-133: a test reply shows the knowledge searched and cited, the tools called and where it would pause |
 | `usecases/agents-service/agent-remembers-each-person.md` | uc-134: an agent remembers each person, who lists, corrects, exports and forgets what it keeps |
 | `usecases/agents-service/people-manage-agent-memory.md` | uc-135: people see, correct, forget and export what an agent remembers, from the chat |
 | `usecases/console/embed-agent-chat-from-console.md` | uc-136: embedding an agent's chat works end to end from the console |

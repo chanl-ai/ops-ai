@@ -1,0 +1,2 @@
+make usecase-test UC=uc-247 LAYER=ui OPS_PORT_OFFSET=40300
+FAIL 4 his conversations list the chat and leave the test out: {"chatListed":true,"testListed":false}

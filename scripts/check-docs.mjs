@@ -11,7 +11,9 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 const DOC_FOLDERS = ['background', 'architecture', 'design', 'console', 'services', 'packages', 'deploy', 'guide', 'plan', 'artifacts', 'usecases', 'media', 'diagrams', 'sdk', 'security', 'reference', 'contributing'];
 // Use case scripts and their shared harness live beside the use case docs; only the docs follow the naming rules.
 // Fixture plugins the use cases install (lib/plugins/<package>/) are Python packages with a plugin.yaml.
-const USECASE_CODE = /^docs\/usecases\/(lib|lib\/plugins\/[a-z0-9_]+|[a-z0-9-]+\/scripts)\/[^/]+\.(py|mjs|yaml)$/;
+// A job folder (docs/usecases/<area>/<job>/) keeps its api.py, ui.mjs and fixtures beside page.md, and <area>/red/ holds each
+// use case's first failing line as <id>-<layer>.txt.
+const USECASE_CODE = /^docs\/usecases\/(lib|lib\/plugins\/[a-z0-9_]+|[a-z0-9-]+\/scripts|[a-z0-9-]+\/[a-z0-9-]+)\/[^/]+\.(py|mjs|yaml|ts|sh)$|^docs\/usecases\/[a-z0-9-]+\/red\/uc-[a-z0-9-]+\.txt$/;
 // Mapped folders: docs/services/<x> needs services/<x>, docs/packages/<x> needs packages/<x>.
 const MAPPED = ['services', 'packages'];
 // SECURITY.md is the security policy GitHub and OpenSSF Scorecard look for at the root.

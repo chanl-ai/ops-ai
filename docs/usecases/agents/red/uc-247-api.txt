@@ -1,0 +1,3 @@
+make usecase-test UC=uc-247 LAYER=api OPS_PORT_OFFSET=40300
+FAIL 4 the conversations list shows the chat and not the test; the Test filter lists the test, marked: {'listed': ['th_ec12e060add0'], 'tests': ['th_11c459d45d2e']}
+MODEL-CALLS 2 (local)
