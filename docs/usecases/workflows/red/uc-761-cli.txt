@@ -1,0 +1,4 @@
+make usecase-test UC=uc-761 LAYER=cli OPS_PORT_OFFSET=40300
+(step 3 made to expect the diff to name a step that did not change)
+FAIL CLI step 3: Read what changed and publish the working copy in one call (docs/usecases/workflows/edit-a-workflow-that-saves-itself/page.md:144): exit 1 at docs/usecases/workflows/edit-a-workflow-that-saves-itself/page.md:166
+FAIL        uc-761 cli  1 check(s) failed; 2 passed, 1 failed

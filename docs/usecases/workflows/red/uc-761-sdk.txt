@@ -1,0 +1,4 @@
+make usecase-test UC=uc-761 LAYER=sdk OPS_PORT_OFFSET=40300
+(Python step 2 made to expect the older-copy save to be accepted)
+FAIL Python step 2: A save made on an older copy is refused (docs/usecases/workflows/edit-a-workflow-that-saves-itself/page.md:121): AssertionError:  at docs/usecases/workflows/edit-a-workflow-that-saves-itself/page.md:130
+FAIL        uc-761 sdk  1 check(s) failed; 4 passed, 1 failed
