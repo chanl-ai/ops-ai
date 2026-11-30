@@ -1,0 +1,3 @@
+make usecase-test UC=uc-008 LAYER=api OPS_PORT_OFFSET=40300
+(check 4 made to expect the outcome declined)
+FAIL 4 the approver's decision finishes the run as approved: {'decision': 200, 'body': '{"success":true,"data":{"origin":{"kind":"workflow"},"id":"wfrun_b067ffeab4fe:review:1","title":"Approve an invoice over the limit","workflowId":"invoice_approval_a1023a","workflowName":"Invoice appro', 'run': {'id': 'wfrun_b067ffeab4fe', 'workflowId': 'invoice_approval_a1023a', 'version': 1, 'digest': 'cb6a4aa

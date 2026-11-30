@@ -305,7 +305,7 @@ def _bank_stack(stack: ExitStack, names: list[str]) -> dict[str, dict[str, Any]]
     return out
 
 
-def _platform_stack(stack: ExitStack, names: list[str]) -> dict[str, dict[str, Any]]:
+def _platform_stack(stack: ExitStack, names: list[str], worker: bool = False) -> dict[str, dict[str, Any]]:
     """The services the real stack runs, for a page whose row names no stack of its own: platform-service signing the
     page's people in, models-service, tools-service and agents-service (on the scripted model, gateway to that
     tools-service), each verifying platform tokens. A ui script gets the same from the harness
@@ -340,6 +340,9 @@ def _platform_stack(stack: ExitStack, names: list[str]) -> dict[str, dict[str, A
     models_url = stack.enter_context(models(auth))
     stack.enter_context(tools({**auth, "OPS_AGENTS_URL": local_url(AGENTS_PORT)}))
     stack.enter_context(agents(gateway_url=gateway, models_url=models_url, env=auth))
+    # A live workflow run is taken by the worker; a page whose Details row names it gets one, as the real stack has.
+    if worker:
+        stack.enter_context(_worker(auth, gateway))
     services = {
         "platform": local_url(PLATFORM_PORT),
         "models": local_url(MODELS_PORT),
@@ -413,7 +416,7 @@ def main() -> None:
             sys.stdin.read()
             return
         if not services:
-            profiles = _platform_stack(stack, ns.profiles.split(","))
+            profiles = _platform_stack(stack, ns.profiles.split(","), "workflow worker" in ns.services)
             Path(ns.config).write_text(json.dumps({"profiles": profiles, "current": next(iter(profiles))}))
             print("READY", flush=True)
             sys.stdin.read()

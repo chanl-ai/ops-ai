@@ -1,0 +1,3 @@
+make usecase-test UC=uc-008 LAYER=cli OPS_PORT_OFFSET=40300
+(step 4 of the CLI tab made to expect the outcome declined)
+FAIL CLI step 4: The approver approves and the run finishes (docs/usecases/workflows/start-a-run-and-approve-its-wait/page.md:188): exit 1 at docs/usecases/workflows/start-a-run-and-approve-its-wait/page.md:207

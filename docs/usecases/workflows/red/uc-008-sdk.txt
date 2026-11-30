@@ -1,0 +1,4 @@
+make usecase-test UC=uc-008 LAYER=sdk OPS_PORT_OFFSET=40300
+(step 4 of the Python and TypeScript tabs made to expect the outcome declined)
+FAIL Python step 4: The approver approves and the run finishes (docs/usecases/workflows/start-a-run-and-approve-its-wait/page.md:188): AssertionError:  at docs/usecases/workflows/start-a-run-and-approve-its-wait/page.md:194
+FAIL TypeScript step 4: The approver approves and the run finishes (docs/usecases/workflows/start-a-run-and-approve-its-wait/page.md:188): Expected values to be strictly deep-equal: + actual - expected [ 'succeeded', +   'approved' -   'declined' ]  at docs/usecases/workflows/start-a-run-and-approve-its-wait/page.md:201

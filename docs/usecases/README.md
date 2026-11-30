@@ -102,7 +102,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-005 | agents-service | A pause survives a restart | api | passing |
 | uc-006 | agents-service | SLA timer breach escalates | api | passing |
 | uc-007 | tools-service | A tool write without a token is refused | api | passing |
-| uc-008 | agents-service | A paused workflow is decided from the console | api | passing |
+| uc-008 | agents-service | A run over the limit waits for a person, the approver approves it and it finishes | api, sdk, cli, ui | passing | safe |
 | uc-009 | agents-service | Self-approval is refused | api | passing |
 | uc-010 | tools-service | A builder manages a tool module | api, ui | passing |
 | uc-011 | tools-service | A tool call runs through the registry and is logged with its caller | api | passing |

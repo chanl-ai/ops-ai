@@ -270,6 +270,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/use-case-areas.md` | Use cases tab landing (draft): how to read a use case page, how to run one, the areas |
 | `usecases/knowledge/written-and-pushed-knowledge.md` | uc-676 as a page (draft): written pages and pushed items become cited knowledge |
 | `usecases/agents/agents-use-cases.md` | Every agent use case with what it proves, layers, state, merges and the SDK, CLI and MCP gaps |
+| `usecases/workflows/start-a-run-and-approve-its-wait/page.md` | uc-008: a run over the limit waits for a person, the approver approves it in Human Tasks and it finishes; on api, sdk, cli and ui |
 | `usecases/knowledge/knowledge-use-cases.md` | Every knowledge use case with what it proves, layers, state, merges and the SDK, CLI and MCP gaps |
 | `usecases/tools-and-apps/tools-use-cases.md` | Every tools and apps use case with what it proves, layers, state, merges and the SDK, CLI and MCP gaps |
 | `usecases/tools-and-apps/an-app-key-never-comes-back.md` | uc-013 as a page (draft): an app's key reaches the system it calls and never comes back |
@@ -409,7 +410,6 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/tools-service/module-traffic-from-real-calls.md` | uc-042: a module's call counts, error rate, p95 and activity come from the gateway's call log |
 | `usecases/tools-service/security-decides-a-module-review.md` | uc-040: only Security's approver decides a module's security review, from Reviews or the module page |
 | `usecases/tools-service/tool-module-details-page.md` | uc-015: the tool module details page, test panel beside the tabs and executions with their caller |
-| `usecases/agents-service/decide-paused-workflow.md` | uc-008: a paused workflow is decided from the console (api, ui) |
 | `usecases/agents-service/self-approval-refused.md` | uc-009: self-approval is refused |
 | `usecases/agents-service/workflow-draft-publish-start.md` | uc-019: create a workflow from draft JSON, validate, test, publish and start it |
 | `usecases/agents-service/chat-starts-a-workflow.md` | uc-020: chat starts a workflow |
