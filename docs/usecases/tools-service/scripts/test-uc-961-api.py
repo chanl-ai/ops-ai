@@ -8,7 +8,7 @@ from __future__ import annotations
 from on_staging import as_role, rows
 from usecase_harness import check, data, finish
 
-HOST = "mcp.deepwiki.com"  # a public MCP server the staging allow-list does not hold
+HOST = "mcp.tools-outcomes.example"  # a reserved name: no allow-list holds it and a request for it harms nothing
 
 with as_role("admin", "tools") as tools:
     added = tools.post("/v1/apps", json={"name": "Docs search", "authKind": "none", "serverUrl": f"https://{HOST}/mcp"})

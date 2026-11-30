@@ -13,22 +13,28 @@ STATES = {"new", "changed", "unchanged"}
 
 with as_role("builder", "tools") as tools:
     modules = rows(tools.get("/v1/tool-modules", params={"pageSize": 100}))
-    bank = next((m for m in modules if m.get("system") == "Northfield Core Banking" and m.get("canEdit")), None)
-    check(
-        "the builder can edit the team's test bank module",
-        bank is not None,
-        [m.get("displayName") for m in modules][:10],
-    )
+    banks = [m for m in modules if m.get("system") == "Northfield Core Banking" and m.get("canEdit")]
+    check("the builder can edit a test bank module", bool(banks), [m.get("displayName") for m in modules][:10])
+    # Two modules may come from the same document; the one checked is the module that holds every operation it
+    # lists, so the import below can only touch operations already in that module.
+    bank, ops, source = None, [], {}
+    for module in banks:
+        source = {"kind": "openapi", "specUrl": f"{module['endpoint']}/openapi.json"}
+        again = tools.post("/v1/tool-modules/discover", json={**source, "moduleId": module["id"]})
+        listed = (
+            rows(tools.get(f"/v1/tool-modules/discoveries/{data(again).get('id')}/operations"))
+            if again.status_code == 200
+            else []
+        )
+        if listed and all(o.get("added") for o in listed):
+            bank, ops = module, listed
+            break
+    check("one test bank module holds every operation of its own document", bank is not None, len(banks))
     if bank:
-        source = {"kind": "openapi", "specUrl": f"{bank['endpoint']}/openapi.json"}
-        again = tools.post("/v1/tool-modules/discover", json={**source, "moduleId": bank["id"]})
-        check("reading the module's own document again answers (200)", again.status_code == 200, again.text[:200])
-        found = data(again) if again.status_code == 200 else {}
-        ops = rows(tools.get(f"/v1/tool-modules/discoveries/{found.get('id')}/operations"))
         states = {o.get("name"): o.get("change") for o in ops}
         check(
             "each operation says whether it is new, changed or unchanged against the module",
-            bool(states) and all(s in STATES for s in states.values()),
+            all(s in STATES for s in states.values()),
             dict(list(states.items())[:4]),
         )
         imported = tools.post(
