@@ -18,7 +18,7 @@ for the agent. The design is [tool lifecycle](../../architecture/tool-lifecycle.
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | James opens Tools | the module's row says "1 secret not set", linking to Settings > Secrets |
+| 1 | James opens Tools | the module's row says "1 secret not set", linking to Data > Secrets |
 | 2 | He opens `get_rate` | the Secrets section names the key as not set |
 | 3 | He adds an integer field with the default "ten" and stages | 422; "the default must be of type integer" shows on that field |
 | 4 | He makes it an optional string `tier` with allowed values `retail, wholesale`, no default, and stages | staged as a minor schema change; the allowed values reach tools-service (a default would be major: it is sent for the agent on reads) |

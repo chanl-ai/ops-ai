@@ -28,7 +28,7 @@ URLs, an OIDC client secret named `uc-oidc`, and the local fake identity provide
 |---|---|---|
 | api | `platform-service/scripts/test-uc-212-api.py` | passing |
 
-In the console: Settings › Sign-in and its policies are walked by uc-213's and uc-220's ui scripts; default teams and group mapping stay at the api layer.
+In the console: Settings › Govern › Security › Sign-in and its policies are walked by uc-213's and uc-220's ui scripts; default teams and group mapping stay at the api layer.
 
 ## Non-vacuous check
 

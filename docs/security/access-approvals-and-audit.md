@@ -11,7 +11,7 @@ Out of the box, an agent's change to a connected app runs as soon as the agent d
 This walkthrough turns approvals on for one team and follows a single change through to the record.
 
 <!-- site: steps -->
-1. As a team admin, open **Settings › Approvals** and turn on **Ask before an agent changes anything in an app**. Choose who answers: the person in the chat, or a reviewer role.
+1. As a team admin, open **Settings › Govern › Policies › Approvals** and turn on **Ask before an agent changes anything in an app**. Choose who answers: the person in the chat, or a reviewer role.
 2. In chat, ask one of that team's agents to change something in a connected app, such as updating a customer's mailing address.
 3. The change stops. If the person in the chat answers, the chat shows **Allow** and **Deny**. If a reviewer answers, a human task appears in **Work › Human Tasks** with the exact input the agent wants to send.
 4. A reviewer opens the task, reads the input and approves it. The change runs once with that input, and the chat carries on.
@@ -71,12 +71,12 @@ Some changes are reviewed whatever the team chose: changes to approval rules, ac
 
 | Setting | What it does | Default | Who changes it |
 |---|---|---|---|
-| Ask before an agent changes anything in an app | Changes wait for the person in the chat or for a reviewer of a chosen role | Off | A team admin, in Settings › Approvals |
-| Approval by app | Per app: follow the team, change without asking, ask the person, or ask a reviewer | Every app follows the team | A team admin, in Settings › Approvals |
-| Two-person rule | The person who asked may not decide their own request | Off: the person who asked may decide | A team admin, in Settings › Approvals |
+| Ask before an agent changes anything in an app | Changes wait for the person in the chat or for a reviewer of a chosen role | Off | A team admin, in Settings › Govern › Policies › Approvals |
+| Approval by app | Per app: follow the team, change without asking, ask the person, or ask a reviewer | Every app follows the team | A team admin, in Settings › Govern › Policies › Approvals |
+| Two-person rule | The person who asked may not decide their own request | Off: the person who asked may decide | A team admin, in Settings › Govern › Policies › Approvals |
 | Approval floor | The least any team's rules may ask | No floor | A Security admin, in Govern › Policies |
 | Step-up on every approval | Every approver signs in again before deciding | Off: only operations that ask for it | A Security admin, in Govern › Policies |
-| Publish reviews | Per team and area: every publish, major changes only, or never | Major changes only | A builder or admin of the team, in Settings › Publish reviews |
+| Publish reviews | Per team and area: every publish, major changes only, or never | Major changes only | A builder or admin of the team, in Settings › Govern › Policies › Publish reviews |
 | Review deadline | Hours a review may wait before it shows as overdue | 8 hours | A builder or admin of the team, in Govern › Policies |
 | Require passing evals to publish | An agent publishes only after its saved cases ran on that version and every blocking step passed | Off | A builder or admin of the team, in Govern › Policies |
 

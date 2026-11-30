@@ -391,7 +391,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/console/console-areas.md` | uc-723: the sidebar lists every area as an open section; area tabs only with the area_tabs flag |
 | `usecases/console/console-areas-server-facts.md` | uc-722: the seeded people hold the cells the areas are built from, and the tool-call list shows one call by its id |
 | `usecases/console/tool-workbench.md` | uc-101: an operation on its full-width workbench; draft mock and transform, a secret typed for one run, the request sent masked, the mock staged for review |
-| `usecases/console/secrets-in-one-place.md` | uc-107: Settings > Secrets lists the operations each secret serves, a rotation reaches them all, a delete in use is refused, and a team scope is enforced by the gateway |
+| `usecases/console/secrets-in-one-place.md` | uc-107: Data > Secrets lists the operations each secret serves, a rotation reaches them all, a delete in use is refused, and a team scope is enforced by the gateway |
 | `usecases/console/sample-data-pages-say-so.md` | uc-125: a page the mock stores shows "Sample data, changes aren't saved" and cannot be saved, while a live setting keeps its value after a reload |
 | `usecases/console/layout-rules-sweep.md` | uc-127: fields lighter than the page, the widget definition splits with a handle, tab labels fit, and record lists start with select-all and an id column |
 | `usecases/console/settings-tree-live.md` | uc-152: settings has its own sidebar with Find, and each moved page answers at its new route while the old route redirects |
@@ -449,7 +449,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/platform-service/wrong-sign-in-provider-refused.md` | uc-163: a password in an SSO-only workspace, another provider's answer and a reused code are refused |
 | `usecases/platform-service/workspace-admins-manage-teams.md` | uc-164: workspace admins create, rename, archive and restore teams; an archived team leaves tokens |
 | `usecases/platform-service/workspace-security-default-teams-and-groups.md` | uc-212: a workspace sets its security and default teams; SSO groups map new people to teams |
-| `usecases/platform-service/sign-in-providers-and-domain-proof.md` | uc-213: a Security admin sets an OIDC provider on Settings > Sign-in; its domain routes sign-in only once its DNS TXT record is verified |
+| `usecases/platform-service/sign-in-providers-and-domain-proof.md` | uc-213: a Security admin sets an OIDC provider on Settings > Govern > Security > Sign-in; its domain routes sign-in only once its DNS TXT record is verified |
 | `usecases/platform-service/wrong-passwords-lock-sign-in.md` | uc-214: five wrong passwords lock sign-in and step-up; reset mail is capped and a reset ends the lock |
 | `usecases/platform-service/saml-signed-requests-and-encrypted-assertions.md` | uc-215: SAML with signed requests and encrypted assertions; another key, old key transport and a plain assertion refused |
 | `usecases/platform-service/role-viewer.md` | uc-216: a person invited as a viewer reads the team's work and changes none of it |

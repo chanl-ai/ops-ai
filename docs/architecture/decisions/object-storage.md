@@ -38,7 +38,7 @@ keeps each backend's native controls, which are the ones auditors already know.
 |---|---|
 | Interface | One `ObjectStore` protocol in the files service: presign PUT and GET for one key, read object info, set retention, set and clear legal hold, delete every version |
 | Backends | `s3` (Amazon S3 and S3-compatible stores with Object Lock) and `azure_blob`, both first class; a filesystem adapter with the same rules for development and tests |
-| Choice per environment | Settings → Storage names the backend, bucket or container, region, key and immutability setting for each environment, and the Integrations connection that signs in |
+| Choice per environment | Settings → Workspace → Storage names the backend, bucket or container, region, key and immutability setting for each environment, and the Integrations connection that signs in |
 | Credentials | Held only by the files service through that connection. No other service can sign a URL |
 | Keys | `{team}/{purpose}/{yyyy}/{mm}/{fileId}`; evidence under `evidence/`. Display names never reach a key |
 | Evidence | Compliance-mode Object Lock or a locked immutability policy; production cannot be saved without it |

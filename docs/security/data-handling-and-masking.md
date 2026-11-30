@@ -58,7 +58,7 @@ Ops AI sends no telemetry. Keep the installation's secrets key with your backups
 
 | Data | What happens | Who changes it |
 |---|---|---|
-| Files | Each upload purpose has a retention class, and a file cannot be deleted before its date. On S3 and Azure Blob, a write-once class sets the store's object lock in compliance mode | A Security admin, in Settings › Storage |
+| Files | Each upload purpose has a retention class, and a file cannot be deleted before its date. On S3 and Azure Blob, a write-once class sets the store's object lock in compliance mode | A Security admin, in Settings › Workspace › Storage |
 | Legal hold | A held file cannot be deleted by anyone until the hold is lifted, and each hold keeps its history | A person with file management rights |
 | Deleting a file | Also removes what was read from it, such as extractions and their corrections | Members who may delete the file |
 | Agent memories | Kept until the person removes them. With a retention period set, memories older than that are deleted and each deletion is recorded | A builder or admin, in Govern › Policies |

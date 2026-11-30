@@ -21,7 +21,7 @@ password. No model is called.
 | 2 | They set a sign-in provider and a policy | 200 each |
 | 3 | An admin of team_ops only (Priya invites one; she herself holds Security admin in every team) does the same | 403 each |
 | 4 | Wanjiru makes team_ops the security team | The invited Security admin is refused (403); the team_ops admin now succeeds |
-| 5 | ui: both open Settings > Sign-in | The Security team admin sees the providers and Add provider; Priya's team's admin is told the Security team sets sign-in |
+| 5 | ui: both open Settings > Govern > Security > Sign-in | The Security team admin sees the providers and Add provider; Priya's team's admin is told the Security team sets sign-in |
 
 ## Acceptance layers
 

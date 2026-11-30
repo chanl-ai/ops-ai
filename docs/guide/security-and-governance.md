@@ -38,7 +38,7 @@ opsai tasks list --view open
 ```
 
 In the console you will find the same views in three places. **Govern › Access** shows roles and tool access,
-**Govern › Policies** holds approvals and the allow-list, and **Settings › Approvals** holds the approval settings.
+**Govern › Policies** holds approvals and the allow-list, and **Settings › Govern › Policies › Approvals** holds the approval settings.
 
 ## Sign-in and SSO
 

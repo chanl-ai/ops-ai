@@ -11,7 +11,7 @@ In Ops AI, every call to an outside system goes through one data gateway. The ga
 A Security admin allows one host, then a builder connects an app that uses it.
 
 <!-- site: steps -->
-1. As a Security admin, add the host your tools need to reach. In the console, open **Settings › Security › Egress** and choose **Add host**. From the command line:
+1. As a Security admin, add the host your tools need to reach. In the console, open **Settings › Govern › Security › Egress** and choose **Add host**. From the command line:
 
    ```bash
    opsai egress allow-host api.core-banking.example.com
@@ -62,7 +62,7 @@ A refusal lists every condition that failed.
 | Setting | What it does | Default | Who changes it |
 |---|---|---|---|
 | New app addresses | What happens when an app or tool names an address nobody has allowed: ask Security, let builders allow it in their own name, allow any public address, or refuse anything not listed | Ask Security | A Security admin, in Govern › Policies |
-| Allow-list | The hosts and private ranges tools may reach | Empty | A Security admin, in Settings › Security › Egress, or with `opsai egress` |
+| Allow-list | The hosts and private ranges tools may reach | Empty | A Security admin, in Settings › Govern › Security › Egress, or with `opsai egress` |
 | Only Security adds secrets | Builders may not add their team's own secrets | Off: builders add and use their team's secrets | A Security admin, in Govern › Policies |
 | Credentials | Entered once in the console, sealed with AES-256-GCM, never returned by any API, scrubbed from answers and logs, and limited to the teams they are shared with | Not applicable | A Security admin for shared credentials, or a builder for a team's own, in Data › Secrets |
 

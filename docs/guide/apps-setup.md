@@ -82,7 +82,7 @@ An app that a plugin brings (see the [plugins guide](plugins.md)) needs two thin
 | Who | What | Where |
 |---|---|---|
 | Platform admin | Installs the plugin, either as its folder in the plugins folder or pinned in the image. It is then offered to every team. Settings that are fixed for every team come from the install config | The install's plugin settings ([plugins guide](plugins.md)) |
-| Security admin | Lists hosts that the app's own manifest does not name, such as a website a person adds as a source, and adds a range for a host on a private network | **Settings › Security › Egress**, **Add host** and **Add range** |
+| Security admin | Lists hosts that the app's own manifest does not name, such as a website a person adds as a source, and adds a range for a host on a private network | **Settings › Govern › Security › Egress**, **Add host** and **Add range** |
 | Team admin | Presses **Turn on** | The window shows the app's settings, such as its API address, who signs in, the OAuth app (Ops AI's, or your own with its client ID, secret and the return address to register) and its sign-in address. **Turn on** saves them and opens no sign-in. **Sign in with my login** or **Sign in the team login** afterwards opens the app's sign-in page |
 
 To find the app's page, open its card on **Data Gateway › Apps**. You connect only once, because test runs and live runs both sign in with the account you connected. The exception is an app with a sandbox account, which test runs use instead.

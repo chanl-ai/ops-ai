@@ -170,7 +170,7 @@ one team, the first match wins; the grid gives roles no order, because a role is
 
 ## Admin setup
 
-Built today: Settings → Security → Sign-in lists providers, and Add provider opens one dialog where an admin pastes the
+Built today: Settings → Govern → Security → Sign-in lists providers, and Add provider opens one dialog where an admin pastes the
 entity ID, sign-in URL and PEM certificate and copies our metadata URL
 (`apps/console/src/components/settings/sign-in-provider-dialog.tsx`, `apps/console/src/app/settings/security/sign-in/page.tsx`).
 A group map set through the API is sent back unchanged by the dialog (`sign-in-provider-dialog.tsx:133`).
@@ -201,7 +201,7 @@ shared stepper. OpenID Connect and password keep their single form.
 | Provider not answering | 503 `sso_unavailable` (`sso.py:209`) | "Your company sign-in is not answering. Try again in a few minutes." |
 | Password on an SSO domain with company sign-in required | — | No password field; a direct `POST /v1/auth/sign-in` gets the same refusal as a wrong password |
 | Forgot password on an SSO domain | — | "Your password is managed by <provider>."; break-glass people get the reset link |
-| Settings → Sign-in, member | "Sign-in is set by the Security team." | Adds "You sign in through <provider>." |
+| Settings → Govern → Security → Sign-in, member | "Sign-in is set by the Security team." | Adds "You sign in through <provider>." |
 
 The "no access" and "certificate expired" messages reveal nothing about the workspace's people, because the provider
 has already proved who the person is. Every check failure keeps the single "did not finish" message; the reason goes
@@ -213,7 +213,7 @@ to the log and to the admin's test result.
 | Staff on a verified domain, in no mapped group | The company provider | Refused, or the JIT team, as the provider's `noMatch` says |
 | Contractor or auditor on another domain | Password, by invite | The invite's team and role |
 | Break-glass Security admin | Password, always | Their own teams; Security admins are told |
-| Removed at the provider | Cannot start a new sign-in; an open session lasts until it ends | An admin removes them on Settings → Members to end it now |
+| Removed at the provider | Cannot start a new sign-in; an open session lasts until it ends | An admin removes them on Govern → Access to end it now |
 
 Turning a provider off stops new sign-ins through it; memberships, open sessions and domain claims stay, and a test
 still runs. It is refused `409 last_sign_in_method` while company sign-in is required and it is the only enabled
@@ -264,8 +264,7 @@ Audit actions (designed): `signin.provider.saved`, `signin.certificate.added`, `
 Designed, not built yet. JIT and group rules act only when a person signs in, so a person who never returns is not
 removed and an open session lasts until it ends. SCIM 2.0 at `/v1/scim/v2/Users` and `/Groups` on platform-service,
 with a bearer token per provider stored like sign-in secrets, deactivates a user (ending every session) and adds and
-removes group members through the same `signin_group_rules`. Until then an admin removes a person on Settings →
-Members.
+removes group members through the same `signin_group_rules`. Until then an admin removes a person on Govern → Access.
 
 Not in scope: Ops AI acting as an identity provider, SAML for API keys or service tokens, per-team providers, SAML
 single logout, and accepting unsolicited assertions directly.

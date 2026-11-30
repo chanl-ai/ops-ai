@@ -2,7 +2,7 @@
 
 Status: current. Id: `uc-730`. Service: `console`. Layers: ui.
 
-Agents change apps without asking until a team admin turns on one switch on Settings > Approvals, "Ask before an agent
+Agents change apps without asking until a team admin turns on one switch on Settings > Govern > Policies > Approvals, "Ask before an agent
 changes anything in an app". Once on, the admin picks who answers: the person in the chat, or a reviewer of a chosen
 role. "People can approve their own requests" is shown only while a reviewer answers. Under Advanced, "Test accounts
 never ask" is on until the team saves it off. The old approval rows and "Requester may decide" are no longer on Policies.
@@ -33,12 +33,12 @@ Wanjiru Kamau is an admin of every team; her own team has saved no approval sett
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | Wanjiru opens Settings > Approvals | One switch, off; no question about who answers; no self-approval checkbox |
+| 1 | Wanjiru opens Settings > Govern > Policies > Approvals | One switch, off; no question about who answers; no self-approval checkbox |
 | 2 | She turns it on, then picks Ask a reviewer | Ask the person is chosen first and shows no self-approval checkbox; after she picks a reviewer, "People can approve their own requests" appears, off |
 | 3 | She opens Advanced, unchecks "Test accounts never ask", saves and reloads | It was on before; it stays off after the reload; she checks it again and saves |
-| 4 | She opens Settings > Policies | None of the approval rows, and no "Requester may decide"; no request the page makes is refused or missing |
+| 4 | She opens Settings > Govern > Policies | None of the approval rows, and no "Requester may decide"; no request the page makes is refused or missing |
 | 5 | She turns the switch on, picks Ask a reviewer and a role, ticks self-approval, saves and reloads | It is still ticked |
-| 6 | Ravi, a viewer, opens Settings > Approvals | The lock reads "Only an admin can change this" |
+| 6 | Ravi, a viewer, opens Settings > Govern > Policies > Approvals | The lock reads "Only an admin can change this" |
 | 7 | James runs (the script does this before step 5, which lets approvers approve their own requests) a write on a live account from a tool's Test panel (Real), then answers the card | The run is held and nothing is sent; the card offers Allow and Deny and no "Allow for this chat"; Deny sends no second run; running again and choosing Allow sends the write to the app (the gateway allowed it and reached the bank) |
 
 ## Acceptance layers

@@ -15,7 +15,7 @@ that the site's robots.txt refuses. You do not need to sign in to anything.
 2. **Set the rules.** Add include and exclude paths such as `/lending/**` and `/archive/**`, how many links deep to
    follow, and the most pages to take in.
 3. **Get the host approved.** If the site's host is not on the egress list, the source reads **Waiting for an admin to
-   approve** the host. A Security admin adds it in **Settings › Security › Egress**.
+   approve** the host. A Security admin adds it in **Settings › Govern › Security › Egress**.
 4. **Preview.** The preview lists the first pages the source would take in, each with its outcome: fetched, excluded by a
    rule, refused by robots.txt, or needing JavaScript. Nothing is stored yet.
 5. **Create and sync.** The **Documents** tab lists each page as it is indexed.

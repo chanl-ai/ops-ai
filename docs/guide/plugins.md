@@ -539,7 +539,7 @@ names are and to trust that certificate. GitHub's `tests/fake_github.py` does th
 | 2. Install the plugin | `uv run opsai plugin install <plugin folder>`, then `make restart SVC=tools` and `make restart SVC=kb` |
 | 3. Serve the fake | `uv run --directory services/tools-service python <plugin>/tests/fake_github.py --dir .run/fake-github`; it prints its address, certificate and host map |
 | 4. Point tools-service at it | In `.env`, set `OPS_EGRESS_EXTRA_CA=<certificate>` and add the fake's names to `OPS_EGRESS_RESOLVE`, for example `'{"github.test":"<address>","api.github.test":"<address>"}'`, then `make restart SVC=tools`. The stack bundles that certificate with the fake bank's and merges the map with its own; the map is used in development only |
-| 5. Allow the hosts | As a Security admin, Settings › Security › Egress: Add host for each name, and Add range for `<address>/32` |
+| 5. Allow the hosts | As a Security admin, Settings › Govern › Security › Egress: Add host for each name, and Add range for `<address>/32` |
 | 6. Turn it on and connect | [Turn a plugin on](plugins-install.md#turn-a-plugin-on), then the App's Connect window ([Apps](apps.md#turn-an-app-on)) with the fake's client id and secret, and the system's settings pointed at the fake's names |
 
 A person's browser opens the sign-in page at the fake's name too, which no DNS answers. In a browser test, route that

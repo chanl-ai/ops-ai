@@ -9,7 +9,7 @@ Your staff already sign in to everything else through the company's identity pro
 A Security admin connects the provider once, and everyone on the verified email domain signs in through it from then on.
 
 <!-- site: steps -->
-1. Open **Settings › Security › Sign-in** and add a provider: OIDC, for example Microsoft Entra ID or Okta, or SAML 2.0.
+1. Open **Settings › Govern › Security › Sign-in** and add a provider: OIDC, for example Microsoft Entra ID or Okta, or SAML 2.0.
 2. For SAML, paste the provider's metadata address or file. Ops AI reads its sign-in address and signing certificates. Give the provider the Ops AI entity ID and reply address that the dialog shows.
 3. Add your company's email domain and publish the DNS TXT record that the console shows, then press **Verify**. A domain sends nobody to the provider until its record is verified.
 4. Sign out, and sign in with a company email address. The console sends you to your provider and back.
@@ -60,7 +60,7 @@ Passwords work where the workspace has no sign-in provider, or where a password 
 
 | Setting | What it does | Default | Who changes it |
 |---|---|---|---|
-| Sign-in providers and domains | Which provider serves which verified email domain | None: passwords only | A Security admin, in Settings › Security › Sign-in |
+| Sign-in providers and domains | Which provider serves which verified email domain | None: passwords only | A Security admin, in Settings › Govern › Security › Sign-in |
 | Group rules | A provider group adds its members to a team with a role, never Admin | No rules | A Security admin, through the API on the provider |
 | Company sign-in required | People on a verified domain sign in only through the provider. Up to three named Security admins keep a password as a break-glass way in. Each use is audited and the Security admins are told | Off | A Security admin, in Govern › Policies. Naming the break-glass admins is done through the API |
 | Step-up on every approval | Every approver signs in again before deciding | Off: only operations that ask for it | A Security admin, in Govern › Policies |

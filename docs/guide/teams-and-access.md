@@ -87,7 +87,7 @@ a paused workflow, they need the right to edit it. A Viewer or Chat user sees th
 |---|---|---|---|
 | A cell in the roles grid | Govern › Access › Roles | Allows or refuses one action of one role, for all records or your own | As in the table above |
 | Team policies | Govern › Policies | Stricter rules a team switches on, such as step-up before decisions | Off |
-| Approvals | Settings › Approvals | Which writes wait for a person ([Human tasks and approvals](human-tasks.md)) | Off |
+| Approvals | Settings › Govern › Policies › Approvals | Which writes wait for a person ([Human tasks and approvals](human-tasks.md)) | Off |
 | Sign-in | Settings | Single sign-on over OIDC or SAML, chosen by verified email domain, or password | Password |
 
 ## Not built yet

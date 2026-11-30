@@ -123,7 +123,7 @@ no way to show later who approved the credit or what they saw when they did.
 
 ## Limits
 
-- While the team's **Two-person rule** is on (**Settings › Approvals**), the approver cannot be the person who started
+- While the team's **Two-person rule** is on (**Settings › Govern › Policies › Approvals**), the approver cannot be the person who started
   the run. The exception is a team Admin, who can still decide their own request.
 - The workflow, its agent and its tools are records your team owns, and you can change them in the console or through
   the same API. The demo team's copy is a starting point and is not a bank's policy.

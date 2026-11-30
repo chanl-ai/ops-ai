@@ -19,7 +19,7 @@ adds the console signed in through platform-service. No model is called.
 | # | Step | Expected |
 |---|---|---|
 | 1 | James reads the secret names, or verifies a domain | 403 |
-| 2 | Wanjiru adds an OIDC provider for a new domain (ui: Settings > Sign-in, Add provider) | Saved; the domain is listed as pending with its TXT record `ops-ai-verify=<token>` |
+| 2 | Wanjiru adds an OIDC provider for a new domain (ui: Settings > Govern > Security > Sign-in, Add provider) | Saved; the domain is listed as pending with its TXT record `ops-ai-verify=<token>` |
 | 3 | A SAML provider with a certificate that is not one (ui) | Refused; the server's reason shows under the certificate field |
 | 4 | The sign-in page asks how an email on the pending domain signs in | No SSO; an SSO start is refused (400) |
 | 5 | Verify with nothing published, then with a wrong value | 422 `domain_unverified`, naming the values DNS held |

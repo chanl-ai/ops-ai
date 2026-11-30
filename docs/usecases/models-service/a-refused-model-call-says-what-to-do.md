@@ -4,7 +4,7 @@ Status: passing. Id: `uc-720`. Service: `models-service`. Layers: ui.
 
 When the provider behind an agent's model refuses the call, the reply's error names the cause (the key was refused,
 the provider could not be reached, it limited calls, it failed) and the next step for whoever reads it: an admin who
-manages settings is told to fix it on Settings > Model providers and offered the page; anyone else is told to ask an
+manages settings is told to fix it on Settings > Workspace > Models > Connections and offered the page; anyone else is told to ask an
 admin. The provider's own body, which can echo the key, is never shown. The codes and statuses are listed in
 `docs/services/models-service/overview.md` "Provider failures".
 
@@ -35,6 +35,6 @@ The script saves a wrong value for model provider key `OPENAI` as the account ad
 
 ## Non-vacuous check
 
-`1 an admin reads that the provider refused the key and is offered Settings > Model providers` and `3 a member is told to
+`1 an admin reads that the provider refused the key and is offered Settings > Workspace > Models > Connections` and `3 a member is told to
 ask an admin and is not offered the settings page`: with the message view showing the service's message instead of the
 console's wording for the code, both fail (seen: the same sentence for both readers and no link).
