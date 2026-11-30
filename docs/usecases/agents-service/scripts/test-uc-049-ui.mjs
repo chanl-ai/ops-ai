@@ -75,8 +75,11 @@ await withUiStack(
 
       const maya = await consoleSignIn(browser, consoleUrl, MAYA, PASSWORD, errors);
       await maya.goto(`${consoleUrl}/reviews?review=${encodeURIComponent(thread ?? '')}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await maya.getByTestId('review-decision-form').waitFor({ timeout: 60_000 }).catch(() => undefined);
+      const queued = (await maya.locator('main').innerText().catch(() => '')).replace(/\s+/g, ' ');
+      const ready = await maya.getByTestId('review-approve').isEnabled().catch(() => false);
       const first = await approve(maya);
-      check('3 Maya approves in Human Tasks; the write waits for a second person and nothing has run', first.status === 200 && (await ran()).length === 0 && /second|1 of 2|another/i.test(first.said), { status: first.status, said: first.said.slice(0, 300) });
+      check('3 Maya sees the held write waiting for her in Human Tasks, approves it, and the write waits for a second person with nothing run', queued.includes(WRITE) && ready && first.status === 200 && (await ran()).length === 0 && /second|1 of 2|another/i.test(first.said), { names: queued.includes(WRITE), ready, status: first.status, said: first.said.slice(0, 300) });
 
       await maya.reload({ waitUntil: 'domcontentloaded' });
       const again = await approve(maya);

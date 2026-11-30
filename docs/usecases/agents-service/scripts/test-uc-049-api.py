@@ -111,6 +111,14 @@ with (
         widget or [e.get("type") for e in events],
     )
     url = f"/chat/threads/{thread}/messages/{events[0]['messageId']}/widgets/{(widget or {}).get('id')}/actions"
+    # The reviewer's queue lists the held write as waiting before anyone has approved it.
+    queue = (data(api.get("/reviews", params={"view": "open"}, headers={**TEAM, **MAYA})) or {}).get("data") or []
+    held = [r for r in queue if r.get("id") == thread]
+    check(
+        "the held write waits in the reviewer's Human Tasks",
+        len(held) == 1 and held[0].get("status") in ("pending", "in_review") and not holds(bank),
+        [(r.get("id"), r.get("status")) for r in queue],
+    )
 
     first = api.post(url, json={"type": "approve", "stepUpToken": step_up(api, MAYA)}, headers={**TEAM, **MAYA})
     check(
