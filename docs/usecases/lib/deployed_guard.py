@@ -85,8 +85,25 @@ def use_case_refusal(uc: str, layer: str, registry: str) -> str | None:
     return None
 
 
+JOB_SCRIPT = re.compile(r"^(api|ui)\.(?:py|mjs)$")
+JOB_ID = re.compile(r"^\| Id \| `(uc-[a-z0-9-]+)` \|", re.MULTILINE)
+
+
+def _named(script: str) -> tuple[str, str] | None:
+    """The use case id and layer a script stands for: `test-uc-NNN-<layer>.*` in a service folder, or a job folder's
+    `api.py` / `ui.mjs`, whose id is the one its `page.md` names."""
+    path = Path(script)
+    if match := SCRIPT_NAME.match(path.name):
+        return match.group(1), match.group(2)
+    job = JOB_SCRIPT.match(path.name)
+    page = path.parent / "page.md"
+    if job and page.is_file() and (found := JOB_ID.search(page.read_text())):
+        return found.group(1), job.group(1)
+    return None
+
+
 def script_refusal(script: str | None, registry: str) -> str | None:
-    match = SCRIPT_NAME.match(Path(script).name) if script else None
-    if not match:
-        return f"{script or 'this process'} is not a use case script (test-uc-NNN-api.py)"
-    return use_case_refusal(*match.groups(), registry)
+    named = _named(script) if script else None
+    if not named:
+        return f"{script or 'this process'} is not a use case script (test-uc-NNN-api.py, or api.py and ui.mjs beside a page.md)"
+    return use_case_refusal(*named, registry)

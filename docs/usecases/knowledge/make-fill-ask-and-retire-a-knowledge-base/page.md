@@ -179,9 +179,11 @@ Expected: the base is gone.
 
 ## Gaps
 
-None open. A file with no text layer failing with its reason, a base shown as Degraded, and the retire dialog that names
-the agent citing the base and keeps Delete off until the name is typed, need the agents service and a scanned file, so
-they are in `ui.mjs` only.
+| Product fix | Step | Tab | What is missing | Where |
+|---|---|---|---|---|
+| The TypeScript upload keyed by its bytes alone (card: bugs-knowledge) | 2 | TypeScript | `files.upload` sends `Idempotency-Key: sdk-<digest of the bytes>`, so the same bytes under a new name are refused with 409 conflict on a deployed host for as long as the key is kept; the Python tab passes the same call | `sdk/typescript/src/client.ts:298` |
+
+A file with no text layer failing with its reason, a base shown as Degraded, and the retire dialog that names the agent citing the base and keeps Delete off until the name is typed need the agents service and a scanned file, so they are in `ui.mjs` only.
 
 ## What proves it
 

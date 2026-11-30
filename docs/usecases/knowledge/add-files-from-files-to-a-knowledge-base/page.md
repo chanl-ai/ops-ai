@@ -173,7 +173,9 @@ Expected: each file is referenced by the source, so Files will not delete it fro
 
 ## Gaps
 
-None open.
+| Product fix | Step | Tab | What is missing | Where |
+|---|---|---|---|---|
+| The TypeScript upload keyed by its bytes alone (card: bugs-knowledge) | 1 | TypeScript | `files.upload` sends `Idempotency-Key: sdk-<digest of the bytes>`, so the same bytes under a new name are refused with 409 conflict on a deployed host for as long as the key is kept; the Python tab passes the same call | `sdk/typescript/src/client.ts:298` |
 
 ## What proves it
 

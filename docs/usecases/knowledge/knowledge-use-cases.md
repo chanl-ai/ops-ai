@@ -31,6 +31,12 @@ Not written yet (the next batches, in this order):
 | Scope who reads what: knowledge pages follow the caller's cells, usage and refs on one route each | uc-138 (ui), uc-399 (api) | the knowledge half of uc-138; the file sheet's flag belongs to Files and documents |
 | Open a source document beside its text | uc-956 (api, cli, ui), uc-957 (api, cli, ui) | pages exist in the old layout only as story pages |
 
+## Open gaps
+
+| Gap | Where it shows | Card |
+|---|---|---|
+| The TypeScript SDK's `files.upload` keys its retry by the bytes alone, so the same bytes under a new name are refused with 409 on a deployed host | uc-096 step 2 and uc-129 step 1, TypeScript tab, on staging from the second run on; local runs pass | `card: bugs-knowledge` |
+
 ## Where the old ids went
 
 Decided 2026-11-30. A deleted id's reason is one of: a job that is gone, or one that two use cases prove. Nothing is

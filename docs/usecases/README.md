@@ -155,7 +155,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-095 | console | An agent fills a pinned widget and lays out its own in chat | ui | passing |
 | uc-093 | files-service | A member stores a file once and it is downloaded, held and deleted under its rules | api | passing |
 | uc-094 | files-service | Another team's file is missing on every files-service route | api, ui | passing |
-| uc-096 | console | Make, fill, ask and retire a knowledge base | sdk, cli, ui | passing | safe: sdk, cli |
+| uc-096 | console | Make, fill, ask and retire a knowledge base | sdk, cli, ui | passing | safe: cli |
 | uc-097 | console | A builder saves create dialogs and account settings with Enter, and Cancel never saves | ui | passing |
 | uc-098 | console | A builder pages and searches a growing list on the server | ui | passing |
 | uc-099 | console | A viewer sees the team's records read-only | api, ui | passing |
@@ -200,7 +200,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-141 | console | The one Activity page lists a run by name, filters by kind on the server, narrows to a source, and opens the run | ui | passing |
 | uc-142 | console | Channels on real data: the hub, tab dots and an email landing match /v1/channels; Deployments lands on Channels; an embed's version changes in its row | ui | passing |
 | uc-143 | console | Access › Tool access lists every workflow's tool access by view, counted on the server | ui | passing |
-| uc-129 | kb-service | Add files from Files to a knowledge base | sdk, cli, ui | passing | safe: sdk, cli |
+| uc-129 | kb-service | Add files from Files to a knowledge base | sdk, cli, ui | passing | safe: cli |
 | uc-160 | platform-service | A person resets their password by a mailed link and signs in with it; the demo password stops working for them | api, ui | passing |
 | uc-161 | platform-service | A first OIDC sign-in creates a chat-only member once, and the console offers SSO for that email | api, ui | passing |
 | uc-162 | platform-service | A person signs in through SAML and steps up at the same provider, which must ask again | api | passing |

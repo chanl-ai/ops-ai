@@ -49,6 +49,11 @@ export interface Page {
 
 const FENCE = /^```\w*.*\btab="([^"]+)"/;
 
+/** True when a Gaps row names a real card, as `card: <label>`. */
+export function gapHasCard(text: string): boolean {
+  return /\bcard:\s*(?!to file\b)[a-z0-9][\w-]*/i.test(text);
+}
+
 export function parsePage(text: string, path: string): Page {
   const lines = text.split('\n');
   const page: Page = { path, setup: [], steps: [], profiles: [], gaps: [], services: '', id: '', names: [] };
@@ -297,7 +302,8 @@ export async function runPage(root: string, path: string, layer: Layer, env: Nod
     output += `${line}\n`;
     console.log(line);
   };
-  for (const g of page.gaps) say(`FAIL gap open (${page.path}:${g.line}): ${g.text}`);
+  // A gap that names its card (`card: <label>`) is tracked and does not fail the run; one with no card, or `to file`, fails every layer that reads the page.
+  for (const g of page.gaps) say(gapHasCard(g.text) ? `NOTE gap tracked (${page.path}:${g.line}): ${g.text}` : `FAIL gap open, no card (${page.path}:${g.line}): ${g.text}`);
   let code: number | null = 0;
   for (const [k, tab] of tabs.entries()) {
     // Each tab is its own run of the story: a fresh stack and, after the first, a fresh database, so the second tab

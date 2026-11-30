@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "docs/usecases/lib"))
-from deployed_guard import deployed_use_cases
+from deployed_guard import deployed_use_cases, script_refusal
 
 ROOT = Path(__file__).resolve().parents[2]
 LIB = ROOT / "docs/usecases/lib"
@@ -193,3 +193,17 @@ def test_a_row_marked_safe_for_named_layers_refuses_the_others_with_the_one_mess
     assert code == 0 and f"base {STAGING}" in out, out
     code, out = _run(tmp_path, STAGING, "serve", layer="ui", mark="safe: api")
     assert code != 0 and "uc-901 is not marked safe for a deployed host" in out and "base " not in out, out
+
+
+def test_a_job_folders_api_script_takes_its_id_from_its_page(tmp_path: Path) -> None:
+    job = tmp_path / "knowledge" / "write-and-push-knowledge"
+    job.mkdir(parents=True)
+    (job / "page.md").write_text("| Use case | |\n|---|---|\n| Id | `uc-901` |\n")
+    registry = (
+        "| Id | Service | Title | Layers | Status | Deployed |\n|---|---|---|---|---|---|\n"
+        "| uc-901 | kb | t | api, ui | passing | safe: api |\n"
+    )
+    assert script_refusal(str(job / "api.py"), registry) is None
+    assert "not marked safe" in (script_refusal(str(job / "ui.mjs"), registry) or "")
+    refused = script_refusal(str(job / "notes.py"), registry) or ""
+    assert "not a use case script" in refused
