@@ -2,12 +2,9 @@
 
 Status: current.
 
-If your platform team runs its workloads on a Kubernetes cluster, an install built around one machine's Docker will not
-fit. It would bypass your ingress, your Secrets and your pod policies. The Kubernetes install uses Kustomize with
-nothing added on top, so your team can read, patch and review every manifest before it is applied. A base holds one
-folder for each service, and you copy an overlay for each environment. The images are the ones Compose runs, and
-PostgreSQL stays outside the cluster. The install has been proven on a local kind cluster and has not yet run on a
-managed cloud cluster.
+If your platform team runs its workloads on a Kubernetes cluster, an install built around one machine's Docker does not fit, because it would bypass your ingress, your Secrets and your pod policies. This page shows how to install Ops AI on the cluster instead.
+
+The install uses plain Kustomize, so your team can read, patch and review every manifest before it is applied. A base holds one folder for each service, and you copy an overlay for each environment. The images are the ones Compose runs, and PostgreSQL stays outside the cluster. The install has been proven on a local kind cluster. It has not yet run on a managed cloud cluster.
 
 ## What you need before you start
 
@@ -43,39 +40,33 @@ managed cloud cluster.
    kubectl -n ops-ai wait --for=condition=complete job/migrate --timeout=300s
    ```
 
-4. **Connect a model.** Run the connect step twice, once for each key id. Put the two printed keys in a private file as
-   `OPS_MODELS_KEY_AGENTS=` and `OPS_MODELS_KEY_DOCUMENTS=` lines, write the Secrets again with `--models <file>`, and
-   apply again.
+4. **Connect a model.** Run the connect step twice, once for each key id. Put the two printed keys in a private file as `OPS_MODELS_KEY_AGENTS=` and `OPS_MODELS_KEY_DOCUMENTS=` lines. Then write the Secrets again with `--models <file>` and apply again.
 
    ```bash
-   # Signs in as the first admin; the password is asked for at the terminal, never put on the command line.
+   # Signs in as the first admin. The password is asked for at the terminal and never goes on the command line.
    kubectl -n ops-ai exec -it deploy/agents -- python /app/deploy/fly/connect_model.py --models-url http://models:8730 \
      --admin-email <first admin email> --base-url <endpoint>/v1 --key-ref <name of the stored key> --alias default \
      --model <id> --input-price <n> --output-price <n> --budget <cap> --key-id purpose:agents --password-stdin
    # again with purpose:documents
    ```
 
-   The agents pod is not ready yet, but `kubectl exec` works on a running pod. Save the provider's key in the console, under Settings › Workspace › Models › Connections, with the name you gave `--key-ref`.
+   The command works even though the agents pod is not ready yet, because `kubectl exec` needs only a running pod. Then save the provider's key in the console, under Settings › Workspace › Models › Connections, with the name you gave `--key-ref`.
 
 5. **Route traffic** from your ingress or load balancer, with TLS, to the Service `proxy` on port 8080. Sign in as the
    first admin.
 
 ## What success looks like
 
-`kubectl -n ops-ai get pods` lists every workload as ready, and the `migrate` job as complete. The proxy answers at
-`/api/platform/v1/health`, and the first admin signs in at your address. Until step 4 is done, the agents pod stays
-unready, because its health check fails until a model is connected.
+`kubectl -n ops-ai get pods` lists every workload as ready and the `migrate` job as complete. The proxy answers at `/api/platform/v1/health`, and the first admin can sign in at your address. Until you finish step 4, the agents pod stays unready, because its health check fails until a model is connected.
 
 ## How it runs
 
 - Every pod runs as a non-root user with every capability dropped, the runtime's default seccomp profile and a read-only
   root filesystem. The console is the one pod with a writable root, because it writes its build at start.
-- Each service gets its own Secret holding its own database login and only the keys it uses, so no pod can act as
-  another service or read another's tables.
+- Each service gets its own Secret, which holds its own database login and only the keys it uses. As a result, no pod can act as another service or read another service's tables.
 - A service that starts before the schema job has finished restarts until it has, so the two cannot race.
 - The files and knowledge services keep their bytes on a 1 GiB volume each, and run one replica.
-- A NetworkPolicy lets only the services that need it reach the platform's private API-key port. On a network plugin that
-  does not enforce NetworkPolicy, that port is open to every pod in the cluster.
+- A NetworkPolicy lets only the services that need it reach the platform's private API-key port. If your network plugin does not enforce NetworkPolicy, that port is open to every pod in the cluster.
 
 ## Settings you will change
 
@@ -92,9 +83,7 @@ unready, because its health check fails until a model is connected.
 ## Limits
 
 - Each service runs one replica. Autoscaling and disruption budgets are not set.
-- Resource requests are 50m CPU and 256 MiB of memory per pod, with 512 MiB for the agents, worker, documents and console
-  pods, 1 GiB for the code-tools runner and 128 MiB for the proxy. Memory limits equal the requests, and no CPU limit is
-  set.
+- By default, each pod requests 50m CPU and 256 MiB of memory. The agents, worker, documents and console pods request 512 MiB, the code-tools runner 1 GiB and the proxy 128 MiB. Memory limits equal the requests, and no CPU limit is set.
 - A Helm chart is planned. The Kustomize overlays carry the same choices.
 - The app that serves chat widgets on your other sites has no image yet.
 - Search by meaning needs a third model key and an embedding alias ([Set the embedding model](install.md#set-the-embedding-model)).

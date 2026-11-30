@@ -2,10 +2,9 @@
 
 Status: current.
 
-If your team uses a system that has no app in the catalog, such as a ticket desk, a plugin brings it in once, so no agent
-carries its own copy of the request details and its own key. A plugin is one package that says how a team signs in, which
-tools agents may call, and what knowledge a knowledge base can take from it. Most plugins are a single manifest file with
-no code, because each tool is a request template that the gateway runs.
+If your team uses a system that has no app in the catalog, such as a ticket desk, a plugin adds it once for everyone. No agent then needs its own copy of the request details or its own key. This page shows how to build a plugin and install it.
+
+A plugin is one package that says how a team signs in, which tools agents may call and what knowledge a knowledge base can take from it. Most plugins are a single manifest file with no code, because each tool is a request template that the gateway runs.
 
 <!-- site: compare caption="A tool on a custom app, and a plugin" -->
 - **Tool on a custom app**: Built on **Add custom app** for your own team.
@@ -36,7 +35,7 @@ ticketdesk/
   tests/test_tools.py
 ```
 
-The manifest describes everything the plugin does, and it lives in `src/ops_plugin_ticketdesk/plugin.yaml`:
+The manifest describes everything the plugin does. It lives in `src/ops_plugin_ticketdesk/plugin.yaml`:
 
 ```yaml
 schema: ops-ai/plugin@2
@@ -69,7 +68,7 @@ tools:
       path: "/tickets/{number}"
 ```
 
-The package file names the entry point that Ops AI finds the plugin by, and the module loads the manifest beside it.
+The package file names the entry point that Ops AI uses to find the plugin, and the module loads the manifest beside it.
 
 ```toml
 [project]
@@ -95,8 +94,7 @@ from ops_plugin_sdk import Plugin
 plugin = Plugin.beside(__file__)
 ```
 
-`tests/test_tools.py` calls each tool against a fake of the system. Copy the worked test for this plugin from [Building a
-plugin](../plugins.md), because `test` has nothing to run without it.
+`tests/test_tools.py` calls each tool against a fake of the system. Copy the worked test for this plugin from [Building a plugin](../plugins.md), because `test` has nothing to run without it.
 
 ## Check, test and install
 
@@ -116,10 +114,9 @@ OK acme.ticketdesk 0.1.0: 1 tools, 0 knowledge sources, 0 templates
 1 passed
 ```
 
-`install` validates the plugin again and copies it into the install's plugins folder, and a plugin that fails validation
-is not copied. Restart tools-service and kb-service after installing, `install` copies into `./plugins` unless you pass `--into`, and `opsai plugin remove <id>` takes a plugin out again. The app then shows in **Data Gateway › Apps** for
-every team, and a team admin turns it on as any other app. [Install and turn on a plugin](../plugins-install.md) shows how
-an operator installs and pins plugins on Compose and Kubernetes.
+`install` validates the plugin again and copies it into the install's plugins folder. A plugin that fails validation is not copied. Unless you pass `--into`, `install` copies into `./plugins`. To take a plugin out again, run `opsai plugin remove <id>`.
+
+Restart tools-service and kb-service after installing. The app then shows in **Data Gateway › Apps** for every team, and a team admin turns it on like any other app. [Install and turn on a plugin](../plugins-install.md) shows how an operator installs and pins plugins on Compose and Kubernetes.
 
 ## Manifest fields
 
@@ -132,13 +129,12 @@ an operator installs and pins plugins on Compose and Kubernetes.
 | Knowledge sources | Listing and reading tools that a knowledge base syncs from, with a schedule |
 | Templates | Agents, skills and workflows that a team can add as its own copies |
 
-Python is needed only where a manifest cannot say what a tool does, such as several requests in a row or a binary answer.
-The [full manifest reference](../plugins.md) lists every field.
+You need Python only where a manifest cannot say what a tool does, such as several requests in a row or a binary answer. The [full manifest reference](../plugins.md) lists every field.
 
 ## Not supported yet
 
 - Python tools run inside the tools service, not in a separate process.
-- A plugin cannot yet declare inbound webhooks. This is planned.
+- A plugin cannot declare inbound webhooks yet. This is planned.
 - The console has no page for an install's plugins or its locked settings, because they are set in the install config.
 
 ## Next
