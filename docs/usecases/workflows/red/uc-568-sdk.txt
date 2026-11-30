@@ -1,0 +1,5 @@
+make usecase-test UC=uc-568 LAYER=sdk OPS_PORT_OFFSET=40300
+(step 3 made to expect all four rows finished)
+FAIL Python step 3: The batch runs one run per row and counts the failed one (docs/usecases/workflows/read-a-document-in-a-workflow/page.md:142): AssertionError:  at docs/usecases/workflows/read-a-document-in-a-workflow/page.md:149
+FAIL TypeScript step 3: The batch runs one run per row and counts the failed one (docs/usecases/workflows/read-a-document-in-a-workflow/page.md:142): Expected values to be strictly deep-equal: + actual - expected [ 4, +   3, +   1 -   4, -   0 ]  at docs/usecases/workflows/read-a-document-in-a-workflow/page.md:161
+FAIL        uc-568 sdk  2 check(s) failed; 4 passed, 2 failed

@@ -1,0 +1,4 @@
+make usecase-test UC=uc-568 LAYER=cli OPS_PORT_OFFSET=40300
+(step 3 made to expect no failed run)
+FAIL CLI step 3: The batch runs one run per row and counts the failed one (docs/usecases/workflows/read-a-document-in-a-workflow/page.md:142): exit 1 at docs/usecases/workflows/read-a-document-in-a-workflow/page.md:170
+FAIL        uc-568 cli  1 check(s) failed; 2 passed, 1 failed

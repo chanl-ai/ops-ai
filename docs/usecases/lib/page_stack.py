@@ -347,10 +347,23 @@ def _platform_stack(
     model_env = {}
     if ai_steps:
         model_env = {"OPS_MODELS_FAKE_OPENAI_URL": stack.enter_context(fake_openai(AI_STEPS_RULES))}
+    files_url = ""
+    if with_files:
+        # agents() already runs a files service for its knowledge, on the dev sign-in and the run's files port; a page
+        # that uploads as a signed-in person needs one that verifies platform tokens, on a port of its own. It starts
+        # before agents-service so a batch can read the uploaded CSV from it.
+        usecase_harness.FILES_PORT = 0
+        objects = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="usecase-files-")))
+        files_url = str(stack.enter_context(files(objects, scanning="off")).base_url).rstrip("/")
     models_url = stack.enter_context(models({**auth, **model_env}))
     stack.enter_context(tools({**auth, "OPS_AGENTS_URL": local_url(AGENTS_PORT)}))
     stack.enter_context(
-        agents(gateway_url=gateway, models_url=models_url, models_key="mk_dev_agents" if ai_steps else None, env=auth)
+        agents(
+            gateway_url=gateway,
+            models_url=models_url,
+            models_key="mk_dev_agents" if ai_steps else None,
+            env=auth | ({"OPS_FILES_URL": files_url} if files_url else {}),
+        )
     )
     # A live workflow run is taken by the worker; a page whose Details row names it gets one, as the real stack has.
     if worker:
@@ -362,11 +375,7 @@ def _platform_stack(
         "agents": local_url(AGENTS_PORT),
     }
     if with_files:
-        # agents() already runs a files service for its knowledge, on the dev sign-in and the run's files port; a page
-        # that uploads as a signed-in person needs one that verifies platform tokens, on a port of its own.
-        usecase_harness.FILES_PORT = 0
-        objects = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="usecase-files-")))
-        services["files"] = str(stack.enter_context(files(objects, scanning="off")).base_url).rstrip("/")
+        services["files"] = files_url
     out: dict[str, dict[str, Any]] = {}
     for name, email in emails.items():
         session = signed_in(api, email)
