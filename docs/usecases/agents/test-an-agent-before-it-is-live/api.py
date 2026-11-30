@@ -14,16 +14,13 @@ from typing import Any
 import httpx
 from usecase_harness import check, client, data, finish, scratch, sse
 
-STREAM = {"Accept": "text/event-stream"}
-
-
 def tasks_in_a_day(api: httpx.Client, agent_id: str) -> int:
     rows = data(api.get("/v1/agents", params={"ids": [agent_id]}))["data"]
     return int(rows[0]["tasks24h"])
 
 
 def ask(api: httpx.Client, thread_id: str, question: str) -> list[dict[str, Any]]:
-    answered = api.post(f"/chat/threads/{thread_id}/messages", json={"content": question}, headers=STREAM, timeout=120)
+    answered = api.post(f"/chat/threads/{thread_id}/messages", json={"content": question}, timeout=120)
     return sse(answered.text)
 
 
@@ -62,7 +59,7 @@ with scratch() as run, client("agents", "builder", run) as builder, client("agen
     tests = data(builder.get("/chat/threads", params={"test": "true"}))["data"]
     check(
         "4 the conversations list shows the chat and not the test; the Test filter lists the test, marked",
-        chat["id"] in listed and test_thread.get("id") in listed and [t["id"] for t in tests] == [test_thread.get("id")],
+        chat["id"] in listed and test_thread.get("id") not in listed and [t["id"] for t in tests] == [test_thread.get("id")],
         {"listed": listed, "tests": [t["id"] for t in tests]},
     )
 

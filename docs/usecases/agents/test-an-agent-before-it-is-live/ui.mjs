@@ -45,7 +45,7 @@ await withUiStack(
       await james.goto(`${consoleUrl}/chat/conversations`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       const chatListed = await james.locator('main').getByText(CHAT).first().waitFor({ timeout: 60_000 }).then(() => true, () => false);
       const testListed = (await james.locator('main').innerText().catch(() => '')).includes(QUESTION);
-      check('4 his conversations list the chat and leave the test out', chatListed && testListed, { chatListed, testListed });
+      check('4 his conversations list the chat and leave the test out', chatListed && !testListed, { chatListed, testListed });
 
       // The panel shows to everyone; only someone who may test gets its message box, and the server refuses the rest.
       const ravi = await consoleSignIn(browser, consoleUrl, RAVI, PASSWORD, errors);
