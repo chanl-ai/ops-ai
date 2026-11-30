@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 
 import usecase_harness as h
 from deployed_guard import host_refusal, script_refusal
@@ -17,6 +18,8 @@ def guard(script: str) -> None:
     reason = host_refusal(h.BASE_URL, h.os.environ.get(h.STAGING_HOST_VAR)) or script_refusal(
         script, (h.USECASES / "README.md").read_text()
     )
+    if not reason and "uiTarget(" not in Path(script).read_text():
+        reason = f"{Path(script).name} does not take its target from uiTarget, so it would call local addresses"
     if reason or h.OPS_ENV != "staging":
         raise SystemExit(f"FAIL refused by the deployed-host guard: {reason or 'OPS_ENV is not staging'}")
     h._GUARDED = True  # pyright: ignore[reportPrivateUsage]
