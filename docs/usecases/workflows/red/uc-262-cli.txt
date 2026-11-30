@@ -1,0 +1,4 @@
+make usecase-test UC=uc-262 LAYER=cli OPS_PORT_OFFSET=40300
+(step 3 made to expect an amount of 950 where the mail says 900)
+FAIL CLI step 3: Each step's output says what it did (docs/usecases/workflows/run-ai-steps-in-a-workflow/page.md:185): exit 1 at docs/usecases/workflows/run-ai-steps-in-a-workflow/page.md:204
+FAIL        uc-262 cli  1 check(s) failed; 2 passed, 1 failed

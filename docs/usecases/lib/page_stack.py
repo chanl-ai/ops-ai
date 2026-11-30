@@ -22,6 +22,7 @@ import httpx
 from usecase_harness import local_url, in_team, dev_user, ROOT, fake_openai, kb, models
 
 RERANK_RULES = ROOT / "services/kb-service/tests/fixtures/rerank-and-rewrite-fake-openai"
+AI_STEPS_RULES = ROOT / "services/agents-service/tests/fixtures/ai-steps-fake-openai"
 
 
 PEOPLE = {
@@ -306,7 +307,7 @@ def _bank_stack(stack: ExitStack, names: list[str]) -> dict[str, dict[str, Any]]
 
 
 def _platform_stack(
-    stack: ExitStack, names: list[str], worker: bool = False, with_files: bool = False
+    stack: ExitStack, names: list[str], worker: bool = False, with_files: bool = False, ai_steps: bool = False
 ) -> dict[str, dict[str, Any]]:
     """The services the real stack runs, for a page whose row names no stack of its own: platform-service signing the
     page's people in, models-service, tools-service and agents-service (on the scripted model, gateway to that
@@ -341,12 +342,19 @@ def _platform_stack(
     }
     gateway = local_url(TOOLS_PORT)
     api, _inner = stack.enter_context(platform())
-    models_url = stack.enter_context(models(auth))
+    # A page whose Details row names the scripted AI-step model gets models-service on the fake provider that answers
+    # the AI steps' prompts from the fixture, so the page's runs call no real model.
+    model_env = {}
+    if ai_steps:
+        model_env = {"OPS_MODELS_FAKE_OPENAI_URL": stack.enter_context(fake_openai(AI_STEPS_RULES))}
+    models_url = stack.enter_context(models({**auth, **model_env}))
     stack.enter_context(tools({**auth, "OPS_AGENTS_URL": local_url(AGENTS_PORT)}))
-    stack.enter_context(agents(gateway_url=gateway, models_url=models_url, env=auth))
+    stack.enter_context(
+        agents(gateway_url=gateway, models_url=models_url, models_key="mk_dev_agents" if ai_steps else None, env=auth)
+    )
     # A live workflow run is taken by the worker; a page whose Details row names it gets one, as the real stack has.
     if worker:
-        stack.enter_context(_worker(auth, gateway))
+        stack.enter_context(_worker(auth | ({"OPS_MODELS_URL": models_url, "OPS_MODELS_KEY": "mk_dev_agents"} if ai_steps else {}), gateway))
     services = {
         "platform": local_url(PLATFORM_PORT),
         "models": local_url(MODELS_PORT),
@@ -427,7 +435,11 @@ def main() -> None:
             return
         if not services:
             profiles = _platform_stack(
-                stack, ns.profiles.split(","), "workflow worker" in ns.services, "files service" in ns.services
+                stack,
+                ns.profiles.split(","),
+                "workflow worker" in ns.services,
+                "files service" in ns.services,
+                "scripted AI-step model" in ns.services,
             )
             Path(ns.config).write_text(json.dumps({"profiles": profiles, "current": next(iter(profiles))}))
             print("READY", flush=True)
