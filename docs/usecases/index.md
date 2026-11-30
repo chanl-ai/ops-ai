@@ -331,4 +331,4 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-954 | tools-service | Turning an app on again with each person signing in applies it | api | `tools-service/turning-an-app-on-again-with.md` |
 | uc-956 | kb-service | Open a document beside the text read from it | api, cli, ui | `kb-service/open-a-document-beside-the-text.md` |
 | uc-957 | kb-service | Open a deck or Word file as pages | api, cli, ui | `kb-service/open-a-deck-or-word-file-as-pages.md` |
-| uc-959 | kb-service | Staff ask a knowledge base about real documents and get the fact, the page and a plain reason | api | `kb-service/staff-ask-a-knowledge-base-about.md` |
+| uc-984 | kb-service | Staff ask a knowledge base about real documents and get the fact, the page and a plain reason | api | `kb-service/staff-ask-a-knowledge-base-about.md` |

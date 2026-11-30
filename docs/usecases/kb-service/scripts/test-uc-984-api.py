@@ -1,6 +1,6 @@
-"""uc-959, api layer: docs/usecases/kb-service/staff-ask-a-knowledge-base-about.md. Runs on staging only, as its role
+"""uc-984, api layer: docs/usecases/kb-service/staff-ask-a-knowledge-base-about.md. Runs on staging only, as its role
 accounts in their one team, with the real model and real reading; it makes a base, files and an agent under the name
-`uc959` and deletes them at the end, also when a step fails. Each check is what the person sees, not a status code:
+`uc984` and deletes them at the end, also when a step fails. Each check is what the person sees, not a status code:
 the fact in the answer, the page in the citation, the reason in plain words.
 
     OPS_USECASE_BASE_URL=https://<staging> OPS_USECASE_STAGING_HOST=<staging host> uv run python <this file>"""
@@ -24,7 +24,7 @@ import role_accounts  # noqa: E402
 
 BASE = os.environ.get("OPS_USECASE_BASE_URL", "").rstrip("/")
 if refused := host_refusal(BASE, os.environ.get(STAGING_HOST_VAR)):
-    raise SystemExit(f"FAIL uc-959 runs on staging only: {refused}")
+    raise SystemExit(f"FAIL uc-984 runs on staging only: {refused}")
 ACCOUNTS = role_accounts.read_env(role_accounts.roles_file())
 
 
@@ -34,7 +34,7 @@ class Person:
     def __init__(self, role: str) -> None:
         who = role_accounts.deployed_account(ACCOUNTS, role)
         if who is None:
-            raise SystemExit(f"FAIL uc-959 needs the {role} account in {role_accounts.roles_file()}")
+            raise SystemExit(f"FAIL uc-984 needs the {role} account in {role_accounts.roles_file()}")
         self.http = httpx.Client(base_url=f"{BASE}/api", timeout=240)
         session = self.http.post("/platform/v1/auth/sign-in", json={"email": who.email, "password": who.password})
         session.raise_for_status()
@@ -85,9 +85,9 @@ def ask(who: Person, kb: str, question: str) -> dict[str, Any]:
 builder, chat_user = Person("builder"), Person("chat_user")
 made: list[tuple[str, str]] = []
 try:
-    kb = builder.data("POST", "/kb/v1/knowledge-bases", json={"name": "uc959 Harbor policies", "owner": builder.id})["id"]
+    kb = builder.data("POST", "/kb/v1/knowledge-bases", json={"name": "uc984 Harbor policies", "owner": builder.id})["id"]
     made.append(("DELETE", f"/kb/v1/knowledge-bases/{kb}"))
-    other = builder.data("POST", "/kb/v1/knowledge-bases", json={"name": "uc959 Facilities", "owner": builder.id})["id"]
+    other = builder.data("POST", "/kb/v1/knowledge-bases", json={"name": "uc984 Facilities", "owner": builder.id})["id"]
     made.append(("DELETE", f"/kb/v1/knowledge-bases/{other}"))
     builder.data("POST", f"/kb/v1/knowledge-bases/{other}/pages", json={"title": "Staff parking", "text": "The staff parking garage door code is 4471."})
     files = {
@@ -148,7 +148,7 @@ try:
 
     # 10 and 11 An agent given only this base answers from it with the fact, and never from the other base.
     model = builder.data("GET", "/agents/v1/model-aliases")[0]["name"]
-    agent = builder.data("POST", "/agents/v1/agents", json={"name": "uc959 Policy helper", "role": "Answers staff questions from the travel policy", "model": model})
+    agent = builder.data("POST", "/agents/v1/agents", json={"name": "uc984 Policy helper", "role": "Answers staff questions from the travel policy", "model": model})
     made.append(("DELETE", f"/agents/v1/agents/{agent['id']}"))
     builder.data("PATCH", f"/agents/v1/agents/{agent['id']}", json={"collections": [kb], "allTeamKnowledgeBases": False, "baseVersion": agent["version"], "baseDigest": agent["digest"]})
     reply = builder.data("POST", f"/agents/v1/agents/{agent['id']}/test", json={"message": "What is the dinner allowance for a trip to Lisbon?"})
@@ -160,7 +160,7 @@ finally:
     # refuses deletion (409).
     order = ("/agents/", "/kb/v1/knowledge-bases/", "/kb/v1/sources/", "/files/")
     sources = builder.call("GET", "/kb/v1/sources", params={"limit": 200}).json().get("data") or {}
-    made += [("DELETE", f"/kb/v1/sources/{s['id']}") for s in sources.get("data", []) if s.get("name", "").startswith("uc959")]
+    made += [("DELETE", f"/kb/v1/sources/{s['id']}") for s in sources.get("data", []) if s.get("name", "").startswith("uc984")]
     for method, path in sorted(made, key=lambda m: next(i for i, o in enumerate(order) if m[1].startswith(o))):
         res = builder.call(method, path)
         if res.status_code >= 300 and res.status_code != 404:

@@ -693,4 +693,4 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/tools-service/turning-an-app-on-again-with.md` | uc-954: Turning an app on again with each person signing in applies it |
 | `usecases/kb-service/open-a-document-beside-the-text.md` | uc-956: Open a document beside the text read from it |
 | `usecases/kb-service/open-a-deck-or-word-file-as-pages.md` | uc-957: Open a deck or Word file as pages |
-| `usecases/kb-service/staff-ask-a-knowledge-base-about.md` | uc-959: Staff ask a knowledge base about real documents and get the fact, the page and a plain reason |
+| `usecases/kb-service/staff-ask-a-knowledge-base-about.md` | uc-984: Staff ask a knowledge base about real documents and get the fact, the page and a plain reason |

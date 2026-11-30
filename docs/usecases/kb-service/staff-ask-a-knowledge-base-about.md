@@ -1,6 +1,6 @@
 # Staff ask a knowledge base about real documents and get the fact, the page and a plain reason
 
-Status: red on staging: 2 of 11 steps pass (5 and 11). Id: `uc-959`. Service: `kb-service`. Layers: api.
+Status: red on staging: 2 of 11 steps pass (5 and 11). Id: `uc-984`. Service: `kb-service`. Layers: api.
 
 Short title: Staff ask a knowledge base about real documents and get the fact, the page and a plain reason
 
@@ -22,7 +22,7 @@ that cannot be read says why.
 In this example we will add five realistic files to a new knowledge base and ask the questions staff ask: a rate in a
 table on page 4, a rule on page 30 in everyday words, one answer out of a 200-question FAQ, and a closing time from a
 scanned page. It assumes the staging install, its role accounts in their one team, and the install's real model and
-reading. Everything the run makes is named `uc959` and deleted at the end, also when a step fails.
+reading. Everything the run makes is named `uc984` and deleted at the end, also when a step fails.
 
 The other knowledge use cases (uc-080, uc-096, uc-676, uc-677, uc-772) run on the scripted model, fixture passages
 and questions that repeat the document's own words, so they pass whatever a person would read. This one checks the
@@ -71,7 +71,7 @@ outcome on the deployed product.
 
 | Layer | Script | State |
 |---|---|---|
-| api | `kb-service/scripts/test-uc-959-api.py` | red on staging |
+| api | `kb-service/scripts/test-uc-984-api.py` | red on staging |
 
 ## Non-vacuous check
 

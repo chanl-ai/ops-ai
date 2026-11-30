@@ -1,4 +1,4 @@
-"""The documents uc-959 asks about, made in memory so no customer file is committed: a 36-page travel policy with a
+"""The documents uc-984 asks about, made in memory so no customer file is committed: a 36-page travel policy with a
 rate table on page 4 and one rule on page 30, a scanned notice with no text layer, a 200-question support FAQ, a
 password-protected PDF and a blank scan. `policy(cap)` changes only the page-30 figure, for the new-version step."""
 
