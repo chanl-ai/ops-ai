@@ -44,7 +44,7 @@ base_hash() {
   local repo; repo=$(cd "$(dirname "$0")/.." && pwd)
   git -C "$repo" fetch -q origin develop
   { git -C "$repo" rev-parse origin/develop:pnpm-lock.yaml origin/develop:uv.lock
-    git -C "$repo" show origin/develop:scripts/box-setup.sh | grep -E '_VERSION=|apt-get install|playwright install'; } | shasum | cut -c1-12
+    git -C "$repo" show origin/develop:scripts/box-setup.sh | grep -E '_VERSION=|apt-get install|for p in .*dpkg|playwright install'; } | shasum | cut -c1-12
 }
 # The newest checkpoint of the box tagged as a base for this hash (any hash when none is given).
 base_id() {
