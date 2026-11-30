@@ -3,3 +3,27 @@ make usecase-test UC=uc-568 LAYER=sdk OPS_PORT_OFFSET=40300
 FAIL Python step 3: The batch runs one run per row and counts the failed one (docs/usecases/workflows/read-a-document-in-a-workflow/page.md:142): AssertionError:  at docs/usecases/workflows/read-a-document-in-a-workflow/page.md:149
 FAIL TypeScript step 3: The batch runs one run per row and counts the failed one (docs/usecases/workflows/read-a-document-in-a-workflow/page.md:142): Expected values to be strictly deep-equal: + actual - expected [ 4, +   3, +   1 -   4, -   0 ]  at docs/usecases/workflows/read-a-document-in-a-workflow/page.md:161
 FAIL        uc-568 sdk  2 check(s) failed; 4 passed, 2 failed
+
+make usecase-test UC=uc-568 LAYER=sdk OPS_PORT_OFFSET=40300
+(step 4 made to expect the engine to reject a valid definition)
+FAIL Python step 4: A dry run draws the workflow, checks it and creates nothing (docs/usecases/workflows/read-a-document-in-a-workflow/page.md:180): AssertionError:  at docs/usecases/workflows/read-a-document-in-a-workflow/page.md:209
+FAIL TypeScript step 4: A dry run draws the workflow, checks it and creates nothing (docs/usecases/workflows/read-a-document-in-a-workflow/page.md:180): The expression evaluated to a falsy value: assert.ok(!(await builder.workflows.validate(MATCH)).ok)  at docs/usecases/workflows/read-a-document-in-a-workflow/page.md:238
+FAIL        uc-568 sdk  2 check(s) failed; 6 passed, 2 failed
+
+make usecase-test UC=uc-568 LAYER=sdk OPS_PORT_OFFSET=40300
+(step 5 made to expect a different workflow id from apply)
+FAIL Python step 5: Creating on the local profile needs no question (docs/usecases/workflows/read-a-document-in-a-workflow/page.md:252): AssertionError:  at docs/usecases/workflows/read-a-document-in-a-workflow/page.md:257
+FAIL TypeScript step 5: Creating on the local profile needs no question (docs/usecases/workflows/read-a-document-in-a-workflow/page.md:252): The expression evaluated to a falsy value: assert.ok(made.workflowId === 'levy_bank_match_x' && (await builder.workflows.getDefinition('levy_bank_match')))  at docs/usecases/workflows/read-a-document-in-a-workflow/page.md:263
+FAIL        uc-568 sdk  2 check(s) failed; 8 passed, 2 failed
+
+make usecase-test UC=uc-568 LAYER=sdk OPS_PORT_OFFSET=40300
+(step 6 made to expect a disagreement on a field the sources agree on)
+FAIL Python step 6: A test run where the sources disagree stops at Human review (docs/usecases/workflows/read-a-document-in-a-workflow/page.md:272): AssertionError:  at docs/usecases/workflows/read-a-document-in-a-workflow/page.md:280
+FAIL TypeScript step 6: A test run where the sources disagree stops at Human review (docs/usecases/workflows/read-a-document-in-a-workflow/page.md:272): The expression evaluated to a falsy value: assert.ok(waiting.status === 'waiting' && conflicts.map((c     ) => c.field).join() === 'amount')  at docs/usecases/workflows/read-a-document-in-a-workflow/page.md:289
+FAIL        uc-568 sdk  2 check(s) failed; 10 passed, 2 failed
+
+make usecase-test UC=uc-568 LAYER=sdk OPS_PORT_OFFSET=40300
+(step 7 made to expect the made workflow to be gone)
+FAIL Python step 7: Any other profile has to type the workflow id back (docs/usecases/workflows/read-a-document-in-a-workflow/page.md:299): AssertionError:  at docs/usecases/workflows/read-a-document-in-a-workflow/page.md:303
+FAIL TypeScript step 7: Any other profile has to type the workflow id back (docs/usecases/workflows/read-a-document-in-a-workflow/page.md:299): The expression evaluated to a falsy value: assert.ok(!(await builder.workflows.getDefinition('levy_bank_match')))  at docs/usecases/workflows/read-a-document-in-a-workflow/page.md:308
+FAIL        uc-568 sdk  2 check(s) failed; 12 passed, 2 failed

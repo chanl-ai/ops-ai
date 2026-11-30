@@ -2,3 +2,23 @@ make usecase-test UC=uc-568 LAYER=cli OPS_PORT_OFFSET=40300
 (step 3 made to expect no failed run)
 FAIL CLI step 3: The batch runs one run per row and counts the failed one (docs/usecases/workflows/read-a-document-in-a-workflow/page.md:142): exit 1 at docs/usecases/workflows/read-a-document-in-a-workflow/page.md:170
 FAIL        uc-568 cli  1 check(s) failed; 2 passed, 1 failed
+
+make usecase-test UC=uc-568 LAYER=cli OPS_PORT_OFFSET=40300
+(step 4 made to draw a workflow with a step type the dry run does not hold)
+FAIL CLI step 4: A dry run draws the workflow, checks it and creates nothing (docs/usecases/workflows/read-a-document-in-a-workflow/page.md:180): exit 1 at docs/usecases/workflows/read-a-document-in-a-workflow/page.md:246
+FAIL        uc-568 cli  1 check(s) failed; 3 passed, 1 failed
+
+make usecase-test UC=uc-568 LAYER=cli OPS_PORT_OFFSET=40300
+(step 5 made to export a workflow that --create did not make)
+FAIL CLI step 5: Creating on the local profile needs no question (docs/usecases/workflows/read-a-document-in-a-workflow/page.md:252): exit 2 at docs/usecases/workflows/read-a-document-in-a-workflow/page.md:269
+FAIL        uc-568 cli  1 check(s) failed; 4 passed, 1 failed
+
+make usecase-test UC=uc-568 LAYER=cli OPS_PORT_OFFSET=40300
+(step 6 made to wait for a Human review title the run does not reach)
+FAIL CLI step 6: A test run where the sources disagree stops at Human review (docs/usecases/workflows/read-a-document-in-a-workflow/page.md:272): exit 1 at docs/usecases/workflows/read-a-document-in-a-workflow/page.md:295
+FAIL        uc-568 cli  1 check(s) failed; 5 passed, 1 failed
+
+make usecase-test UC=uc-568 LAYER=cli OPS_PORT_OFFSET=40300
+(step 7 made to type the workflow id back on the staging profile)
+FAIL CLI step 7: Any other profile has to type the workflow id back (docs/usecases/workflows/read-a-document-in-a-workflow/page.md:299): exit 1 at docs/usecases/workflows/read-a-document-in-a-workflow/page.md:314
+FAIL        uc-568 cli  1 check(s) failed; 6 passed, 1 failed

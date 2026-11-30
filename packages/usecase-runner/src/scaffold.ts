@@ -109,7 +109,7 @@ check("1 script written", False, "${id} has no steps yet")
 finish()
 `,
   cli: (id) => `${HEAD(id, 'cli')}
-import subprocess  # noqa: F401  (run the command a person types, as test-uc-568-cli.py does)
+import subprocess  # noqa: F401  (run the command a person types)
 
 from usecase_harness import check, finish
 
