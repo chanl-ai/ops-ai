@@ -2,7 +2,7 @@
 
 Status: partial.
 
-If your organisation runs SQL Server or Azure SQL and does not run PostgreSQL, you need to know early whether Ops AI can use your database. At present it cannot run on either. This page sets out how far the work has come, based on the release's SQL Server scripts, their tests and the continuous integration jobs that run them.
+If your organisation runs SQL Server or Azure SQL and does not run PostgreSQL, you need to know early whether Ops AI can use your database. Today it cannot run on either. This page sets out how far the work has come, based on the release's SQL Server scripts, their tests and the continuous integration jobs that run them.
 
 > [!WARNING]
 > A full install of Ops AI on Azure SQL Database or SQL Server has not yet been proven. For now, install on PostgreSQL.
@@ -53,4 +53,4 @@ After these three scripts, your DBA should find the schema, the logins and the t
 | The worker's queue claim and the timer poller | The claim happens before the tenant is known, which SQL Server's block predicate refuses; the timer poller starts only on PostgreSQL | Planned |
 | Tenant policies for the tools, models, knowledge, files and documents tables | The same gap as on PostgreSQL ([Tenants and teams](data-and-database.md#tenant-and-team-separation)) | Planned |
 | Signing in to the database with Microsoft Entra ID or a managed identity | The scripts use SQL logins | Planned |
-| A drift check against a live SQL Server | The packaged check (`make db-drift`) works for PostgreSQL only. On SQL Server the comparison runs from the test image | Planned |
+| A drift check against a live SQL Server | `make db-drift` is a make target, so it runs from a source clone, and it works for PostgreSQL only. On SQL Server the comparison runs from the test image, also from a source clone | Planned |

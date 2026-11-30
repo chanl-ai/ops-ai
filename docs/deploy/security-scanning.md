@@ -31,7 +31,8 @@ models, kb, files, documents, runner, opa, proxy, console or db-scripts.
 
 ## What is checked, and when
 
-A release goes through these steps in order, and a scan finding stops it before anything is signed.
+A release goes through these steps in order. A critical scan finding that has a fixed version stops it before anything
+is signed.
 
 <!-- site: sequence caption="How a release image is built, scanned and signed, and where a critical flaw stops it" -->
 1. **Release workflow → Registry**: Builds each image and pushes it by digest
@@ -49,7 +50,7 @@ A release goes through these steps in order, and a scan finding stops it before 
 | SBOM | A CycloneDX SBOM for each image and for each SDK package as a user installs it | Every release; the SDK SBOMs on every SDK build | It does not fail. The SBOM is attached to the release | `release-images.yml`, `sdk-publish.yml` |
 | Signature | A keyless cosign signature on each image digest and each SDK file, logged in the public Rekor transparency log | Every release | The workflow verifies each signature right after signing and stops if one does not verify | `release-images.yml`, `sdk-publish.yml` |
 | Build provenance | A GitHub build provenance attestation (SLSA provenance) for each image and SDK file, naming the workflow, commit and run that built it | Every release | The attestation step fails | `release-images.yml`, `sdk-publish.yml` |
-| Dependabot version updates | Python, npm, GitHub Actions and the Dockerfiles' base images; one grouped pull request per ecosystem | Weekly. Python, npm and Docker updates wait until a version is 30 days old, and GitHub Actions updates do not | It is not a gate. Its pull requests go through the checks above | `dependabot.yml` |
+| Dependabot version updates | Python, npm, GitHub Actions and the Dockerfiles' base images, with one grouped pull request per ecosystem | Weekly. Python, npm and Docker updates wait until a version is 30 days old, and GitHub Actions updates do not | It is not a gate. Its pull requests go through the checks above | `dependabot.yml` |
 | Release branch security scans | Dependencies, the committed SBOM and the images, which are built, scanned, given an SBOM and signed in a registry inside the runner. CodeQL runs on the same pushes | Every push to a release or hotfix branch | Any of those checks fails; nothing reaches the public registry before the tag | `release-security.yml` |
 | Leak scan | Tracker ids, home paths and internal trailers in the tree and in pull request text | Every pull request | Any match | `leak-scan.yml` |
 

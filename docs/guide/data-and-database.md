@@ -3,7 +3,7 @@
 Status: current.
 
 A security reviewer, a DBA or a records manager will ask where your customer data lives, who can read it and how long it
-stays. This page answers those questions for an install. It covers what each service stores, how one team's data stays
+stays. This page answers those questions for your install. It covers what each service stores, how one team's data stays
 apart from another's, where files and knowledge go, what is deleted and when, and what the audit trail records. Each
 answer says whether the control is built, partly built or planned.
 
@@ -94,7 +94,7 @@ service keeps one version table that records which of its migrations the databas
 ## Tenant and team separation
 
 A tenant is your installation's organisation, and a team is the data boundary inside it. Roles decide what a person may
-do inside a team. A role never opens another team's data.
+do inside a team, and no role gives access to another team's data.
 
 | Boundary | How it is enforced | Status |
 |---|---|---|
@@ -124,10 +124,10 @@ do inside a team. A role never opens another team's data.
 | Legal hold | A held file cannot be deleted by anyone until the hold is lifted, and every hold keeps its history | Built |
 | Deleted files | Deleting a file also removes what the documents service read from it | Built |
 | Agent memories | The tenant's memory retention policy (Govern > Policies) deletes older memories hourly and writes an audit row for each | Built |
-| Saved run state | Kept while a thread is open. Pruning after a run ends exists and runs on request | Partial: no scheduled pruning yet |
-| Run journals, events, call logs and the audit log | Kept indefinitely, with no automatic deletion, so plan for database growth | Planned: a retention setting per tenant, and export |
+| Saved run state | It is kept while a thread is open. Pruning after a run ends exists and runs on request | Partial: no scheduled pruning yet |
+| Run journals, events, call logs and the audit log | They are kept indefinitely and never deleted automatically, so plan for database growth | Planned: a retention setting per tenant, and export |
 | Model call log | Metadata only: key, alias, model, tokens, cost, latency and outcome. No prompt or answer text is stored | Built |
-| Sign-ins in progress | Expire after ten minutes | Built |
+| Sign-ins in progress | They expire after ten minutes | Built |
 
 ## Audit trail
 
@@ -140,5 +140,5 @@ do inside a team. A role never opens another team's data.
 | Decisions | Who decided each review, what they saw, their reason, and a fingerprint of the fresh sign-in a payment was approved under | agents |
 | Model calls | One row per call, refusals included, with no prompt text | models |
 
-On PostgreSQL the audit log is append-only. The role the platform service writes it under may insert and read, and it
-may not update or delete. A tamper-evident hash chain and export to WORM storage are planned.
+On PostgreSQL the audit log is append-only. The role that the platform service writes it under can insert and read
+entries, but it cannot update or delete them. A tamper-evident hash chain and export to WORM storage are planned.

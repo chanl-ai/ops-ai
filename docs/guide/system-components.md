@@ -2,15 +2,14 @@
 
 Status: current.
 
-If you need to know what an Ops AI install puts
-on your machines, which parts talk to which, and what each part stores, this page lists every container, what it does
-and what it calls, and the rules every service follows. It is checked against the release's Compose file, images and
-services.
+If you need to know what an Ops AI install puts on your machines, which parts talk to which and what each part stores,
+this page lists every container, what it does and what it calls, and the rules that every service follows. The list
+matches the release's Compose file, images and services.
 
 Ops AI ships as twelve long-running containers and one job that runs once. Eight of the containers are Python services
-built from one base image. The others are the workflow worker (the agents image with a different command), the web
-console, a policy engine (Open Policy Agent) and one entry point (Caddy). PostgreSQL is yours and runs outside them.
-Kubernetes runs the same images as the same workloads.
+built from one base image. The other four are the workflow worker (the agents image with a different command), the web
+console, a policy engine (Open Policy Agent) and one entry point (Caddy). PostgreSQL belongs to you and runs outside
+them. Kubernetes runs the same images as the same workloads.
 
 <!-- diagram: deployment -->
 ```mermaid
@@ -33,16 +32,16 @@ flowchart TB
   PL --> IDP["Your identity<br/>provider"]:::outside
 ```
 
-*One machine with Docker Compose. The proxy is the only container that publishes a port, so a browser never reaches the
-worker, the code runner or the policy engine, and it reaches the models service only for its settings routes (provider
-keys, connections and aliases). Every service checks sign-in tokens itself against the
-platform service's public keys, and each has its own database login.*
+*One machine running Docker Compose. Only the proxy publishes a port, so a browser never reaches the worker, the code
+runner or the policy engine. The only part of the models service that a browser reaches is its settings routes
+(provider keys, connections and aliases). Every service checks sign-in tokens itself against the platform service's
+public keys, and each has its own database login.*
 
 ## The containers
 
 | Container | What it does | What it stores | What it calls |
 |---|---|---|---|
-| proxy | The one entry point. It serves the console at `/` and each browser-facing API at `/api/<service>/` | Nothing | console, platform, agents, tools, models (settings routes only), kb, files, documents |
+| proxy | It is the one entry point, and it serves the console at `/` and each browser-facing API at `/api/<service>/` | Nothing | console, platform, agents, tools, models (settings routes only), kb, files, documents |
 | console | The web console people use | Nothing | The APIs, from the browser through the proxy |
 | platform | Sign-in and sessions, tenants, teams, members, roles, API keys, team policies and the audit log. It is the only issuer of sign-in tokens | Tenants, teams, users, members, roles, sessions, API keys, sign-in providers and domains, password hashes, audit entries | Your identity provider (OIDC or SAML), and your mail server for invites and password resets |
 | agents | Agents, workflows and their versions, chat, runs, reviews and human tasks, cases, and channels (mailboxes, the API and chat widgets) | Definitions and versions, threads, runs, workflow steps, saved run state, reviews and decisions, cases, mailboxes, budgets, agent memories | tools, models, kb, files, documents, platform |
@@ -62,7 +61,7 @@ Every image runs as a non-root user (uid 10001).
 
 | Rule | What it means for you |
 |---|---|
-| A service reads only its own tables | Each service has its own database login and its own migration history. Data from another service comes through that service's API |
+| A service reads only its own tables | Each service has its own database login and its own migration history. A service gets another service's data through that service's API |
 | Calls between services carry a signed service token | Each service signs with its own key and is trusted only for the calls it is allowed to make. A service holds only the keys it uses |
 | Every request is authenticated | Each service checks the caller's token against the platform service's published keys, so a request that skips the proxy is still refused |
 | Every service refuses a schema behind it | A service whose database has not been upgraded to its version stops at start and says which upgrade is missing |

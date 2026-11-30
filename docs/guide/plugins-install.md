@@ -25,8 +25,8 @@ There are three ways to put a plugin in front of an install:
 | List its folder in `OPS_PLUGIN_PATHS` (a JSON list) | A plugin under development, without copying it |
 
 If the same plugin turns up in two places, such as a copy in the plugins folder and a checkout in `OPS_PLUGIN_PATHS`,
-Ops AI loads neither of them. the `plugin_failed` entry in the start-up log names both places, so you can see which copy to remove, and a stale
-copy can never run in place of your checkout.
+Ops AI loads neither of them. The `plugin_failed` entry in the start-up log names both places, so you can see which
+copy to remove, and a stale copy can never run in place of your checkout.
 
 The command line does the copying for you:
 
@@ -40,9 +40,9 @@ it passes, replacing any earlier copy whole. Add `--into` to copy into a folder 
 `opsai plugin remove <id>` deletes a plugin. After either command, restart the tools and kb services so they pick up the
 change.
 
-Compose mounts the checkout's `plugins/` read-only at `/plugins` in the tools and kb containers, and
-`OPS_PLUGINS_HOST_DIR` names another host folder. So for a Compose install, running `opsai plugin install --into <that
-folder>` and restarting both services is the whole installation.
+Compose mounts the checkout's `plugins/` read-only at `/plugins` in the tools and kb containers. Set
+`OPS_PLUGINS_HOST_DIR` to mount another host folder instead. For a Compose install, run `opsai plugin install --into
+<that folder>` and restart both services. Nothing else is needed.
 
 The tools and kb services load every plugin when they start. A plugin that fails validation is left out and logged at
 start as `plugin_failed` with its error, and every other plugin still loads.
@@ -80,8 +80,8 @@ plugins folder equal to that list:
 | `make plugins-sync PLUGINS_DEV=../ops-ai-plugins` | Links the plugin folders of a working copy instead of the pinned commit, so an edit shows after the next restart. Run `make plugins-sync` without `PLUGINS_DEV` to go back to the pinned ones |
 | `make plugins-bump` | Moves every pin to the current main of the plugins repository and prints the old and new commit for each plugin. `REF=<branch\|tag\|sha>` moves to that instead. The file always records the full commit and the plugin folder's sha256 digest at it |
 
-Restart the tools and kb services after a sync. The staging deploy (`make stg-deploy`) checks the running app. The
-plugins in its `OPS_PLUGINS_DIR` must match `deploy/plugins.json` by id and version, or the deploy fails (see
+Restart the tools and kb services after a sync. The staging deploy (`make stg-deploy`) checks the running app and fails
+unless the plugins in its `OPS_PLUGINS_DIR` match `deploy/plugins.json` by id and version (see
 [Fly staging](../deploy/fly-staging.md)).
 
 ## Turn a plugin on
@@ -93,8 +93,8 @@ are installed, and withdraws one by taking it out of the plugins folder.
 Each team turns the app on in the console, in the app's Connect window, where it also sets its settings and signs in
 ([Apps](apps.md#turn-an-app-on)). The calls below do the same steps from a script.
 
-Ops AI's own OAuth app for a plugin is used by every team that does not bring its own. It comes only from the install
-config. Register the app once with the vendor and set its client in the deploy's secret store:
+Every team that does not bring its own OAuth app uses Ops AI's own app for the plugin, and that app comes only from the
+install config. Register the app once with the vendor, then set its client in the deploy's secret store:
 `OPS_PLUGIN_CLIENTS='{"opsai.salesforce": {"id": "<client id>", "secret": "<client secret>"}}'`. The tools service reads
 it at start and never writes the secret to the database, and no route sets or shows it. A team's own client is kept once,
 and the accounts that sign in with it point at that row.
@@ -107,8 +107,8 @@ and the accounts that sign in with it point at that row.
 | Security | Nothing to list for the plugin's own hosts | The hosts in the manifest's `egress` (filled in with the team's settings) are reached by that plugin's sign-in, token, test and tool requests without being listed. No other call reaches them unlisted. Private, loopback, link-local and metadata addresses stay refused |
 | Team admin | `POST /v1/apps/plugin:opsai.salesforce/accounts/{id}/sign-in`, then `POST /v1/sign-ins/complete` | Signs the team in. Settings marked `from_token` are read from the token answer here and kept on that account |
 
-The first time a team admin turns the app on, one call creates the account, whatever kind of sign-in the plugin uses. `kind` picks one of the plugin's
-`connection.kinds` (the first when left out) and cannot change once the account exists (`kind_fixed`). `credentials`
+The first time a team admin turns the app on, one call creates the account, whatever kind of sign-in the plugin uses.
+The `kind` field picks one of the plugin's `connection.kinds` (the first when left out) and cannot change once the account exists (`kind_fixed`). `credentials`
 holds the kind's own fields. A key is sealed and never answered back, and a later turn-on that sends one part replaces
 only that part. Test connection reads the manifest's `health_check` for every kind.
 
@@ -173,8 +173,8 @@ account, and the other is refused with 409 `account_name_taken`.
 | Deleting | `DELETE /v1/apps/{app}/accounts/{id}` | Refused with 409 `account_in_use` while a workflow draft or published version, or an agent, names the account. The details give `published`, `drafts`, `workflows` and `agents`. It is refused with 503 when the agents service cannot answer the count |
 | Before a rename | `GET /v1/workflows/definitions/account-uses?app=…&name=…` | Counts the drafts and published versions that name the account. A rename rewrites none of them, so a published version is refused at its next call until its next publish names the new name |
 
-The agents service sends what was chosen and never picks or compares names itself. A step's choice wins over a chat's,
-and a chat's over the agent's. A call run with the team login keeps only the step's choice. The model is told which
+The agents service sends what was chosen and never picks or compares names itself. A step's choice takes priority over a
+chat's, and a chat's over the agent's. A call run with the team login keeps only the step's choice. The model is told which
 account is in use and where it points, on its apps line ("Salesforce: on · uses EU org (kestrel-eu.my.salesforce.test)").
 That line is read from the account's `pointsAt`, so a person's email never reaches the prompt, and the model has no tool
 input that changes the account.
