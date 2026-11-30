@@ -1,0 +1,2 @@
+make usecase-test UC=uc-085 LAYER=ui OPS_PORT_OFFSET=40300
+FAIL 1 a blocked question shows the guardrail's message and names the guardrail and its version that refused it: {"refused":false,"note":"","page":"records, open pages and run actions\n\nShould my client buy Harbor & Pine shares?\nAdvisor's Helper · v1\nRetail products\nKnowledge\nSettings\nMemory\nShare\nShould my client buy Harbor & Pine shares?\nEdit and resend\n\nI could not find that in the knowledge base.\n\nNo

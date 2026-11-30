@@ -1,0 +1,3 @@
+make usecase-test UC=uc-085 LAYER=api OPS_PORT_OFFSET=40300
+FAIL 1 the agent keeps version 1 of its guardrail after version 2 is published: {'published': 2, 'pins': [{'guardrailId': 'gr_60c2b3d70cbd', 'version': 1, 'name': 'uc822173b2-no-tax-advice', 'topics': ['tax advice'], 'enabled': True}]}
+MODEL-CALLS 0 (local)

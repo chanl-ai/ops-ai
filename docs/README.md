@@ -283,7 +283,6 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/agents-service/typed-human-tasks.md` | uc-254: A builder copies a task type and an API caller opens typed Human Tasks |
 | `usecases/agents-service/workflow-ai-steps.md` | uc-258 to uc-262: A workflow uses AI steps without a saved agent |
 | `usecases/agents-service/task-assist.md` | uc-263: A typed task opens with task assist when the team turns it on |
-| `usecases/agents-service/personal-data-masked.md` | uc-265: Personal data is masked in an agent's replies, stored messages and workflow step output |
 | `usecases/tools-service/check-before-sending.md` | uc-266: A workflow's write is checked against the team's sending policy before it goes out |
 | `usecases/agents-service/calculate-a-levy-amount-and-deadline.md` | uc-231: A Calculate step works out a court order's amount and deadline |
 | `usecases/agents-service/write-tool-approval-step-up.md` | uc-002: write tool pauses and approval resumes with step-up |
@@ -332,7 +331,6 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/console/console-matches-page-plan.md` | uc-100: the Overview shows only what waits on a person, Agents has no Templates, Chat reaches All chats, and roles say reviewer |
 | `usecases/console/lists-preview-and-versioned-saves.md` | uc-106: a 25-row list is one Tab stop per row; Settings shows Preview beside real services and Egress does not; Enter in Storage saves no version and the Save button does |
 | `usecases/console/widget-edited-with-forms.md` | uc-103: James adds a widget field, its sample and a caption bound to it with forms; the saved template keeps the JSON limits |
-| `usecases/console/guardrail-record-page.md` | uc-104: James saves and publishes v2 on a guardrail's page, sees both versions, and pins v1 on an agent |
 | `usecases/console/storage-settings-per-purpose.md` | uc-105: Sam adds a storage credential that is never shown again, points chat attachments at their own target, and a target that fails its test is refused |
 | `usecases/console/chat-budget-continue.md` | uc-108: James's chat pauses on a one-call budget, he continues it; Priya, an admin, raises hers; the wrong person is refused |
 | `usecases/console/widget-embed-second-origin.md` | uc-109: James embeds an agent from its Channels tab; Maya chats through the snippet on the intranet origin; another origin is refused |
@@ -421,7 +419,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/agents-service/workflow-runner-basic-nodes.md` | uc-081: basic workflow nodes run through the queue and survive a worker crash |
 | `usecases/agents-service/agent-runs-a-workflow-by-search.md` | uc-084: an agent finds a workflow with search_tools and runs it; its agent step answers by schema |
 | `usecases/tools-service/an-agent-reads-a-team-file.md` | uc-613: An agent reads a team's file and a document's fields by its type, and never another team's |
-| `usecases/agents-service/agent-guardrails-blocked-topics.md` | uc-085: an agent refuses a blocked topic before answering, through a guardrail it pins by version |
+| `usecases/agents/set-what-an-agent-may-say-and-use/page.md` | uc-085: pin a guardrail version, limit what callers may change, keep personal data masked |
 | `usecases/kb-service/knowledge-cited-answers.md` | uc-080: uploaded PDFs indexed by page and section; a granted agent cites them in chat; a replaced document leaves a change row |
 | `usecases/knowledge/add-documents-from-files.md` | uc-129: Add documents on a base uploads to Files or picks from it; both index and Files keeps them referenced |
 | `usecases/kb-service/people-and-services-read-knowledge-usage.md` | uc-399: People and services read knowledge usage, refs, search and workflow refs on one route each |
@@ -456,7 +454,6 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/platform-service/roles-and-permissions.md` | uc-118: an admin reads the built-in roles and their grids, what a person may do in shared teams, and a role change reaching the next token |
 | `usecases/tools-service/workflow-approvals-use-agents-service-workflows.md` | uc-041: Workflow approvals use agents-service workflows |
 | `usecases/models-service/an-alias-reaches-the-fake-openai.md` | uc-060: An alias reaches the fake OpenAI or the real one by its connection's base URL |
-| `usecases/agents-service/agent-limits-published.md` | uc-088: A builder sets the limits callers override within and publishes them with the agent |
 | `usecases/agents-service/workflow-lifecycle-and-forms.md` | uc-092: a builder edits every built step type in its form, publishes through review, runs live to the End output, pauses, resumes and cancels a run |
 | `usecases/agents/get-a-publish-reviewed/page.md` | uc-114: an admin decides which publishes need review; a reviewer decides a builder's request and edits no agent |
 | `usecases/agents-service/a-person-corrects-a-document-read.md` | uc-224: A person corrects a document read in Human Tasks and sees the reply and cases |
@@ -464,7 +461,6 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/documents-service/builders-manage-document-types.md` | uc-243: Builders manage document types, versions, samples and test runs in the console |
 | `usecases/documents-service/every-fixture-is-read-end-to-end.md` | uc-250: Every fixture of four document types is read end to end |
 | `usecases/agents-service/a-reviewer-takes-a-workflow-human.md` | uc-225: A reviewer takes a workflow Human Task and sees its deadline |
-| `usecases/agents-service/a-guarded-answer-streams-and-is-replaced.md` | uc-229: A guarded answer streams as it is written and is replaced when its check fails |
 | `usecases/agents-service/every-shape-of-email.md` | uc-226: A mailbox workflow takes every shape of email |
 | `usecases/agents-service/a-team-s-mailbox-runs-end.md` | uc-245: A team's mailbox runs end to end: connected and tested in the console, bound through a review, a PDF read, checked and decided by a person, a case opened, the reply sent from the mailbox, a redelivery ignored |
 | `usecases/agents-service/a-mixed-levy-email-is-read.md` | uc-246: A mixed court order email is read by kind in parallel: a case and a webhook per document, a person checks the doubtful read, and the sender gets a reply |
