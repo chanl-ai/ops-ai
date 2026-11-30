@@ -117,13 +117,11 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-025 | platform-service | Audit | api, ui | passing |
 | uc-026 | platform-service | Anonymous and dev boundary | api | passing |
 | uc-027 | agents-service | An approval outlives its token | api | passing |
-| uc-028 | agents-service | An agent runs on the model its publisher chose | api | passing |
 | uc-038 | tools-service | A failed tool call says which side failed, and a test call reaches the real system (live, OPS_LIVE_EGRESS=1) | api | passing |
 | uc-040 | tools-service | Security decides a tool module review | api, ui | passing |
 | uc-041 | tools-service | Workflow approvals use agents-service workflows | api | passing |
 | uc-042 | tools-service | A module's call counts and activity come from real calls | api | passing |
 | uc-047 | console | Sub-pages show as rows in the sidebar, in the area they belong to | ui | retired |
-| uc-048 | agents-service | An agent is granted and calls a published tools-service operation | api | passing |
 | uc-049 | agents-service | A write runs only after as many people as its policy names approve it | api, ui | passing |
 | uc-052 | console | Access is Read or Write in the console | ui | passing |
 | uc-053 | console | The requester cannot approve a workflow's access; another person can | ui | passing |
@@ -144,10 +142,9 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-079 | console | The branch policy agent answers from the manual or says it does not know | api, ui | passing |
 | uc-084 | agents-service | An agent finds a workflow with search_tools and runs it; its agent step answers by schema | api, ui | passing |
 | uc-081 | agents-service | Basic workflow nodes run through the queue, and a worker killed after the tool step leaves the tool called once | api, ui | passing |
-| uc-085 | agents-service | An agent refuses a blocked topic before answering, through a guardrail it pins by version | api, ui | passing |
-| uc-086 | console | An agent with three tools | sdk, cli, ui | ui passing |
+| uc-085 | agents-service | An agent refuses a blocked topic before answering, through a guardrail it pins by version | api, ui | passing | safe |
+| uc-086 | console | An agent with three tools | api, sdk, cli, ui | ui passing |
 | uc-087 | console | A banker finds, starts and continues chats: suggested prompt, regenerate, stop, retry, server search and paging | ui | passing |
-| uc-088 | agents-service | A builder sets the limits callers override within and publishes them with the agent | ui | passing |
 | uc-089 | console | An agent shows a table and a figure in chat with no tool behind them | ui | passing |
 | uc-090 | console | A builder edits an operation's input, access and approval policy and sees its secrets | ui | passing |
 | uc-091 | console | A banker narrows the agent for a thread within its limits and attaches a file it cites by page | ui | passing |
@@ -161,7 +158,6 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-099 | console | A viewer sees the team's records read-only | api, ui | passing |
 | uc-100 | console | The console matches the page plan: Overview, no Templates, All chats under Chat, reviewer | ui | failing |
 | uc-103 | console | A builder edits a widget with forms; JSON stays the advanced view | ui | passing |
-| uc-104 | console | A guardrail has its own page and an agent pins one of its versions | ui | passing |
 | uc-105 | console | A Security admin sets where each purpose stores its files and with which credential | ui | passing |
 | uc-108 | console | A chat shows when its budget is spent and the person continues; an admin raises it | ui | passing |
 | uc-109 | console | An agent embedded on an intranet page answers from another origin; an unlisted origin is refused | ui | passing |
@@ -177,7 +173,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-113 | console | A builder picks a knowledge base past the first hundred and a tool, searched on the server | ui | passing |
 | uc-118 | platform-service | An admin reads the roles and their grids, what each person may do in shared teams, and a role change reaching the next token | api | passing |
 | uc-115 | console | A run shows its workflow graph read-only with what passed, failed and was skipped | ui | passing |
-| uc-114 | agents-service | An admin decides which publishes need a review: never publishes at once, always opens a review, a builder cannot change it | ui | passing |
+| uc-114 | agents-service | An admin decides which publishes need a review: never publishes at once, always opens a review, a builder cannot change it | api, ui | passing |
 | uc-121 | console | A builder designs a workflow on a canvas that fills the page at a readable zoom | ui | passing |
 | uc-122 | console | A builder edits steps in a side sheet and adds them from a tabbed panel | ui | passing |
 | uc-123 | console | Run and review controls show only to roles that can use them | ui | passing |
@@ -186,13 +182,10 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-152 | console | The live settings follow the approved tree: a settings sidebar with Find, and moved pages that old routes redirect to | ui | passing |
 | uc-170 | console | Govern > Policies lists the workspace's policies from platform-service, a Security admin saves one, a builder is told he cannot see them | ui | passing |
 | uc-124 | agents-service | A workflow turns an uploaded invoice into fields a person can check | api, ui | passing |
-| uc-128 | agents-service | Chat starts on the team's default agent, which asks specialists; @ hands the chat over and back | api, ui | passing |
+| uc-128 | agents-service | Chat starts on the team's default agent, which asks specialists; @ hands the chat over and back | api, sdk, ui | passing |
 | uc-130 | console | An agent's Channels tab shows its chat default, embeds with sites, keys and usage, and calling workflows; an embed retires for good | api, ui | passing |
 | uc-132 | console | The agent shows every generic widget kind in a chat, each drawn once from its schema-checked data | ui | passing |
-| uc-133 | agents-service | A test reply shows the knowledge searched and cited, the tools called and where it would pause | ui | passing |
-| uc-134 | agents-service | An agent remembers each person; they list, correct, export and forget what it keeps | api | passing |
-| uc-135 | agents-service | People see, correct, forget and export what an agent remembers about them, from the chat | ui | passing |
-| uc-136 | console | Embedding an agent's chat works from the console: the mint-key snippet, Chat widget under New deployment, and no embed button for whoever may not change the agent | ui | passing |
+| uc-135 | agents-service | People see, correct, forget and export what an agent remembers about them, from the chat | sdk, cli, ui | passing |
 | uc-137 | console | A changed publish review setting applies to the next tool module publish, with no restart | ui | passing |
 | uc-138 | console | Knowledge, source and file pages follow what the caller may do with each record | ui | passing |
 | uc-139 | console | The console works cases: the list with both deadlines, server filters, a case's timeline, and runs under Workflows | ui | passing |
@@ -215,7 +208,6 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-215 | platform-service | A SAML provider with signed requests and required encryption signs a person in; another key, old key transport and a plain assertion are refused | api | passing |
 | uc-216 | platform-service | A person invited as a viewer reads the team's work, changes none of it, invites nobody and acts in no other team | api, ui | passing |
 | uc-217 | platform-service | A person invited as a builder creates and edits agents and asks to publish, but decides no review and changes no members or policies | api, ui | passing |
-| uc-218 | platform-service | A person invited as a reviewer decides a builder's publish request and edits no agent | api, ui | passing |
 | uc-219 | platform-service | A person invited as an admin invites, changes a role that reaches the next token and removes a member, only in their team, never the last admin | api, ui | passing |
 | uc-220 | platform-service | A person invited as a Security team admin sets sign-in providers and policies, another team's admin cannot, and the right moves with the security team | api, ui | passing |
 | uc-150 | agents-service | An email with a PDF in a watched mailbox starts one workflow run, with the PDF in Files; a redelivery starts none | api | passing |
@@ -233,14 +225,12 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-228 | console | Starting a run from the list and the editor, and a run and a case on their own pages, with screenshots for a before-and-after comparison | ui | passing |
 | uc-243 | documents-service | Builders manage document types, versions, samples and test runs in the console | ui | passing |
 | uc-244 | agents-service | Extract on a file saves what was read, and deleting the file purges it | api, ui | passing |
-| uc-229 | agents-service | A guarded answer streams as it is written and is replaced when its check fails | ui | passing |
 | uc-230 | tools-service | A workflow step notifies an outside system's webhook with a case's data | api | passing |
 | uc-231 | agents-service | A Calculate step works out a court order's amount and deadline | api, ui | passing |
 | uc-232 | console | The sidebar names the workspace from platform-service, the header does not repeat it, and Tools › Workflows lists the registry directory, not the mock | ui | passing |
 | uc-245 | agents-service | A team's mailbox runs end to end: connected and tested in the console, bound through a review, a PDF read, checked and decided by a person, a case opened, the reply sent from the mailbox, a redelivery ignored | ui | passing |
 | uc-246 | agents-service | A mixed court order email is read by kind in parallel: a case and a webhook per document, a person checks the doubtful read, and the sender gets a reply | ui | passing |
-| uc-247 | agents-service | A builder tests an agent on a real chat thread the server marks test | api, ui | passing |
-| uc-253 | agents-service | A builder tests an agent in the right panel of its page, with the chat page's components | ui | passing |
+| uc-247 | agents-service | A builder tests an agent on a real chat thread the server marks test | api, ui | passing | safe |
 | uc-254 | agents-service | A builder copies a task type and an API caller opens typed Human Tasks | api, ui | current |
 | uc-258 | agents-service | A Classify step routes a message by meaning, and is off until the team turns AI steps on | api, ui | current |
 | uc-259 | agents-service | A Summarise step summarises text, and an answer outside its schema takes the error port at once | api, ui | current |
@@ -249,7 +239,6 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-262 | agents-service | One workflow classifies, summarises, extracts and drafts on the fake model | api, ui | current |
 | uc-263 | agents-service | A typed task opens with task assist when the team turns it on | api, ui | current |
 | uc-264 | console | Every page draws the shared header | ui | current |
-| uc-265 | agents-service | Personal data is masked in an agent's replies, stored messages and workflow step output | api, ui | current |
 | uc-266 | tools-service | A workflow's write is checked against the team's sending policy before it goes out | api, ui | current |
 | uc-390 | tools-service | A tool signs in with an API key from its connection, in a header or the query, by environment | api, ui | current |
 | uc-391 | tools-service | A tool signs in with a username and password from its connection, by environment | api, ui | current |
@@ -298,7 +287,6 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-552 | console | A person works from one Chat, with Overview, their chats and the pages of one area in a folding sidebar, and an ended session keeps their draft | api,ui | failing |
 | uc-560 | console | Screens open from saved data, and every request logs its time and returns Server-Timing, with one request id across services | api, ui | passing |
 | uc-558 | tools-service | Connect your own Salesforce account | api, sdk, cli, ui | planned |
-| uc-561 | agents-service | Memory follows a person across a team's agents and they take it back | api | api passing |
 | uc-562 | console | Every list, record and settings page reads well on a phone and on a desktop: no preselected decision, phone lists show the name, search boxes and descriptions read in full, tab strips scroll with a cue, a way back on record pages | ui | passing |
 | uc-563 | platform-service | A developer installs the sample team with one command, and a second run makes nothing | cli | passing |
 | uc-564 | tools-service | A team turns on the Salesforce plugin, and its agents work cases and cite its articles | api, sdk, cli, ui | draft |
@@ -315,7 +303,6 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-609 | tools-service | A team reviews a plugin update before its tools change | api, ui | draft |
 | uc-590 | agents-service | A team installs a plugin's agent, skill, workflow and document type as its own copies, through the checks a person's create goes through | api, sdk, cli, ui | passing |
 | uc-605 | models-service | A team runs its agents on its own Azure OpenAI resource, set on Settings or at install, and calls stay in its region | api, cli, ui | passing |
-| uc-610 | agents-service | An agent with many tools finds the one it needs by searching, and runs it through the same checks | api | passing |
 | uc-613 | tools-service | An agent reads a team's file and a document's fields by its type, and never another team's | api, ui | api passing |
 | uc-611 | tools-service | A developer builds a REST tool and runs it for real | api, sdk, ui | current |
 | uc-612 | tools-service | An install turns a feature on or off from its config | api, ui | passing |
@@ -413,7 +400,6 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-780 | console | A long list or text in a table cell stays inside its column | ui | draft |
 | uc-791 | models-service | A provider type added as a file shows in the add list | api, ui | current |
 | uc-792 | models-service | An admin connects Anthropic and an agent's model settings reach its chat | api, ui | current |
-| uc-agents-1 | agents-service | An agent's tools are chosen by app: searched, opened, all of an app's tools added in one save, and listed by app with counts | api, ui | draft | safe |
 | uc-950 | agents-service | A workflow stops on a value that never arrives and a review names its deciding role | api | current |
 | uc-951 | agents-service | A builder adds steps that join the selected one and keys act only on the canvas | ui | current |
 | uc-952 | models-service | Every account chats on the install's shared default model | api, ui, sdk | draft |
