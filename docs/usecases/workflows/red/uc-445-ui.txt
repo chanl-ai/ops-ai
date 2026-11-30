@@ -1,3 +1,7 @@
 make usecase-test UC=uc-445 LAYER=ui OPS_PORT_OFFSET=40300
 (moved as it was; check 1d expected the stored run to hold the raw last four digits, which the run now masks as [SSN])
 FAIL 1d the run receives the choice by its value: {"status":202,"input":{"cardholder":"Jordan Whitfield","ssnLast4":"5555","merchant":"Northline Electronics","amount":"482.10","postedOn":"2026-10-11","reason":"The parcel never arrived and the store stopped answering.","cardType":"debit"},"runInput":
+
+make usecase-test UC=uc-445 LAYER=ui OPS_PORT_OFFSET=40300
+(check 2c made to look for a link named NOTICE.pdf on the run page)
+FAIL 2c the run page links the file by its name: {"linked":false,"href":null}

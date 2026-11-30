@@ -163,6 +163,13 @@ await withUiStack(
       const result = await page.getByTestId('run-result').locator('xpath=ancestor::section[1]').innerText({ timeout: 30_000 }).catch(() => '');
       check('6 Retry on the page carries the run on to its end and the button goes', ended?.outcome === 'found' && retryGone, { status: ended?.status, outcome: ended?.outcome, retryGone });
       check('6b the result says where the run ended once, with no empty value', !/Found: Found/.test(result) && !/Nothing\s*Raw/.test(result), { result: result.slice(0, 200) });
+      // The one Activity list names the run by its workflow and says how it ended.
+      await page.goto(`${consoleUrl}/activity`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const runRow = page.getByTestId(`activity-row-workflow_run:${again}`);
+      const runListed = await runRow.waitFor({ timeout: 60_000 }).then(() => true, () => false);
+      const runRowText = runListed ? await runRow.innerText() : '';
+      const runRowOutcome = runListed ? (await runRow.getByTestId('activity-status').innerText()).trim().toLowerCase() : '';
+      check('6c Activity lists the retried run by its workflow name, kind and outcome', runListed && runRowText.includes('Customer check (uc-567)') && /Workflow run/.test(runRowText) && runRowOutcome === 'done', { runRowText: runRowText.slice(0, 160), runRowOutcome, status: ended?.status });
       await marking.stop();
 
       // 7. Two emails arrive; the first one's run fails to start on every read, so after 3 reads it is set aside with

@@ -215,4 +215,4 @@ None open.
 | | |
 |---|---|
 | Services the run starts | platform and agents services and the workflow worker; no real model is called. The api script starts its own workers, a bank fake and a mail server |
-| Replaces | the old uc-567 scripts (moved as they were). uc-763, uc-115, uc-123, uc-141, uc-508 and uc-477 are other run-outcome scripts still in their service folders. |
+| Replaces | the old uc-567 scripts (moved as they were). uc-141 check 1 is folded in as ui check 6c and uc-763 was deleted; uc-115, uc-123, uc-508 and uc-477 stay with their areas (see `workflows-use-cases.md`). |

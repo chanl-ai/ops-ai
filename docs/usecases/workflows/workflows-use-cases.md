@@ -34,16 +34,32 @@ Moved as they were into job folders (ui and api scripts unchanged apart from the
 | uc-092 ui, old check 3: the agent field lists the published agents from the option source | The list's source is `services/agents-service/tests/engine/test_lifecycle.py::test_only_live_workflows_are_offered_as_options`. The console's drawing of it is not covered: the click on the palette's Agent item was not stable in 3 of 4 runs on a loaded Mac, so the check was dropped and the instability is reported as a product observation |
 | uc-092: a queued run is cancelled and no worker runs a step of it | stays in `build-a-workflow-and-publish-it/ui.mjs` check 10 |
 
+## Where the old ids went
+
+Decided 2026-11-30. A deleted id's reason is one of: a job that is gone, or one that two use cases prove.
+
+| Old id | Fate |
+|---|---|
+| uc-233 | folded into uc-445 as ui check 2c (the run page links the uploaded file by its name); its form labels, upload, picker and file id are uc-445 checks 1b, 2a, 2b and 3. Deleted |
+| uc-228 | deleted: opening a run from the list is uc-445 check 1a, the run page is read by uc-567 ui checks 3 to 6, and the case page by uc-251 in Human tasks and cases; the screenshot set was a refactor comparison, which the walks do |
+| uc-466 | deleted: Files start and a re-upload reusing the file are uc-445 steps 2 and 3, the email run is uc-477, and a sub-workflow not offered is `services/agents-service/tests/api/test_workflow_start_kind.py` |
+| uc-756 | new job: [fill in a shared form signed out](fill-in-a-shared-form-signed-out/page.md), moved as it was |
+| uc-141 | check 1 (Activity lists the run by its workflow, kind and outcome) is uc-567 ui check 6c. The Kind filter, source link and row open belong to Team admin (the Activity page); the script stays in `console/scripts` for that list |
+| uc-763 | deleted: a killed worker, the takeover and the redrive from the failed step are `services/agents-service/tests/engine/test_redrive.py`, `tests/engine/test_run_reconciler.py` and `tests/api/test_run_redrive.py`; the Stuck run and Retry in the console are uc-567 |
+| uc-115, uc-123, uc-508, uc-477 | kept, not folded: a run's graph states (115), role-hidden controls (123, People and access), steps in sentences (508, Human tasks and cases) and an email-started run's page (477, Files and documents) add no step to uc-567. 115 is the one workflows job still to write: read a run on its canvas |
+| uc-525 | deleted: park and resume on a long read, a signed callback resuming once, a forged token refused and the time limit taking its own port are `tests/engine/test_external_wait.py` and `tests/engine/test_engine_waits.py`; Wait for a time or date is uc-400 |
+| uc-081 | deleted: a redrive reruns no finished step and sends no write twice is `tests/engine/test_redrive.py` and `tests/engine/test_journal_fence.py`; a run through the queue is uc-008 and uc-092 |
+| uc-401 | deleted: each step's output shape by port and a misspelt mapping warned are `packages/ops_engine/tests/test_output_shapes.py` |
+| uc-124, uc-620 | deleted: an uploaded document read as fields and a file that ends read or with a reason are uc-568's job, and `tests/engine/test_system_extract.py` and `tests/engine/test_seeded_file_runs.py` |
+| uc-568 | new job: [read a document in a workflow](read-a-document-in-a-workflow/page.md), moved as it was |
+| uc-262 | new job: [run AI steps in a workflow](run-ai-steps-in-a-workflow/page.md), moved as it was |
+| uc-761 | new job: [edit a workflow that saves itself and compare its versions](edit-a-workflow-that-saves-itself/page.md), moved as it was |
+
 ## Ids this lane did not touch
 
 | Ids | Where they belong | Why they stay |
 |---|---|---|
 | uc-003, uc-004, uc-005, uc-019 | the thread and graph API (v1), for pm | Checked against `services/agents-service/openapi.json`: `/v1/threads`, `/v1/threads/{id}/runs`, `/reviews/{id}/decision`, `/v1/graphs`, `/v1/graphs/{name}/versions`, `/v1/workflows/{id}/draft`, `/test`, `/validate`, `/publish-requests` and `/v1/publish-requests/{id}/decision` all still exist, so these are not a retired feature and stay. uc-006 was deleted: timer-fire route removed (`/v1/threads/{id}/timers/{timer}/fire` is not in the document). pm decided to keep the others |
-| uc-761 | next job: edit a workflow that saves itself and compare its versions | sdk, cli and ui scripts still in the console folder |
-| uc-400, uc-403, uc-209, uc-525, uc-081, uc-401, uc-262 | next job: join, wait and fan out in a workflow | Step behaviour a run shows; their api and ui scripts move into one job |
-| uc-233, uc-228, uc-466, uc-756 | start-a-run-from-a-form (uc-445) when folded in | Other start-form scripts, still in their service folders; not folded or deleted yet |
-| uc-763, uc-115, uc-123, uc-141, uc-508, uc-477 | a-run-always-ends-with-a-clear-outcome (uc-567) when folded in | Run outcomes, Stuck and Retry, the run's canvas and activity |
-| uc-124, uc-568, uc-620 | next job: a workflow reads a document (uc-084 is its own job now) | Agent and document steps |
 | uc-225, uc-782, uc-053, uc-143, uc-139, uc-251, uc-500 | Human tasks and cases | The workflow only carries the task or case |
 | uc-150, uc-192, uc-199, uc-210, uc-223, uc-226 | Files and documents (mailboxes) | The workflow only carries the email |
 | uc-041, uc-230, uc-266, uc-397, uc-617, uc-695, uc-700, uc-707, uc-709, uc-721, uc-755, uc-396 | Tools and apps | The workflow only carries the tool call or the account |

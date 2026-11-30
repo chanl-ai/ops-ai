@@ -1,0 +1,4 @@
+
+make usecase-test UC=uc-567 LAYER=ui OPS_PORT_OFFSET=40300
+(check 6c made to expect the retried run to be listed as failed)
+FAIL 6c Activity lists the retried run by its workflow name, kind and outcome: {"runRowOutcome":"done","status":"succeeded"}

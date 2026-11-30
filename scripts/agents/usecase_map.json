@@ -246,9 +246,7 @@
    "usecases": [
     "uc-252",
     "uc-257",
-    "uc-445",
-    "uc-228",
-    "uc-466"
+    "uc-445"
    ]
   },
   {
@@ -263,8 +261,7 @@
     "uc-122",
     "uc-151",
     "uc-486",
-    "uc-123",
-    "uc-233"
+    "uc-123"
    ]
   },
   {
@@ -275,10 +272,8 @@
    "usecases": [
     "uc-115",
     "uc-209",
-    "uc-228",
     "uc-477",
     "uc-508",
-    "uc-525",
     "uc-567"
    ]
   },
@@ -1005,7 +1000,6 @@
    ],
    "usecases": [
     "uc-091",
-    "uc-620",
     "uc-673"
    ]
   },
@@ -1157,7 +1151,6 @@
     "services/agents-service/src/ops_agents/api/step_shapes.py"
    ],
    "usecases": [
-    "uc-081",
     "uc-084",
     "uc-200",
     "uc-230",
@@ -1193,8 +1186,7 @@
     "uc-400",
     "uc-402",
     "uc-403",
-    "uc-209",
-    "uc-525"
+    "uc-209"
    ]
   },
   {
@@ -1206,9 +1198,7 @@
     "packages/ops_extract/**"
    ],
    "usecases": [
-    "uc-124",
     "uc-244",
-    "uc-525",
     "uc-672",
     "uc-249"
    ]
@@ -1218,9 +1208,7 @@
    "globs": [
     "packages/ops_engine/src/ops_engine/shapes.py"
    ],
-   "usecases": [
-    "uc-401"
-   ]
+   "usecases": []
   },
   {
    "row": "workflow: Triggers: email received",
@@ -1253,10 +1241,7 @@
     "services/agents-service/src/ops_agents/api/run_starts.py"
    ],
    "usecases": [
-    "uc-233",
-    "uc-445",
-    "uc-466",
-    "uc-228"
+    "uc-445"
    ]
   },
   {
@@ -1356,7 +1341,6 @@
    ],
    "usecases": [
     "uc-005",
-    "uc-081",
     "uc-567",
     "uc-397"
    ]

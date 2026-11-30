@@ -287,4 +287,4 @@ None open.
 | | |
 |---|---|
 | Services the run starts | platform, agents and files services and the workflow worker; no real model is called |
-| Replaces | the old uc-445 script (moved as it was). uc-233, uc-228, uc-466 and uc-756 are other start-from-a-form scripts still in their service folders. |
+| Replaces | the old uc-445 script (moved as it was). uc-233 is folded in as ui check 2c; uc-228 and uc-466 were deleted and uc-756 is its own job (see `workflows-use-cases.md`). |

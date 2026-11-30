@@ -347,7 +347,6 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/console/chat-budget-continue.md` | uc-108: James's chat pauses on a one-call budget, he continues it; Priya, an admin, raises hers; the wrong person is refused |
 | `usecases/console/widget-embed-second-origin.md` | uc-109: James embeds an agent from its Channels tab; Maya chats through the snippet on the intranet origin; another origin is refused |
 | `usecases/console/role-hidden-run-and-review-controls.md` | uc-123: a viewer sees no run button on a workflow; a builder does |
-| `usecases/agents-service/extract-from-file.md` | uc-124: an Extract from file step reads an invoice into cited, scored fields; invented quotes, high thresholds and the tenant floor go to review; a scan without OCR is unreadable |
 | `usecases/agents-service/email-starts-a-workflow.md` | uc-150 and uc-151: an email with a PDF in a watched mailbox starts one workflow run with the PDF in Files, a redelivery starts none; Email received is set up on the canvas |
 | `usecases/agents-service/imap-mailbox-starts-a-workflow.md` | uc-192: an email with a PDF in an IMAP mailbox starts one workflow run through tools-service; the password is a Secrets-page secret |
 | `usecases/agents-service/connect-a-mailbox.md` | uc-199: a builder connects a team mailbox on Channels > Email, tests it, binds a workflow, pauses and resumes it |
@@ -365,7 +364,6 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/console/channels-real.md` | uc-142: Channels on real data, checked against /v1/channels |
 | `usecases/console/tool-access.md` | uc-143: Access › Tool access on tools-service's grants list |
 | `usecases/console/file-extraction.md` | uc-227: a file opens on its own page, Extract reads it with a document type, and Files says how each file was read |
-| `usecases/console/start-run-and-records.md` | uc-228: the start-run dialogs, a run page and a case page, with screenshots for a before-and-after comparison |
 | `usecases/console/access-roles-and-checks.md` | uc-267: an admin reads Access › Roles and a built-in role's grid read-only, a member's access beyond their team role on Members, and a person's effective access with the role behind each action |
 | `usecases/console/demo-team-shows-each-once.md` | uc-450: on staging the demo team's Open cases and run picker show each record once, and Dispute Desk finds Marcus Bell's Coastal Air charge at the bank |
 | `usecases/console/pages-wait-for-the-team.md` | uc-505: a sign-in straight to a case loads for the person's own team, and a record in another team says not found, or in another team, with a switch |
@@ -380,7 +378,6 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/console/pdf-scripts-never-run.md` | uc-398: a crafted PDF carrying open-action, link and form-field scripts is drawn by the file viewer and none of its scripts run; the worker loaded is PDF.js 6.2.108 or later |
 | `usecases/console/table-column-kinds.md` | uc-257: tables size each column by what it holds, with names trimmed to one line, numbers right-aligned, a dash for an empty cell and the name pinned on a phone |
 | `usecases/console/shell-real-data.md` | uc-232: the sidebar's workspace name and Tools › Workflows come from the services, and the header does not repeat it, not the mock |
-| `usecases/console/run-with-files.md` | uc-233: Start run is a form from the trigger's input schema, with files uploaded or picked |
 | `usecases/agents/embed-an-agent/page.md` | uc-130, uc-136: embed an agent on a page, see each embed with its sites, keys and usage, and retire one for good |
 | `usecases/console/agent-shows-every-widget-kind.md` | uc-132: the agent shows every generic widget kind in a chat, each drawn once from its schema-checked data |
 | `usecases/console/widget-mint-keys.md` | uc-116: James creates an embed's mint key, the secret shown once; the server mints with it; revoked, it mints nothing; a viewer sees no key controls |
@@ -406,12 +403,10 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/console/run-on-the-canvas.md` | uc-115: a run opens on its workflow's canvas with each step marked passed, failed or skipped, and a step's input and output one click away |
 | `usecases/console/workflow-drafts-and-versions.md` | uc-761: the workflow editor saves a working copy with no version, publishes past listed problems, and compares and restores versions |
 | `usecases/console/start-run-form.md` | uc-445: Start a run opens the chosen workflow's form at once, names fields by their titles, offers choices as selects, and uploads or picks a file |
-| `usecases/console/start-from-the-trigger.md` | uc-466: Start run draws the trigger's start form; a test email runs as a mailbox email does; Files starts a workflow with a file |
 | `usecases/console/follow-an-email-run.md` | uc-477: an email-started run's page tells the email, the read beside the document and a row per run it started with its case and Human Task |
 | `usecases/console/case-story.md` | uc-500: a case says what is left, how its work began and what happened, for a card dispute, a notice by email and a case opened by hand |
 | `usecases/console/steps-in-sentences.md` | uc-508: Activity, a Human Task, the case list and the run page read a hold's steps in sentences, by name, with the outcome in words |
 | `usecases/console/real-pages-not-mocks.md` | uc-517: the console has no preview mock pages; the pieces they drew that the real pages lacked are built |
-| `usecases/console/wait-for-long-work.md` | uc-525: a workflow waits for long-running work and carries on when it finishes |
 | `usecases/console/screen-speed.md` | uc-560: each request's http.request line, and with OPS_REQUEST_TIMING on its Server-Timing, one request id across services and in the error envelope; screens open from saved data, wiped on sign-out and team switch |
 | `usecases/console/connect-every-system.md` | uc-580, superseded by uc-607: kept for the record; its steps moved to uc-607 |
 | `usecases/console/connect-apps.md` | uc-607: a team connects apps from one catalog; a catalog of apps, Connect in a small window, and an app's page where a person connects their own account |
@@ -424,7 +419,6 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/agents-service/approval-outlives-its-token.md` | uc-027: an approval outlives its token |
 | `usecases/agents-service/write-approval-policy.md` | uc-049: a write runs only after as many distinct people as its operation's policy names approve it |
 | `usecases/agents-service/levy-from-mailbox.md` | uc-076, retired: the v1 court order flow from the mailbox deployment; uc-210 replaces it |
-| `usecases/agents-service/workflow-runner-basic-nodes.md` | uc-081: basic workflow nodes run through the queue and survive a worker crash |
 | `usecases/agents-service/agent-runs-a-workflow-by-search.md` | uc-084: an agent finds a workflow with search_tools and runs it; its agent step answers by schema |
 | `usecases/tools-service/an-agent-reads-a-team-file.md` | uc-613: An agent reads a team's file and a document's fields by its type, and never another team's |
 | `usecases/agents/set-what-an-agent-may-say-and-use/page.md` | uc-085: pin a guardrail version, limit what callers may change, keep personal data masked |
@@ -475,7 +469,6 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/agents-service/a-complaint-email-is-triaged-attachments.md` | uc-249: A complaint email: each attachment recognised and its read kept, the complaint read and triaged by an agent, a case by urgency, a hold started, and an approved reply |
 | `usecases/agents-service/a-case-reads-assembled.md` | uc-251: A case reads assembled: typed fields in its case type's order, what it waits on and the drafted action, its run, workflow and file; decided on the task page, the action reads decided |
 | `usecases/agents-service/branches-join.md` | uc-400: A workflow's branches join before the next step, the step after the Join running once |
-| `usecases/agents-service/step-output-shapes.md` | uc-401: A workflow's step outputs are known before it runs, and a misspelt mapping is warned |
 | `usecases/agents-service/wait-for-children.md` | uc-402: A workflow waits for its children and uses their results |
 | `usecases/agents-service/wait-and-reminders.md` | uc-403: A workflow waits for a time or date and reminds a person |
 | `usecases/agents-service/an-account-admin-sees-every-background-process.md` | uc-516: An account admin sees every background process and what it did |
@@ -596,7 +589,6 @@ File names are topics. Specs keep their number (01–17; 05 and 06 unused) and d
 title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/tools-service/plugin-sign-in-methods.md` | uc-588: a developer's plugin signs in every way a system asks (none, API key, password, token, OAuth client, each person, client certificate) |
 | `usecases/tools-service/plugin-sign-in-with-a-certificate.md` | uc-583: a team connects a system that allows only certificate sign-in (an Entra app's signed assertion, a Google or DocuSign signed JWT grant) |
-| `usecases/agents-service/any-file-a-workflow-or-chat.md` | uc-620: Any file a workflow or chat reads ends read or with a reason |
 | `usecases/agents-service/a-builder-runs-the-three.md` | uc-621: A builder runs the three foundation Examples |
 | `usecases/agents-service/a-builder-asks-the-first-three.md` | uc-622: A builder asks the first three published agents |
 | `usecases/agents-service/a-builder-runs-the-two-composition.md` | uc-624: A builder runs the two composition Examples |
@@ -652,7 +644,6 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/agents-service/a-builder-writes-a-skill-with.md` | uc-757: A builder writes a skill with steps and an agent brief, and a chat follows the steps |
 | `usecases/agents/edit-an-agent-on-one-page/page.md` | uc-948: an agent's brief, tools, knowledge, skills, channels and versions on one page that a builder edits and a viewer and a member read, on api, sdk, cli and ui |
 | `usecases/agents-service/a-builder-tries-one-skill-path.md` | uc-762: A builder tries one path of a skill, and no write runs until they confirm |
-| `usecases/agents-service/a-run-outlives-a-killed-worker.md` | uc-763: A run outlives a killed worker and redrives from its failed step |
 | `usecases/console/agent-page-settings-and-channels.md` | uc-764: An agent page shows its save state, its model, knowledge, tools and skills on the main page, and a channels tab |
 | `usecases/console/agent-versions-side-by-side.md` | uc-765: A builder asks two versions of an agent one question and reads the replies side by side |
 | `usecases/console/role-for-a-group-and-approvals.md` | uc-766: A role given to a group, and the approvals cell on the role's page |

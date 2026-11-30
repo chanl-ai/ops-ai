@@ -155,6 +155,14 @@ async function body(consoleUrl) {
       const { status, sent, run } = await startTest();
       uploaded = typeof sent.input?.fileId === 'string' ? sent.input.fileId : null;
       check('2b an uploaded file reaches the run as its bare id', status < 300 && /^fil_/.test(uploaded ?? '') && run?.input?.fileId === uploaded, { status, input: sent.input, runInput: run?.input });
+      // The run page links the file by the name it was uploaded with, and the link opens it in Files.
+      if (run?.id) {
+        await page.goto(`${consoleUrl}/workflows/runs/${run.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        const link = page.getByTestId('run-files').getByRole('link', { name: 'TEST012.pdf' });
+        const linked = await link.waitFor({ timeout: 60_000 }).then(() => true, () => false);
+        const href = linked ? await link.getAttribute('href') : null;
+        check('2c the run page links the file by its name', linked && href === `/data/files?file=${uploaded}`, { linked, href });
+      }
     });
 
     await step('3 the notice picks a file already in Files and the run gets its id', async () => {
