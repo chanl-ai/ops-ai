@@ -1,0 +1,6 @@
+make usecase-test UC=uc-084 LAYER=ui OPS_PORT_OFFSET=40300
+(moved as it was; fails today: the chat shows one tool card where the script expects a search card and a run card; api passes with the same agent)
+FAIL the agent searches its tools and the workflow is among the results: {"searched":false,"cards":1,"searchText":""}
+FAIL the agent starts the workflow and its outcome comes back with the customer and a summary: {"ran":false,"state":null,"runText":""}
+FAIL the run opens from the chat and shows the agent step with its input and its output by schema: {"href":null,"onRun":false,"status":"","sheet":""}
+FAIL        uc-084 ui   3 check(s) failed; 2 passed, 3 failed

@@ -134,7 +134,8 @@ async function body(consoleUrl) {
       await shot('dispute-filled');
       if (!isChoice) return;
       const { status, sent, run } = await startTest();
-      check('1d the run receives the choice by its value', status < 300 && sent.input?.cardType === 'debit' && run?.input?.cardType === 'debit' && run?.input?.ssnLast4 === '5555', { status, input: sent.input, runInput: run?.input });
+      // The stored run masks a social security number, so the form sends 5555 and the run page holds [SSN].
+      check('1d the run receives the choice by its value', status < 300 && sent.input?.cardType === 'debit' && run?.input?.cardType === 'debit' && sent.input?.ssnLast4 === '5555' && run?.input?.ssnLast4 === '[SSN]', { status, input: sent.input, runInput: run?.input });
     });
 
     let uploaded = null;

@@ -14,7 +14,7 @@ ASK = "What does the policy say about overdue control reviews?"
 
 with (
     scratch() as run,
-    client("agents", "builder", run, budget=1) as builder,
+    client("agents", "builder", run, budget=5) as builder,
     client("agents", "approver", run) as approver,
     client("agents", "viewer", run) as colleague,
 ):

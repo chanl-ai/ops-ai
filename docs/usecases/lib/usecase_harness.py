@@ -1305,7 +1305,7 @@ def turn_citations(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 _LOCAL_TEAM = "team_ops"
 _USED_MODEL_CALLS = {"count": 0}
-_MODEL_ROUTE = re.compile(r"/chat/threads/[^/]+/messages|/v1/runs\b|/test-runs?\b|/v1/threads/[^/]+/(?:run|messages)")
+_MODEL_ROUTE = re.compile(r"/chat/threads/[^/]+/messages|/v1/agents/[^/]+/test\b|/v1/runs\b|/test-runs?\b|/v1/threads/[^/]+/(?:run|messages)")
 
 
 def target_team() -> str:

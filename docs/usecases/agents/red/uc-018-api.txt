@@ -1,3 +1,8 @@
 make usecase-test UC=uc-018 LAYER=api OPS_PORT_OFFSET=40300
 (check 6 made to expect no tool call)
 FAIL 6 the colleague's chat is answered after the search the draft could not make: {'http': 200, 'tools': ['search_knowledge'], 'types': ['start', 'status', 'status', 'tool_start', 'tool_end', 'status', 'text', 'text', 'text', 'text', 'text', 'text']}
+
+make usecase-test UC=uc-018 LAYER=api OPS_PORT_OFFSET=40300
+(budget made 1: the test turn and the colleague's chat are two model calls)
+FAIL the run made at most 1 model calls: MODEL-CALLS 2
+FAIL        uc-018 api  1 check(s) failed; 11 passed, 1 failed
