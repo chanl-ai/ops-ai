@@ -217,7 +217,6 @@ This page does not pass while a row here is open.
 
 | Product fix | Step | Tab | What is missing | Where |
 |---|---|---|---|---|
-| A real answer from the staging agents (card: bugs-agents) | 6 | Python, TypeScript, CLI | On staging the agents run on the test model, which echoes the question back instead of answering it, so the api run there fails check 6 | `ALIAS` in `api.py` names the roles team's default chat alias |
 
 ## What proves it
 
