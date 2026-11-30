@@ -14,6 +14,7 @@ from httpx import AsyncClient
 
 from ops_agents.api.deps import Runtime
 from ops_agents.api.model_aliases import StaticModelAliases
+from ops_service_kit.http import Json
 from tests.api.test_registry_tenant_pins import person, published_agent, started, tenants
 
 DESIGN = Path(__file__).parents[4] / "docs" / "design" / "agents-v2"
@@ -286,6 +287,30 @@ async def test_every_field_the_agent_page_saves_survives_a_spec_round_trip(datab
         bad = {**spec, "modelSettings": {"thinking": "hardest"}}
         checked = _ok(await client.post("/v1/agents/spec/validate", json={"spec": bad}, headers=who))
         assert [p["path"] for p in checked["problems"]] == ["/modelSettings/thinking"], checked
+
+
+class _TemperatureAliases(StaticModelAliases):
+    """Aliases whose model takes temperature, as a catalogued model does."""
+
+    async def knobs(self, alias: str) -> Json:
+        found = await super().knobs(alias)
+        schema: Json = {"type": "number", "title": "Temperature", "minimum": 0, "maximum": 2}
+        knobs: Json = {"type": "object", "additionalProperties": False, "properties": {"temperature": schema}}
+        return {**found, "knobs": knobs}
+
+
+async def test_a_model_temperature_outside_the_callers_range_is_refused_not_clamped(database_url: str) -> None:
+    a, _ = tenants()
+    async with started(database_url) as (client, rt):
+        rt.model_aliases = _TemperatureAliases({"chat-default"})
+        who = person(a)
+        view = await _new_agent(client, who, "Card disputes")
+        limits = {**view["spec"].get("limits", {}), "temperature": {"min": 0, "max": 0.7}}
+        spec = {**view["spec"], "model": "chat-default", "modelSettings": {"temperature": 0.9}, "limits": limits}
+        refused = await _apply(client, who, view, spec)
+        assert refused.status_code == 422 and "limits.temperature.default" in refused.text, refused.text
+        after = _ok(await client.get(f"/v1/agents/{view['agentId']}/spec", headers=who))
+        assert after["version"] == view["version"], "nothing was saved"
 
 
 async def test_create_from_a_spec_makes_the_agent_in_one_call_or_nothing(database_url: str) -> None:
