@@ -8,6 +8,7 @@ from typing import Annotated, Any, ClassVar, TypedDict, cast
 
 import sqlalchemy as sa
 from pydantic import BeforeValidator, JsonValue
+from sqlalchemy.exc import IntegrityError
 
 from ops_service_kit.http import Json, JsonList, Out
 from ops_service_kit.narrow import json_object
@@ -183,6 +184,33 @@ class DefinitionStore:
         self.describe = describe
 
     async def publish(
+        self,
+        workflow_id: str,
+        *,
+        name: str,
+        definition: Json,
+        digest: str,
+        now: str,
+        by: str,
+        team: str | None = None,
+        stage: str = "draft",
+        reopen: bool = False,
+    ) -> tuple[int, bool]:
+        """`_publish_once`, tried again once when another transaction stored the same version first: before an id's
+        first version exists the lock holds no row, so two first publishes (two requests seeding one event workflow)
+        both insert version 1. The retry reads the winner's row and returns its version, or stores the next one."""
+        for attempt in (1, 2):
+            try:
+                return await self._publish_once(
+                    workflow_id, name=name, definition=definition, digest=digest, now=now, by=by, team=team,
+                    stage=stage, reopen=reopen,
+                )  # fmt: skip
+            except IntegrityError:
+                if attempt == 2:
+                    raise
+        raise AssertionError("unreachable")
+
+    async def _publish_once(
         self,
         workflow_id: str,
         *,
