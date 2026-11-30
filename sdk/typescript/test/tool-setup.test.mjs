@@ -31,7 +31,13 @@ test('a module is made empty and named for the import', async () => {
 
 test('import brings in exactly the ticked operations and refuses a name the document lacks', async () => {
   const seen = [];
-  const ops = client(({ path }) => [200, path.endsWith('/discover') ? SPEC : { id: 'mod_1' }], seen);
+  // Discovery stores the document's operations and answers an id and a total; the names are read from it.
+  const answer = ({ path }) => {
+    if (path.endsWith('/discover')) return [200, { id: 'dsc_1', operationTotal: SPEC.operations.length }];
+    if (path.endsWith('/discoveries/dsc_1/names')) return [200, { data: SPEC.operations.map((o) => ({ name: o.name, access: 'read' })) }];
+    return [200, { id: 'mod_1' }];
+  };
+  const ops = client(answer, seen);
   await ops.tools.importOpenapi('mod_1', 'https://api.bank.test/openapi.json', ['get_account', 'place_hold']);
   const sent = seen.at(-1).body;
   assert.deepEqual(sent.operations.map((o) => o.name), ['get_account', 'place_hold']);
