@@ -1,11 +1,13 @@
-"""`chat.edit` and `chat.delete`, own scope, on every workspace's Reviewer, Viewer and Chat user roles
+"""`chat.edit` and `chat.delete`, own scope, on every workspace role a person chats in
 
-The public thread routes let a person rename, pin, rate, set and hide their own conversations; the catalogue gives
-those changes their own cells, so a team can untick hiding for a role. Admin and Builder hold both cells at `all`
-already. The other roles a person chats in get them at `own` here (a role's stored rows decide over its seed,
-`effective_grids`); a workspace made later is seeded from the catalogue. Every table it reads or writes has its
-isolation policy set aside (`backfill_ddl`) so it sees every tenant's rows, and each tenant's permission version rises
-so the next request reads the new cells. Running it again adds nothing. The downgrade removes the own-scope rows.
+The public thread routes let a person rename, pin, rate, set and hide their own conversations, and every one of those
+changes now asks for its own cell (`changeable_thread`). Admin and Builder hold both cells at `all` already. Every
+other role whose stored rows let it chat (`chat.view` or `chat.run`), built in or a team's own, gains both at `own`.
+A role with no stored rows is left alone: it answers its catalogue seed, which already holds the cells, and two
+stored rows would replace that whole seed (`effective_grids`). A role that already holds the cell at any scope keeps
+its row. Every table it reads or writes has its isolation policy set aside
+(`backfill_ddl`) so it sees every tenant's rows, and each tenant's permission version rises so the next request reads
+the new cells. Running it again adds nothing. The downgrade removes the own-scope rows of those two cells.
 
 Revision ID: 20261130_1200_chat_own_cells
 Revises: 20261128_1500_team_settings_cell
@@ -24,24 +26,23 @@ branch_labels = None
 depends_on = None
 
 CHAIN = "platform"
-ROLES = ("reviewer", "viewer", "chat_user")
 ACTIONS = ("edit", "delete")
-IDS = ", ".join(f"'{r}'" for r in ROLES)
 
 
 def _add(action: str) -> str:
+    # Only roles that already chat through stored rows; the EXISTS on chat.view/run also keeps a role with no stored
+    # rows (its seed decides) out.
     return (
         "INSERT INTO role_permissions (tenant_id, role_id, area, action, scope) "
-        f"SELECT r.tenant_id, r.id, 'chat', '{action}', 'own' FROM roles r WHERE r.id IN ({IDS}) "
+        f"SELECT r.tenant_id, r.id, 'chat', '{action}', 'own' FROM roles r "
+        "WHERE EXISTS (SELECT 1 FROM role_permissions c WHERE c.tenant_id = r.tenant_id AND c.role_id = r.id "
+        "AND c.area = 'chat' AND c.action IN ('view', 'run')) "
         "AND NOT EXISTS (SELECT 1 FROM role_permissions p WHERE p.tenant_id = r.tenant_id "
         f"AND p.role_id = r.id AND p.area = 'chat' AND p.action = '{action}')"
     )
 
 
-REMOVE = (
-    f"DELETE FROM role_permissions WHERE role_id IN ({IDS}) AND area = 'chat' AND action IN ('edit', 'delete') "
-    "AND scope = 'own'"
-)
+REMOVE = "DELETE FROM role_permissions WHERE area = 'chat' AND action IN ('edit', 'delete') AND scope = 'own'"
 BUMP = "UPDATE tenants SET permission_version = permission_version + 1"
 
 
