@@ -1,0 +1,3 @@
+make usecase-test UC=uc-567 LAYER=cli OPS_PORT_OFFSET=40300
+(step 3 of the CLI tab made to expect Retry to be accepted on a cancelled run)
+FAIL CLI step 3: Retry is for a Stuck run only (docs/usecases/workflows/a-run-always-ends-with-a-clear-outcome/page.md:179): exit 2 at docs/usecases/workflows/a-run-always-ends-with-a-clear-outcome/page.md:197
