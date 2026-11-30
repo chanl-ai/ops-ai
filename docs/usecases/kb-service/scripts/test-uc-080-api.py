@@ -15,10 +15,10 @@ from PIL import Image
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import Flowable, PageBreak, Paragraph, SimpleDocTemplate
-from usecase_harness import KB_PORT, agents, check, data, every_page, finish, kb, put_in_files, save_agent, sse, until
+from usecase_harness import in_team, KB_PORT, agents, check, data, every_page, finish, kb, put_in_files, save_agent, sse, until
 
 # The team kb-service's dev caller makes the base in (team_ops): a chat sees only its own team's bases.
-TEAM = {"X-Team-Id": "team_ops"}
+TEAM = in_team("team_ops")
 
 RUN = int(time.time())
 OWNER = "maya@harborpine.example"

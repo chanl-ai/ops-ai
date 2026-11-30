@@ -28,7 +28,7 @@ from brief_steps import (
     with_compliance,
 )
 from main_chains import ACCOUNT, bank_stack, holds, publish_bank_module
-from usecase_harness import agents, as_role, bearer, check, data, finish, save_agent, signed_in, sse
+from usecase_harness import dev_user, agents, as_role, bearer, check, data, finish, save_agent, signed_in, sse
 
 RUN = int(time.time())
 STREAM = {"Accept": "text/event-stream"}
@@ -502,7 +502,7 @@ with bank_stack() as s:
 
 # 6, continued. A step that asks another agent, on the dev stack, where the team's default agent may ask a specialist.
 # The hand-off is one more tool a skill owns: refused before the skill starts, and run as its step.
-DEV = {"X-Team-Id": "team_ops", "X-Dev-User": "m.okafor@harborpine.example"}
+DEV = dev_user("m.okafor@harborpine.example", team="team_ops")
 with agents() as api:
     asks = {
         "name": f"Ask the dispute desk {RUN}",

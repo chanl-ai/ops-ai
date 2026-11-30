@@ -12,7 +12,7 @@ from contextlib import ExitStack
 from typing import Any
 
 from fake_salesforce import salesforce
-from usecase_harness import PLUGINS_REPO
+from usecase_harness import in_team, PLUGINS_REPO
 from usecase_harness import (
     PLATFORM_INTERNAL_PORT,
     PLATFORM_PORT,
@@ -134,7 +134,7 @@ with ExitStack() as stack:
     )
 
     # 6. S2: a person with no Salesforce account of their own is asked to connect it: the team account is never used.
-    headers = {**james, "X-Team-Id": "team_ops"}
+    headers = {**james, **in_team("team_ops")}
     call = runtime.post("/v1/chat/threads", json={"kbIds": []}, headers=headers)
     query = gw.get("/v1/me/accounts", params={"every": "true"}, headers=james)
     mine = next((a for a in data(query) or [] if a.get("appId") == SF), {})

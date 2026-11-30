@@ -17,6 +17,7 @@ os.environ["OPS_DEV_POLICIES"] = '{"requesterMayDecide": false}'
 
 import httpx
 from usecase_harness import (
+    dev_user,
     AGENTS_PORT,
     TEAM,
     TOOLS_PORT,
@@ -150,7 +151,7 @@ with platform():
         # The run's starter does not decide its own run's write (the two-person rule, pinned on above); Lee does.
         own = api.post(f"/reviews/{review_id}/decision", json={"decision": "approved", "reason": "uc-251"}, headers=TEAM)
         check("3a the person who started the run cannot approve its write (403)", own.status_code == 403, own.text[:200])
-        lee = {**TEAM, "X-Dev-User": "lee@harborpine.example"}
+        lee = {**TEAM, **dev_user("lee@harborpine.example")}
         decided = api.post(f"/reviews/{review_id}/decision", json={"decision": "approved", "reason": "uc-251"}, headers=lee)
         after = until(lambda: (c := case_of(api, run_id)) and not c.get("waiting") and c) or {}
         done = [a for a in after.get("actions") or [] if a["taskId"] == review_id]

@@ -9,9 +9,9 @@ import json
 from typing import Any
 
 import httpx
-from usecase_harness import approve_tool_review, check, data, every_page, service_headers
+from usecase_harness import dev_user, approve_tool_review, check, data, every_page, service_headers
 
-SECURITY = {"X-Dev-User": "Nadia Petrov", "X-Team-Id": "team_security"}
+SECURITY = dev_user("Nadia Petrov", team="team_security")
 
 
 def allow_bank(gw: httpx.Client, bank: dict[str, Any], *hosts: str) -> None:

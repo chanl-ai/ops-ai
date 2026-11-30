@@ -14,6 +14,8 @@ from typing import Any
 
 import httpx
 from usecase_harness import (
+    in_team,
+    dev_user,
     AGENTS_DIR,
     AGENTS_PORT,
     TOOLS_PORT,
@@ -30,7 +32,7 @@ from usecase_harness import (
     tools,
 )
 
-OPS = {"X-Team-Id": "team_ops"}
+OPS = in_team("team_ops")
 RULES = AGENTS_DIR / "tests" / "fixtures" / "ai-steps-fake-openai"
 POLICY = "Never promise a refund, or any money back, in a case or a reply."
 FLOW = {
@@ -103,7 +105,7 @@ with ExitStack() as stack:
     priya = bearer(signed_in(people, "p.shah@harborpine.example"), "team_ops")
     gw = httpx.Client(base_url=gateway, timeout=30)
     policy = gw.put(
-        "/v1/send-policy", json={"text": POLICY}, headers={**OPS, "X-Dev-User": "p.shah@harborpine.example"}
+        "/v1/send-policy", json={"text": POLICY}, headers={**OPS, **dev_user("p.shah@harborpine.example")}
     )
     check(
         "1 the team's sending policy is saved (v1)",

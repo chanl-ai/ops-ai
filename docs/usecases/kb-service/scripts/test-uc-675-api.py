@@ -17,6 +17,8 @@ from typing import Any
 
 from fake_help_site import Proxied, help_site, page, proxied_site
 from usecase_harness import (
+    in_team,
+    dev_user,
     KB_PORT,
     ROOT,
     TOOLS_PORT,
@@ -37,8 +39,8 @@ from usecase_harness import (
 RUN = int(time.time())
 OWNER = "maya@harborpine.example"
 # kb-service's dev caller acts in team_ops; the plugin is turned on for that team.
-OPS = {"X-Team-Id": "team_ops"}
-SECURITY = {"X-Dev-User": "Nadia Petrov", "X-Team-Id": "team_security"}
+OPS = in_team("team_ops")
+SECURITY = dev_user("Nadia Petrov", team="team_security")
 PLUGINS_REPO = Path(os.environ.get("OPS_PLUGINS_REPO", str(ROOT.parent / "ops-ai-plugins")))
 WEB_PLUGIN = PLUGINS_REPO / "plugins" / "web" / "src" / "ops_plugin_web"
 PLUGINS = {"OPS_PLUGIN_PATHS": json.dumps([str(WEB_PLUGIN)])}

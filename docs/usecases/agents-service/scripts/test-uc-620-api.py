@@ -28,6 +28,7 @@ from typing import Any
 import httpx
 from steps import required
 from usecase_harness import (
+    in_team,
     AGENTS_DIR,
     AGENTS_PORT,
     LOG_DIR,
@@ -63,7 +64,7 @@ def _blank_scan() -> bytes:
 
 SCAN = _blank_scan()
 SEED = AGENTS_DIR / "seed" / "engine_workflows.json"
-OPS = {"X-Team-Id": "team_ops"}
+OPS = in_team("team_ops")
 RUN = uuid.uuid4().hex[:6]
 SETTLED = {"succeeded", "failed", "cancelled"}
 FILE_INPUT = {"type": "object", "required": ["fileId"], "properties": {"fileId": {"type": "string", "format": "file"}}}
