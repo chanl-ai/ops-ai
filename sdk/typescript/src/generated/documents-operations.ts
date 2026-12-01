@@ -22,7 +22,7 @@ export const documentsOperations = {
     "query": [],
     "stream": false
   },
-  "document_types_create_type": {
+  "document_types_create": {
     "body": "json",
     "headers": [],
     "method": "POST",
@@ -31,10 +31,21 @@ export const documentsOperations = {
     "query": [],
     "stream": false
   },
-  "document_types_delete_type": {
+  "document_types_delete": {
     "body": null,
     "headers": [],
     "method": "DELETE",
+    "path": "/v1/document-types/{type_id}",
+    "pathParams": [
+      "type_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "document_types_get": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
     "path": "/v1/document-types/{type_id}",
     "pathParams": [
       "type_id"
@@ -54,17 +65,6 @@ export const documentsOperations = {
     "query": [],
     "stream": false
   },
-  "document_types_get_type": {
-    "body": null,
-    "headers": [],
-    "method": "GET",
-    "path": "/v1/document-types/{type_id}",
-    "pathParams": [
-      "type_id"
-    ],
-    "query": [],
-    "stream": false
-  },
   "document_types_get_version": {
     "body": null,
     "headers": [],
@@ -77,18 +77,7 @@ export const documentsOperations = {
     "query": [],
     "stream": false
   },
-  "document_types_list_examples": {
-    "body": null,
-    "headers": [],
-    "method": "GET",
-    "path": "/v1/document-types/{type_id}/examples",
-    "pathParams": [
-      "type_id"
-    ],
-    "query": [],
-    "stream": false
-  },
-  "document_types_list_types": {
+  "document_types_list": {
     "body": null,
     "headers": [],
     "method": "GET",
@@ -102,6 +91,17 @@ export const documentsOperations = {
       "sortOrder",
       "ids"
     ],
+    "stream": false
+  },
+  "document_types_list_examples": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/document-types/{type_id}/examples",
+    "pathParams": [
+      "type_id"
+    ],
+    "query": [],
     "stream": false
   },
   "document_types_remove_example": {
@@ -305,16 +305,7 @@ export const documentsOperations = {
     "query": [],
     "stream": false
   },
-  "health_health": {
-    "body": null,
-    "headers": [],
-    "method": "GET",
-    "path": "/health",
-    "pathParams": [],
-    "query": [],
-    "stream": false
-  },
-  "health_health_background": {
+  "health_background": {
     "body": null,
     "headers": [],
     "method": "GET",
@@ -323,7 +314,16 @@ export const documentsOperations = {
     "query": [],
     "stream": false
   },
-  "resources_copy_resource": {
+  "health_get": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/health",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
+  "resources_copy": {
     "body": "json",
     "headers": [],
     "method": "POST",
@@ -370,7 +370,7 @@ export const documentsOperations = {
     "query": [],
     "stream": false
   },
-  "templates_list_templates": {
+  "templates_list": {
     "body": null,
     "headers": [],
     "method": "GET",

@@ -5,6 +5,7 @@ replaced; nothing records that the shipped version moved."""
 
 from __future__ import annotations
 
+import asyncio
 import copy
 from collections.abc import AsyncIterator
 from types import SimpleNamespace
@@ -66,6 +67,17 @@ async def provision(
     )
     with tenant_scope(tenant):
         await ensure_event_workflows(rt)
+
+
+async def test_requests_seeding_one_new_event_workflow_at_once_all_succeed(engine: AsyncEngine) -> None:
+    """A tenant's first events arrive together (a publish request withdrawn while another event is emitted): each sees
+    no version and inserts version 1. The losers answered 500 on a duplicate key instead of finding the winner's."""
+    tenant = f"t-{uuid4().hex[:8]}"
+    item = shipped("purged")
+    await asyncio.gather(*(provision(engine, tenant, item) for _ in range(4)))
+    with tenant_scope(tenant):
+        versions = await DefinitionStore(EngineTransactions(engine)).versions(item["id"])
+    assert [v.version for v in versions] == [1], versions
 
 
 async def test_an_update_to_a_shipped_workflow_waits_for_publish_review(engine: AsyncEngine) -> None:

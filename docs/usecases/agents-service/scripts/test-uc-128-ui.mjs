@@ -33,7 +33,7 @@ await withUiStack(
       await select.waitFor({ timeout: 120_000 });
       const off = await select.isDisabled();
       const hint = await james.getByText('A team admin changes this.').isVisible().catch(() => false);
-      const put = await fetch(`${agents}/v1/chat/default-agent`, { method: 'PUT', headers: as(await tokenFor(JAMES)), body: JSON.stringify({ agentId: 'ag_branch' }) });
+      const put = await fetch(`${agents}/v1/default-agent`, { method: 'PUT', headers: as(await tokenFor(JAMES)), body: JSON.stringify({ agentId: 'ag_branch' }) });
       check('1 a builder cannot change the default: the control is off and his PUT is 403', off && hint && put.status === 403, { off, hint, status: put.status });
 
       // Step 2: the admin makes Branch Concierge the default from its row.
@@ -45,7 +45,7 @@ await withUiStack(
       await priya.getByRole('menuitem', { name: 'Make default' }).click();
       const dialog = priya.getByRole('dialog');
       const title = await dialog.getByRole('heading').first().innerText({ timeout: 30_000 });
-      const saved = armed(priya.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/chat/default-agent'), { timeout: 60_000 }));
+      const saved = armed(priya.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/v1/default-agent'), { timeout: 60_000 }));
       await dialog.getByRole('button', { name: 'Make default' }).click();
       const status = (await saved)?.status();
       const badge = await row.getByText('Default', { exact: true }).waitFor({ timeout: 30_000 }).then(() => true, () => false);
@@ -60,7 +60,7 @@ await withUiStack(
 
       // Step 4: start the chat, then hand it to Card Dispute Resolver with @.
       const box = priya.getByRole('textbox', { name: 'Message' });
-      const created = armed(priya.waitForResponse((r) => r.request().method() === 'POST' && /\/chat\/threads$/.test(r.url()), { timeout: 120_000 }));
+      const created = armed(priya.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads$/.test(r.url()), { timeout: 120_000 }));
       await box.fill('Hello');
       await priya.getByRole('button', { name: 'Send', exact: true }).click();
       const thread = (await (await created)?.json())?.data;
@@ -73,7 +73,7 @@ await withUiStack(
       check('4 @ hands the chat over, with Back', /talking to Card Dispute Resolver/.test(noticeText) && /Back to Branch Concierge/.test(noticeText), { thread: thread?.id, noticeText });
 
       // Step 5: the reply is credited to the specialist, and Back ends the handover.
-      const sent = armed(priya.waitForResponse((r) => r.request().method() === 'POST' && /\/messages$/.test(r.url()), { timeout: 120_000 }));
+      const sent = armed(priya.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 }));
       await box.fill('Can I dispute a charge?');
       await priya.getByRole('button', { name: 'Send', exact: true }).click();
       await replyDone(await sent, 60_000);

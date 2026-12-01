@@ -90,10 +90,18 @@ def select(mapping: dict, paths: list[str]) -> dict[str, object]:
     return {"chosen": chosen, "uncovered": uncovered, "gaps": gaps, "ignored": ignored}
 
 
+def _order(uc: str) -> tuple[str, int]:
+    """Numbered ids (uc-096) first, then ids named by area (uc-agents-2), each by its number."""
+    parts = uc.split("-")[1:]
+    area = "" if parts[0].isdigit() else parts[0]
+    number = next((int(p) for p in reversed(parts) if p.isdigit()), 0)
+    return area, number
+
+
 def report(result: dict, layers: dict[str, list[str]], base: str, head: str, changed: int) -> str:
     chosen = result["chosen"]
     lines = [f"{changed} files changed in {base}..{head}; {len(chosen)} use cases cover them"]
-    for uc in sorted(chosen, key=lambda s: int(s.split("-")[1])):
+    for uc in sorted(chosen, key=_order):
         lay = ",".join(layers.get(uc, [])) or "not in registry"
         rows = "; ".join(sorted(chosen[uc]["rows"]))
         lines.append(f"  {uc} [{lay}]  {rows}")
@@ -120,6 +128,16 @@ FIXTURE_REGISTRY = (
 )
 
 
+def _reports_named_ids() -> bool:
+    chosen = {uc: {"rows": {"r"}, "files": {"f"}} for uc in ("uc-agents-12", "uc-096", "uc-agents-2")}
+    try:
+        text = report({"chosen": chosen, "uncovered": [], "gaps": {}, "ignored": 0}, {}, "a", "b", 1)
+    except ValueError:
+        return False
+    order = [line.split()[0] for line in text.splitlines()[1:4]]
+    return order == ["uc-096", "uc-agents-2", "uc-agents-12"]
+
+
 def self_test() -> bool:
     """Each case is a way the selector could pick the wrong use cases or hide a gap."""
     paths = [
@@ -142,6 +160,7 @@ def self_test() -> bool:
         ("a row with no use case is named as a gap", r["gaps"] == {"Triggers: schedules": ["services/a/timers.py"]}),
         ("layers come from the registry row", layers == {"uc-096": ["ui"], "uc-129": ["api", "ui"]}),
         ("the shipped map parses and every rule has globs", all(rule["globs"] for rule in load_map()["rules"])),
+        ("an id named by area sorts beside numbered ones", _reports_named_ids()),
     ]
     for name, ok in cases:
         print(f"{'PASS' if ok else 'FAIL'} {name}")

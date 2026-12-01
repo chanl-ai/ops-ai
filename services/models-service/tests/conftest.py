@@ -45,7 +45,12 @@ PRICE = {"inputPerMillion": "1.25", "outputPerMillion": "10"}
 SERVICE = {
     "Authorization": "Bearer "
     + mint_service_token(
-        dev_service_signer(), service="agents", audience="models", tenant_id="local", ttl_s=3600, scopes=READS
+        dev_service_signer(),
+        service="agents",
+        audience="models",
+        tenant_id="local",
+        ttl_s=3600,
+        scopes=[*READS, "models:budgets"],
     )
 }
 # The seeded account's admin, signed in (`people`): the one who connects providers and makes aliases.
@@ -114,9 +119,18 @@ async def as_account(engine: AsyncEngine, tenant: str) -> AsyncGenerator[AsyncCo
 
 def service_as(tenant: str) -> dict[str, str]:
     token = mint_service_token(
-        dev_service_signer(), service="agents", audience="models", tenant_id=tenant, ttl_s=3600, scopes=READS
+        dev_service_signer(),
+        service="agents",
+        audience="models",
+        tenant_id=tenant,
+        ttl_s=3600,
+        scopes=[*READS, "models:budgets"],
     )
     return {"Authorization": f"Bearer {token}"}
+
+
+# A service token naming `tenant`, for a test that calls as another tenant's service.
+service_token = service_as
 
 
 def people(tenant: str, *, owner: bool = False) -> Any:

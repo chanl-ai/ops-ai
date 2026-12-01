@@ -39,6 +39,9 @@ async def apps(gateway: Gateway) -> AsyncIterator[tuple[httpx.AsyncClient, FastA
         await c.run_sync(review_approvals.metadata.create_all)
         # A chat reply is queued as an engine_work turn (api/chat_turns.py).
         await c.run_sync(engine_metadata.create_all)
+    # The gateway checks a mint's approvers against this app's review rows.
+    assert gateway.reviews is not None
+    gateway.reviews.engine = engine
     app = create_app(
         settings,
         model=scripted_model(),

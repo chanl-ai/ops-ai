@@ -19,6 +19,7 @@ from usecase_harness import (
     check,
     data,
     finish,
+    new_agent,
     save_agent,
     service_headers,
     sse,
@@ -89,7 +90,7 @@ with (
     check("tools-service answers the published policy: two approvers", policy.get("approvers") == 2, policy)
 
     time.sleep(31)  # agents-service keeps each tenant's tool list for 30 seconds
-    agent = data(api.post("/v1/agents", json={"name": f"Freezer {RUN}", "role": "Freezes accounts"}, headers=TEAM))
+    agent = data(api.post("/v1/agents", json=new_agent(f"Freezer {RUN}", "Freezes accounts"), headers=TEAM))
     granted = data(save_agent(api, agent["id"], {"toolIds": [WRITE]}, headers=TEAM))
     api.post(
         f"/v1/agents/{agent['id']}/publish-requests",
@@ -112,6 +113,14 @@ with (
         widget or [e.get("type") for e in events],
     )
     url = f"/chat/threads/{thread}/messages/{events[0]['messageId']}/widgets/{(widget or {}).get('id')}/actions"
+    # The reviewer's queue lists the held write as waiting before anyone has approved it.
+    queue = (data(api.get("/reviews", params={"view": "open"}, headers={**TEAM, **MAYA})) or {}).get("data") or []
+    held = [r for r in queue if r.get("id") == thread]
+    check(
+        "the held write waits in the reviewer's Human Tasks",
+        len(held) == 1 and held[0].get("status") in ("pending", "in_review") and not holds(bank),
+        [(r.get("id"), r.get("status")) for r in queue],
+    )
 
     first = api.post(url, json={"type": "approve", "stepUpToken": step_up(api, MAYA)}, headers={**TEAM, **MAYA})
     check(

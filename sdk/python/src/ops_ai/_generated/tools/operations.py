@@ -10,21 +10,21 @@ from .models import *  # noqa: F403
 
 SERVICE = "tools"
 OPERATIONS: dict[str, Operation] = {
+    "apps_add": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/apps",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
     "apps_add_account": {
         "body": "json",
         "headers": [],
         "method": "POST",
         "path": "/v1/apps/{app_id}/accounts",
         "pathParams": ["app_id"],
-        "query": [],
-        "stream": False,
-    },
-    "apps_add_app": {
-        "body": "json",
-        "headers": [],
-        "method": "POST",
-        "path": "/v1/apps",
-        "pathParams": [],
         "query": [],
         "stream": False,
     },
@@ -46,15 +46,6 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "apps_app_users": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/apps/{app_id}/used-by",
-        "pathParams": ["app_id"],
-        "query": [],
-        "stream": False,
-    },
     "apps_change_account": {
         "body": "json",
         "headers": [],
@@ -64,7 +55,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "apps_change_app_credential": {
+    "apps_change_credential": {
         "body": "json",
         "headers": [],
         "method": "PATCH",
@@ -73,7 +64,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "apps_change_app_kind": {
+    "apps_change_kind": {
         "body": "json",
         "headers": [],
         "method": "PATCH",
@@ -100,12 +91,21 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "apps_create_app_credential": {
+    "apps_create_credential": {
         "body": "json",
         "headers": [],
         "method": "POST",
         "path": "/v1/app-credentials",
         "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "apps_delete": {
+        "body": None,
+        "headers": [],
+        "method": "DELETE",
+        "path": "/v1/apps/{app_id}",
+        "pathParams": ["app_id"],
         "query": [],
         "stream": False,
     },
@@ -118,16 +118,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "apps_delete_app": {
-        "body": None,
-        "headers": [],
-        "method": "DELETE",
-        "path": "/v1/apps/{app_id}",
-        "pathParams": ["app_id"],
-        "query": [],
-        "stream": False,
-    },
-    "apps_delete_app_credential": {
+    "apps_delete_credential": {
         "body": None,
         "headers": [],
         "method": "DELETE",
@@ -163,6 +154,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "apps_get": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/apps/{app_id}",
+        "pathParams": ["app_id"],
+        "query": [],
+        "stream": False,
+    },
     "apps_get_account": {
         "body": None,
         "headers": [],
@@ -172,16 +172,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "apps_get_app": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/apps/{app_id}",
-        "pathParams": ["app_id"],
-        "query": [],
-        "stream": False,
-    },
-    "apps_get_app_credential": {
+    "apps_get_credential": {
         "body": None,
         "headers": [],
         "method": "GET",
@@ -217,34 +208,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "apps_list_account_choices": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/apps/{app_id}/accounts",
-        "pathParams": ["app_id"],
-        "query": ["usable", "name", "mine"],
-        "stream": False,
-    },
-    "apps_list_app_credentials": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/app-credentials",
-        "pathParams": [],
-        "query": ["app"],
-        "stream": False,
-    },
-    "apps_list_app_people": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/apps/people",
-        "pathParams": [],
-        "query": ["app", "state", "page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
-        "stream": False,
-    },
-    "apps_list_apps": {
+    "apps_list": {
         "body": None,
         "headers": ["x-acting-for"],
         "method": "GET",
@@ -265,6 +229,33 @@ OPERATIONS: dict[str, Operation] = {
             "sortOrder",
             "ids",
         ],
+        "stream": False,
+    },
+    "apps_list_account_choices": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/apps/{app_id}/accounts",
+        "pathParams": ["app_id"],
+        "query": ["usable", "name", "mine"],
+        "stream": False,
+    },
+    "apps_list_credentials": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/app-credentials",
+        "pathParams": [],
+        "query": ["app"],
+        "stream": False,
+    },
+    "apps_list_people": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/apps/people",
+        "pathParams": [],
+        "query": ["app", "state", "page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
         "stream": False,
     },
     "apps_make_team_default": {
@@ -330,7 +321,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "apps_set_app_credential_secret": {
+    "apps_set_credential_secret": {
         "body": "json",
         "headers": [],
         "method": "PUT",
@@ -339,7 +330,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "apps_set_team_app": {
+    "apps_set_team": {
         "body": "json",
         "headers": [],
         "method": "PUT",
@@ -381,6 +372,15 @@ OPERATIONS: dict[str, Operation] = {
         "method": "POST",
         "path": "/v1/apps/{app_id}/accounts/{account_id}/test",
         "pathParams": ["app_id", "account_id"],
+        "query": [],
+        "stream": False,
+    },
+    "apps_users": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/apps/{app_id}/used-by",
+        "pathParams": ["app_id"],
         "query": [],
         "stream": False,
     },
@@ -438,7 +438,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "executions_get_execution": {
+    "executions_get": {
         "body": None,
         "headers": [],
         "method": "GET",
@@ -447,7 +447,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "executions_list_executions": {
+    "executions_list": {
         "body": None,
         "headers": [],
         "method": "GET",
@@ -492,7 +492,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "health_health_background": {
+    "health_background": {
         "body": None,
         "headers": [],
         "method": "GET",
@@ -501,7 +501,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "mcp_links_create_mcp_link": {
+    "mcp_links_create": {
         "body": "json",
         "headers": [],
         "method": "POST",
@@ -510,7 +510,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "mcp_links_delete_mcp_link": {
+    "mcp_links_delete": {
         "body": None,
         "headers": [],
         "method": "DELETE",
@@ -519,7 +519,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "mcp_links_get_mcp_link": {
+    "mcp_links_get": {
         "body": None,
         "headers": [],
         "method": "GET",
@@ -528,7 +528,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "mcp_links_list_mcp_links": {
+    "mcp_links_list": {
         "body": None,
         "headers": [],
         "method": "GET",
@@ -537,7 +537,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["teamId", "page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
         "stream": False,
     },
-    "mcp_links_pause_mcp_link": {
+    "mcp_links_pause": {
         "body": "json",
         "headers": [],
         "method": "PATCH",
@@ -555,7 +555,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "plugins_list_plugin_templates": {
+    "plugins_list_templates": {
         "body": None,
         "headers": [],
         "method": "GET",
@@ -564,7 +564,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["kind"],
         "stream": False,
     },
-    "secrets_create_secret": {
+    "secrets_create": {
         "body": "json",
         "headers": [],
         "method": "POST",
@@ -573,7 +573,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "secrets_delete_secret": {
+    "secrets_delete": {
         "body": None,
         "headers": [],
         "method": "DELETE",
@@ -582,7 +582,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["teamId"],
         "stream": False,
     },
-    "secrets_list_secrets": {
+    "secrets_list": {
         "body": None,
         "headers": [],
         "method": "GET",
@@ -591,7 +591,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["teamId", "readOnly", "page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
         "stream": False,
     },
-    "secrets_rename_secret": {
+    "secrets_rename": {
         "body": "json",
         "headers": [],
         "method": "POST",
@@ -600,7 +600,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["teamId"],
         "stream": False,
     },
-    "secrets_rotate_secret": {
+    "secrets_rotate": {
         "body": "json",
         "headers": [],
         "method": "POST",
@@ -609,7 +609,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["teamId"],
         "stream": False,
     },
-    "send_policy_get_send_policy": {
+    "send_policy_get": {
         "body": None,
         "headers": [],
         "method": "GET",
@@ -618,12 +618,21 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "send_policy_save_send_policy": {
+    "send_policy_save": {
         "body": "json",
         "headers": [],
         "method": "PUT",
         "path": "/v1/send-policy",
         "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "tool_modules_activity": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/tool-modules/{module_id}/activity",
+        "pathParams": ["module_id"],
         "query": [],
         "stream": False,
     },
@@ -654,7 +663,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "tool_modules_bulk_remove_modules": {
+    "tool_modules_bulk_remove": {
         "body": "json",
         "headers": [],
         "method": "POST",
@@ -672,20 +681,20 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "tool_modules_create_blank_module": {
-        "body": "json",
-        "headers": [],
-        "method": "POST",
-        "path": "/v1/tool-modules/blank",
-        "pathParams": [],
-        "query": [],
-        "stream": False,
-    },
-    "tool_modules_create_module": {
+    "tool_modules_create": {
         "body": "json",
         "headers": [],
         "method": "POST",
         "path": "/v1/tool-modules",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "tool_modules_create_blank": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/tool-modules/blank",
         "pathParams": [],
         "query": [],
         "stream": False,
@@ -726,7 +735,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "tool_modules_get_module": {
+    "tool_modules_get": {
         "body": None,
         "headers": [],
         "method": "GET",
@@ -742,6 +751,27 @@ OPERATIONS: dict[str, Operation] = {
         "path": "/v1/tool-modules/{module_id}/operations/import",
         "pathParams": ["module_id"],
         "query": [],
+        "stream": False,
+    },
+    "tool_modules_list": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/tool-modules",
+        "pathParams": [],
+        "query": [
+            "view",
+            "type",
+            "access",
+            "approvalState",
+            "templateId",
+            "page",
+            "pageSize",
+            "search",
+            "sortBy",
+            "sortOrder",
+            "ids",
+        ],
         "stream": False,
     },
     "tool_modules_list_discovered_names": {
@@ -780,36 +810,6 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["environment", "page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
         "stream": False,
     },
-    "tool_modules_list_modules": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/tool-modules",
-        "pathParams": [],
-        "query": [
-            "view",
-            "type",
-            "access",
-            "approvalState",
-            "templateId",
-            "page",
-            "pageSize",
-            "search",
-            "sortBy",
-            "sortOrder",
-            "ids",
-        ],
-        "stream": False,
-    },
-    "tool_modules_module_activity": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/tool-modules/{module_id}/activity",
-        "pathParams": ["module_id"],
-        "query": [],
-        "stream": False,
-    },
     "tool_modules_publish_version": {
         "body": "json",
         "headers": [],
@@ -819,7 +819,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "tool_modules_remove_module": {
+    "tool_modules_remove": {
         "body": None,
         "headers": [],
         "method": "DELETE",
@@ -855,7 +855,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "tool_modules_run_tool": {
+    "tool_modules_run": {
         "body": "json",
         "headers": [],
         "method": "POST",
@@ -882,7 +882,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "tool_modules_try_one_tool": {
+    "tool_modules_try_one": {
         "body": "json",
         "headers": [],
         "method": "POST",
@@ -891,7 +891,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "tool_modules_update_module_details": {
+    "tool_modules_update_details": {
         "body": "json",
         "headers": [],
         "method": "PATCH",
@@ -922,50 +922,48 @@ class Operations:
         "Health"
         return self._t.call(SERVICE, OPERATIONS["gateway_health"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def health_health_background(self) -> BackgroundHealthOut:
-        "Health Background"
-        return self._t.call(SERVICE, OPERATIONS["health_health_background"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    def health_background(self) -> BackgroundHealthOut:
+        "Background"
+        return self._t.call(SERVICE, OPERATIONS["health_background"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def apps_list_app_credentials(self, *, app: str | None = None) -> list[AppCredential]:
-        "List App Credentials"
-        return self._t.call(SERVICE, OPERATIONS["apps_list_app_credentials"], {}, {"app": app}, {}, None)  # type: ignore[no-any-return]
+    def apps_list_credentials(self, *, app: str | None = None) -> list[AppCredential]:
+        "List Credentials"
+        return self._t.call(SERVICE, OPERATIONS["apps_list_credentials"], {}, {"app": app}, {}, None)  # type: ignore[no-any-return]
 
-    def apps_create_app_credential(self, body: AppCredentialIn) -> AppCredentialDetail:
-        "Create App Credential"
-        return self._t.call(SERVICE, OPERATIONS["apps_create_app_credential"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    def apps_create_credential(self, body: AppCredentialIn) -> AppCredentialDetail:
+        "Create Credential"
+        return self._t.call(SERVICE, OPERATIONS["apps_create_credential"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def apps_get_app_credential(self, credential_id: str) -> AppCredentialDetail:
-        "Get App Credential"
+    def apps_get_credential(self, credential_id: str) -> AppCredentialDetail:
+        "Get Credential"
+        return self._t.call(SERVICE, OPERATIONS["apps_get_credential"], {"credential_id": credential_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def apps_change_credential(self, credential_id: str, body: AppCredentialPatchIn) -> AppCredentialChange:
+        "Change Credential"
         return self._t.call(
-            SERVICE, OPERATIONS["apps_get_app_credential"], {"credential_id": credential_id}, {}, {}, None
+            SERVICE, OPERATIONS["apps_change_credential"], {"credential_id": credential_id}, {}, {}, body
         )  # type: ignore[no-any-return]
 
-    def apps_change_app_credential(self, credential_id: str, body: AppCredentialPatchIn) -> AppCredentialChange:
-        "Change App Credential"
-        return self._t.call(
-            SERVICE, OPERATIONS["apps_change_app_credential"], {"credential_id": credential_id}, {}, {}, body
-        )  # type: ignore[no-any-return]
-
-    def apps_delete_app_credential(
+    def apps_delete_credential(
         self, credential_id: str, *, move_to: str | None = None, move: bool | None = None
     ) -> CredentialDeleted:
-        "Delete App Credential"
+        "Delete Credential"
         return self._t.call(
             SERVICE,
-            OPERATIONS["apps_delete_app_credential"],
+            OPERATIONS["apps_delete_credential"],
             {"credential_id": credential_id},
             {"moveTo": move_to, "move": move},
             {},
             None,
         )  # type: ignore[no-any-return]
 
-    def apps_set_app_credential_secret(self, credential_id: str, body: CredentialSecretIn) -> AppCredentialDetail:
-        "Set App Credential Secret"
+    def apps_set_credential_secret(self, credential_id: str, body: CredentialSecretIn) -> AppCredentialDetail:
+        "Set Credential Secret"
         return self._t.call(
-            SERVICE, OPERATIONS["apps_set_app_credential_secret"], {"credential_id": credential_id}, {}, {}, body
+            SERVICE, OPERATIONS["apps_set_credential_secret"], {"credential_id": credential_id}, {}, {}, body
         )  # type: ignore[no-any-return]
 
-    def apps_list_apps(
+    def apps_list(
         self,
         *,
         include: str | None = None,
@@ -983,10 +981,10 @@ class Operations:
         ids: list[str] | None = None,
         x_acting_for: str | None = None,
     ) -> SystemCardList:
-        "List Apps"
+        "List"
         return self._t.call(
             SERVICE,
-            OPERATIONS["apps_list_apps"],
+            OPERATIONS["apps_list"],
             {},
             {
                 "include": include,
@@ -1007,11 +1005,11 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def apps_add_app(self, body: NewAppIn) -> AccountDetail:
-        "Add App"
-        return self._t.call(SERVICE, OPERATIONS["apps_add_app"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    def apps_add(self, body: NewAppIn) -> AccountDetail:
+        "Add"
+        return self._t.call(SERVICE, OPERATIONS["apps_add"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def apps_list_app_people(
+    def apps_list_people(
         self,
         *,
         app: list[str] | None = None,
@@ -1023,10 +1021,10 @@ class Operations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> AppPeopleList:
-        "List App People"
+        "List People"
         return self._t.call(
             SERVICE,
-            OPERATIONS["apps_list_app_people"],
+            OPERATIONS["apps_list_people"],
             {},
             {
                 "app": app,
@@ -1042,17 +1040,17 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def apps_get_app(self, app_id: str) -> AppPage:
-        "Get App"
-        return self._t.call(SERVICE, OPERATIONS["apps_get_app"], {"app_id": app_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def apps_get(self, app_id: str) -> AppPage:
+        "Get"
+        return self._t.call(SERVICE, OPERATIONS["apps_get"], {"app_id": app_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def apps_change_app_kind(self, app_id: str, body: AppKindIn) -> AppKindChanged:
-        "Change App Kind"
-        return self._t.call(SERVICE, OPERATIONS["apps_change_app_kind"], {"app_id": app_id}, {}, {}, body)  # type: ignore[no-any-return]
+    def apps_change_kind(self, app_id: str, body: AppKindIn) -> AppKindChanged:
+        "Change Kind"
+        return self._t.call(SERVICE, OPERATIONS["apps_change_kind"], {"app_id": app_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def apps_delete_app(self, app_id: str) -> AppDeleted:
-        "Delete App"
-        return self._t.call(SERVICE, OPERATIONS["apps_delete_app"], {"app_id": app_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def apps_delete(self, app_id: str) -> AppDeleted:
+        "Delete"
+        return self._t.call(SERVICE, OPERATIONS["apps_delete"], {"app_id": app_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     def apps_list_account_choices(
         self, app_id: str, *, usable: bool | None = None, name: str | None = None, mine: bool | None = None
@@ -1140,9 +1138,9 @@ class Operations:
         "List App Resources"
         return self._t.call(SERVICE, OPERATIONS["plugins_list_app_resources"], {"app_id": app_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def apps_set_team_app(self, app_id: str, body: TeamPluginIn) -> SystemCard:
-        "Set Team App"
-        return self._t.call(SERVICE, OPERATIONS["apps_set_team_app"], {"app_id": app_id}, {}, {}, body)  # type: ignore[no-any-return]
+    def apps_set_team(self, app_id: str, body: TeamPluginIn) -> SystemCard:
+        "Set Team"
+        return self._t.call(SERVICE, OPERATIONS["apps_set_team"], {"app_id": app_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     def apps_add_tools(self, app_id: str, body: ToolsAddIn) -> list[AppTool]:
         "Add Tools"
@@ -1160,9 +1158,9 @@ class Operations:
         "Take Plugin Update"
         return self._t.call(SERVICE, OPERATIONS["apps_take_plugin_update"], {"app_id": app_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def apps_app_users(self, app_id: str) -> AppUsers:
-        "App Users"
-        return self._t.call(SERVICE, OPERATIONS["apps_app_users"], {"app_id": app_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def apps_users(self, app_id: str) -> AppUsers:
+        "Users"
+        return self._t.call(SERVICE, OPERATIONS["apps_users"], {"app_id": app_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     def apps_open_connect_link(self, body: ConnectLinkIn) -> SignInStart:
         "Open Connect Link"
@@ -1219,7 +1217,7 @@ class Operations:
         "Remove Range"
         return self._t.call(SERVICE, OPERATIONS["egress_remove_range"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def executions_list_executions(
+    def executions_list(
         self,
         *,
         tool: str | None = None,
@@ -1240,10 +1238,10 @@ class Operations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> ExecutionList:
-        "List Executions"
+        "List"
         return self._t.call(
             SERVICE,
-            OPERATIONS["executions_list_executions"],
+            OPERATIONS["executions_list"],
             {},
             {
                 "tool": tool,
@@ -1268,9 +1266,9 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def executions_get_execution(self, call_id: str) -> ToolCallRow:
-        "Get Execution"
-        return self._t.call(SERVICE, OPERATIONS["executions_get_execution"], {"call_id": call_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def executions_get(self, call_id: str) -> ToolCallRow:
+        "Get"
+        return self._t.call(SERVICE, OPERATIONS["executions_get"], {"call_id": call_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     def expressions_evaluate_formulas(self, body: EvaluateIn) -> EvaluateOut:
         "Evaluate Formulas"
@@ -1284,7 +1282,7 @@ class Operations:
         "Knowledge Source Hosts"
         return self._t.call(SERVICE, OPERATIONS["apps_knowledge_source_hosts"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def mcp_links_list_mcp_links(
+    def mcp_links_list(
         self,
         *,
         team_id: list[str] | None = None,
@@ -1295,10 +1293,10 @@ class Operations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> ListResultMcpLinkView:
-        "List Mcp Links"
+        "List"
         return self._t.call(
             SERVICE,
-            OPERATIONS["mcp_links_list_mcp_links"],
+            OPERATIONS["mcp_links_list"],
             {},
             {
                 "teamId": team_id,
@@ -1313,21 +1311,21 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def mcp_links_create_mcp_link(self, body: McpLinkIn) -> McpLinkView:
-        "Create Mcp Link"
-        return self._t.call(SERVICE, OPERATIONS["mcp_links_create_mcp_link"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    def mcp_links_create(self, body: McpLinkIn) -> McpLinkView:
+        "Create"
+        return self._t.call(SERVICE, OPERATIONS["mcp_links_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def mcp_links_get_mcp_link(self, link_id: str) -> McpLinkView:
-        "Get Mcp Link"
-        return self._t.call(SERVICE, OPERATIONS["mcp_links_get_mcp_link"], {"link_id": link_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def mcp_links_get(self, link_id: str) -> McpLinkView:
+        "Get"
+        return self._t.call(SERVICE, OPERATIONS["mcp_links_get"], {"link_id": link_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def mcp_links_pause_mcp_link(self, link_id: str, body: McpLinkPatch) -> McpLinkView:
-        "Pause Mcp Link"
-        return self._t.call(SERVICE, OPERATIONS["mcp_links_pause_mcp_link"], {"link_id": link_id}, {}, {}, body)  # type: ignore[no-any-return]
+    def mcp_links_pause(self, link_id: str, body: McpLinkPatch) -> McpLinkView:
+        "Pause"
+        return self._t.call(SERVICE, OPERATIONS["mcp_links_pause"], {"link_id": link_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def mcp_links_delete_mcp_link(self, link_id: str) -> Any:
-        "Delete Mcp Link"
-        return self._t.call(SERVICE, OPERATIONS["mcp_links_delete_mcp_link"], {"link_id": link_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def mcp_links_delete(self, link_id: str) -> Any:
+        "Delete"
+        return self._t.call(SERVICE, OPERATIONS["mcp_links_delete"], {"link_id": link_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     def apps_my_accounts(self, *, every: bool | None = None) -> list[MyAccount]:
         "My Accounts"
@@ -1349,11 +1347,11 @@ class Operations:
         "My Connections"
         return self._t.call(SERVICE, OPERATIONS["apps_my_connections"], {}, {"app": app}, {}, None)  # type: ignore[no-any-return]
 
-    def plugins_list_plugin_templates(self, *, kind: str | None = None) -> list[PluginTemplate]:
-        "List Plugin Templates"
-        return self._t.call(SERVICE, OPERATIONS["plugins_list_plugin_templates"], {}, {"kind": kind}, {}, None)  # type: ignore[no-any-return]
+    def plugins_list_templates(self, *, kind: str | None = None) -> list[PluginTemplate]:
+        "List Templates"
+        return self._t.call(SERVICE, OPERATIONS["plugins_list_templates"], {}, {"kind": kind}, {}, None)  # type: ignore[no-any-return]
 
-    def secrets_list_secrets(
+    def secrets_list(
         self,
         *,
         team_id: str | None = None,
@@ -1365,10 +1363,10 @@ class Operations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> SecretList:
-        "List Secrets"
+        "List"
         return self._t.call(
             SERVICE,
-            OPERATIONS["secrets_list_secrets"],
+            OPERATIONS["secrets_list"],
             {},
             {
                 "teamId": team_id,
@@ -1384,35 +1382,35 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def secrets_create_secret(self, body: SecretIn) -> SecretMeta:
-        "Create Secret"
-        return self._t.call(SERVICE, OPERATIONS["secrets_create_secret"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    def secrets_create(self, body: SecretIn) -> SecretMeta:
+        "Create"
+        return self._t.call(SERVICE, OPERATIONS["secrets_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def secrets_delete_secret(self, name: str, *, team_id: str | None = None) -> Any:
-        "Delete Secret"
-        return self._t.call(SERVICE, OPERATIONS["secrets_delete_secret"], {"name": name}, {"teamId": team_id}, {}, None)  # type: ignore[no-any-return]
+    def secrets_delete(self, name: str, *, team_id: str | None = None) -> Any:
+        "Delete"
+        return self._t.call(SERVICE, OPERATIONS["secrets_delete"], {"name": name}, {"teamId": team_id}, {}, None)  # type: ignore[no-any-return]
 
-    def secrets_rename_secret(self, name: str, body: RenameIn, *, team_id: str | None = None) -> SecretMeta:
-        "Rename Secret"
-        return self._t.call(SERVICE, OPERATIONS["secrets_rename_secret"], {"name": name}, {"teamId": team_id}, {}, body)  # type: ignore[no-any-return]
+    def secrets_rename(self, name: str, body: RenameIn, *, team_id: str | None = None) -> SecretMeta:
+        "Rename"
+        return self._t.call(SERVICE, OPERATIONS["secrets_rename"], {"name": name}, {"teamId": team_id}, {}, body)  # type: ignore[no-any-return]
 
-    def secrets_rotate_secret(self, name: str, body: RotateIn, *, team_id: str | None = None) -> SecretMeta:
-        "Rotate Secret"
-        return self._t.call(SERVICE, OPERATIONS["secrets_rotate_secret"], {"name": name}, {"teamId": team_id}, {}, body)  # type: ignore[no-any-return]
+    def secrets_rotate(self, name: str, body: RotateIn, *, team_id: str | None = None) -> SecretMeta:
+        "Rotate"
+        return self._t.call(SERVICE, OPERATIONS["secrets_rotate"], {"name": name}, {"teamId": team_id}, {}, body)  # type: ignore[no-any-return]
 
-    def send_policy_get_send_policy(self) -> SendPolicyView:
-        "Get Send Policy"
-        return self._t.call(SERVICE, OPERATIONS["send_policy_get_send_policy"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    def send_policy_get(self) -> SendPolicyView:
+        "Get"
+        return self._t.call(SERVICE, OPERATIONS["send_policy_get"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def send_policy_save_send_policy(self, body: SendPolicyIn) -> SendPolicyView:
-        "Save Send Policy"
-        return self._t.call(SERVICE, OPERATIONS["send_policy_save_send_policy"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    def send_policy_save(self, body: SendPolicyIn) -> SendPolicyView:
+        "Save"
+        return self._t.call(SERVICE, OPERATIONS["send_policy_save"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
     def apps_finish_sign_in(self, body: SignInCompleteIn) -> SignInFinished:
         "Finish Sign In"
         return self._t.call(SERVICE, OPERATIONS["apps_finish_sign_in"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def tool_modules_list_modules(
+    def tool_modules_list(
         self,
         *,
         view: str | None = None,
@@ -1427,10 +1425,10 @@ class Operations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> ModuleList:
-        "List Modules"
+        "List"
         return self._t.call(
             SERVICE,
-            OPERATIONS["tool_modules_list_modules"],
+            OPERATIONS["tool_modules_list"],
             {},
             {
                 "view": view,
@@ -1449,17 +1447,17 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def tool_modules_create_module(self, body: ModuleIn) -> ToolModuleDetail:
-        "Create Module"
-        return self._t.call(SERVICE, OPERATIONS["tool_modules_create_module"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    def tool_modules_create(self, body: ModuleIn) -> ToolModuleDetail:
+        "Create"
+        return self._t.call(SERVICE, OPERATIONS["tool_modules_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def tool_modules_create_blank_module(self, body: BlankModuleIn) -> ToolModuleDetail:
-        "Create Blank Module"
-        return self._t.call(SERVICE, OPERATIONS["tool_modules_create_blank_module"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    def tool_modules_create_blank(self, body: BlankModuleIn) -> ToolModuleDetail:
+        "Create Blank"
+        return self._t.call(SERVICE, OPERATIONS["tool_modules_create_blank"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def tool_modules_bulk_remove_modules(self, body: IdsIn) -> BulkResult:
-        "Bulk Remove Modules"
-        return self._t.call(SERVICE, OPERATIONS["tool_modules_bulk_remove_modules"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    def tool_modules_bulk_remove(self, body: IdsIn) -> BulkResult:
+        "Bulk Remove"
+        return self._t.call(SERVICE, OPERATIONS["tool_modules_bulk_remove"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
     def tool_modules_discover(self, body: DiscoverIn) -> DiscoveryResult:
         "Discover"
@@ -1558,27 +1556,25 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def tool_modules_try_one_tool(self, body: ToolTryIn) -> ToolTryResult:
-        "Try One Tool"
-        return self._t.call(SERVICE, OPERATIONS["tool_modules_try_one_tool"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    def tool_modules_try_one(self, body: ToolTryIn) -> ToolTryResult:
+        "Try One"
+        return self._t.call(SERVICE, OPERATIONS["tool_modules_try_one"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def tool_modules_get_module(self, module_id: str) -> ToolModuleDetail:
-        "Get Module"
-        return self._t.call(SERVICE, OPERATIONS["tool_modules_get_module"], {"module_id": module_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def tool_modules_get(self, module_id: str) -> ToolModuleDetail:
+        "Get"
+        return self._t.call(SERVICE, OPERATIONS["tool_modules_get"], {"module_id": module_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def tool_modules_update_module_details(self, module_id: str, body: ModuleDetailsPatchIn) -> ToolModuleDetail:
-        "Update Module Details"
-        return self._t.call(
-            SERVICE, OPERATIONS["tool_modules_update_module_details"], {"module_id": module_id}, {}, {}, body
-        )  # type: ignore[no-any-return]
+    def tool_modules_update_details(self, module_id: str, body: ModuleDetailsPatchIn) -> ToolModuleDetail:
+        "Update Details"
+        return self._t.call(SERVICE, OPERATIONS["tool_modules_update_details"], {"module_id": module_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def tool_modules_remove_module(self, module_id: str) -> Any:
-        "Remove Module"
-        return self._t.call(SERVICE, OPERATIONS["tool_modules_remove_module"], {"module_id": module_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def tool_modules_remove(self, module_id: str) -> Any:
+        "Remove"
+        return self._t.call(SERVICE, OPERATIONS["tool_modules_remove"], {"module_id": module_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def tool_modules_module_activity(self, module_id: str) -> ModuleActivity:
-        "Module Activity"
-        return self._t.call(SERVICE, OPERATIONS["tool_modules_module_activity"], {"module_id": module_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def tool_modules_activity(self, module_id: str) -> ModuleActivity:
+        "Activity"
+        return self._t.call(SERVICE, OPERATIONS["tool_modules_activity"], {"module_id": module_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     def tool_modules_request_approval(self, module_id: str, body: ApprovalRequestIn) -> ModuleApproval:
         "Request Approval"
@@ -1693,10 +1689,10 @@ class Operations:
             body,
         )  # type: ignore[no-any-return]
 
-    def tool_modules_run_tool(self, module_id: str, operation: str, body: ToolRunIn) -> ToolRunResult:
-        "Run Tool"
+    def tool_modules_run(self, module_id: str, operation: str, body: ToolRunIn) -> ToolRunResult:
+        "Run"
         return self._t.call(
-            SERVICE, OPERATIONS["tool_modules_run_tool"], {"module_id": module_id, "operation": operation}, {}, {}, body
+            SERVICE, OPERATIONS["tool_modules_run"], {"module_id": module_id, "operation": operation}, {}, {}, body
         )  # type: ignore[no-any-return]
 
     def tool_modules_discard_changes(self, module_id: str) -> ToolModuleDetail:
@@ -1726,50 +1722,50 @@ class AsyncOperations:
         "Health"
         return await self._t.call(SERVICE, OPERATIONS["gateway_health"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def health_health_background(self) -> BackgroundHealthOut:
-        "Health Background"
-        return await self._t.call(SERVICE, OPERATIONS["health_health_background"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    async def health_background(self) -> BackgroundHealthOut:
+        "Background"
+        return await self._t.call(SERVICE, OPERATIONS["health_background"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def apps_list_app_credentials(self, *, app: str | None = None) -> list[AppCredential]:
-        "List App Credentials"
-        return await self._t.call(SERVICE, OPERATIONS["apps_list_app_credentials"], {}, {"app": app}, {}, None)  # type: ignore[no-any-return]
+    async def apps_list_credentials(self, *, app: str | None = None) -> list[AppCredential]:
+        "List Credentials"
+        return await self._t.call(SERVICE, OPERATIONS["apps_list_credentials"], {}, {"app": app}, {}, None)  # type: ignore[no-any-return]
 
-    async def apps_create_app_credential(self, body: AppCredentialIn) -> AppCredentialDetail:
-        "Create App Credential"
-        return await self._t.call(SERVICE, OPERATIONS["apps_create_app_credential"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    async def apps_create_credential(self, body: AppCredentialIn) -> AppCredentialDetail:
+        "Create Credential"
+        return await self._t.call(SERVICE, OPERATIONS["apps_create_credential"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def apps_get_app_credential(self, credential_id: str) -> AppCredentialDetail:
-        "Get App Credential"
+    async def apps_get_credential(self, credential_id: str) -> AppCredentialDetail:
+        "Get Credential"
         return await self._t.call(
-            SERVICE, OPERATIONS["apps_get_app_credential"], {"credential_id": credential_id}, {}, {}, None
+            SERVICE, OPERATIONS["apps_get_credential"], {"credential_id": credential_id}, {}, {}, None
         )  # type: ignore[no-any-return]
 
-    async def apps_change_app_credential(self, credential_id: str, body: AppCredentialPatchIn) -> AppCredentialChange:
-        "Change App Credential"
+    async def apps_change_credential(self, credential_id: str, body: AppCredentialPatchIn) -> AppCredentialChange:
+        "Change Credential"
         return await self._t.call(
-            SERVICE, OPERATIONS["apps_change_app_credential"], {"credential_id": credential_id}, {}, {}, body
+            SERVICE, OPERATIONS["apps_change_credential"], {"credential_id": credential_id}, {}, {}, body
         )  # type: ignore[no-any-return]
 
-    async def apps_delete_app_credential(
+    async def apps_delete_credential(
         self, credential_id: str, *, move_to: str | None = None, move: bool | None = None
     ) -> CredentialDeleted:
-        "Delete App Credential"
+        "Delete Credential"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["apps_delete_app_credential"],
+            OPERATIONS["apps_delete_credential"],
             {"credential_id": credential_id},
             {"moveTo": move_to, "move": move},
             {},
             None,
         )  # type: ignore[no-any-return]
 
-    async def apps_set_app_credential_secret(self, credential_id: str, body: CredentialSecretIn) -> AppCredentialDetail:
-        "Set App Credential Secret"
+    async def apps_set_credential_secret(self, credential_id: str, body: CredentialSecretIn) -> AppCredentialDetail:
+        "Set Credential Secret"
         return await self._t.call(
-            SERVICE, OPERATIONS["apps_set_app_credential_secret"], {"credential_id": credential_id}, {}, {}, body
+            SERVICE, OPERATIONS["apps_set_credential_secret"], {"credential_id": credential_id}, {}, {}, body
         )  # type: ignore[no-any-return]
 
-    async def apps_list_apps(
+    async def apps_list(
         self,
         *,
         include: str | None = None,
@@ -1787,10 +1783,10 @@ class AsyncOperations:
         ids: list[str] | None = None,
         x_acting_for: str | None = None,
     ) -> SystemCardList:
-        "List Apps"
+        "List"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["apps_list_apps"],
+            OPERATIONS["apps_list"],
             {},
             {
                 "include": include,
@@ -1811,11 +1807,11 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def apps_add_app(self, body: NewAppIn) -> AccountDetail:
-        "Add App"
-        return await self._t.call(SERVICE, OPERATIONS["apps_add_app"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    async def apps_add(self, body: NewAppIn) -> AccountDetail:
+        "Add"
+        return await self._t.call(SERVICE, OPERATIONS["apps_add"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def apps_list_app_people(
+    async def apps_list_people(
         self,
         *,
         app: list[str] | None = None,
@@ -1827,10 +1823,10 @@ class AsyncOperations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> AppPeopleList:
-        "List App People"
+        "List People"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["apps_list_app_people"],
+            OPERATIONS["apps_list_people"],
             {},
             {
                 "app": app,
@@ -1846,17 +1842,17 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def apps_get_app(self, app_id: str) -> AppPage:
-        "Get App"
-        return await self._t.call(SERVICE, OPERATIONS["apps_get_app"], {"app_id": app_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def apps_get(self, app_id: str) -> AppPage:
+        "Get"
+        return await self._t.call(SERVICE, OPERATIONS["apps_get"], {"app_id": app_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def apps_change_app_kind(self, app_id: str, body: AppKindIn) -> AppKindChanged:
-        "Change App Kind"
-        return await self._t.call(SERVICE, OPERATIONS["apps_change_app_kind"], {"app_id": app_id}, {}, {}, body)  # type: ignore[no-any-return]
+    async def apps_change_kind(self, app_id: str, body: AppKindIn) -> AppKindChanged:
+        "Change Kind"
+        return await self._t.call(SERVICE, OPERATIONS["apps_change_kind"], {"app_id": app_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def apps_delete_app(self, app_id: str) -> AppDeleted:
-        "Delete App"
-        return await self._t.call(SERVICE, OPERATIONS["apps_delete_app"], {"app_id": app_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def apps_delete(self, app_id: str) -> AppDeleted:
+        "Delete"
+        return await self._t.call(SERVICE, OPERATIONS["apps_delete"], {"app_id": app_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def apps_list_account_choices(
         self, app_id: str, *, usable: bool | None = None, name: str | None = None, mine: bool | None = None
@@ -1944,9 +1940,9 @@ class AsyncOperations:
         "List App Resources"
         return await self._t.call(SERVICE, OPERATIONS["plugins_list_app_resources"], {"app_id": app_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def apps_set_team_app(self, app_id: str, body: TeamPluginIn) -> SystemCard:
-        "Set Team App"
-        return await self._t.call(SERVICE, OPERATIONS["apps_set_team_app"], {"app_id": app_id}, {}, {}, body)  # type: ignore[no-any-return]
+    async def apps_set_team(self, app_id: str, body: TeamPluginIn) -> SystemCard:
+        "Set Team"
+        return await self._t.call(SERVICE, OPERATIONS["apps_set_team"], {"app_id": app_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     async def apps_add_tools(self, app_id: str, body: ToolsAddIn) -> list[AppTool]:
         "Add Tools"
@@ -1966,9 +1962,9 @@ class AsyncOperations:
         "Take Plugin Update"
         return await self._t.call(SERVICE, OPERATIONS["apps_take_plugin_update"], {"app_id": app_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def apps_app_users(self, app_id: str) -> AppUsers:
-        "App Users"
-        return await self._t.call(SERVICE, OPERATIONS["apps_app_users"], {"app_id": app_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def apps_users(self, app_id: str) -> AppUsers:
+        "Users"
+        return await self._t.call(SERVICE, OPERATIONS["apps_users"], {"app_id": app_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def apps_open_connect_link(self, body: ConnectLinkIn) -> SignInStart:
         "Open Connect Link"
@@ -2025,7 +2021,7 @@ class AsyncOperations:
         "Remove Range"
         return await self._t.call(SERVICE, OPERATIONS["egress_remove_range"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def executions_list_executions(
+    async def executions_list(
         self,
         *,
         tool: str | None = None,
@@ -2046,10 +2042,10 @@ class AsyncOperations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> ExecutionList:
-        "List Executions"
+        "List"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["executions_list_executions"],
+            OPERATIONS["executions_list"],
             {},
             {
                 "tool": tool,
@@ -2074,9 +2070,9 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def executions_get_execution(self, call_id: str) -> ToolCallRow:
-        "Get Execution"
-        return await self._t.call(SERVICE, OPERATIONS["executions_get_execution"], {"call_id": call_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def executions_get(self, call_id: str) -> ToolCallRow:
+        "Get"
+        return await self._t.call(SERVICE, OPERATIONS["executions_get"], {"call_id": call_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def expressions_evaluate_formulas(self, body: EvaluateIn) -> EvaluateOut:
         "Evaluate Formulas"
@@ -2090,7 +2086,7 @@ class AsyncOperations:
         "Knowledge Source Hosts"
         return await self._t.call(SERVICE, OPERATIONS["apps_knowledge_source_hosts"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def mcp_links_list_mcp_links(
+    async def mcp_links_list(
         self,
         *,
         team_id: list[str] | None = None,
@@ -2101,10 +2097,10 @@ class AsyncOperations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> ListResultMcpLinkView:
-        "List Mcp Links"
+        "List"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["mcp_links_list_mcp_links"],
+            OPERATIONS["mcp_links_list"],
             {},
             {
                 "teamId": team_id,
@@ -2119,21 +2115,21 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def mcp_links_create_mcp_link(self, body: McpLinkIn) -> McpLinkView:
-        "Create Mcp Link"
-        return await self._t.call(SERVICE, OPERATIONS["mcp_links_create_mcp_link"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    async def mcp_links_create(self, body: McpLinkIn) -> McpLinkView:
+        "Create"
+        return await self._t.call(SERVICE, OPERATIONS["mcp_links_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def mcp_links_get_mcp_link(self, link_id: str) -> McpLinkView:
-        "Get Mcp Link"
-        return await self._t.call(SERVICE, OPERATIONS["mcp_links_get_mcp_link"], {"link_id": link_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def mcp_links_get(self, link_id: str) -> McpLinkView:
+        "Get"
+        return await self._t.call(SERVICE, OPERATIONS["mcp_links_get"], {"link_id": link_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def mcp_links_pause_mcp_link(self, link_id: str, body: McpLinkPatch) -> McpLinkView:
-        "Pause Mcp Link"
-        return await self._t.call(SERVICE, OPERATIONS["mcp_links_pause_mcp_link"], {"link_id": link_id}, {}, {}, body)  # type: ignore[no-any-return]
+    async def mcp_links_pause(self, link_id: str, body: McpLinkPatch) -> McpLinkView:
+        "Pause"
+        return await self._t.call(SERVICE, OPERATIONS["mcp_links_pause"], {"link_id": link_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def mcp_links_delete_mcp_link(self, link_id: str) -> Any:
-        "Delete Mcp Link"
-        return await self._t.call(SERVICE, OPERATIONS["mcp_links_delete_mcp_link"], {"link_id": link_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def mcp_links_delete(self, link_id: str) -> Any:
+        "Delete"
+        return await self._t.call(SERVICE, OPERATIONS["mcp_links_delete"], {"link_id": link_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def apps_my_accounts(self, *, every: bool | None = None) -> list[MyAccount]:
         "My Accounts"
@@ -2157,11 +2153,11 @@ class AsyncOperations:
         "My Connections"
         return await self._t.call(SERVICE, OPERATIONS["apps_my_connections"], {}, {"app": app}, {}, None)  # type: ignore[no-any-return]
 
-    async def plugins_list_plugin_templates(self, *, kind: str | None = None) -> list[PluginTemplate]:
-        "List Plugin Templates"
-        return await self._t.call(SERVICE, OPERATIONS["plugins_list_plugin_templates"], {}, {"kind": kind}, {}, None)  # type: ignore[no-any-return]
+    async def plugins_list_templates(self, *, kind: str | None = None) -> list[PluginTemplate]:
+        "List Templates"
+        return await self._t.call(SERVICE, OPERATIONS["plugins_list_templates"], {}, {"kind": kind}, {}, None)  # type: ignore[no-any-return]
 
-    async def secrets_list_secrets(
+    async def secrets_list(
         self,
         *,
         team_id: str | None = None,
@@ -2173,10 +2169,10 @@ class AsyncOperations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> SecretList:
-        "List Secrets"
+        "List"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["secrets_list_secrets"],
+            OPERATIONS["secrets_list"],
             {},
             {
                 "teamId": team_id,
@@ -2192,41 +2188,35 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def secrets_create_secret(self, body: SecretIn) -> SecretMeta:
-        "Create Secret"
-        return await self._t.call(SERVICE, OPERATIONS["secrets_create_secret"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    async def secrets_create(self, body: SecretIn) -> SecretMeta:
+        "Create"
+        return await self._t.call(SERVICE, OPERATIONS["secrets_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def secrets_delete_secret(self, name: str, *, team_id: str | None = None) -> Any:
-        "Delete Secret"
-        return await self._t.call(
-            SERVICE, OPERATIONS["secrets_delete_secret"], {"name": name}, {"teamId": team_id}, {}, None
-        )  # type: ignore[no-any-return]
+    async def secrets_delete(self, name: str, *, team_id: str | None = None) -> Any:
+        "Delete"
+        return await self._t.call(SERVICE, OPERATIONS["secrets_delete"], {"name": name}, {"teamId": team_id}, {}, None)  # type: ignore[no-any-return]
 
-    async def secrets_rename_secret(self, name: str, body: RenameIn, *, team_id: str | None = None) -> SecretMeta:
-        "Rename Secret"
-        return await self._t.call(
-            SERVICE, OPERATIONS["secrets_rename_secret"], {"name": name}, {"teamId": team_id}, {}, body
-        )  # type: ignore[no-any-return]
+    async def secrets_rename(self, name: str, body: RenameIn, *, team_id: str | None = None) -> SecretMeta:
+        "Rename"
+        return await self._t.call(SERVICE, OPERATIONS["secrets_rename"], {"name": name}, {"teamId": team_id}, {}, body)  # type: ignore[no-any-return]
 
-    async def secrets_rotate_secret(self, name: str, body: RotateIn, *, team_id: str | None = None) -> SecretMeta:
-        "Rotate Secret"
-        return await self._t.call(
-            SERVICE, OPERATIONS["secrets_rotate_secret"], {"name": name}, {"teamId": team_id}, {}, body
-        )  # type: ignore[no-any-return]
+    async def secrets_rotate(self, name: str, body: RotateIn, *, team_id: str | None = None) -> SecretMeta:
+        "Rotate"
+        return await self._t.call(SERVICE, OPERATIONS["secrets_rotate"], {"name": name}, {"teamId": team_id}, {}, body)  # type: ignore[no-any-return]
 
-    async def send_policy_get_send_policy(self) -> SendPolicyView:
-        "Get Send Policy"
-        return await self._t.call(SERVICE, OPERATIONS["send_policy_get_send_policy"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    async def send_policy_get(self) -> SendPolicyView:
+        "Get"
+        return await self._t.call(SERVICE, OPERATIONS["send_policy_get"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def send_policy_save_send_policy(self, body: SendPolicyIn) -> SendPolicyView:
-        "Save Send Policy"
-        return await self._t.call(SERVICE, OPERATIONS["send_policy_save_send_policy"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    async def send_policy_save(self, body: SendPolicyIn) -> SendPolicyView:
+        "Save"
+        return await self._t.call(SERVICE, OPERATIONS["send_policy_save"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
     async def apps_finish_sign_in(self, body: SignInCompleteIn) -> SignInFinished:
         "Finish Sign In"
         return await self._t.call(SERVICE, OPERATIONS["apps_finish_sign_in"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def tool_modules_list_modules(
+    async def tool_modules_list(
         self,
         *,
         view: str | None = None,
@@ -2241,10 +2231,10 @@ class AsyncOperations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> ModuleList:
-        "List Modules"
+        "List"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["tool_modules_list_modules"],
+            OPERATIONS["tool_modules_list"],
             {},
             {
                 "view": view,
@@ -2263,17 +2253,17 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def tool_modules_create_module(self, body: ModuleIn) -> ToolModuleDetail:
-        "Create Module"
-        return await self._t.call(SERVICE, OPERATIONS["tool_modules_create_module"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    async def tool_modules_create(self, body: ModuleIn) -> ToolModuleDetail:
+        "Create"
+        return await self._t.call(SERVICE, OPERATIONS["tool_modules_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def tool_modules_create_blank_module(self, body: BlankModuleIn) -> ToolModuleDetail:
-        "Create Blank Module"
-        return await self._t.call(SERVICE, OPERATIONS["tool_modules_create_blank_module"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    async def tool_modules_create_blank(self, body: BlankModuleIn) -> ToolModuleDetail:
+        "Create Blank"
+        return await self._t.call(SERVICE, OPERATIONS["tool_modules_create_blank"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def tool_modules_bulk_remove_modules(self, body: IdsIn) -> BulkResult:
-        "Bulk Remove Modules"
-        return await self._t.call(SERVICE, OPERATIONS["tool_modules_bulk_remove_modules"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    async def tool_modules_bulk_remove(self, body: IdsIn) -> BulkResult:
+        "Bulk Remove"
+        return await self._t.call(SERVICE, OPERATIONS["tool_modules_bulk_remove"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
     async def tool_modules_discover(self, body: DiscoverIn) -> DiscoveryResult:
         "Discover"
@@ -2372,33 +2362,27 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def tool_modules_try_one_tool(self, body: ToolTryIn) -> ToolTryResult:
-        "Try One Tool"
-        return await self._t.call(SERVICE, OPERATIONS["tool_modules_try_one_tool"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    async def tool_modules_try_one(self, body: ToolTryIn) -> ToolTryResult:
+        "Try One"
+        return await self._t.call(SERVICE, OPERATIONS["tool_modules_try_one"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def tool_modules_get_module(self, module_id: str) -> ToolModuleDetail:
-        "Get Module"
+    async def tool_modules_get(self, module_id: str) -> ToolModuleDetail:
+        "Get"
+        return await self._t.call(SERVICE, OPERATIONS["tool_modules_get"], {"module_id": module_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def tool_modules_update_details(self, module_id: str, body: ModuleDetailsPatchIn) -> ToolModuleDetail:
+        "Update Details"
         return await self._t.call(
-            SERVICE, OPERATIONS["tool_modules_get_module"], {"module_id": module_id}, {}, {}, None
+            SERVICE, OPERATIONS["tool_modules_update_details"], {"module_id": module_id}, {}, {}, body
         )  # type: ignore[no-any-return]
 
-    async def tool_modules_update_module_details(self, module_id: str, body: ModuleDetailsPatchIn) -> ToolModuleDetail:
-        "Update Module Details"
-        return await self._t.call(
-            SERVICE, OPERATIONS["tool_modules_update_module_details"], {"module_id": module_id}, {}, {}, body
-        )  # type: ignore[no-any-return]
+    async def tool_modules_remove(self, module_id: str) -> Any:
+        "Remove"
+        return await self._t.call(SERVICE, OPERATIONS["tool_modules_remove"], {"module_id": module_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def tool_modules_remove_module(self, module_id: str) -> Any:
-        "Remove Module"
-        return await self._t.call(
-            SERVICE, OPERATIONS["tool_modules_remove_module"], {"module_id": module_id}, {}, {}, None
-        )  # type: ignore[no-any-return]
-
-    async def tool_modules_module_activity(self, module_id: str) -> ModuleActivity:
-        "Module Activity"
-        return await self._t.call(
-            SERVICE, OPERATIONS["tool_modules_module_activity"], {"module_id": module_id}, {}, {}, None
-        )  # type: ignore[no-any-return]
+    async def tool_modules_activity(self, module_id: str) -> ModuleActivity:
+        "Activity"
+        return await self._t.call(SERVICE, OPERATIONS["tool_modules_activity"], {"module_id": module_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def tool_modules_request_approval(self, module_id: str, body: ApprovalRequestIn) -> ModuleApproval:
         "Request Approval"
@@ -2519,10 +2503,10 @@ class AsyncOperations:
             body,
         )  # type: ignore[no-any-return]
 
-    async def tool_modules_run_tool(self, module_id: str, operation: str, body: ToolRunIn) -> ToolRunResult:
-        "Run Tool"
+    async def tool_modules_run(self, module_id: str, operation: str, body: ToolRunIn) -> ToolRunResult:
+        "Run"
         return await self._t.call(
-            SERVICE, OPERATIONS["tool_modules_run_tool"], {"module_id": module_id, "operation": operation}, {}, {}, body
+            SERVICE, OPERATIONS["tool_modules_run"], {"module_id": module_id, "operation": operation}, {}, {}, body
         )  # type: ignore[no-any-return]
 
     async def tool_modules_discard_changes(self, module_id: str) -> ToolModuleDetail:

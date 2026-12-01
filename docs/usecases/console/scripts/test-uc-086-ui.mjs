@@ -9,6 +9,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { grantTools, openHeldChatWrite } from '../../lib/workflow_ui.mjs';
+import { removeStaleTools } from '../../lib/tools_picker.mjs';
 
 const tools = `http://127.0.0.1:${TOOLS_PORT}`;
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
@@ -52,7 +53,7 @@ async function chat(page, consoleUrl, text) {
   const box = page.getByLabel('Message');
   await box.waitFor({ timeout: 120_000 });
   await box.fill(text);
-  const sent = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/chat\/threads\/[^/]+\/messages$/.test(r.url()), { timeout: 120_000 }));
+  const sent = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 }));
   await page.locator('button[aria-label="Send"]').click();
   const res = await sent;
   // The reply streams; wait for its end, but never past 60 s, so a stream that stays open cannot hang the run.
@@ -251,9 +252,11 @@ await withUiStack(
 
     // 7. Grant the three operations to Branch Concierge, save the draft and publish it.
     await step('7 James grants the operations to Branch Concierge and publishes it', async () => {
-      await james.goto(`${consoleUrl}/agents/${AGENT}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      // The agent page saves each edit into its draft by itself; the save after the last grant holds every tool.
-      const patched = armed(james.waitForResponse((r) => r.request().method() === 'PATCH' && r.url() === `${agents}/v1/agents/${AGENT}` && ['get_account', 'get_statement', 'place_hold'].every((op) => (r.request().postData() ?? '').includes(`"${op}"`)), { timeout: 60_000 }));
+      await james.goto(`${consoleUrl}/build/agents/${AGENT}/tools`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      // Tools are granted on the agent's Tools tab; the page saves each edit into its draft by itself; the save after the last grant holds every tool.
+      const patched = armed(james.waitForResponse((r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/agents/${AGENT}/spec` && ['get_account', 'get_statement', 'place_hold'].every((op) => (r.request().postData() ?? '').includes(`"${op}"`)), { timeout: 60_000 }));
+      // The demo agent holds two tools this stack's directory does not offer; a publish is refused while it does.
+      await removeStaleTools(james);
       await grantTools(james, ['get_account', 'get_statement', 'place_hold'], JAMES);
       const patchRes = await patched;
       const saved = patchRes ? (await patchRes.json()).data : undefined;
@@ -264,7 +267,7 @@ await withUiStack(
       await publish.getByRole('button', { name: /^(Request publish|Publish)$/ }).click();
       const pubRes = await requested;
       const review = pubRes ? (await pubRes.json()).data : undefined;
-      const held = saved?.toolIds ?? [];
+      const held = saved?.spec?.toolIds ?? saved?.toolIds ?? [];
       check('7 James grants the operations to Branch Concierge and publishes it', patchRes?.status() === 200 && ['get_account', 'get_statement', 'place_hold'].every((t) => held.includes(t)) && pubRes?.status() === 201 && review?.status === 'approved', { patch: patchRes?.status(), toolIds: held, publish: pubRes?.status(), review: review?.status });
     });
 
@@ -296,7 +299,7 @@ await withUiStack(
     // 10. An approver on the module's team decides it in Reviews; the write reaches the bank once.
     await step('10 Maya approves the held write in Reviews and the bank holds it once', async () => {
       const maya = await signIn(browser, consoleUrl, MAYA, errors);
-      const form = await openHeldChatWrite(maya, consoleUrl, thread);
+      await openHeldChatWrite(maya, consoleUrl, thread);
       const decided = armed(maya.waitForResponse((r) => r.request().method() === 'POST' && /\/decision$/.test(r.url()), { timeout: 60_000 }));
       // In Human Tasks Approve sits in the task's pinned bar, outside the decision form.
       await maya.getByTestId('review-approve').click();
@@ -354,9 +357,8 @@ await withUiStack(
       await page.goto(`${consoleUrl}/build/agents`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await page.getByText('Branch Concierge').first().waitFor({ timeout: 60_000 });
       await page.waitForTimeout(1200);
-      await page.goto(`${consoleUrl}/agents/${AGENT}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      // The agent page lists its tools by app, grouped and collapsed, so the clip waits for the agent itself.
-      await page.getByText('Branch Concierge').first().waitFor({ timeout: 60_000 });
+      await page.goto(`${consoleUrl}/build/agents/${AGENT}/tools`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await page.getByTestId('agent-tools-rows').waitFor({ timeout: 60_000 });
       await page.waitForTimeout(1500);
       await page.goto(`${consoleUrl}/tools/${moduleId}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await page.getByRole('tab', { name: /^Activity/ }).click({ timeout: 60_000 });

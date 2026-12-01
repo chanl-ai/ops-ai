@@ -272,6 +272,8 @@ def _bank_stack(stack: ExitStack, names: list[str]) -> dict[str, dict[str, Any]]
         "builder": ("j.richardson@harborpine.example", "team_ops"),
         "approver": ("m.okafor@harborpine.example", "team_ops"),
         "security": ("s.adeyemi@harborpine.example", "team_security"),
+        # Only a Security admin or an Admin of the team stores its secrets; Priya is the team's admin.
+        "priya": ("p.shah@harborpine.example", "team_ops"),
     }
     auth = {
         "OPS_AUTH_MODE": "platform",
@@ -305,7 +307,33 @@ def _bank_stack(stack: ExitStack, names: list[str]) -> dict[str, dict[str, Any]]
     return out
 
 
-def _platform_stack(stack: ExitStack, names: list[str]) -> dict[str, dict[str, Any]]:
+def _agent_step_stack(stack: ExitStack, names: list[str]) -> dict[str, dict[str, Any]]:
+    """The stack of the agent-step pages (agent_step_stack.py): a published agent that holds a bank write needing
+    approval, a workflow worker, and the builder and the approver signed in to Operations."""
+    from agent_step_stack import agent_step_stack
+    from usecase_harness import AGENTS_PORT, PLATFORM_PORT, TOOLS_PORT, signed_in
+
+    s = stack.enter_context(agent_step_stack("page"))
+    people = {"builder": "j.richardson@harborpine.example", "approver": "m.okafor@harborpine.example"}
+    services = {
+        "platform": f"http://127.0.0.1:{PLATFORM_PORT}",
+        "tools": f"http://127.0.0.1:{TOOLS_PORT}",
+        "agents": f"http://127.0.0.1:{AGENTS_PORT}",
+    }
+    out: dict[str, dict[str, Any]] = {}
+    for name in (n for n in names if n in people):
+        session = signed_in(s.accounts, people[name])
+        out[name] = {
+            "baseUrl": f"http://127.0.0.1:{PLATFORM_PORT}",
+            "team": "team_ops",
+            "services": services,
+            "accessToken": session.get("token"),
+            "refreshToken": session.get("refreshToken"),
+        }
+    return out
+
+
+def _platform_stack(stack: ExitStack, names: list[str], worker: bool = False) -> dict[str, dict[str, Any]]:
     """The services the real stack runs, for a page whose row names no stack of its own: platform-service signing the
     page's people in, models-service, tools-service and agents-service (on the scripted model, gateway to that
     tools-service), each verifying platform tokens. A ui script gets the same from the harness
@@ -340,6 +368,9 @@ def _platform_stack(stack: ExitStack, names: list[str]) -> dict[str, dict[str, A
     models_url = stack.enter_context(models(auth))
     stack.enter_context(tools({**auth, "OPS_AGENTS_URL": local_url(AGENTS_PORT)}))
     stack.enter_context(agents(gateway_url=gateway, models_url=models_url, env=auth))
+    if worker:
+        # A run started with wait goes on only while a worker takes it from the queue.
+        stack.enter_context(_worker(auth, gateway))
     services = {
         "platform": local_url(PLATFORM_PORT),
         "models": local_url(MODELS_PORT),
@@ -400,6 +431,12 @@ def main() -> None:
             print("READY", flush=True)
             sys.stdin.read()
             return
+        if "agent step" in ns.services:
+            profiles = _agent_step_stack(stack, ns.profiles.split(","))
+            Path(ns.config).write_text(json.dumps({"profiles": profiles, "current": next(iter(profiles))}))
+            print("READY", flush=True)
+            sys.stdin.read()
+            return
         if "core-banking" in ns.services:
             profiles = _bank_stack(stack, ns.profiles.split(","))
             Path(ns.config).write_text(json.dumps({"profiles": profiles, "current": next(iter(profiles))}))
@@ -413,7 +450,7 @@ def main() -> None:
             sys.stdin.read()
             return
         if not services:
-            profiles = _platform_stack(stack, ns.profiles.split(","))
+            profiles = _platform_stack(stack, ns.profiles.split(","), "workflow worker" in ns.services)
             Path(ns.config).write_text(json.dumps({"profiles": profiles, "current": next(iter(profiles))}))
             print("READY", flush=True)
             sys.stdin.read()

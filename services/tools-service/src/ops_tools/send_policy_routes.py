@@ -48,13 +48,13 @@ def send_policy_router(store: SendPolicies, directory: Directory) -> APIRouter:
             raise Forbidden("A person or service token is needed for the sending policy.")
         return who.principal
 
-    @r.get("", response_model=Envelope[SendPolicyView | None])
+    @r.get("", name="get", response_model=Envelope[SendPolicyView | None])
     async def get_send_policy(who: Annotated[Caller, Depends(caller)], _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """The team's newest sending policy; null when it has none (nothing is judged)."""
         can(_principal(who), "workflows", "view", team=who.team.id, what="the sending policy")
         return ok(_view(await store.current(who.tenant_id, who.team.id)))
 
-    @r.put("", response_model=Envelope[SendPolicyView])
+    @r.put("", name="save", response_model=Envelope[SendPolicyView])
     async def save_send_policy(body: SendPolicyIn, who: Annotated[Caller, Depends(caller)], _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Saves the next version; writes from then on are judged against it."""
         can(_principal(who), "workflows", "manage", team=who.team.id, what="the sending policy")

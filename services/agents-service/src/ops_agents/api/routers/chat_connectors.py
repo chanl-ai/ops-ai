@@ -33,7 +33,7 @@ from ...activities.tool_directory import ToolsUnavailable
 from ...domain.accounts import chosen_accounts
 from ...store.team_defaults import TeamDefaults
 from ..agent_calls import agent_team
-from ..auth import Principal, principal, require_chat_use
+from ..auth import Principal, principal, require_chat_change, require_chat_use
 from ..deps import Runtime, runtime
 from ..envelope import ok
 from ..runs import graph_store
@@ -232,6 +232,7 @@ async def set_connectors(rt: Rt, me: Me, thread_id: str, body: ConnectorsIn) -> 
     back on gets every tool back, and a tool the settings panel switched off one by one stays off while its app is
     on. 422 naming the app for one this chat does not hold."""
     row, agent, limits = await _thread(rt, me, thread_id)
+    require_chat_change(me, owner=str(row.meta_object().get("ownerEmail") or ""), team_id=row.team_id, action="edit")
     apps = await _by_app(rt, me, str(row.team_id), agent.id, list(limits.switchable_tool_ids))
     held = {str(a.card["id"]): a for a in apps if a.card["appGroup"] != ADMIN}
     if unknown := [a for a in body.off if a not in held]:

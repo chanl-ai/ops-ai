@@ -3,19 +3,24 @@
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from typing import cast
 
 from ops_agent_kernel import judge
 from ops_agent_kernel.events import TurnFinished
 from ops_agent_kernel.kernel import run_turn
+from ops_agent_kernel.ports import ToolExecutor
 from ops_agent_kernel.types import ToolGrant, TurnRequest, TurnResult
 from ops_agents.activities.catalog import AgentDefinition
 from ops_agents.activities.overrides import limits_for
 from ops_agents.activities.tool_directory import grants_for
 from ops_agents.activities.tools import fill
 from ops_agents.graphs.common import needs_step_up
+from ops_agents.graphs.handovers import Handovers, HandoverTools
+from ops_agents.graphs.handovers import grants as handover_grants
+from ops_contracts.chat import StepUsage
 from ops_service_kit.errors import ApiError, ServiceUnavailable
-from ops_service_kit.http import Json, JsonList
+from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.ids import new_id
 
 from ..store.agent_registry import AgentRow
@@ -73,11 +78,40 @@ async def one_test_turn(
         raise ServiceUnavailable(rt.model_error or "No model is configured.", code="model_unavailable")
     reg = registry(rt)
     defn = definition_of(agent_id, row.version, (await reg.version(agent_id, row.version)).spec)
+    targets = {i: a.name for i in defn.handoffs if i != defn.id and (a := rt.catalog.agent(i)) is not None}
+    return await defined_turn(rt, defn, message, collections=collections, targets=targets)
+
+
+async def defined_turn(
+    rt: Runtime,
+    defn: AgentDefinition,
+    message: str,
+    *,
+    collections: tuple[str, ...] | None = None,
+    targets: dict[str, str] | None = None,
+    tools: ToolExecutor | None = None,
+) -> Json:
+    """One turn of `defn`, saved or not, with no thread. With `targets` (agent id to name) the turn may hand over to
+    one of them: the hand-over is reported under `handoff` with its target and message, and the target runs no turn.
+    `tools` replaces the tool port (a try's, which never sends a write)."""
+    if rt.ports is None:
+        raise ServiceUnavailable(rt.model_error or "No model is configured.", code="model_unavailable")
+    ports = rt.ports if tools is None else replace(rt.ports, tools=tools)
+    granted = await grants_for(rt.directory(), list(defn.tools))
+    h: Handovers | None = None
+    if targets:
+        h = Handovers(max_handoffs=1)
+        h.had.append(defn.id)
+        ports = replace(ports, tools=HandoverTools(ports.tools, h, defn.id, frozenset(targets)))
+        granted = [*granted, *handover_grants(targets)]
+    settings = rt.catalog.settings_for(defn, rt.settings.model_alias)
     req = TurnRequest(
         turn_id=new_id("turn"),
         run_id=new_id("run"),
-        settings=rt.catalog.settings_for(defn, rt.settings.model_alias),
-        tools=await grants_for(rt.directory(), list(defn.tools)),
+        settings=settings,
+        # The spec's own loop, as a live turn runs it: under the automatic loop a write waits for a plan.
+        loop=defn.loop_settings(),
+        tools=granted,
         transcript=[],
         user_turn=message,
         kb_ids=_given(collections, defn, rt.settings.model_alias) if collections else defn.default_kb_ids,
@@ -85,7 +119,7 @@ async def one_test_turn(
     )
     started = time.perf_counter()
     result: TurnResult | None = None
-    async for event in run_turn(req, rt.ports):
+    async for event in run_turn(req, ports):
         if isinstance(event, TurnFinished):
             result = event.result
     assert result is not None
@@ -121,17 +155,21 @@ async def one_test_turn(
         "tookMs": round((time.perf_counter() - started) * 1000),
         "model": req.settings.model_alias,
         # What the turn spent, on the alias it ran on, so an eval run can price it (app/evals.py).
-        "usage": {
-            "inputTokens": result.usage.input_tokens,
-            "outputTokens": result.usage.output_tokens,
-            "model": req.settings.model_alias,
-        },
+        "usage": StepUsage(
+            calls=result.usage.requests,
+            input_tokens=result.usage.input_tokens,
+            output_tokens=result.usage.output_tokens,
+            model=req.settings.model_alias,
+        ).model_dump(mode="json", by_alias=True),
         "knowledgeBases": [{"id": k, "name": kb_names.get(k, k)} for k in req.kb_ids],
-        "tools": [_held(rt, g) for g in req.tools],
+        "tools": [_held(rt, g) for g in req.tools if g.server != "handovers"],
         # The kernel's LoadedSkill is a TypedDict of JSON values.
         "skills": cast(JsonList, result.skills),
         "guardrails": [{"name": g.get("name"), "version": g.get("version")} for g in result.guardrails_checked],
         "searched": bool(req.kb_ids),
+        # What an eval's mode_in and output_matches checks read (domain/evals.turn_from_test).
+        "modes": [m.mode for m in result.modes],
+        "output": cast(JsonValue, result.output),
     }
     if result.error and not result.text.strip():
         # A turn that failed without a reply says why (an eval shows it as No reply, not a fail).
@@ -141,6 +179,9 @@ async def one_test_turn(
         out["blockedBy"] = {"name": fired["name"], "topic": fired["topic"], "when": fired["when"]}
         if fired["when"] == "before":
             out |= {"searched": False, "skills": []}
+    asked: tuple[str, str] | None = getattr(h, "asked", None)
+    if h is not None and asked is not None:
+        out["handoff"] = {"to": asked[0], "toName": (targets or {}).get(asked[0], asked[0]), "message": asked[1]}
     if result.interrupt is not None:
         call = result.interrupt.pending_call
         tool = rt.catalog.tool(call.tool)

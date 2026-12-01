@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from usecase_harness import check, client, data, finish, save_agent, scratch
+from usecase_harness import check, client, data, finish, new_agent, save_agent, scratch
 
 BRIEF: dict[str, Any] = {
     "purpose": "Answers cardholders about disputes.",
@@ -27,7 +27,7 @@ def made(res: Any) -> dict[str, Any]:
 
 
 with scratch() as run, client("agents", "builder", run) as api:
-    agent = made(api.post("/v1/agents", json={"name": run.name("dispute-desk"), "role": "Answers disputes"}))
+    agent = made(api.post("/v1/agents", json=new_agent(run.name("dispute-desk"), "Answers disputes")))
     aid = str(agent["id"])
     saved = made(save_agent(api, aid, {"brief": BRIEF}))
     read = made(api.get(f"/v1/agents/{aid}"))
@@ -66,7 +66,7 @@ with scratch() as run, client("agents", "builder", run) as api:
         (asked["status"], edited.status_code, after_view.get("version"), waiting.get("state"), waiting_before.get("state"), waiting.get("reviewId"), withdrawn.status_code, again.status_code, again.text[:200]),
     )
 
-    mentions = made(api.post("/v1/agents", json={"name": run.name("workflow-desk"), "role": "Starts a workflow"}))
+    mentions = made(api.post("/v1/agents", json=new_agent(run.name("workflow-desk"), "Starts a workflow")))
     made(save_agent(api, mentions["id"], {"brief": {**BRIEF, "howToAnswer": "Start the dispute with @workflow:ghost_dispute."}}))
     got = made(api.get(f"/v1/agents/{mentions['id']}/publish-check", params={"version": 1}))
     blockers = got.get("blockers") or []

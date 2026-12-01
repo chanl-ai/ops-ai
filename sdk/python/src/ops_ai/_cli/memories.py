@@ -41,7 +41,7 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
         rows = every_page(agents.memory_list_memories, **{k: v for k, v in asked.items() if v})
         return table(ns, rows, "id", "agentName", "kind", "value", "createdAt")
     if ns.verb == "forget":
-        agents.memory_forget_memory(ns.id)
+        agents.memory_forget(ns.id)
         return emit(ns, {"forgotten": ns.id}, text=f"forgot {ns.id}")
     if ns.verb == "forget-agent":
         done = agents.memory_forget_agent_memories(agent_id=_agent(ops, ns.agent))

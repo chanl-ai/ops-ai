@@ -41,6 +41,8 @@ export interface Page {
   gaps: { line: number; text: string }[];
   /** The "Services the run starts" row of Details, as written. */
   services: string;
+  /** Blocks with a `title="<name>"` and no tab: files the run writes into the work folder before each tab starts. */
+  files: { name: string; text: string }[];
   /** The use case id, from the page's own table. */
   id: string;
   /** The "Names it makes" row of Details: the ids and file names the code creates, which a deployed run prefixes. */
@@ -48,10 +50,11 @@ export interface Page {
 }
 
 const FENCE = /^```\w*.*\btab="([^"]+)"/;
+const FILE = /^```\w*\s.*\btitle="([^"/]+)"/;
 
 export function parsePage(text: string, path: string): Page {
   const lines = text.split('\n');
-  const page: Page = { path, setup: [], steps: [], profiles: [], gaps: [], services: '', id: '', names: [] };
+  const page: Page = { path, setup: [], steps: [], profiles: [], gaps: [], services: '', files: [], id: '', names: [] };
   let section = '';
   let step: PageStep | undefined;
   for (let i = 0; i < lines.length; i++) {
@@ -78,6 +81,14 @@ export function parsePage(text: string, path: string): Page {
         if (section === 'before you start') page.setup.push(block);
         else if (step) step.blocks.push(block);
       }
+      i = end;
+      continue;
+    }
+    const file = FILE.exec(line);
+    if (file) {
+      const end = lines.findIndex((l, j) => j > i && l.startsWith('```'));
+      if (end < 0) throw new Error(`${path}:${i + 1}: code block never closes`);
+      page.files.push({ name: file[1]!, text: `${lines.slice(i + 1, end).join('\n')}\n` });
       i = end;
       continue;
     }
@@ -177,6 +188,18 @@ export function pythonProgram(page: Page, sdkSrc: string, tab: Tab = 'Python'): 
  * TypeScript: imports hoisted (ESM allows them only at the top), every block in one try so a step sees the consts of
  * the steps before it, and the SDK import pointed at the built SDK. A failure names the page line from the stack.
  */
+/**
+ * A bare import other than the SDK (a page's own YAML parser) resolves from this package, so a page can use what the
+ * runner depends on without an install of its own; node: imports and relative paths are left as written.
+ */
+function resolveImport(code: string, sdkEntry: string): string {
+  return code.replace(/(['"])([^'"]+)\1\s*;?\s*$/, (whole, _q: string, spec: string) => {
+    if (spec === '@chanl-ai/ops-ai') return `${JSON.stringify(pathToFileURL(sdkEntry).href)};`;
+    if (spec.startsWith('node:') || spec.startsWith('.') || spec.startsWith('/') || !/^\s*import\s.*\sfrom\s/.test(code)) return whole;
+    return `${JSON.stringify(import.meta.resolve(spec))};`;
+  });
+}
+
 export function typescriptProgram(page: Page, sdkEntry: string): string {
   const head: string[] = [];
   const body: string[] = [];
@@ -186,7 +209,7 @@ export function typescriptProgram(page: Page, sdkEntry: string): string {
     body.push(`step = ${JSON.stringify(u.label)};`);
     u.block.code.split('\n').forEach((code, k) => {
       if (/^import\s/.test(code)) {
-        head.push(code.replace(/(['"])@chanl-ai\/ops-ai\1/, JSON.stringify(pathToFileURL(sdkEntry).href)));
+        head.push(resolveImport(code, sdkEntry));
         return;
       }
       body.push(code);
@@ -295,6 +318,8 @@ export async function runPage(root: string, path: string, layer: Layer, env: Nod
   for (const g of page.gaps) say(`FAIL gap open (${page.path}:${g.line}): ${g.text}`);
   let code: number | null = 0;
   for (const [k, tab] of tabs.entries()) {
+    // Written again per tab: an earlier tab's steps may have changed or removed them.
+    for (const f of page.files) writeFileSync(join(work, f.name), f.text);
     // Each tab is its own run of the story: a fresh stack and, after the first, a fresh database, so the second tab
     // does not meet the first tab's knowledge base under the same name.
     const deployed = Boolean(env[BASE_URL_VAR]);
@@ -327,7 +352,8 @@ export async function runPage(root: string, path: string, layer: Layer, env: Nod
 async function runTab(root: string, page: Page, tab: Tab, dir: string, work: string, env: NodeJS.ProcessEnv, say: (line: string) => void): Promise<{ code: number | null; output: string }> {
   if (tab === 'Python' || tab === 'MCP') {
     writeFileSync(join(dir, 'program.py'), pythonProgram(page, join(root, 'sdk/python/src'), tab));
-    return runScript(commandFor(root, relative(root, join(dir, 'program.py')), 'python'), env, work);
+    // --project, not commandFor's --directory: the program runs in the work folder, where the page's files are.
+    return runScript(['uv', 'run', '--quiet', '--project', join(root, 'services/agents-service'), 'python', join(dir, 'program.py')], env, work);
   }
   if (tab === 'TypeScript') {
     const built = await runScript(['npx', 'tsc', '-p', 'tsconfig.json'], env, join(root, 'sdk/typescript'));

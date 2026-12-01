@@ -14,7 +14,7 @@ const armed = (p) => (p.catch(() => undefined), p);
 // A page that is only a picture of "LATE PAYMENT FEE / The fee is 25 dollars.": no text layer.
 const SCAN = fileURLToPath(new URL('../../../../packages/ops_ingest/tests/fixtures/scanned.pdf', import.meta.url));
 const api = async (path, init = {}) => (await fetch(`${agents}${path}`, { ...init, headers: { ...TEAM, 'Content-Type': 'application/json', ...(init.headers ?? {}) } })).json();
-const MESSAGES = /\/chat\/threads\/[^/]+\/messages$/;
+const MESSAGES = /\/v1\/threads\/[^/]+\/runs\/stream$/;
 
 await withUiStack(async (consoleUrl) => {
   const agent = (await api('/chat/agents')).data[0].id;

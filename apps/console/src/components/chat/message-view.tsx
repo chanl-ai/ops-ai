@@ -32,6 +32,7 @@ import { rememberedLine } from '@/components/memory/remembered-line';
 import { SkillChip } from '@/components/chat/skill-menu';
 import { Suggestion, Suggestions } from '@/components/ai-elements/suggestion';
 import { LayoutWidget } from './widget-layout';
+import { HandoffDivider, splitAtHandoffs, TurnBlocksView } from './turn-blocks';
 import { WidgetView } from './widget-view';
 import { ChatWidgetView } from './widgets';
 import { wasNotRun } from '@/lib/tool-calls';
@@ -122,6 +123,7 @@ export function AssistantMessage({
   onWidgetAction,
   onReply,
   onOpenTrace,
+  runTraceHref,
   budgetCard,
   byline,
   onOpenMemory,
@@ -147,6 +149,8 @@ export function AssistantMessage({
   onReply?: (text: string) => void;
   /** Opens how the cited passages were found: queries, filters, scores and precedence. */
   onOpenTrace?: (trace: NonNullable<ChatMessage['trace']>) => void;
+  /** This turn's run trace: every step it took, its time and its cost. */
+  runTraceHref?: string;
   /** The conversation's budget card when this turn paused on it; the page decides who may answer. */
   budgetCard?: React.ReactNode;
   /** Names the agent that wrote this reply, shown once a conversation has had more than one agent. */
@@ -189,6 +193,7 @@ export function AssistantMessage({
       )}
       {/* The plan first, the plain calls folded into one quiet line under it, then the cards, then the text. Calls the
           reply's limits stopped before they ran did nothing; the call log still lists them. */}
+      {message.turn && <TurnBlocksView turn={message.turn} stopped={!!message.stopped} />}
       {ordered.plan && renderPart(ordered.plan)}
       {ordered.folded.length > 0 && <FoldedCalls calls={ordered.folded} />}
       {ordered.shown.map((c) => {
@@ -214,6 +219,20 @@ export function AssistantMessage({
 
       {phaseLabel && !message.content ? (
         <ChatThinking label={phaseLabel} />
+      ) : message.content && message.turn?.handoffs?.length ? (
+        splitAtHandoffs(message.content, message.turn.handoffs).map((seg, i, all) => (
+          <React.Fragment key={seg.from?.at ?? 'first'}>
+            {seg.from && (
+              <>
+                <HandoffDivider handoff={seg.from} />
+                <span className="text-xs font-medium text-muted-foreground" data-testid="reply-agent">
+                  {seg.from.toName}
+                </span>
+              </>
+            )}
+            {seg.text.trim() && <ChatResponse text={seg.text} renderCitation={renderCitation} streaming={streaming && i === all.length - 1} citations={cites.length} />}
+          </React.Fragment>
+        ))
       ) : message.content ? (
         <ChatResponse text={message.content} renderCitation={renderCitation} streaming={streaming} citations={cites.length} />
       ) : null}
@@ -234,6 +253,12 @@ export function AssistantMessage({
           <ListTree className="size-3" /> How this was found · {message.trace.candidates.filter((c) => c.outcome === 'returned').length} of {message.trace.searched} passages
           {message.trace.precedence.length ? ` · ${message.trace.precedence.length} precedence ${message.trace.precedence.length === 1 ? 'decision' : 'decisions'}` : ''}
         </button>
+      )}
+
+      {settled && runTraceHref && (
+        <Link href={runTraceHref} className="flex w-fit items-center gap-1 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" data-testid="run-trace">
+          <ListTree className="size-3" /> Run trace
+        </Link>
       )}
 
       {settled && onReply && !readOnly && !!followUps?.length && (

@@ -198,13 +198,13 @@ export function useStartWorkflow() {
 }
 
 /** A row of the runs list, as `GET /v1/runs` answers it. */
-export type EngineRunRow = Awaited<ReturnType<OpsAI['raw']['agents']['workflows_list_engine_runs']>>['data'][number];
+export type EngineRunRow = Awaited<ReturnType<OpsAI['raw']['agents']['runs_list_engine']>>['data'][number];
 
 /** One page of the team's runs; polled, since workers move runs on without the page asking. */
 export const useEngineRuns = (p: EngineRunsParams) =>
   usePagedQuery({ queryKey: ek.runs(p), queryFn: () =>
       sdk((ops) =>
-        ops.raw.agents.workflows_list_engine_runs({ query: { workflowId: p.workflowId ? [p.workflowId] : undefined, status: p.status?.length ? p.status : undefined, page: p.page ?? 1, pageSize: p.pageSize ?? 20, sortBy: p.sortBy, sortOrder: p.sortOrder } }),
+        ops.raw.agents.runs_list_engine({ query: { workflowId: p.workflowId ? [p.workflowId] : undefined, status: p.status?.length ? p.status : undefined, page: p.page ?? 1, pageSize: p.pageSize ?? 20, sortBy: p.sortBy, sortOrder: p.sortOrder } }),
       ),
     refetchInterval: 5_000,
   });

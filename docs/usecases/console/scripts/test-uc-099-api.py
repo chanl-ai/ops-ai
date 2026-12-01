@@ -21,6 +21,7 @@ from usecase_harness import (
     data,
     finish,
     kb,
+    new_agent,
     platform,
     put_in_files,
     save_agent,
@@ -79,7 +80,7 @@ with platform() as (api, _), tempfile.TemporaryDirectory(prefix="usecase-kb-") a
         check("Ravi is a viewer on team_ops", roles.get("team_ops") == "viewer", me)
 
         agent = made(
-            svc.post("/v1/agents", json={"name": "Payee checker 099", "role": "Checks payees"}, headers=james),
+            svc.post("/v1/agents", json=new_agent("Payee checker 099", "Checks payees"), headers=james),
             "create an agent",
         )
         flow = made(

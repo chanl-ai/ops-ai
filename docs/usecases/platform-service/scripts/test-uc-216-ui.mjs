@@ -29,7 +29,7 @@ await withUiStack(
       const notice = await page.getByTestId('read-only-notice').waitFor({ timeout: 90_000 }).then(() => true, () => false);
       const save = await page.getByRole('button', { name: /^Save/ }).count();
       check('an agent page tells the viewer View only and offers no Save', notice && save === 0, { notice, save });
-      await page.getByRole('tab', { name: 'Versions' }).waitFor({ timeout: 60_000 });
+      await page.getByTestId('agent-versions-tab-trigger').waitFor({ timeout: 60_000 });
       const testing = { button: await page.getByTestId('test-agent-button').count(), box: await page.getByTestId('agent-test-panel').getByLabel('Message').count() };
       check('an agent page offers the viewer no Test', testing.button === 0 && testing.box === 0, testing);
       await page.goto(`${consoleUrl}/access`, { waitUntil: 'domcontentloaded', timeout: 120_000 });

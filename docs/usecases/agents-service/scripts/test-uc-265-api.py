@@ -12,7 +12,7 @@ from typing import Any
 
 import httpx
 from ai_steps_stack import OPS, ai_stack, definition, publish, run
-from usecase_harness import dev_user, bearer, check, data, finish, save_agent, signed_in, sse
+from usecase_harness import dev_user, bearer, check, data, finish, save_agent, signed_in, sse, new_agent
 
 SAID = "Ann Lee, SSN ending 6789, email ann.lee@example.com, phone (902) 555-0147, account 4401235567."
 RAW = ("6789", "ann.lee@example.com", "555-0147", "4401235567")
@@ -61,7 +61,7 @@ with ai_stack("uc265") as (api, people):
     on = people.put("/v1/policies/publishReview", json={"value": {"agents": "always"}}, headers=priya)
     check("0 Priya turns publish review on for the team's agents", on.status_code == 200, on.text[:200])
     made: dict[str, Any] = data(
-        api.post("/v1/agents", json={"name": "PII Probe", "role": "Answers about customers"}, headers=OPS)
+        api.post("/v1/agents", json=new_agent("PII Probe", "Answers about customers"), headers=OPS)
     )
     aid = made["id"]
     first = api.post(f"/v1/agents/{aid}/publish-requests", json={"version": made["version"], "note": "first"}, headers=OPS)
@@ -161,7 +161,7 @@ with ai_stack("uc265") as (api, people):
     off = save_agent(
         api,
         aid,
-        {"guardrails": {**agent["guardrails"], "redactPii": False}, "note": "off"},
+        {"privacy": {"maskPersonalData": False}, "note": "off"},
         headers=OPS,
     )
     asked = api.post(

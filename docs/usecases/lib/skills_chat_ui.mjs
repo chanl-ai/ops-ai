@@ -4,6 +4,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { specWithFields } from '../../../apps/console/src/lib/agent-spec-fields.ts';
 import { AGENTS_PORT, check, consoleSignIn, videoToGif } from '@ops-ai/usecase-runner/harness';
 
 export const PRIYA = 'p.shah@harborpine.example';
@@ -47,8 +48,9 @@ export async function seedChat() {
   const notes = await call('POST', '/v1/skills', { ownerTeam: 'team_ops', name: 'Weekly summary', useWhen: 'Use to summarise the week.', instructions: 'Summarise what the team did this week.', inputs: [] });
   await call('POST', `/v1/skills/${notes.id}/publish-requests`, { note: 'use case' });
   const agent = await call('POST', '/v1/agents', { name: 'Desk', role: 'Answers the team' });
-  // The create reply is the copy the save names.
-  const draft = await call('PATCH', `/v1/agents/${agent.id}`, { toolIds: [], baseVersion: agent.version, baseDigest: agent.digest });
+  // A spec is saved whole by PUT, naming the copy it read; the saved version is the one sent for publishing.
+  const seen = await call('GET', `/v1/agents/${agent.id}/spec`);
+  const draft = await call('PUT', `/v1/agents/${agent.id}/spec`, { spec: specWithFields(seen.spec ?? {}, { toolIds: [] }), baseVersion: seen.version, baseDigest: seen.digest });
   await call('POST', `/v1/agents/${agent.id}/publish-requests`, { version: draft.version });
   return { skill: made.id, newThread: async () => (await call('POST', '/chat/threads', { agentId: agent.id, kbIds: [] })).id };
 }
@@ -75,7 +77,7 @@ export async function pickPart(page, partName) {
 /** Types `words` and presses Send; resolves with the message POST's response. */
 export async function sendWords(page, words) {
   await page.getByRole('textbox', { name: 'Message' }).fill(words);
-  const sent = page.waitForResponse((r) => r.request().method() === 'POST' && /\/chat\/threads\/[^/]+\/messages$/.test(r.url()), { timeout: 120_000 });
+  const sent = page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 });
   await page.getByRole('button', { name: 'Send', exact: true }).first().click();
   return sent;
 }
@@ -88,7 +90,7 @@ export async function pickPartAndSend(page, partName, client, words) {
   const dialog = page.getByTestId('skill-inputs');
   await dialog.waitFor({ timeout: 15_000 });
   await dialog.getByLabel(/^Client/).fill(client);
-  const sent = page.waitForResponse((r) => r.request().method() === 'POST' && /\/chat\/threads\/[^/]+\/messages$/.test(r.url()), { timeout: 120_000 });
+  const sent = page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 });
   await dialog.getByRole('button', { name: 'Send', exact: true }).click();
   const res = await sent;
   await page.getByRole('button', { name: 'Stop', exact: true }).waitFor({ state: 'hidden', timeout: 120_000 }).catch(() => undefined);

@@ -10,6 +10,7 @@ from pathlib import Path
 from fastapi import FastAPI
 
 from ops_service_kit import openapi
+from ops_service_kit.http import PUBLIC_MARK
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -49,3 +50,44 @@ def test_every_service_with_a_committed_document_runs_the_gate_in_its_verify() -
     assert gated, "no service has a committed document"
     for service in gated:
         assert "openapi-check" in prerequisites((service / "Makefile").read_text(), "verify"), service.name
+
+
+def _doc(*ops: tuple[str, str, str, str]) -> dict[str, object]:
+    """A document of (method, path, tag, operation id) rows, each typed and marked for the SDK."""
+    paths: dict[str, dict[str, object]] = {}
+    for method, path, tag, oid in ops:
+        paths.setdefault(path, {})[method] = {
+            "operationId": oid,
+            "tags": [tag],
+            PUBLIC_MARK: "sdk",
+            "responses": {
+                "200": {"description": "ok", "content": {"application/json": {"schema": {"type": "string"}}}}
+            },
+        }
+    return {"openapi": "3.1.0", "info": {"title": "probe", "version": "1"}, "paths": paths}
+
+
+def test_a_name_that_breaks_the_naming_rules_is_refused_and_a_good_one_passes(tmp_path: Path) -> None:
+    """sdk-v2 N1, N2, N3 and N5: the handler never repeats its tag, is at most three words, and a tag is one
+    resource in lower case, a sub-resource written parent.child."""
+    allow = tmp_path / "openapi-untyped.txt"
+    allow.write_text("# 0 untyped operations\n")
+    bad = _doc(
+        ("get", "/v1/me", "me", "me_me"),
+        ("get", "/v1/people/names", "people", "people_people_names"),
+        ("get", "/v1/agents/{id}/evals/runs/{run}/cases", "agents.evals", "agents_evals_runs_cases_list_all"),
+        ("get", "/v1/skills", "Agents", "agents_list_skills"),
+    )
+    found = openapi.problems(bad, allowlist_path=allow, document_path=tmp_path / "none.json", committed=None)
+    named = [line for line in found if " N" in line]
+    assert any(line.startswith("me_me: N2") for line in named), found
+    assert any(line.startswith("people_people_names: N2") for line in named), found
+    assert any(line.startswith("agents_evals_runs_cases_list_all: N5") for line in named), found
+    assert any(line.startswith("agents_list_skills: N1") for line in named), found
+    good = _doc(
+        ("get", "/v1/me", "me", "me_get"),
+        ("get", "/v1/people/names", "people", "people_names"),
+        ("get", "/v1/agents/{id}/evals/runs", "agents.evals", "agents_evals_runs_list"),
+    )
+    found = openapi.problems(good, allowlist_path=allow, document_path=tmp_path / "none.json", committed=None)
+    assert [line for line in found if " N" in line or "not named" in line] == [], found

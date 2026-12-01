@@ -70,11 +70,11 @@ a failed create stops the script as setup and not as a later FAIL on an empty id
 | Step (TypeScript / Python) | What it does | SDK call |
 |---|---|---|
 | `signInAs` / `sign_in_as` | Signs a seeded person in; the client acts in `team_ops`, another team, or none (the workspace admin) | `OpsAI.signIn`, `raw.platform.auth_sign_in` |
-| `makeTeam` / `make_team` | The workspace admin creates a team with a first admin, who invites each member; each accepts with a name and a password. Returns a client per member | `raw.platform.teams_create_team`, `members_invite_members`, `invites_accept_invite` |
-| `addKnowledgeBase` / `add_knowledge_base` | A knowledge base with a push source and its items, indexed on return (Python: written, not yet run) | `raw.kb.knowledge_bases_create_knowledge_base`, `sources_create_source`, `sources_put_item` |
+| `makeTeam` / `make_team` | The workspace admin creates a team with a first admin, who invites each member; each accepts with a name and a password. Returns a client per member | `raw.platform.teams_create`, `members_invite`, `invites_accept` |
+| `addKnowledgeBase` / `add_knowledge_base` | A knowledge base with a push source and its items, indexed on return (Python: written, not yet run) | `raw.kb.knowledge_bases_create`, `sources_create`, `sources_put_item` |
 | `publishAgent` / `publish_agent` | Creates an agent on the stack's first chat alias and sends it for publish; live on return when the stack auto-approves | `agents.create`, `agents.publish`, `raw.agents.agents_list_model_aliases` |
 | `runWorkflow` / `run_workflow` | Starts a run and waits until it ends or stops at a human task (`taskId`) (written, not yet run) | `runs.start`, `runs.wait` |
-| `madeThings` / `Made` | Records what a run made; `cleanUp` / `clean_up` removes it in reverse order and reports every leftover. A team is archived, since the platform deletes one 30 days later | the matching `*_delete_*` and `teams_archive_team` calls |
+| `madeThings` / `Made` | Records what a run made; `cleanUp` / `clean_up` removes it in reverse order and reports every leftover. A team is archived, since the platform deletes one 30 days later | the matching `*_delete_*` and `teams_archive` calls |
 | `clientFor` | An SDK client pointed at the run's services | `new OpsAI({ services })` |
 
 ## Layout
@@ -163,7 +163,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-103 | console | A builder edits a widget with forms; JSON stays the advanced view | ui | passing |
 | uc-104 | console | A guardrail has its own page and an agent pins one of its versions | ui | passing |
 | uc-105 | console | A Security admin sets where each purpose stores its files and with which credential | ui | passing |
-| uc-108 | console | A chat shows when its budget is spent and the person continues; an admin raises it | ui | passing |
+| uc-108 | console | A chat shows when its budget is spent and the person continues; an admin raises it | ui, sdk | passing |
 | uc-109 | console | An agent embedded on an intranet page answers from another origin; an unlisted origin is refused | ui | passing |
 | uc-116 | console | A builder issues and revokes the mint key a bank's server starts widget sessions with; a viewer sees no key controls | ui | passing |
 | uc-119 | console | A bank page shows the full chat through the loader and the embed app; approvals wait for Human Tasks; forged messages and other pages are refused | ui | passing |
@@ -414,6 +414,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-791 | models-service | A provider type added as a file shows in the add list | api, ui | current |
 | uc-792 | models-service | An admin connects Anthropic and an agent's model settings reach its chat | api, ui | current |
 | uc-agents-1 | agents-service | An agent's tools are chosen by app: searched, opened, all of an app's tools added in one save, and listed by app with counts | api, ui | draft | safe: api |
+| uc-agents-2 | agents-service | An agent is applied from a spec file, read back the same, and a bad file is refused with each field's path | api, ui | draft |
 | uc-950 | agents-service | A workflow stops on a value that never arrives and a review names its deciding role | api | current |
 | uc-951 | agents-service | A builder adds steps that join the selected one and keys act only on the canvas | ui | current |
 | uc-952 | models-service | Every account chats on the install's shared default model | api, ui, sdk | draft |
@@ -423,3 +424,10 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-956 | kb-service | Open a document beside the text read from it | api, cli, ui | passing |
 | uc-957 | kb-service | Open a deck or Word file as pages | api, cli, ui | passing |
 | uc-958 | platform-service | A signed-in role reads its own profile | api | passing | safe |
+| uc-959 | agents-service | A test chat streams typed events and a turn can be stopped | api, ui | draft |
+| uc-960 | tools-service | A developer uploads a Python function as a code tool from the SDK | sdk, ui | draft |
+| uc-961 | agents-service | A chat answer from a code tool draws and reloads | api | draft |
+| uc-962 | agents-service | A builder describes an agent and gets a draft | api, sdk, cli | current |
+| uc-963 | agents-service | A builder brings an agent in from a file or a blank start | api, sdk, cli, ui | current |
+| uc-964 | agents-service | A workflow step waits for its plan to be approved | api, ui | current |
+| uc-965 | agents-service | Edit an agent's brief and skills | sdk, cli, ui | draft |

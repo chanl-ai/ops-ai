@@ -799,7 +799,7 @@ def plugins_router(
             tools=[ToolChange.model_validate(t) for t in tools],
         ).model_dump(by_alias=True)
 
-    @r.get("/v1/apps/{app_id}/used-by", response_model=Envelope[AppUsers])
+    @r.get("/v1/apps/{app_id}/used-by", name="users", response_model=Envelope[AppUsers])
     async def app_users(app_id: str, who: Annotated[Caller, Depends(caller)]) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """The team's agents and workflows that use the app's tools, each with the tools it uses: what turning the app
         off stops. A team admin's, as turning it off is. No request transaction: the binding is read and its

@@ -163,7 +163,7 @@ DEV_TOTP = "123456"
 
 def step_up_signer(rt: Runtime) -> HmacSigner:
     """Derived from the review key for this one purpose, so an approval token can never pass as a step-up."""
-    return HmacSigner.derived(rt.settings.review_key.get_secret_value(), "step-up")
+    return HmacSigner.derived(rt.settings.session_token_key.get_secret_value(), "step-up")
 
 
 def step_up_ref(token: str | None) -> str | None:
@@ -375,6 +375,12 @@ def require_runs_cancel(me: Principal, *, team_id: str, started_by: str, what: s
 
 def require_chat_use(me: Principal, *, team_id: str | None) -> None:
     """chat.run: every role of the agent's team chats with it, viewers included; a person acting in another team is
-    refused with the team named. An agent no team owns (`team_id` None) is open to every team."""
-    if team_id:
-        can(caller_of(me), "chat", "run", team=team_id, what="this agent")
+    refused with the team named. An agent no team owns (`team_id` None) is checked in the team the request acts in. A
+    key holds no chat cell, so it is refused."""
+    can(caller_of(me), "chat", "run", team=team_id or None, what="this agent")
+
+
+def require_chat_change(me: Principal, *, owner: str, team_id: str | None, action: str) -> None:
+    """chat.edit (rename, pin, rate, settings, connectors) or chat.delete (hide) on a conversation the caller has
+    already read under chat.view: the read keeps the owner-only cap, this cell lets a team untick the change alone."""
+    can(caller_of(me), "chat", action, team=team_id or None, owner=owner or "-", what="this conversation")

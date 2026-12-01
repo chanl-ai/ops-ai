@@ -36,7 +36,10 @@ await withUiStack(
       await page.getByLabel('Password').fill('northfield-demo');
       await page.getByRole('button', { name: /^Sign in/ }).first().click();
       await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
-      await page.goto(`${consoleUrl}/agents/${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      // Knowledge and tools are tabs of their own, each at its own address.
+      const tab = (name_) => page.goto(`${consoleUrl}/build/agents/${agent.id}/${name_}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const savedSpec = () => armed(page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().includes(`/v1/agents/${agent.id}/spec`), { timeout: 60_000 }));
+      await tab('knowledge');
 
       // Steps 1-2: the 118th base, found by a server search and picked.
       const knowledge = page.getByTestId('agent-knowledge-picker');
@@ -45,13 +48,17 @@ await withUiStack(
       const offered = page.getByRole('option', { name: new RegExp(name(117)) });
       await offered.waitFor({ timeout: 30_000 }).catch(() => undefined);
       check('the knowledge picker finds the 118th base through kb-service', (await offered.count()) === 1 && asked.some((u) => u.startsWith(kb) && u.includes('knowledge-bases/options') && new URL(u).searchParams.get('search') === name(117)), { asked: asked.slice(-3) });
+      const baseSaved = savedSpec();
       await offered.click();
       await page.keyboard.press('Escape');
       // The chip's name comes from the options route by id, so it lands a moment after the pick.
       await page.getByTestId('agent-knowledge-rows').getByText(name(117)).waitFor({ timeout: 15_000 }).catch(() => undefined);
       check('the picked base shows as a chip with its name', (await page.getByTestId('agent-knowledge-rows').getByText(name(117)).count()) === 1);
+      // The draft saves itself a second after a change, so the base is saved before the tab changes.
+      await baseSaved;
 
       // Step 3: a tool through agents-service's search.
+      await tab('tools');
       const tool = await findMatchedTool(page, 'lookup_acc', 'lookup_account');
       await tool.waitFor({ timeout: 30_000 }).catch(() => undefined);
       // The typed words themselves go to agents-service, which names the tool under its app.
@@ -59,7 +66,7 @@ await withUiStack(
       const offeredTools = await page.locator('[data-testid^="tools-match-"]').count();
       check('the tools picker searches agents-service', (await tool.count()) === 1 && offeredTools >= 1 && searches.length >= 1, { offeredTools, asked: asked.slice(-3) });
       // The draft saves itself a second after a change: there is no Save button, so the save is awaited.
-      const saved = armed(page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(`/v1/agents/${agent.id}`), { timeout: 60_000 }));
+      const saved = savedSpec();
       await chooseMatchedTool(page, tool);
 
       // Step 4: the draft autosaves, and the version holds ids.
@@ -68,17 +75,19 @@ await withUiStack(
       const stored = await data(await fetch(`${agents}/v1/agents/${agent.id}`, { headers: J }));
       check('the version stores the base id and the tool id', stored.collections?.includes(target.id) && stored.toolIds?.includes('lookup_account'), { collections: stored.collections, toolIds: stored.toolIds });
 
-      // Step 5: chips resolve by id after a reload.
+      // Step 5: chips resolve by id when the page is opened again.
       const before = asked.length;
-      await page.reload({ waitUntil: 'domcontentloaded' });
+      await tab('knowledge');
       await page.getByTestId('agent-knowledge-rows').getByText(name(117)).waitFor({ timeout: 60_000 }).catch(() => undefined);
+      const baseShown = (await page.getByTestId('agent-knowledge-rows').getByText(name(117)).count()) === 1;
+      await tab('tools');
       await showHeldTools(page);
       const held = page.getByTestId('agent-tools-rows').getByText(/^lookup[_ ]account$/i);
       await held.first().waitFor({ timeout: 30_000 }).catch(() => undefined);
       // The base's name comes from the options route by id; the tool's from the agent's own grants, read per app.
       const again = asked.slice(before);
       const toolsRead = again.some((u) => /\/tool-apps\?/.test(u) && param(u, 'granted') === 'true') && again.some((u) => /\/tool-apps\/[^?]+\/tools\?/.test(u) && param(u, 'granted') === 'true');
-      check('after a reload the chips show names resolved by id', (await page.getByTestId('agent-knowledge-rows').getByText(name(117)).count()) === 1 && (await held.count()) === 1 && again.some((u) => u.includes('ids=')) && toolsRead, { again: again.slice(-6) });
+      check('after a reload the chips show names resolved by id', baseShown &&(await held.count()) === 1 && again.some((u) => u.includes('ids=')) && toolsRead, { again: again.slice(-6) });
 
       check('no page errors', errors.length === 0, errors);
     } finally {

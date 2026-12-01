@@ -146,7 +146,7 @@ demo-salesforce-templates: ## Story 3 of the Salesforce demo: the team admin add
 demo-salesforce-walk: ## Walk the Salesforce demo's five stories in a browser on the stack's console; screenshots in .logs/demo-salesforce (SF=real stops at the owner's Allow)
 	@SF=$(SF) node $(ROOT)/scripts/demo-salesforce/walk.mjs
 
-demo-model: ## Point the agents' chat alias at a cheap real OpenAI model (MODEL=gpt-5-nano), or back at the fake (MODEL=fake)
+demo-model: ## Point the agents' chat alias at a cheap real OpenAI model (MODEL=gpt-5-nano), or back at the fake (MODEL=fake); the drafter needs ALIAS=builder MODEL=gpt-5-mini or stronger
 	@MODEL=$(MODEL) uv run python scripts/demo_model.py
 
 ports: ## Print the ports this stack uses
@@ -200,6 +200,6 @@ api: ## make api GET /v1/me AS=<role>|james|<email> [Q='pageSize=5'] [BODY='{}']
 	@uv run --quiet python scripts/api_as.py api $(word 1,$(API_WORDS)) '$(word 2,$(API_WORDS))$(if $(Q),?$(Q))' --as '$(AS)' --env $(ENV) \
 		$(if $(BODY),--body '$(BODY)') $(if $(TEAM),--team $(TEAM)) $(if $(SVC),--service $(SVC))
 
-sdk-call: ## make sdk-call CALL='ops.raw.platform.me_me()' AS=<role> [TEAM=] [ENV=staging]: one Python SDK call as that dev user
-	@[ -n "$(CALL)" ] || { echo "make sdk-call: give the call, e.g. CALL='ops.raw.platform.me_me()' (double quotes inside it)" >&2; exit 2; }
+sdk-call: ## make sdk-call CALL='ops.raw.platform.me_get()' AS=<role> [TEAM=] [ENV=staging]: one Python SDK call as that dev user
+	@[ -n "$(CALL)" ] || { echo "make sdk-call: give the call, e.g. CALL='ops.raw.platform.me_get()' (double quotes inside it)" >&2; exit 2; }
 	@uv run --quiet python scripts/api_as.py sdk '$(CALL)' --as '$(AS)' --env $(ENV) $(if $(TEAM),--team $(TEAM))
