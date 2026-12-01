@@ -30,7 +30,7 @@ CHECKS = \
   store-inventory roles-matrix sbom k8s-base \
   ratchet-history lint-imports sdk-drift api-changelog api-changes-gap changelog-entries console-standards known-traps \
   downgrades owner-fills migration-heads token-lifetime cross-service standards service-standards service-standards-self-test list-routes gateway-routes \
-  release-doctor ci-trivial-self-test ci-steps ci-steps-self-test ci-local-self-test new-migration-self-test builder-watch-self-test usecase-outputs usecase-lint usecase-lint-self-test \
+  release-doctor ci-trivial-self-test ci-steps ci-steps-self-test ci-local-self-test new-migration-self-test builder-watch-self-test usecase-outputs usecase-lint usecase-lint-self-test usecase-deployed \
   staging-hold-tests quarantine quarantine-self-test ci-usecases-self-test pr-flow-self-test lane-self-test md-images md-images-self-test
 
 # Access decided outside can(), the exceptions each lane may still hold, and the trailer a new line needs.
@@ -140,6 +140,9 @@ check-run.usecase-lint = $(PY) scripts/check_usecases.py
 check-paths.usecase-lint = ^docs/usecases/|^scripts/(check_usecases\.py|usecase-lint-baseline\.txt)$$
 check-run.usecase-lint-self-test = $(PY) scripts/check_usecases.py --self-test
 check-paths.usecase-lint-self-test = ^scripts/check_usecases\.py$$
+# A row the Deployed column marks safe whose script would call local addresses, skip its cleanup or touch shared state.
+check-run.usecase-deployed = $(PY) scripts/check_usecases.py --deployed
+check-paths.usecase-deployed = ^docs/usecases/|^scripts/check_usecases\.py$$|^docs/usecases/lib/deployed_guard\.py$$
 # A test that mints a short-lived person token flakes under load; a service that imports another service, or that
 # describes a shape services send each other differently from its ops_contracts class.
 check-run.token-lifetime = $(PYTEST) scripts/tests/test_test_token_lifetime.py

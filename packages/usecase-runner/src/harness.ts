@@ -865,8 +865,9 @@ export function uiTarget(role: string, local: { email: string; password: string;
       headers: async () => ({ Authorization: `Bearer ${await token()}`, 'X-Team-Id': team, 'Content-Type': 'application/json' }),
     };
   }
-  const account = JSON.parse(pythonLib(['account', process.argv[1] ?? '', role])) as { email: string; password: string; team: string };
-  const prefix = `uc${String(process.pid % 10000).padStart(4, '0')}${Math.random().toString(16).slice(2, 6)}`;
+  // The prefix comes from the Python harness (run_prefix), the same rule its sweep checks before deleting anything.
+  const account = JSON.parse(pythonLib(['account', process.argv[1] ?? '', role])) as { email: string; password: string; team: string; prefix: string };
+  const prefix = account.prefix;
   const platform = `${origin}/api/platform`;
   const token = signIn(platform, account.email, account.password);
   return {

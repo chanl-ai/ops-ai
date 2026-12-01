@@ -131,7 +131,7 @@ await withUiStack(
         check('1 a succeeded run marks its steps passed and the other End skipped', m.start === 'passed' && m.summarise === 'passed' && m.done === 'passed' && m.failed === 'skipped', m);
       });
 
-      // 2. A run whose agent step failed: that step is marked failed, the error path's End passed, Summarised skipped.
+      // 2. A run whose formula step failed: that step is marked failed, the error path's End passed, Summarised skipped.
       await step('2 a failed step is marked failed and the path not taken skipped', async () => {
         const m = await marks(bad.id);
         check('2 a failed step is marked failed and the path not taken skipped', m.start === 'passed' && m.summarise === 'failed' && m.failed === 'passed' && m.done === 'skipped', m);

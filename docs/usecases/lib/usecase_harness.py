@@ -933,13 +933,7 @@ def _staging_role(api: httpx.Client, role: str, team: str | None) -> dict[str, s
     to dev headers. The address and password are never printed."""
     _deployed_guard()
     if role not in _STAGING_SESSIONS:
-        import importlib.util
-
-        spec = importlib.util.spec_from_file_location("role_accounts", ROOT / "deploy" / "fly" / "role_accounts.py")
-        assert spec and spec.loader
-        accounts = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = accounts  # its dataclass looks its own module up by name
-        spec.loader.exec_module(accounts)
+        accounts = role_accounts()
         who = accounts.deployed_account(accounts.read_env(accounts.roles_file()), role)
         if who is None:
             raise SystemExit(f"FAIL no staging account for {role} in {accounts.roles_file()}; fix: {accounts.SEED_FIX}")
@@ -1325,12 +1319,10 @@ def target_team() -> str:
     """The one team a use case writes in: STG_ROLES_TEAM on staging, the sample team locally."""
     if OPS_ENV == "local":
         return _LOCAL_TEAM
-    sys.path.insert(0, str(ROOT / "deploy" / "fly"))
-    import role_accounts
-
-    team = role_accounts.read_env(role_accounts.roles_file()).get(role_accounts.TEAM_KEY, "")
+    accounts = role_accounts()
+    team = accounts.read_env(accounts.roles_file()).get(accounts.TEAM_KEY, "")
     if not team:
-        raise SystemExit(f"FAIL {role_accounts.TEAM_KEY} is not set in {role_accounts.roles_file()}")
+        raise SystemExit(f"FAIL {accounts.TEAM_KEY} is not set in {accounts.roles_file()}")
     return team
 
 
@@ -1356,12 +1348,33 @@ def service_url(service: str) -> str:
     return addresses("local")[service]
 
 
+def role_accounts() -> Any:
+    """deploy/fly/role_accounts.py: the staging role names, their accounts and the roles team, read in one place."""
+    if "role_accounts" not in sys.modules:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("role_accounts", ROOT / "deploy" / "fly" / "role_accounts.py")
+        assert spec and spec.loader
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module  # its dataclass looks its own module up by name
+        spec.loader.exec_module(module)
+    return sys.modules["role_accounts"]
+
+
+# What a run's names start with on a deployed host. The sweep deletes by this prefix, so it refuses anything else.
+RUN_PREFIX = re.compile(r"^uc\d{4}[0-9a-f]{4}$")
+
+
+def run_prefix() -> str:
+    return f"uc{os.getpid() % 10000:04d}{os.urandom(2).hex()}"
+
+
 class Scratch:
     """The data one run makes: names carry the run's prefix, every create the client sees is recorded as it happens
     (and written to the evidence folder, so a killed run can still be swept), and `cleanup` deletes them last-first."""
 
     def __init__(self) -> None:
-        self.prefix = f"uc{os.getpid() % 10000:04d}{os.urandom(2).hex()}"
+        self.prefix = run_prefix()
         self.made: list[tuple[httpx.Client, str, dict[str, str]]] = []
         self.ledger = evidence_dir(_case_id(), "scratch") / f"{self.prefix}.txt"
 
@@ -1446,10 +1459,8 @@ def person(role: str) -> str:
         from api_as import roles
 
         return roles()[role]
-    sys.path.insert(0, str(ROOT / "deploy" / "fly"))
-    import role_accounts
-
-    who = role_accounts.deployed_account(role_accounts.read_env(role_accounts.roles_file()), role)
+    accounts = role_accounts()
+    who = accounts.deployed_account(accounts.read_env(accounts.roles_file()), role)
     if who is None:
-        raise SystemExit(f"FAIL no staging account for {role}; fix: {role_accounts.SEED_FIX}")
+        raise SystemExit(f"FAIL no staging account for {role}; fix: {accounts.SEED_FIX}")
     return who.email
