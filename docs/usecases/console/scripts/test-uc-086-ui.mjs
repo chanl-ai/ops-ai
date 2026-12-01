@@ -8,7 +8,7 @@ import { PEOPLE, allowBank, authHeaders, securityAdminOn, setWriteApprovals, set
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { grantTools, openHeldChatWrite, twoPersonRuleOn } from '../../lib/workflow_ui.mjs';
+import { grantTools, openHeldChatWrite } from '../../lib/workflow_ui.mjs';
 import { removeStaleTools } from '../../lib/tools_picker.mjs';
 
 const tools = `http://127.0.0.1:${TOOLS_PORT}`;
@@ -107,13 +107,12 @@ await withUiStack(
     const james = await signIn(browser, consoleUrl, JAMES, errors);
 
     // 2. The bank's two keys go in as secrets; no response, list or page shows a value again.
-    // A secret belongs to the team that uses it, and only a Security admin of that team adds one (Settings, Secrets shows
-    // Add secret to secrets_egress create): Priya, for Operations. A builder is not offered it.
-    await step('2 Priya adds the bank keys as Operations secrets', async () => {
-      const builder = await signIn(browser, consoleUrl, PEOPLE.priya, errors);
+    // A secret belongs to the team that uses it, and that team's builders add it: James, for Operations.
+    await step('2 James adds the bank keys as Operations secrets in Settings', async () => {
+      const builder = await signIn(browser, consoleUrl, JAMES, errors);
       const made = [];
       for (const name of ['BANK_API_KEY', 'STATEMENTS_API_KEY']) {
-        await builder.goto(`${consoleUrl}/data/secrets?tab=secrets`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await builder.goto(`${consoleUrl}/settings/secrets`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         // The page header and the empty list both offer Add secret; either opens the same dialog.
         await builder.getByRole('button', { name: 'Add secret' }).first().click({ timeout: 120_000 });
         const dialog = builder.getByRole('dialog', { name: 'Add a secret' });
@@ -126,7 +125,7 @@ await withUiStack(
       }
       await builder.getByText('STATEMENTS_API_KEY').first().waitFor({ timeout: 30_000 });
       const page = await builder.locator('main').innerText();
-      check('2 Priya adds the bank keys as Operations secrets', made.every((m) => m.status === 201 && !m.leaked) && !page.includes(BANK_KEY), made);
+      check('2 James adds the bank keys as Operations secrets in Settings', made.every((m) => m.status === 201 && !m.leaked) && !page.includes(BANK_KEY), made);
     });
 
     // 3. Import: reads preselected, the write opt-in, the statement left for a later version; each operation
@@ -253,11 +252,6 @@ await withUiStack(
 
     // 7. Grant the three operations to Branch Concierge, save the draft and publish it.
     await step('7 James grants the operations to Branch Concierge and publishes it', async () => {
-      // Approvals are off by default (2026-11-01): steps 9-11 prove a held chat write, so the team turns tool write
-      // approvals on before the agent is granted the write.
-      await setWriteApprovals(samInOps, true);
-      // A write is held for a second person only while the two-person rule is on; James then cannot approve his own.
-      await twoPersonRuleOn();
       await james.goto(`${consoleUrl}/build/agents/${AGENT}/tools`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       // Tools are granted on the agent's Tools tab; the page saves each edit into its draft by itself; the save after the last grant holds every tool.
       const patched = armed(james.waitForResponse((r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/agents/${AGENT}/spec` && ['get_account', 'get_statement', 'place_hold'].every((op) => (r.request().postData() ?? '').includes(`"${op}"`)), { timeout: 60_000 }));
