@@ -206,7 +206,8 @@ try {
           const shown = await choice.waitFor({ timeout: 30_000 }).then(async () => ((await choice.innerText()) ?? '').replace(/\s+/g, ' '), () => '');
           const picked = await choice.locator('#who-shared').getAttribute('aria-checked').catch(() => null);
           const cutApp = await shoot(admin, 'app-who-signs-in');
-          await admin.goto(`${consoleUrl}/build/agents/${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+          // The agent's tools are a tab of their own.
+          await admin.goto(`${consoleUrl}/build/agents/${agent.id}/tools`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
           const tools_ = admin.locator('#agent-tools');
           await tools_.waitFor({ timeout: 90_000 });
           await tools_.getByText('Everyone uses the team’s login', { exact: false }).or(tools_.getByText("Everyone uses the team's login")).first().waitFor({ timeout: 60_000 });
