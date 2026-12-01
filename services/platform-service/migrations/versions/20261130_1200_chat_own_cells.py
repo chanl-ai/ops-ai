@@ -10,7 +10,7 @@ its row. Every table it reads or writes has its isolation policy set aside
 the new cells. Running it again adds nothing. The downgrade removes the own-scope rows of those two cells.
 
 Revision ID: 20261130_1200_chat_own_cells
-Revises: 20261128_1500_team_settings_cell
+Revises: 20261129_0100_builder_secrets
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from alembic import op
 from ops_store.schema import TENANT_SCOPED, backfill_ddl
 
 revision = "20261130_1200_chat_own_cells"
-down_revision = "20261128_1500_team_settings_cell"
+down_revision = "20261129_0100_builder_secrets"
 branch_labels = None
 depends_on = None
 
