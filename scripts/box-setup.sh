@@ -66,17 +66,6 @@ fi
 chmod +x "$BIN/opa"
 done_step
 
-step "private address for use-case stand-ins"
-# Use cases serve their fake bank and other outside systems on the machine's private address (private_address() in
-# docs/usecases/lib/fake_bank_https.py: the source address of a route to 10.255.255.255), because tools-service refuses
-# loopback. On a sprite that address is its spr0 interface, which does not loop a connection back to the same box, so
-# the bank answers nobody ("api.bank.test could not be reached (ConnectError)"). A second address on lo, made the route's
-# source, keeps the traffic local. Addresses do not survive a restore or a wake, so every run of this script sets it.
-STANDIN_IP=10.254.0.1
-ip -4 addr show dev lo | grep -q "$STANDIN_IP" || sudo ip addr add "$STANDIN_IP/32" dev lo
-ip route show 10.255.255.255 | grep -q "src $STANDIN_IP" || sudo ip route replace 10.255.255.255/32 dev lo src "$STANDIN_IP"
-done_step
-
 # ---- the checkout ----------------------------------------------------------------------------------------------
 step "checkout $BRANCH"
 if [ ! -d "$REPO/.git" ]; then
