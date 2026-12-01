@@ -95,7 +95,8 @@ async def _security_team(platform: Platform, p: Person) -> str:
                 created_at=now_iso(),
             )
         )  # fmt: skip
-    async with platform.engine.begin() as c:
+    # seed_tx: SQL Server's row policy on `tenants` makes a plain engine's update match no row.
+    async with seed_tx(platform.engine, p.tenant_id) as c:
         await c.execute(tenants.update().where(tenants.c.id == p.tenant_id).values(security_team_id=security))
     return security
 
