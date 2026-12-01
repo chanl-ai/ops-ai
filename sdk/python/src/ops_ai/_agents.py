@@ -7,7 +7,7 @@ import threading
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from ._io import Definition, load_definition
 from ._transport import iter_pages, iter_pages_async, iter_rows, iter_rows_async
@@ -62,15 +62,49 @@ def based(fields: dict[str, Any], read: dict[str, Any]) -> dict[str, Any]:
 # refuses one with 422 `use_spec`.
 PATCH_KEYS = frozenset({"name", "note", "templateId", "protection"})
 # Old agent fields the spec holds in another shape (patterns became `loop`), so they cannot be written over it as given.
-RESHAPED_KEYS = frozenset({"patterns", "guardrails", "limits", "brief"})
+RESHAPED_KEYS = frozenset({"patterns", "guardrails", "limits"})
+# The brief's fixed headings in its order: (field of an agent's brief, section kind and heading in the spec).
+BRIEF_SECTIONS = (
+    ("purpose", "purpose", "Purpose"),
+    ("goal", "goal", "Goal"),
+    ("howToAnswer", "how_to_answer", "How to answer"),
+    ("handOff", "hand_off", "Hand off when"),
+    ("examples", "examples", "Examples"),
+    ("never", "never", "Never"),
+    ("success", "success", "Success checks"),
+)
+
+
+def _with_id(id: str, saved: Any) -> Any:
+    # A save through the spec answers the spec view, which names no agent; the caller of apply needs its id.
+    return {**saved, "id": id} if isinstance(saved, dict) and "id" not in saved else saved
+
+
+def _brief_sections(brief: dict[str, Any]) -> dict[str, Any]:
+    """An agent's brief (one field per heading, lists one item a line) as the spec's sections, as the service converts
+    a stored brief (agent_spec.py `spec_brief`)."""
+    sections: list[dict[str, Any]] = []
+    for field_name, kind, heading in BRIEF_SECTIONS:
+        value = brief.get(field_name)
+        text = "\n".join(str(v) for v in value) if isinstance(value, list) else str(value or "")
+        if text.strip():
+            sections.append({"kind": kind, "heading": heading, "text": text})
+    for added in brief.get("sections") or []:
+        kind = str(added.get("kind") or "custom")
+        sections.append({"kind": kind, "heading": str(added.get("name") or kind), "text": str(added.get("text") or "")})
+    return {"sections": sections}
 
 
 def _spec_change(fields: dict[str, Any]) -> dict[str, Any] | None:
     """The spec keys `fields` sets, or None when PATCH can save them all. The old agent fields keep their names in the
-    spec (role, instructions, model, collections...), so they are written over the spec as read."""
+    spec (role, instructions, model, collections...), so they are written over the spec as read; a brief is written
+    as the spec's sections."""
     moved = {k: v for k, v in fields.items() if k not in PATCH_KEYS}
     if not moved:
         return None
+    brief = moved.get("brief")
+    if isinstance(brief, dict) and any(f in brief for f, _, _ in BRIEF_SECTIONS):
+        moved["brief"] = _brief_sections(cast(dict[str, Any], brief))
     if reshaped := sorted(k for k in RESHAPED_KEYS if k in moved):
         raise ValueError(
             f"{', '.join(reshaped)} take a different shape in the spec: export the agent, edit the file and apply it."
@@ -170,6 +204,10 @@ class Agents:
         if change is None:
             return self._raw.agents.agents_update(id, based(fields, read))
         spec = {**self.spec(id)["spec"], **change}
+        if "brief" in change and "instructions" not in change:
+            # A spec holds instructions or a brief; a brief given writes the instructions from it.
+            spec.pop("instructions", None)
+            spec.setdefault("promptMode", "brief")
         return self.save_spec(id, spec, base=read, note=str(fields.get("note") or ""))
 
     def spec(self, id: str, *, version: int | None = None) -> dict[str, Any]:
@@ -257,12 +295,12 @@ class Agents:
         if current is None and data.get("name"):
             current = self._named(str(data["name"]))
         if current:
-            return self.update(str(current["id"]), _update_body(data), base=current)
+            return _with_id(str(current["id"]), self.update(str(current["id"]), _update_body(data), base=current))
         created = self._raw.agents.agents_create(_agent_body(definition))
         extra = _update_body(data)
         extra = {key: extra[key] for key in extra if key not in CREATE_KEYS}
         if extra and created.get("id"):
-            return self.update(str(created["id"]), extra, base=created)
+            return _with_id(str(created["id"]), self.update(str(created["id"]), extra, base=created))
         return created
 
     def publish(self, id: str, *, note: str = "", version: int | None = None) -> Any:
@@ -526,12 +564,12 @@ class AsyncAgents:
         if current is None and data.get("name"):
             current = await self._named(str(data["name"]))
         if current:
-            return await self.update(str(current["id"]), _update_body(data), base=current)
+            return _with_id(str(current["id"]), await self.update(str(current["id"]), _update_body(data), base=current))
         created = await self._raw.agents.agents_create(_agent_body(definition))
         extra = _update_body(data)
         extra = {key: extra[key] for key in extra if key not in CREATE_KEYS}
         if extra and created.get("id"):
-            return await self.update(str(created["id"]), extra, base=created)
+            return _with_id(str(created["id"]), await self.update(str(created["id"]), extra, base=created))
         return created
 
     async def publish(self, id: str, *, note: str = "", version: int | None = None) -> Any:

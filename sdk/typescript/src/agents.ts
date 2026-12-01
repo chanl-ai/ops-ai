@@ -30,7 +30,32 @@ export const MODEL_TURN_MS = 180_000;
 /** The fields PATCH /agents/{id} still saves; every other one lives in the spec. */
 const PATCH_KEYS = new Set(['name', 'note', 'templateId', 'protection', 'baseVersion', 'baseDigest']);
 /** Old agent fields the spec holds in another shape, so they cannot be written over it as given. */
-const RESHAPED_KEYS = new Set(['patterns', 'guardrails', 'limits', 'brief']);
+const RESHAPED_KEYS = new Set(['patterns', 'guardrails', 'limits']);
+/** The brief's fixed headings in its order: [field of an agent's brief, section kind, heading in the spec]. */
+const BRIEF_SECTIONS = [
+  ['purpose', 'purpose', 'Purpose'],
+  ['goal', 'goal', 'Goal'],
+  ['howToAnswer', 'how_to_answer', 'How to answer'],
+  ['handOff', 'hand_off', 'Hand off when'],
+  ['examples', 'examples', 'Examples'],
+  ['never', 'never', 'Never'],
+  ['success', 'success', 'Success checks'],
+] as const;
+
+/** An agent's brief (one field per heading, lists one item a line) as the spec's sections, as the service converts a stored brief. */
+function briefSections(brief: Record<string, unknown>) {
+  const sections: { kind: string; heading: string; text: string }[] = [];
+  for (const [field, kind, heading] of BRIEF_SECTIONS) {
+    const value = brief[field];
+    const text = Array.isArray(value) ? value.map(String).join('\n') : String(value ?? '');
+    if (text.trim()) sections.push({ kind, heading, text });
+  }
+  for (const added of (brief.sections as Record<string, unknown>[] | undefined) ?? []) {
+    const kind = String(added.kind ?? 'custom');
+    sections.push({ kind, heading: String(added.name ?? kind), text: String(added.text ?? '') });
+  }
+  return { sections };
+}
 
 /** `fields` naming the copy they were made on: the `version` and `digest` of the agent or skill as `read`. The service refuses a save made from an older copy (`stale_base`), so it never writes over a change saved since. */
 export const based = (fields: Record<string, unknown>, read: Read) => ({ ...fields, baseVersion: read.version, baseDigest: read.digest });
@@ -72,7 +97,15 @@ export class Agents {
     if ('templateId' in fields || 'protection' in fields) throw new Error('templateId and protection are saved by themselves, not with spec fields.');
     const { note, templateId: _t, protection: _p, baseVersion: _v, baseDigest: _d, ...change } = fields;
     const view = await this.spec(id);
-    return this.saveSpec(id, { ...view.spec, ...change }, view, typeof note === 'string' ? note : '');
+    const brief = change.brief as Record<string, unknown> | undefined;
+    const spec: Record<string, unknown> = { ...view.spec, ...change };
+    if (brief && typeof brief === 'object' && BRIEF_SECTIONS.some(([field]) => field in brief)) spec.brief = briefSections(brief);
+    if (brief && !('instructions' in change)) {
+      // A spec holds instructions or a brief; a brief given writes the instructions from it.
+      delete spec.instructions;
+      spec.promptMode ??= 'brief';
+    }
+    return this.saveSpec(id, spec, view, typeof note === 'string' ? note : '');
   }
 
   /** The operations an agent may be granted: published ones, as the agent page's picker lists them. */
