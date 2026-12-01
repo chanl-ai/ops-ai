@@ -460,6 +460,53 @@ def deployed_safe(text: str) -> tuple[str, str] | None:
     return None
 
 
+def marked_layers(row: dict[str, str]) -> list[str]:
+    """The layers a row's Deployed cell allows: `safe` is every layer it lists, `safe: api, ui` only those named."""
+    head, _, named = (row.get("deployed") or "").lower().partition(":")
+    listed = [x.strip() for x in row.get("layers", "").split(",") if x.strip()]
+    only = [x.strip() for x in named.split(",") if x.strip()]
+    return [x for x in listed if not only or x in only] if head.strip() == "safe" else []
+
+
+def page_text(root: Path, uc: str) -> str:
+    """The page whose use case table names `uc` (flat area pages), or ''."""
+    mark = f"| Id | `{uc}` |"
+    for page in sorted((root / USECASES).glob("*/*.md")):
+        text = page.read_text()
+        if mark in text:
+            return text
+    return ""
+
+
+def layer_unsafe(root: Path, uc: str, layer: str) -> str | None:
+    """Why a use case marked safe may not run its `layer` on a deployed host, or None. api: deployed_safe. A page's
+    sdk and cli tabs: no address of their own, and every name they create is listed in `Names it makes`. ui: the script
+    takes its target from uiTarget and ends with its cleanUp."""
+    if layer == "api":
+        scripts = sorted((root / USECASES).glob(f"*/scripts/test-{uc}-api.py"))
+        verdict = deployed_safe(scripts[0].read_text()) if scripts else ("local", "no api script")
+        return verdict[1] if verdict else None
+    if layer == "ui":
+        scripts = sorted((root / USECASES).glob(f"*/scripts/test-{uc}-ui.mjs"))
+        text = scripts[0].read_text() if scripts else ""
+        if "uiTarget(" not in text or ".cleanUp()" not in text:
+            return "its ui script does not take its target from uiTarget and end with cleanUp()"
+        # A line that picks the shared local stack (OPS_UC445_SHARED) may name its address; no other line may.
+        if re.search(r"127\.0\.0\.1|localhost", "\n".join(ln for ln in text.splitlines() if "SHARED" not in ln)):
+            return "its ui script names a local address"
+        return None
+    page = page_text(root, uc)
+    if not page:
+        return f"no page holds the {layer} tabs"
+    if re.search(r"127\.0\.0\.1|localhost|OPS_BASE_URL|X-Dev-User", page):
+        return "a page tab names an address or a dev header of its own"
+    if "| Names it makes |" not in page and re.search(
+        r"\.(apply|create|upload|run)\(|opsai \w+ --json (apply|create)", page
+    ):
+        return "the page creates things but has no `Names it makes` row, so its names carry no prefix"
+    return None
+
+
 def deployed_report(root: Path, write: bool) -> list[str]:
     readme = root / USECASES / "README.md"
     registry = registry_rows(readme.read_text())
@@ -495,9 +542,24 @@ def deployed_report(root: Path, write: bool) -> list[str]:
                 break
             cells = [c.strip() for c in lines[i].strip().strip("|").split("|")]
             if cells[0] in safe:
-                lines[i] = "| " + " | ".join([*cells[:5], "safe"]) + " |"
+                # Only the api script was judged, so a row with other layers is safe for api alone.
+                api_only = [x.strip() for x in cells[3].split(",")] == ["api"]
+                lines[i] = "| " + " | ".join([*cells[:5], "safe" if api_only else "safe: api"]) + " |"
         readme.write_text("\n".join(lines) + "\n")
-    out = [f"unsure, left unmarked: {u}" for u in unsure]
+    # Every row already marked safe is held to the same rule on each layer it lists.
+    marked = {uc: row for uc, row in registry.items() if marked_layers(row)}
+    wrong = [
+        f"{uc} {layer}: {why}"
+        for uc, row in marked.items()
+        for layer in marked_layers(row)
+        if (why := layer_unsafe(root, uc, layer))
+    ]
+    safe = [uc for uc in safe if not any(w.startswith(f"{uc} ") for w in wrong)]
+    for uc in marked:
+        if not any(w.startswith(f"{uc} ") for w in wrong) and uc not in safe:
+            safe.append(uc)
+    out = [f"marked safe but not safe: {w}" for w in wrong]
+    out += [f"unsure, left unmarked: {u}" for u in unsure]
     out += [f"local only, unmarked: {n} use cases, {why}" for why, n in sorted(local.items(), key=lambda kv: -kv[1])]
     out.append(
         f"deployed: {len(safe)} safe ({', '.join(safe) or 'none'}), {len(unsure)} unsure, {sum(local.values())} local only"
@@ -585,6 +647,17 @@ def fixture(
     scripts = root / USECASES / "agents-service" / "scripts"
     scripts.mkdir(parents=True, exist_ok=True)
     (scripts / "test-uc-901-api.py").write_text(script)
+
+
+GOOD_PAGE_DEPLOYED = """| Id | `uc-990` |\n| Names it makes | `x_flow` |\n\nbuilder.workflows.apply(SCHEMA)\n"""
+
+
+def page_root(text: str) -> Path:
+    """A throwaway tree holding one page, for the Deployed classifier's checks."""
+    root = Path(tempfile.mkdtemp(prefix="deployed-page-"))
+    (root / USECASES / "area").mkdir(parents=True)
+    (root / USECASES / "area" / "page.md").write_text(text)
+    return root
 
 
 def self_test() -> int:
@@ -681,6 +754,18 @@ def self_test() -> int:
             "a write under scratch is safe": deployed_safe(mine + 'api.post("/v1/agents", json={})\n') is None,
             "members and settings are unsure": (deployed_safe(mine + 'api.put("/v1/settings/x")\n') or ("",))[0]
             == "unsure",
+            "safe: api allows api only": marked_layers({"layers": "api, ui", "deployed": "safe: api"}) == ["api"],
+            "safe allows every layer of the row": marked_layers({"layers": "api, ui", "deployed": "safe"})
+            == ["api", "ui"],
+            "a page that lists its names is safe": layer_unsafe(page_root(GOOD_PAGE_DEPLOYED), "uc-990", "sdk") is None,
+            "a page that creates unlisted names is not": layer_unsafe(
+                page_root(GOOD_PAGE_DEPLOYED.replace("| Names it makes | `x_flow` |\n", "")), "uc-990", "sdk"
+            )
+            is not None,
+            "a page with an address of its own is not": layer_unsafe(
+                page_root(GOOD_PAGE_DEPLOYED + "\nhttp://127.0.0.1:8700\n"), "uc-990", "cli"
+            )
+            is not None,
         }
         for what, ok in verdicts.items():
             if ok:
