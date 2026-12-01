@@ -21,8 +21,9 @@ export function problems(message) {
   const lines = message.split('\n').filter((l) => !l.startsWith('#'));
   const subject = (lines[0] ?? '').trim();
   const out = [];
-  if (subject.length > MAX_SUBJECT) out.push(`subject is ${subject.length} characters; keep it to ${MAX_SUBJECT}`);
+  // git writes merge and revert subjects itself, so a long branch name must not refuse them.
   if (/^(Merge|Revert|fixup!|squash!)/.test(subject)) return out;
+  if (subject.length > MAX_SUBJECT) out.push(`subject is ${subject.length} characters; keep it to ${MAX_SUBJECT}`);
   const body = lines.slice(1).map((l) => l.trim()).filter((l) => l && !TRAILER.test(l));
   if (body.length > MAX_BODY_LINES) out.push(`body has ${body.length} lines; keep it to ${MAX_BODY_LINES}: why the old behaviour was wrong, and what ran to prove the fix`);
   const chars = body.join(' ').length;
