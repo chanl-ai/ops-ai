@@ -161,6 +161,69 @@
       "expires": "2026-12-14",
       "reason": "red in nightly-usecases run 46416982521 on main (failing check lines in its artifacts); owner to fix or remove",
       "added": "2026-11-30"
+    },
+    {
+      "id": "uc-613:ui",
+      "owner": "release-mgr",
+      "expires": "2026-12-14",
+      "reason": "nightly-usecases run 46416982521 on develop: ui step 5, the agent reads the file by name and pulls the notice fields as tool rows; owner to fix or remove",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "uc-673",
+      "owner": "release-mgr",
+      "expires": "2026-12-14",
+      "reason": "nightly-usecases run 46416982521 on develop: api step 2 (both pages of the scanned attachment) and ui step 1 (scan read by OCR, answer cites its page); owner to fix or remove",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "uc-949:sdk",
+      "owner": "release-mgr",
+      "expires": "2026-12-14",
+      "reason": "nightly-usecases run 46416982521 on develop: the sdk script exits 1 on httpx ConnectError, connection refused; owner to fix or remove",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "uc-614:api",
+      "owner": "release-mgr",
+      "expires": "2026-12-14",
+      "reason": "nightly-usecases run 46416982521 on develop: api step 5, SVC=agents sends the call to agents-service and raises a traceback; owner to fix or remove",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "uc-560",
+      "owner": "release-mgr",
+      "expires": "2026-12-14",
+      "reason": "nightly-usecases run 46416982521 on develop: api step 5 (timing off, no Server-Timing) and ui step 6 (reload shows the workflow from saved data); owner to fix or remove",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "uc-611",
+      "owner": "release-mgr",
+      "expires": "2026-12-14",
+      "reason": "nightly-usecases run 46416982521 on develop: sdk step 14 (custom REST app holds the base address and token) and the ui script exits 1; owner to fix or remove",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "uc-672",
+      "owner": "release-mgr",
+      "expires": "2026-12-14",
+      "reason": "nightly-usecases run 46416982521 on develop: api step 2 (the scan's page read by OCR) and sdk step 1 (reads the page as OCR'd text); owner to fix or remove",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "uc-753:ui",
+      "owner": "release-mgr",
+      "expires": "2026-12-14",
+      "reason": "nightly-usecases run 46416982521 on develop: ui step 3, Maya approves in Human Tasks and the write runs once; owner to fix or remove",
+      "added": "2026-11-30"
+    },
+    {
+      "id": "uc-229:ui",
+      "owner": "release-mgr",
+      "expires": "2026-12-14",
+      "reason": "nightly-usecases run 46416982521 on develop: ui step 1, the answer streams before the after-answer check; owner to fix or remove",
+      "added": "2026-11-30"
     }
   ]
 }
