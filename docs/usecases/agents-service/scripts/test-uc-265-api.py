@@ -12,7 +12,7 @@ from typing import Any
 
 import httpx
 from ai_steps_stack import OPS, ai_stack, definition, publish, run
-from usecase_harness import bearer, check, data, finish, save_agent, signed_in, sse, new_agent
+from usecase_harness import dev_user, bearer, check, data, finish, save_agent, signed_in, sse, new_agent
 
 SAID = "Ann Lee, SSN ending 6789, email ann.lee@example.com, phone (902) 555-0147, account 4401235567."
 RAW = ("6789", "ann.lee@example.com", "555-0147", "4401235567")
@@ -33,7 +33,7 @@ def ask(api: httpx.Client, agent: str, question: str) -> tuple[str, str]:
 
 
 # Priya Shah, the team's admin, on the agents service's dev sign-in: a second person to James, who asks.
-PRIYA = {"X-Dev-User": "Priya Shah", "X-Team-Id": "team_ops"}
+PRIYA = dev_user("Priya Shah", team="team_ops")
 
 
 def approved(api: httpx.Client, asked: httpx.Response) -> httpx.Response:

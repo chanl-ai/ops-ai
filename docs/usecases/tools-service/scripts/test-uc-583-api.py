@@ -19,6 +19,7 @@ import httpx
 import jwt
 from fake_token_endpoint import LOGIN_HOST, make_pair, token_endpoint
 from usecase_harness import (
+    in_team,
     AGENTS_PORT,
     LOG_DIR,
     PLATFORM_INTERNAL_PORT,
@@ -58,7 +59,7 @@ def call(gw: httpx.Client, tool: str, team: str = "team_ops") -> httpx.Response:
     """A gateway call as agents-service makes it for a run in `team` with nobody behind it: a read, runs at once."""
     headers = service_headers("tools", tenant=TENANT["id"], service="agents", team=team)
     body = {"tool": tool, "input": {"id": "agr-2207"}, "key": uuid4().hex, "runContext": {"environment": "live"}}
-    return kept(gw.post("/v1/calls", json=body, headers=headers | {"X-Team-Id": team}))
+    return kept(gw.post("/v1/calls", json=body, headers=headers | in_team(team)))
 
 
 def output(r: httpx.Response) -> dict[str, Any]:

@@ -20,6 +20,7 @@ from typing import Any
 import httpx
 from steps import required
 from usecase_harness import (
+    in_team,
     AGENTS_PORT,
     agents,
     bearer,
@@ -40,7 +41,7 @@ NOTE = "Claims desk handover: call back Mrs Okoye about claim CLM-4410 before Fr
 
 
 def upload(files_url: str, team: str, name: str, body: bytes, *, mime: str, purpose: str) -> str:
-    with httpx.Client(base_url=files_url, headers={"X-Team-Id": team}, timeout=60) as f:
+    with httpx.Client(base_url=files_url, headers=in_team(team), timeout=60) as f:
         meta = {"name": name, "size": len(body), "mime": mime, "purpose": purpose}
         ticket = data(f.post("/v1/files/uploads", json={**meta, "digest": hashlib.sha256(body).hexdigest()}))
         f.put(ticket["uploadUrl"], headers=ticket.get("headers") or {}, content=body).raise_for_status()
@@ -83,7 +84,7 @@ def main() -> None:
         )
         team = str((data(made) or {}).get("id") or "team_missing") if made.status_code == 201 else "team_missing"
         check("1 the workspace admin makes the Claims desk team (201)", made.status_code == 201, made.text[:200])
-        on = {"X-Team-Id": team}
+        on = in_team(team)
 
         # 2. Before anyone opens it, the team has its built-in apps and its Ops Assistant, from team.created.
         def provisioned() -> tuple[list[str], str] | None:

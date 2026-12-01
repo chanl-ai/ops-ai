@@ -8,6 +8,7 @@ from typing import Any
 import httpx
 from fake_bank_https import HOST, fake_bank
 from usecase_harness import (
+    dev_user,
     agents,
     approve_tool_review,
     check,
@@ -18,7 +19,7 @@ from usecase_harness import (
     tools,
 )
 
-SECURITY = {"X-Dev-User": "Nadia Petrov", "X-Team-Id": "team_security"}
+SECURITY = dev_user("Nadia Petrov", team="team_security")
 
 
 def clean(gw: httpx.Client, bank_range: str) -> None:

@@ -25,6 +25,8 @@ from typing import Any
 import httpx
 from ai_steps_stack import RULES
 from usecase_harness import (
+    in_team,
+    dev_user,
     AGENTS_PORT,
     TOOLS_PORT,
     agents,
@@ -47,8 +49,8 @@ from usecase_harness import (
     until,
 )
 
-OPS = {"X-Team-Id": "team_ops"}
-SECURITY = {"X-Dev-User": "Nadia Petrov", "X-Team-Id": "team_security"}
+OPS = in_team("team_ops")
+SECURITY = dev_user("Nadia Petrov", team="team_security")
 MODELS_ADMIN = service_headers("models")
 RUN = uuid.uuid4().hex[:6]
 WID = f"uc763_note_{RUN}"

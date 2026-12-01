@@ -9,10 +9,10 @@ from __future__ import annotations
 from typing import Any
 
 from steps import required
-from usecase_harness import TEAM, agents, check, data, engine_worker, every_page, finish, until
+from usecase_harness import dev_user, TEAM, agents, check, data, engine_worker, every_page, finish, until
 
-CALLER = {**TEAM, "X-Dev-User": "lee@harborpine.example"}
-REVIEWER = {**TEAM, "X-Dev-User": "m.okafor@harborpine.example"}
+CALLER = {**TEAM, **dev_user("lee@harborpine.example")}
+REVIEWER = {**TEAM, **dev_user("m.okafor@harborpine.example")}
 FACTS = [{"label": "Vendor", "value": "Acme Supplies"}, {"label": "New account", "value": "****4410"}]
 
 with agents() as api, engine_worker("uc254"):

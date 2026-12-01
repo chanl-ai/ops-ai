@@ -17,6 +17,7 @@ from apps_layer import run_path
 from fake_salesforce import LIST_VIEW_ID, salesforce
 from steps import required
 from usecase_harness import (
+    in_team,
     PLATFORM_INTERNAL_PORT,
     PLATFORM_PORT,
     PLUGINS_REPO,
@@ -70,7 +71,7 @@ def call(
         )
         headers["X-Acting-For"] = str((data(minted) or {}).get("token") or "")
     body = {"tool": tool, "input": args, "key": uuid4().hex, "runContext": {"environment": "live"}}
-    return gw.post("/v1/calls", json=body, headers=headers | {"X-Team-Id": team})
+    return gw.post("/v1/calls", json=body, headers=headers | in_team(team))
 
 
 def code_of(r: httpx.Response) -> str:
@@ -82,7 +83,7 @@ def code_of(r: httpx.Response) -> str:
 
 def grantable(gw: httpx.Client, team: str = "team_ops") -> set[str]:
     headers = service_headers("tools", tenant=TENANT["id"], service="agents", scopes=["tools:view"], team=team)
-    rows = data(gw.get("/v1/grantable-operations", headers=headers | {"X-Team-Id": team})) or []
+    rows = data(gw.get("/v1/grantable-operations", headers=headers | in_team(team))) or []
     return {str(r["name"]) for r in rows}
 
 

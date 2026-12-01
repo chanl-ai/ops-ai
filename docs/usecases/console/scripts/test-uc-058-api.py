@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from usecase_harness import PLATFORM_INTERNAL_PORT, PLATFORM_PORT, agents, check, data, every_page, finish, kb, platform, new_agent
+from usecase_harness import bearer, PLATFORM_INTERNAL_PORT, PLATFORM_PORT, agents, check, data, every_page, finish, kb, platform, new_agent
 
 PASSWORD = "northfield-demo"
 JAMES = "j.richardson@harborpine.example"
@@ -26,7 +26,7 @@ def sign_in(api: httpx.Client, email: str) -> dict[str, str]:
     r = api.post("/v1/auth/sign-in", json={"email": email, "password": PASSWORD})
     if r.status_code != 200:
         raise SystemExit(f"setup: sign-in as {email} answered {r.status_code} {r.text[:200]}")
-    return {"Authorization": f"Bearer {data(r)['token']}", "X-Team-Id": "team_ops"}
+    return bearer({"token": data(r)['token']}, "team_ops")
 
 
 def made(r: httpx.Response, what: str) -> Any:

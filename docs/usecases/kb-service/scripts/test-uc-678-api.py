@@ -20,12 +20,12 @@ from fake_sharepoint_confluence import FAILING_QUERY, connect, stack
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import Paragraph, SimpleDocTemplate
-from usecase_harness import KB_PORT, agents, check, data, every_page, finish, save_agent, sse, new_agent
+from usecase_harness import in_team, dev_user, KB_PORT, agents, check, data, every_page, finish, save_agent, sse, new_agent
 
 RUN = int(time.time())
 OWNER = "maya@harborpine.example"
-OPS = {"X-Team-Id": "team_ops"}
-SECURITY = {"X-Dev-User": "Nadia Petrov", "X-Team-Id": "team_security"}
+OPS = in_team("team_ops")
+SECURITY = dev_user("Nadia Petrov", team="team_security")
 SHAREPOINT, CONFLUENCE = "opsai.sharepoint", "opsai.confluence"
 
 

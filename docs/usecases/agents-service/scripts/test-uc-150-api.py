@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from usecase_harness import check, finish
+from usecase_harness import bearer, check, finish
 
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "services" / "agents-service" / "scripts"))
@@ -61,7 +61,7 @@ def until(what: str, probe: Any, timeout: float = WAIT_S) -> Any:
     raise TimeoutError(f"waited {timeout:.0f}s for {what}")
 
 
-james = {"Authorization": f"Bearer {token('j.richardson@harborpine.example')}", "X-Team-Id": "team_ops"}
+james = bearer({"token": token('j.richardson@harborpine.example')}, "team_ops")
 api = httpx.Client(base_url=AGENTS, headers=james, timeout=30)
 
 options = api.get("/v1/workflows/option-sources", params={"source": "mailboxes"})

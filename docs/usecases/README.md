@@ -13,7 +13,7 @@ integration tests (pytest in the Python services); use cases only drive what a c
 | Prerequisite: PostgreSQL :5477 and OPA :8181 | `make db-up` |
 | One use case, every layer it lists | `make usecase-test UC=uc-001` |
 | One layer | `make usecase-test UC=uc-002 LAYER=ui` |
-| An api script against a deployed host | `OPS_USECASE_BASE_URL=https://<host> make usecase-test UC=uc-002 LAYER=api`: the script calls that origin for every service and starts nothing, runs no migration or seed and makes no database; a script that needs the services' internal ports or a fake provider cannot run there. The host must be exactly the one in `OPS_USECASE_STAGING_HOST` (the staging workflow sets it from its app variable; unset, every host is refused, and a name that says production is refused even then), only `LAYER=api` runs, only a use case whose `Deployed` column says `safe` runs (unmarked is not safe; none is marked yet: staging runs `OPS_AUTH_MODE=platform` and the real model, so a script that sends dev headers, starts a fake or changes a seeded person cannot run there, and `make usecase-lint DEPLOYED=1` lists why each api script is left out), and a seed is refused. The runner and `lib/deployed_guard.py` apply the same rules |
+| An api script against staging | `make usecase-test UC=uc-958 LAYER=api ENV=staging`: the target loads your staging app from `~/.config/ops-ai/staging.env`, sets `OPS_ENV=staging`, `OPS_USECASE_BASE_URL` and `OPS_USECASE_STAGING_HOST`, and the script calls `https://<app>/api/<service>` and starts nothing, runs no migration or seed and makes no database. The harness (`lib/usecase_harness.py`) is the one place that picks the URL and the credentials: locally `dev_user(name, team=)` gives the dev headers; on staging `as_role(api, role)` signs in as that role's account in `~/.config/ops-ai/staging-roles.env` (`make env-pull SECRETS_PROJECT=<project>` fetches the file; optional) and sends its session token only; a role with no account fails, and dev headers are refused. The host must be exactly `OPS_USECASE_STAGING_HOST`, only `LAYER=api` runs, and only a use case whose `Deployed` column says `safe` (`make usecase-lint DEPLOYED=1`: it touches only its role's team, takes its URL and credentials from the harness and changes nothing) |
 | All of them | `make usecase-test` |
 | Registry, one entry, coverage | `make usecase-list`, `make usecase-show UC=uc-002`, `make usecase-coverage SERVICE=agents-service` |
 | Register a new one | `make usecase-add AREA=<area> TITLE="<short title>" [LAYERS=api,sdk,cli]` (`usecase-new` is the older form) |
@@ -341,7 +341,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-673 | agents-service | A scanned file attached in chat is read with OCR and reaches the agent whole | api, ui | passing |
 | uc-674 | tools-service | An app's page shows one state and its next action | ui | current |
 | uc-675 | kb-service | A website source keeps a knowledge base current, and answers cite it | api, sdk | passing |
-| uc-676 | kb-service | Push knowledge from another system | api, sdk, cli, ui | passing |
+| uc-676 | kb-service | Push knowledge from another system | api, sdk, cli, ui | passing | safe |
 | uc-677 | kb-service | Turn on rerank and query rewrite | api, sdk, cli, ui | passing |
 | uc-678 | kb-service | Take in SharePoint libraries and Confluence spaces | api, sdk, cli, ui | passing |
 | uc-691 | tools-service | A second live org signs in at its own address and a call naming it reaches it | api | current |
@@ -367,7 +367,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-720 | models-service | A refused model call in chat says what went wrong with the provider and what to do, worded for an admin or a member | ui | passing |
 | uc-721 | tools-service | A connected app writes at once: every tool on and writes run without asking until a team admin turns asking on, per team or per app; a turned-off tool says how to turn it on | api, sdk | passing |
 | uc-730 | console | A team admin decides whether agents ask before changing an app with one switch on Approvals, who answers once it is on, and a test-account checkbox under Advanced | ui | current |
-| uc-731 | agents-service | A team that makes a second guardrail of the same name is refused with name_taken, and the first keeps the plain slug | api | draft |
+| uc-731 | agents-service | A team that makes a second guardrail of the same name is refused with name_taken, and the first keeps the plain slug | api | draft | safe |
 | uc-733 | platform-service | A person connects an assistant to a team's MCP address with their company sign-in; a console token, another address and a person who left the team are refused | api, ui | failing |
 | uc-740 | agents-service | Start a skill from a template | sdk, cli | page |
 | uc-741 | agents-service | List and install templates from an assistant | mcp | page |
@@ -392,7 +392,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-755 | tools-service | A team holding only a workflow grant on another team's tool module uses it through the workflow and cannot edit, publish, run, revoke or delete it | api, ui | works |
 | uc-756 | agents-service | A shared form filled in signed out starts a workflow with knowledge and a tool, a person approves a step, and the run finishes with a record | api, ui | works |
 | uc-757 | agents-service | A builder writes a skill with steps and an agent brief, and a chat follows the steps | api, sdk, cli, ui | draft |
-| uc-948 | agents-service | A builder edits an agent's brief and what it uses on one page; a viewer and a member read it | api, sdk, cli, ui | current |
+| uc-948 | agents-service | A builder edits an agent's brief and what it uses on one page; a viewer and a member read it | api, sdk, cli, ui | current | safe |
 | uc-949 | platform-service | A new workspace chats and writes with no extra setup; the first admin connects a model key | api, sdk, ui | current |
 | uc-761 | console | A builder edits a workflow that saves itself, publishes it past its problems and compares its versions | sdk, cli, ui | current |
 | uc-762 | agents-service | A builder tries one path of a skill: reads run, a write is planned and sent once only when confirmed, and nothing is stored | api, ui | current |
@@ -406,14 +406,14 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-770 | tools-service | Admins see people's app sign-ins and end one | ui | current |
 | uc-771 | agents-service | A builder takes a new skill to its first publish in under ten minutes | ui | current |
 | uc-781 | console | Record editors and list pages share one header, one tab strip and one section style | ui | draft |
-| uc-772 | kb-service | Search a long document's pieces on the server | api | draft |
+| uc-772 | kb-service | Search a long document's pieces on the server | api | draft | safe |
 | uc-782 | agents-service | Only a person who may decide a review decides, resumes or replays it | api | current |
 | uc-790 | tools-service | A chat user never chooses between their own login and the team's | api, ui | current |
 | uc-779 | files-service | A watched folder brings files in | api, ui | draft |
 | uc-780 | console | A long list or text in a table cell stays inside its column | ui | draft |
 | uc-791 | models-service | A provider type added as a file shows in the add list | api, ui | current |
 | uc-792 | models-service | An admin connects Anthropic and an agent's model settings reach its chat | api, ui | current |
-| uc-agents-1 | agents-service | An agent's tools are chosen by app: searched, opened, all of an app's tools added in one save, and listed by app with counts | api, ui | draft |
+| uc-agents-1 | agents-service | An agent's tools are chosen by app: searched, opened, all of an app's tools added in one save, and listed by app with counts | api, ui | draft | safe |
 | uc-agents-2 | agents-service | An agent is applied from a spec file, read back the same, and a bad file is refused with each field's path | api, ui | draft |
 | uc-950 | agents-service | A workflow stops on a value that never arrives and a review names its deciding role | api | current |
 | uc-951 | agents-service | A builder adds steps that join the selected one and keys act only on the canvas | ui | current |
@@ -423,6 +423,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-954 | tools-service | Turning an app on again with each person signing in applies it | api | draft |
 | uc-956 | kb-service | Open a document beside the text read from it | api, cli, ui | passing |
 | uc-957 | kb-service | Open a deck or Word file as pages | api, cli, ui | passing |
+| uc-958 | platform-service | A signed-in role reads its own profile | api | passing | safe |
 | uc-959 | agents-service | A test chat streams typed events and a turn can be stopped | api, ui | draft |
 | uc-960 | tools-service | A developer uploads a Python function as a code tool from the SDK | sdk, ui | draft |
 | uc-961 | agents-service | A chat answer from a code tool draws and reloads | api | draft |

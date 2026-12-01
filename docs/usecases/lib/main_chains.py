@@ -42,11 +42,11 @@ import time  # noqa: E402
 from typing import Any  # noqa: E402
 
 from fake_bank_https import HOST, fake_bank  # noqa: E402
-from usecase_harness import approve_tool_review, check, data, save_agent, new_agent  # noqa: E402
+from usecase_harness import local_url, in_team, dev_user, approve_tool_review, check, data, save_agent, new_agent  # noqa: E402
 
-SECURITY = {"X-Dev-User": "Nadia Petrov", "X-Team-Id": "team_security"}
-TEAM = {"X-Team-Id": "team_ops"}
-MAYA = {"X-Dev-User": "Maya Okafor"}
+SECURITY = dev_user("Nadia Petrov", team="team_security")
+TEAM = in_team("team_ops")
+MAYA = dev_user("Maya Okafor")
 ACCOUNT = "CHQ-2219"
 
 
@@ -89,7 +89,7 @@ def publish_bank_module(
 
         shown = data(gw.get(f"/v1/tool-modules/{mid}", headers=headers))
         waiting = next(v for v in shown["versions"] if v["status"] == "in_review")
-        with httpx.Client(base_url=f"http://127.0.0.1:{AGENTS_PORT}", timeout=30) as reviews:
+        with httpx.Client(base_url=local_url(AGENTS_PORT), timeout=30) as reviews:
             decided = reviews.post(f"/v1/publish-requests/{waiting['reviewId']}/decision", json={"decision": "approved"}, headers=security)
         check(f"the review of {mid} is approved (200)", decided.status_code == 200, decided.text[:300])
     return mid, read, write
@@ -137,7 +137,7 @@ def bank_stack(*, worker: str | None = None) -> Generator[SimpleNamespace]:
         rule = accounts.put("/v1/policies/requesterMayDecide", json={"value": False}, headers=admin)
         check("setup: the admin turns the two-person rule on", rule.status_code == 200, rule.text[:200])
         who = {role: as_role(accounts, role) for role in ("builder", "approver", "security")}
-        team_settings = {**bank.settings, **AUTH, "OPS_AGENTS_URL": f"http://127.0.0.1:{agents_port}"}
+        team_settings = {**bank.settings, **AUTH, "OPS_AGENTS_URL": local_url(agents_port)}
         with ExitStack() as extra:
             kb_url: str | None = None
             if worker:
@@ -150,12 +150,12 @@ def bank_stack(*, worker: str | None = None) -> Generator[SimpleNamespace]:
                 kb_client = extra.enter_context(kb(Path(files)))
                 seed_fixture_knowledge(str(kb_client.base_url), kb_client.files_url)
                 kb_url = str(kb_client.base_url).rstrip("/")
-            api = extra.enter_context(agents(gateway_url=f"http://127.0.0.1:{tools_port}", env=AUTH, kb_url=kb_url))
+            api = extra.enter_context(agents(gateway_url=local_url(tools_port), env=AUTH, kb_url=kb_url))
             gw = extra.enter_context(tools(settings=team_settings))
             if worker:
                 from usecase_harness import engine_worker
 
-                env = {"OPS_GATEWAY_URL": f"http://127.0.0.1:{tools_port}", "OPS_KB_URL": str(kb_url), **AUTH}
+                env = {"OPS_GATEWAY_URL": local_url(tools_port), "OPS_KB_URL": str(kb_url), **AUTH}
                 extra.enter_context(engine_worker(worker, env))
             for path, value in (("hosts", HOST), ("ranges", bank.range)):
                 gw.post(f"/v1/egress/{path}", json={"value": value, "note": "main chains mock upstream"}, headers=who["security"])

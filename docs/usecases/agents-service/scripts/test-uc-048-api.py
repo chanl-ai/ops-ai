@@ -15,6 +15,8 @@ os.environ["OPS_DEV_POLICIES"] = '{"requesterMayDecide": false}'
 
 from fake_bank_https import HOST, fake_bank
 from usecase_harness import (
+    in_team,
+    dev_user,
     AGENTS_PORT,
     TOOLS_PORT,
     agents,
@@ -30,9 +32,9 @@ from usecase_harness import (
 
 # The fixture knowledge bases' team (seed_fixture_knowledge.py, the dev default): a chat sees only its own team's
 # bases, so the chat runs in Operations.
-TEAM = {"X-Team-Id": "team_ops"}
+TEAM = in_team("team_ops")
 
-SECURITY = {"X-Dev-User": "Nadia Petrov", "X-Team-Id": "team_security"}
+SECURITY = dev_user("Nadia Petrov", team="team_security")
 RUN = int(time.time())
 READ, WRITE = f"get_balance_{RUN}", f"hold_account_{RUN}"
 ACCOUNT = "CHQ-2219"

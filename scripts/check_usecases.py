@@ -353,6 +353,8 @@ def lint(root: Path, ledger: Mapping[str, Mapping[str, object]] | None = None) -
             found.append(Finding("check", rel, "no check that can fail (none, `True`, or only a status 200)"))
         else:
             covered.add(uc)
+        if ext == "py" and _layer == "api" and (why := target_findings(text)):
+            found.append(Finding("target", rel, "; ".join(why)))
     for uc, row in sorted(registry.items()):
         if uc not in covered and not row.get("status", "").startswith(("retired", "deleted", "superseded")):
             found.append(Finding("check", uc, "no script or page names a check that can fail"))
@@ -415,31 +417,46 @@ def load_ledger(path: str | None) -> Mapping[str, Mapping[str, object]] | None:
 
 # ---- the Deployed column ------------------------------------------------------------------------------------------
 
-# Needs something only this machine has (a process, a database, a fake provider, a dev-auth header): never safe on a
-# deployed host, whose services run with OPS_AUTH_MODE=platform and the real model.
-LOCAL_ONLY = re.compile(
-    r"service_headers|subprocess|\bsignal\b|smtplib|socket|sqlalchemy|asyncpg|psycopg|^\s*(?:from|import) ops_|mssql|fake_|ai_steps_stack"
-    r"|apps_walk|several_accounts|shared_default|main_chains|connection_calls|http\.server|threading|engine_worker|proxy\(|signin_stack"
-    r"|core_bank|demo\(|seed_|pg_url|127\.0\.0\.1|localhost|os\.environ|scripted|runner\(|people_stack|sso_|assistant_sign_in"
-    r"|time\.sleep|LOG_DIR|OPS_|X-Dev-User|X-Team-Id|\bTEAM\b",
-    re.M,
+# What a script does that the runner's target cannot give it: it starts a stack or a fake, reaches the database or a
+# process, or writes a URL or a header itself. `client(service, role, run)` and `scratch()` (usecase_harness) are the only
+# way to reach the target and to make data on it; anything else is a "target" finding.
+STARTS = re.compile(
+    r"(?<![\w.])(?:agents|tools|kb|files|documents|models|platform|people_stack|signin_stack|demo|runner|proxy|engine_worker"
+    r"|fake_openai|fake_idp|core_bank|rig|git_rig|apps_stack|bank_stack|skills_stack|ai_stack|worker|salesforce|fake_bank"
+    r"|several_accounts|apps_walk|connection_calls|main_chains|shared_default|ai_steps_stack)\(|subprocess|\bsignal\b"
+    r"|sqlalchemy|asyncpg|psycopg|^\s*(?:from|import) ops_|mssql|pg_url|http\.server|threading|socket|LOG_DIR|os\.environ"
 )
-# Can run there but writes shared state, spends a model call or touches a seeded person: left for a person to decide.
-SHARED_STATE = re.compile(r"/settings/|/chat/|/test\b|/messages|/runs|publish|/members", re.M)
+OWN_URL_OR_HEADER = re.compile(
+    r"(?:httpx|requests)\.\w+\(\s*f?[\"']https?://|\.(?:get|post|put|patch|delete)\(\s*f?[\"']https?://|127\.0\.0\.1|localhost|headers\s*=|Authorization|X-Api-Key|X-Team-Id|X-Dev-User|\bTEAM\b|dev_user"
+    r"|in_team\(|service_headers|\bbearer\(|signed_in\(|as_role\(|base_url\s*="
+)
+WRITES = re.compile(r"\.(?:post|put|patch|delete)\(")
+# Changes the roles team itself (its members, sign-in or settings): never run on staging by a use case.
+SHARED_STATE = re.compile(r"/settings/|/members|/auth/|/sign-in|/teams\b|/api-keys|/invites?\b", re.M)
+
+
+def target_findings(text: str) -> list[str]:
+    """Why a script is not on the runner's target yet: it starts a stack or reaches the database/a process, writes a
+    URL or header itself, or makes data without `scratch()` (a finally that deletes it)."""
+    out = []
+    if m := STARTS.search(text):
+        out.append(f"starts a stack or reaches the machine ({m.group(0).strip()!r})")
+    if m := OWN_URL_OR_HEADER.search(text):
+        out.append(f"writes a URL or header ({m.group(0).strip()!r}); take them from client(service, role, run)")
+    if WRITES.search(text) and "scratch(" not in text:
+        out.append("makes data without scratch() deleting it in a finally")
+    return out
 
 
 def deployed_safe(text: str) -> tuple[str, str] | None:
-    """None when an api script may run on a deployed host; otherwise ("local" | "unsure", why)."""
-    bad = LOCAL_ONLY.search(text)
-    if bad:
-        return "local", f"needs {bad.group(0).strip()!r}"
-    if "/v1/auth/sign-in" not in text:
-        return "local", "does not sign in through the public sign-in"
-    if len(set(re.findall(r"team_\w+", text))) > 1:
-        return "unsure", "names more than one team"
-    shared = SHARED_STATE.search(text)
-    if shared:
-        return "unsure", f"calls {shared.group(0)!r}, which writes shared state or spends a model call"
+    """None when an api script may run on a deployed host: it takes its target from the runner (client), makes its data
+    under scratch() and leaves the team's members, sign-in and settings alone. Otherwise ("local" | "unsure", why)."""
+    if found := target_findings(text):
+        return "local", found[0]
+    if "client(" not in text:
+        return "local", "does not take its target from client(service, role, run)"
+    if shared := SHARED_STATE.search(text):
+        return "unsure", f"calls {shared.group(0)!r}, which changes the roles team's members, sign-in or settings"
     return None
 
 
@@ -590,6 +607,9 @@ def self_test() -> int:
             )
         },
         "style:proves": {"page": GOOD_PAGE.replace("Step 1: the draft", "The draft")},
+        "target:stack": {"script": GOOD_SCRIPT + "with agents() as api:\n    pass\n"},
+        "target:header": {"script": GOOD_SCRIPT + 'api.get("/x", headers=TEAM)\n'},
+        "target:cleanup": {"script": GOOD_SCRIPT + 'api.post("/v1/agents", json={})\n'},
         "check:true": {"script": 'from usecase_harness import check, finish\ncheck("1 ok", True)\nfinish()\n'},
         "check:status": {
             "script": 'from usecase_harness import check, finish\ncheck("1 ok", r.status_code == 200, "")\nfinish()\n'
@@ -645,22 +665,29 @@ def self_test() -> int:
             print("FAIL a stale baseline entry passed")
             failed += 1
         # deployed
-        unsafe = 'from usecase_harness import check, finish\nwith agents() as api:\n    api.get("/x", headers=TEAM)\n'
-        safe = 'from usecase_harness import check, finish, platform\nr = api.post("/v1/auth/sign-in", json={})\n'
-        sure = deployed_safe(unsafe)
-        if (
-            sure
-            and sure[0] == "local"
-            and deployed_safe(safe) is None
-            and (shared := deployed_safe(safe + "/v1/settings/members")) is not None
-            and shared[0] == "unsure"
-        ):
-            print(
-                "PASS the Deployed classifier refuses dev headers, leaves shared writes unsure and accepts a public sign-in read"
-            )
-        else:
-            print("FAIL the Deployed classifier")
-            failed += 1
+        mine = 'from usecase_harness import check, client, scratch\nwith scratch() as run, client("agents", "admin", run) as api:\n    api.get("/v1/me")\n'
+        verdicts = {
+            "a script on client() is safe": deployed_safe(mine) is None,
+            "starting a stack is local": (deployed_safe("with agents() as api:\n    api.get('/x')\n") or ("",))[0]
+            == "local",
+            "its own header is local": (deployed_safe(mine + 'api.get("/x", headers=dev_user("Maya"))\n') or ("",))[0]
+            == "local",
+            "its own url is local": (deployed_safe(mine + 'httpx.get("https://x.example/v1/me")\n') or ("",))[0]
+            == "local",
+            "a write without scratch is local": (
+                deployed_safe('with client("agents") as api:\n    api.post("/v1/x")\n') or ("",)
+            )[0]
+            == "local",
+            "a write under scratch is safe": deployed_safe(mine + 'api.post("/v1/agents", json={})\n') is None,
+            "members and settings are unsure": (deployed_safe(mine + 'api.put("/v1/settings/x")\n') or ("",))[0]
+            == "unsure",
+        }
+        for what, ok in verdicts.items():
+            if ok:
+                print(f"PASS the Deployed classifier: {what}")
+            else:
+                print(f"FAIL the Deployed classifier: {what}")
+                failed += 1
     return 1 if failed else 0
 
 

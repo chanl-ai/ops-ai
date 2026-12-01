@@ -5,9 +5,9 @@ fixture knowledge; MODE=real is a real model alias on a website knowledge source
 from __future__ import annotations
 
 from main_chains import REAL, says
-from usecase_harness import agents, check, data, finish, sse, new_agent
+from usecase_harness import in_team, agents, check, data, finish, sse, new_agent
 
-TEAM = {"X-Team-Id": "team_ops"}
+TEAM = in_team("team_ops")
 QUESTION = "What is the daily wire limit for a personal account?"
 
 
