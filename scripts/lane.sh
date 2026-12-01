@@ -9,6 +9,9 @@
 #   lane.sh --self-test     both, in a throwaway repository
 # The linked .venv's editable installs import the main checkout's sources: a test of a changed package reads the lane's
 # code only with PYTHONPATH set to it (the commit hook does this), or after `uv sync` in the lane.
+# The root node_modules is the lane's own folder of links into the main checkout's, with the workspace scope (@ops-ai)
+# linked to the lane's own packages: a lane runs its own use-case runner, and a pnpm install in a lane rewrites the
+# lane's links instead of pointing the main checkout's packages at the lane.
 set -euo pipefail
 self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 LINKS=".venv node_modules apps/console/node_modules apps/embed/node_modules packages/usecase-runner/node_modules sdk/typescript/node_modules"
@@ -19,6 +22,20 @@ link_envs() {
   local dir=$1 main dep
   main=$(main_checkout "$dir")
   [ "$main" != "$(cd "$dir" && pwd -P)" ] || return 0
+  if [ -d "$main/node_modules" ] && [ ! -e "$dir/node_modules" ]; then
+    mkdir "$dir/node_modules"
+    for dep in "$main"/node_modules/.[!.]* "$main"/node_modules/*; do
+      [ -e "$dep" ] || [ -L "$dep" ] || continue
+      case "${dep##*/}" in @ops-ai) ;; *) ln -s "$dep" "$dir/node_modules/${dep##*/}" ;; esac
+    done
+    if [ -d "$main/node_modules/@ops-ai" ]; then
+      mkdir "$dir/node_modules/@ops-ai"
+      for dep in "$main"/node_modules/@ops-ai/*; do
+        [ -d "$dir/packages/${dep##*/}" ] && ln -s "../../packages/${dep##*/}" "$dir/node_modules/@ops-ai/${dep##*/}"
+      done
+    fi
+    echo "lane: node_modules links into $main, @ops-ai to this lane's packages"
+  fi
   for dep in $LINKS; do
     if [ -e "$main/$dep" ] && [ ! -e "$dir/$dep" ] && [ -d "$dir/$(dirname "$dep")" ]; then
       ln -s "$main/$dep" "$dir/$dep"
@@ -45,7 +62,10 @@ self_test() {
   tmp=$(mktemp -d); trap 'rm -rf "$tmp"' RETURN
   git init -q "$tmp/main"
   git -C "$tmp/main" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a
-  mkdir -p "$tmp/main/.venv/bin" "$tmp/main/node_modules"; : > "$tmp/main/.venv/bin/python"
+  mkdir -p "$tmp/main/.venv/bin" "$tmp/main/node_modules/@ops-ai" "$tmp/main/node_modules/left-pad" "$tmp/main/packages/usecase-runner"
+  : > "$tmp/main/.venv/bin/python"; : > "$tmp/main/packages/usecase-runner/package.json"
+  ln -s ../../packages/usecase-runner "$tmp/main/node_modules/@ops-ai/usecase-runner"
+  git -C "$tmp/main" add packages && git -C "$tmp/main" -c user.name=t -c user.email=t@t commit -q -m packages
   printf '.venv\nnode_modules\n' > "$tmp/main/.git/info/exclude"
   (cd "$tmp/main" && LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" fix/console-thing >/dev/null)
   local dir="$tmp/wt/fix-console-thing"
@@ -53,13 +73,14 @@ self_test() {
   check "the worktree is on the new branch" '[ "$(git -C "$dir" branch --show-current)" = fix/console-thing ]'
   check "the branch has no upstream, so a push cannot go to develop" '! git -C "$dir" rev-parse -q --verify "@{upstream}" >/dev/null 2>&1'
   check ".venv is linked to the main checkout's" '[ -L "$dir/.venv" ] && [ -e "$dir/.venv/bin/python" ]'
-  check "node_modules is linked" '[ -L "$dir/node_modules" ]'
+  check "node_modules is the lane's own folder of links" '[ -d "$dir/node_modules" ] && [ ! -L "$dir/node_modules" ] && [ -L "$dir/node_modules/left-pad" ]'
+  check "the workspace package resolves to the lane's copy" '[ "$(cd "$dir/node_modules/@ops-ai/usecase-runner" && pwd -P)" = "$(cd "$dir/packages/usecase-runner" && pwd -P)" ]'
   check "the links are not seen as changes" '[ -z "$(git -C "$dir" status --porcelain)" ]'
   check "the lane is written down" 'grep -q "fix/console-thing	$dir\$" "$tmp/main/.git/lanes.tsv"'
   rm "$dir/.venv"; bash "$self" --link "$dir" >/dev/null
   check "--link restores a missing .venv" '[ -L "$dir/.venv" ]'
   check "an existing lane is refused" '! (cd "$tmp/main" && LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" fix/console-thing >/dev/null 2>&1)'
-  [ "$fail" -eq 0 ] && echo "lane self-test: 8 cases passed"
+  [ "$fail" -eq 0 ] && echo "lane self-test: 9 cases passed"
   return "$fail"
 }
 
