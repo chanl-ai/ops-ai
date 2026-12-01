@@ -8,7 +8,7 @@ import { join, relative } from 'node:path';
 import { evidenceRoot } from './evidence.ts';
 import { pathToFileURL } from 'node:url';
 import type { Layer } from './layers.ts';
-import { DB_VAR, dropDatabase, runDatabaseName } from './isolation.ts';
+import { BASE_URL_VAR, DB_VAR, dropDatabase, runDatabaseName } from './isolation.ts';
 import { commandFor, runScript } from './run.ts';
 
 export const TABS = ['Python', 'TypeScript', 'CLI', 'MCP'] as const;
@@ -43,6 +43,10 @@ export interface Page {
   services: string;
   /** Blocks with a `title="<name>"` and no tab: files the run writes into the work folder before each tab starts. */
   files: { name: string; text: string }[];
+  /** The use case id, from the page's own table. */
+  id: string;
+  /** The "Names it makes" row of Details: the ids and file names the code creates, which a deployed run prefixes. */
+  names: string[];
 }
 
 const FENCE = /^```\w*.*\btab="([^"]+)"/;
@@ -50,7 +54,7 @@ const FILE = /^```\w*\s.*\btitle="([^"/]+)"/;
 
 export function parsePage(text: string, path: string): Page {
   const lines = text.split('\n');
-  const page: Page = { path, setup: [], steps: [], profiles: [], gaps: [], services: '', files: [] };
+  const page: Page = { path, setup: [], steps: [], profiles: [], gaps: [], services: '', files: [], id: '', names: [] };
   let section = '';
   let step: PageStep | undefined;
   for (let i = 0; i < lines.length; i++) {
@@ -90,6 +94,7 @@ export function parsePage(text: string, path: string): Page {
     }
     const cells = line.startsWith('|') ? line.split('|').slice(1, -1).map((c) => c.trim()) : [];
     if (!cells.length || cells.every((c) => /^-*$/.test(c))) continue;
+    if (cells[0] === 'Id' && !page.id) page.id = (cells[1] ?? '').replace(/`/g, '');
     if (section === 'who is in it') {
       const profile = /`([^`]+)` profile/.exec(cells[2] ?? '');
       if (profile) page.profiles.push(profile[1]!);
@@ -97,6 +102,8 @@ export function parsePage(text: string, path: string): Page {
       page.gaps.push({ line: i + 1, text: cells.join(' | ') });
     } else if (section === 'details' && cells[0] === 'Services the run starts') {
       page.services = cells[1] ?? '';
+    } else if (section === 'details' && cells[0] === 'Names it makes') {
+      page.names = [...(cells[1] ?? '').matchAll(/`([^`]+)`/g)].map((m) => m[1]!);
     }
   }
   return page;
@@ -105,6 +112,20 @@ export function parsePage(text: string, path: string): Page {
 /** `text` matched literally inside a regular expression: an id comes from the command line. */
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * The page with the names its code creates carrying `prefix`, for a run on a deployed host: every id and file name in the
+ * page's "Names it makes" row, wherever the code writes it. Ids made of letters, digits and underscores keep to that
+ * alphabet. Labels and line numbers stay, so a failure still names the page line.
+ */
+export function renamed(page: Page, prefix: string): Page {
+  if (!page.names.length) return page;
+  const names = [...page.names].sort((a, b) => b.length - a.length);
+  const rule = new RegExp(`(?<![A-Za-z0-9_-])(${names.map(escapeRegExp).join('|')})(?![A-Za-z0-9_])`, 'g');
+  const code = (text: string) => text.replace(rule, (name) => `${prefix}${/^[a-z0-9_]+$/.test(name) ? '_' : '-'}${name}`);
+  const blocks = (list: Block[]) => list.map((b) => ({ ...b, code: code(b.code) }));
+  return { ...page, setup: blocks(page.setup), steps: page.steps.map((st) => ({ ...st, blocks: blocks(st.blocks) })) };
 }
 
 /** The page whose use case table names `id` (`| Id | \`uc-676\` |`), searched one folder deep under docs/usecases. */
@@ -257,17 +278,24 @@ export function stepVerdicts(page: Page, tab: Tab, code: number | null, output: 
   return extra;
 }
 
-/** Starts the page's stack (docs/usecases/lib/page_stack.py) and resolves once it has written the profiles. */
-function startStack(root: string, page: Page, config: string, env: NodeJS.ProcessEnv): Promise<{ stop: () => Promise<void> }> {
-  const argv = commandFor(root, 'docs/usecases/lib/page_stack.py', 'python');
-  const args = ['--config', config, '--profiles', page.profiles.join(',') || 'default', '--services', page.services];
+/**
+ * Starts the page's stack (docs/usecases/lib/page_stack.py) and resolves once it has written the profiles. On a deployed
+ * host nothing is started: docs/usecases/lib/page_staging.py signs the page's people in as the role accounts, reports the
+ * run's scratch prefix with READY and, when stdin closes, deletes what the tab made; its lines come back from `stop`.
+ */
+function startStack(root: string, page: Page, layer: Layer, config: string, env: NodeJS.ProcessEnv): Promise<{ stop: () => Promise<string>; prefix?: string }> {
+  const deployed = Boolean(env[BASE_URL_VAR]);
+  const argv = commandFor(root, deployed ? 'docs/usecases/lib/page_staging.py' : 'docs/usecases/lib/page_stack.py', 'python');
+  const profiles = page.profiles.join(',') || 'default';
+  const args = deployed ? ['--config', config, '--profiles', profiles, '--uc', page.id, '--layer', layer] : ['--config', config, '--profiles', profiles, '--services', page.services];
   return new Promise((resolve, reject) => {
     const child = spawn(argv[0]!, [...argv.slice(1), ...args], { cwd: root, env, stdio: ['pipe', 'pipe', 'pipe'] });
     let seen = '';
     const done = new Promise<void>((r) => child.on('close', () => r()));
     const read = (chunk: Buffer) => {
       seen += chunk.toString();
-      if (/^READY$/m.test(seen)) resolve({ stop: () => (child.stdin.end(), done) });
+      const ready = /^READY(?: (\S+))?$/m.exec(seen);
+      if (ready) resolve({ prefix: ready[1], stop: async () => (child.stdin.end(), await done, seen.slice(seen.indexOf('READY') + 5).replace(/^[^\n]*\n/, '')) });
     };
     child.stdout.on('data', read);
     child.stderr.on('data', (c: Buffer) => (seen += c.toString()));
@@ -294,12 +322,13 @@ export async function runPage(root: string, path: string, layer: Layer, env: Nod
     for (const f of page.files) writeFileSync(join(work, f.name), f.text);
     // Each tab is its own run of the story: a fresh stack and, after the first, a fresh database, so the second tab
     // does not meet the first tab's knowledge base under the same name.
-    const db = k ? runDatabaseName() : undefined;
+    const deployed = Boolean(env[BASE_URL_VAR]);
+    const db = k && !deployed ? runDatabaseName() : undefined;
     const tabEnv = db ? { ...env, [DB_VAR]: db } : env;
     const config = join(dir, `ops-config-${tab}.json`);
-    let stack: { stop: () => Promise<void> };
+    let stack: { stop: () => Promise<string>; prefix?: string };
     try {
-      stack = await startStack(root, page, config, tabEnv);
+      stack = await startStack(root, page, layer, config, tabEnv);
     } catch (e) {
       say(`FAIL ${tab} stack for ${page.path}: ${(e as Error).message}`);
       code = 1;
@@ -307,12 +336,13 @@ export async function runPage(root: string, path: string, layer: Layer, env: Nod
       continue;
     }
     try {
-      const ran = await runTab(root, page, tab, dir, work, { ...tabEnv, OPS_CONFIG: config }, say);
+      const ran = await runTab(root, stack.prefix ? renamed(page, stack.prefix) : page, tab, dir, work, { ...tabEnv, OPS_CONFIG: config }, say);
       output += ran.output;
       for (const line of stepVerdicts(page, tab, ran.code, ran.output)) say(line);
       if (ran.code !== 0) code = ran.code;
     } finally {
-      await stack.stop();
+      // On a deployed host the stack's last lines are the cleanup's counts and its own checks.
+      for (const line of (await stack.stop()).split('\n').filter(Boolean)) say(line);
       if (db && !(await dropDatabase(root, env, db))) console.error(`could not drop ${db}; make usecase-reset drops leftovers`);
     }
   }

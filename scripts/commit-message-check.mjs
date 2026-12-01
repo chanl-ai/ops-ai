@@ -98,6 +98,8 @@ function selfTest() {
     ['fix(x): y\n\n' + 'a'.repeat(400) + '\n', 1],
     ['feat(console): what is new moves to a button and shows the version\n\nChangelog: whats-new\n', 0],
     ['fix(x): y\n\nPreviously the walk read the sidebar too early.\n', 1],
+    ['fix(x): ' + 'a'.repeat(70) + '\n', 1],
+    ["Merge remote-tracking branch 'origin/develop' into docs/usecases-workflows-jobs-with-a-long-name\n", 0],
   ];
   let failed = 0;
   const code = ['services/kb-service/src/kb/api.py'];
