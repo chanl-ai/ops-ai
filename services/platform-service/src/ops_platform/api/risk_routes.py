@@ -13,7 +13,7 @@ from fastapi import Depends, FastAPI, Path
 
 from ops_identity.fastapi import Tx
 from ops_service_kit.errors import NotFound
-from ops_service_kit.http import Envelope, ok
+from ops_service_kit.http import Envelope, error_responses, ok
 from ops_service_kit.settings import Settings
 
 from ..risk import RiskAssessmentDraft, RiskPortfolio, RiskProjectHub, RiskSource, risk_source
@@ -23,10 +23,13 @@ RecordId = Annotated[str, Path(min_length=1, max_length=80, pattern=r"^[A-Za-z0-
 Source = Annotated[RiskSource, Depends(risk_source)]
 
 
-def install_risk_routes(
-    app: FastAPI, acting: Callable[..., Awaitable[Actor]], settings: Settings, errors: dict[int | str, dict[str, Any]]
-) -> None:
-    def area_on() -> None:
+ERRORS = error_responses()
+
+
+def install_risk_routes(app: FastAPI, acting: Callable[..., Awaitable[Actor]], settings: Settings) -> None:
+    # Signed in first, so a caller with no credentials gets 401 as on every other route, never a 404 that
+    # tells them whether the area is on. FastAPI caches `acting`, so the route's own actor is the same one.
+    def area_on(_: Annotated[Actor, Depends(acting)]) -> None:
         if not settings.feature_flags.on("risk_area"):
             raise NotFound("Not found.")
 
@@ -37,7 +40,7 @@ def install_risk_routes(
         name="portfolio",
         tags=["risk"],
         response_model=Envelope[RiskPortfolio],
-        responses=errors,
+        responses=ERRORS,
         dependencies=[on],
     )
     async def portfolio(_: Tx, actor: Annotated[Actor, Depends(acting)], source: Source) -> Any:  # pyright: ignore[reportUnusedFunction]
@@ -50,7 +53,7 @@ def install_risk_routes(
         name="project_hub",
         tags=["risk"],
         response_model=Envelope[RiskProjectHub],
-        responses=errors,
+        responses=ERRORS,
         dependencies=[on],
     )
     async def project_hub(_: Tx, actor: Annotated[Actor, Depends(acting)], source: Source, project_id: RecordId) -> Any:  # pyright: ignore[reportUnusedFunction]
@@ -66,7 +69,7 @@ def install_risk_routes(
         name="assessment_draft",
         tags=["risk"],
         response_model=Envelope[RiskAssessmentDraft],
-        responses=errors,
+        responses=ERRORS,
         dependencies=[on],
     )
     async def assessment_draft(

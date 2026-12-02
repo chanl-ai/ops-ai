@@ -616,7 +616,7 @@ def create_public_app(
         return await acting(claims, x_team_id)
 
     app.state.risk_source = risk_source_for(settings)
-    install_risk_routes(app, acting, settings, ERRORS)
+    install_risk_routes(app, acting, settings)
 
     readers = services or ServiceAuth(
         audience="platform", verifiers=service_verifiers(settings, "platform"), scopes=settings.service_scopes
