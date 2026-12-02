@@ -214,26 +214,36 @@ def test_a_candidate_is_refused_while_a_walk_step_has_no_staging_safe_use_case_a
     )
     (work / "docs/usecases").mkdir(parents=True)
     (work / "docs/usecases/README.md").write_text(registry)
+    (work / "apps/console/src/app/govern/access").mkdir(parents=True)
+    (work / "apps/console/src/app/govern/access/page.tsx").write_text("x")
     git(work, "add", ".")
     git(work, "commit", "-q", "-m", "docs: registry")
     git(work, "push", "-q", "origin", "HEAD:develop")
     merge_version_pull_request(work, tmp_path)
     walk = tmp_path / "walk.json"
+
+    def journeys(touched_steps: list[dict[str, Any]]) -> str:
+        quiet = [{"id": "q1", "step": "untouched", "short": "Untouched", "route": "/tools", "usecases": []}]
+        return json.dumps({"journeys": [{"name": "quiet", "steps": quiet}, {"name": "hit", "steps": touched_steps}]})
+
     steps = [
-        {"id": "s1", "step": "covered", "usecases": ["uc-001"]},
-        {"id": "s2", "step": "local only", "short": "Local only", "usecases": ["uc-002"]},
-        {"id": "s3", "step": "no use case", "usecases": []},
+        {"id": "s1", "step": "covered", "route": "/govern/access", "usecases": ["uc-001"]},
+        {"id": "s2", "step": "local only", "short": "Local only", "route": "/x", "usecases": ["uc-002"]},
+        {"id": "s3", "step": "no use case", "route": "/y", "usecases": []},
     ]
-    walk.write_text(json.dumps({"journeys": [{"name": "j", "steps": steps}]}))
+    walk.write_text(journeys(steps))
     run = release_cmd(work, tmp_path, command="rc", DRY="0", WALK_LIST=str(walk))
     assert run.returncode == 1, run.stderr
-    assert "s2 Local only" in run.stderr and "s3 no use case" in run.stderr and "s1" not in run.stderr, run.stderr
+    assert "s2 Local only" in run.stderr and "s3 no use case" in run.stderr, run.stderr
+    assert "s1" not in run.stderr and "q1" not in run.stderr, run.stderr  # covered, and its journey is untouched
     assert "-rc" not in git(work, "ls-remote", "--tags", "origin") and "rc/" not in branches(work)
     assert '"workflow", "run"' not in calls(tmp_path) and '"--base", "main"' not in calls(tmp_path)
     steps[1]["usecases"] = ["uc-001"]
     steps[2]["usecases"] = ["uc-001"]
-    walk.write_text(json.dumps({"journeys": [{"name": "j", "steps": steps}]}))
+    walk.write_text(journeys(steps))  # the untouched journey's empty step never refuses
     assert release_cmd(work, tmp_path, command="rc", DRY="0", WALK_LIST=str(walk)).returncode == 0
+    gone = release_cmd(work, tmp_path, command="rc", DRY="0", WALK_LIST="")
+    assert gone.returncode == 1 and "OPS_WALK_LIST" in gone.stderr, gone.stderr
 
 
 def test_the_rc_branch_points_at_the_tagged_commit_not_develops_tip(tmp_path: Path) -> None:
