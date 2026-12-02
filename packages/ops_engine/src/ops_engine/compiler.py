@@ -773,6 +773,8 @@ async def kernel_turn(call: NodeCall) -> Outcome:
     )
     carried: Json | None = None
     approved: list[Json] = []
+    # Writes sent before a pause, as the latest decision carries them back from its review (engine_resume).
+    ran: tuple[Json, ...] = ()
     # Each pause is one review, decided in order: a pass after a decision runs no turn for the pauses already decided
     # and runs the turn once more with every decision so far, so a write is approved once and sent once.
     known = _decided()
@@ -780,7 +782,7 @@ async def kernel_turn(call: NodeCall) -> Outcome:
         woke = _resumed(pause, known)
         if woke is None:
             result = await call.ports.agents.turn(
-                replace(request, carried_plan=carried, approved_calls=tuple(approved))
+                replace(request, carried_plan=carried, approved_calls=tuple(approved), ran_calls=ran)
             )
             if result.code == PLAN_REVIEW:
                 woke = await _plan_review(call, result, pause)
@@ -797,6 +799,7 @@ async def kernel_turn(call: NodeCall) -> Outcome:
             why = str(decided.get("reason") or ("The plan was rejected." if plan else "The write was rejected."))
             code = "plan_rejected" if plan else "write_rejected"
             return Outcome("error", {"error": why, "code": code, "by": decided.get("by")})
+        ran = tuple(cast(list[Json], decided.get("ran") or [])) or ran
         if plan:
             # The same turn again with the plan kept, so the agent goes on with it instead of planning again.
             carried = cast(Json | None, decided.get("plan"))
@@ -843,7 +846,7 @@ async def _plan_review(call: NodeCall, result: AgentResult, pause: int = 0) -> A
     The payload holds the plan only (title and steps, as the kernel cleaned them): the worker hands it back with the
     decision, so the run stores no model transcript."""
     payload = _step_review(call, pause, f"Approve the plan for {call.node.name or call.node.id}")
-    payload |= {"draft": plan_text(result.plan or {}), "plan": result.plan}
+    payload |= {"draft": plan_text(result.plan or {}), "plan": result.plan, "ran": list(result.ran)}
     payload["review_id"] = await call.ports.reviews.open(call.run_id, call.node.id, call.iteration, payload)
     return interrupt(payload)
 
@@ -858,7 +861,7 @@ async def _write_review(call: NodeCall, result: AgentResult, pause: int) -> Any:
     agent's text so far, never its messages."""
     held = dict(result.call or {})
     payload = _step_review(call, pause, f"Approve {held.get('tool')} for {call.node.name or call.node.id}")
-    payload |= {"draft": result.text or "", "call": held}
+    payload |= {"draft": result.text or "", "call": held, "ran": list(result.ran)}
     payload["review_id"] = await call.ports.reviews.open(call.run_id, call.node.id, call.iteration, payload)
     return interrupt(payload)
 

@@ -71,6 +71,7 @@ from .types import (
     Passage,
     PendingCall,
     Plan,
+    RanCall,
     Skill,
     TokenUsage,
     ToolCallRecord,
@@ -922,8 +923,12 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
                 rec.status, rec.output = "error", {"error": NOT_RUN["max_tool_calls"]}
                 return {"error": TOOL_BUDGET_SPENT.format(cap=cap)}
             raise ToolLimitExceeded(f"The agent may make {cap} tool calls a reply.")
-        state.granted_calls += 1
         rec = state.record(tool_call_id, grant.name, arguments)
+        if grant.access != "read" and (sent := _already_sent(state.req.ran_calls, rec)) is not None:
+            # Sent by an earlier pass of this turn before it paused: answered from that record, never sent twice.
+            rec.status, rec.output = "ok", sent.output
+            return _numbered(state, sent.output)
+        state.granted_calls += 1
         done = state.inflight[(grant.name, asked)] = asyncio.Event()
         try:
             started = time.monotonic()
@@ -999,6 +1004,12 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
         barred=lambda: state.barred(grant.name) or state.plan_first(grant),
         approved=lambda arguments: any(a.input_hash == input_hash(arguments) for a in state.req.approved_calls),
     )
+
+
+def _already_sent(ran: list[RanCall], rec: ToolCallRecord) -> RanCall | None:
+    """The earlier pass's write this call repeats: the same key, or else the same tool with the same input."""
+    same_key = next((r for r in ran if r.key == rec.key and r.tool == rec.tool), None)
+    return same_key or next((r for r in ran if r.tool == rec.tool and r.input_hash == rec.input_hash), None)
 
 
 def _given_token(approved: list[ApprovedCall], key: str, digest: str) -> str | None:

@@ -154,6 +154,9 @@ class AgentRequest:
     # Writes a reviewer approved, each {call, approval} as the review's decision holds them: the turn runs again and
     # sends each with a token minted from the approval at the call.
     approved_calls: tuple[Json, ...] = ()
+    # Writes an earlier pass of the turn sent before it paused, each {key, tool, inputHash, output}: the rerun answers
+    # them from these records and never sends them again.
+    ran_calls: tuple[Json, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -173,6 +176,8 @@ class AgentResult:
     plan: Json | None = None
     # Set with code write_review: the write the turn stopped at ({tool, input, step}, step being its gateway key).
     call: Json | None = None
+    # Set with plan_review or write_review: the writes this turn already sent ({key, tool, inputHash, output}).
+    ran: tuple[Json, ...] = ()
 
 
 class AgentPort(Protocol):

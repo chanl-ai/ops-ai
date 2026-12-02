@@ -16,10 +16,18 @@ from typing import Any, Protocol, cast
 from ops_access import BY_KEY, who_can
 from ops_agent_kernel import plan as planner
 from ops_agent_kernel.events import TurnFinished
-from ops_agent_kernel.kernel import run_turn
+from ops_agent_kernel.kernel import KERNEL_TOOLS, run_turn
 from ops_agent_kernel.models import ModelsServiceModels, NoModelKeyError, build_model
 from ops_agent_kernel.ports import KernelPorts
-from ops_agent_kernel.types import AgentSettings, ApprovedCall, LoopSettings, PromptFragment, TurnRequest, TurnResult
+from ops_agent_kernel.types import (
+    AgentSettings,
+    ApprovedCall,
+    LoopSettings,
+    PromptFragment,
+    RanCall,
+    TurnRequest,
+    TurnResult,
+)
 from ops_agents.activities.catalog import AgentDefinition, Catalog, load_catalog
 from ops_agents.activities.gateway import GatewayClient, GatewayToolExecutor, current_run_context, using_accounts
 from ops_agents.activities.knowledge import KbService, Knowledge, NoKnowledgeService
@@ -165,12 +173,29 @@ def _paused(result: TurnResult) -> AgentResult:
         plan, _ = planner.given(call.input)
         if plan is not None:
             return AgentResult(
-                False, text=result.text, error=result.interrupt.needed, code="plan_review", plan=cast(Json, dict(plan))
+                False,
+                text=result.text,
+                error=result.interrupt.needed,
+                code="plan_review",
+                plan=cast(Json, dict(plan)),
+                ran=_ran(result),
             )
     if result.interrupt.nested is not None:
         return AgentResult(False, text=result.text, error=PAUSED_IN_STEP, code="paused")
     held: Json = {"tool": call.tool, "input": call.input, "step": call.key}
-    return AgentResult(False, text=result.text, error=result.interrupt.needed, code="write_review", call=held)
+    return AgentResult(
+        False, text=result.text, error=result.interrupt.needed, code="write_review", call=held, ran=_ran(result)
+    )
+
+
+def _ran(result: TurnResult) -> tuple[Json, ...]:
+    """The writes the turn sent before it paused, so the rerun after the decision answers them instead of sending
+    them again; reads and the kernel's own tools reach no system that keeps an effect."""
+    return tuple(
+        {"key": r.key, "tool": r.tool, "inputHash": r.input_hash, "output": r.output}
+        for r in result.tool_calls
+        if r.status == "ok" and r.access != "read" and not r.cached and r.tool not in KERNEL_TOOLS
+    )
 
 
 class CallMinter(Protocol):
@@ -254,6 +279,9 @@ class KernelAgents:
             loop=agent.loop_settings() if self.agent_loop else LoopSettings(),
             carried_plan=request.carried_plan,
             approved_calls=await self._approved(request),
+            ran_calls=[
+                RanCall(str(r["key"]), str(r["tool"]), str(r["inputHash"]), r.get("output")) for r in request.ran_calls
+            ],
         )
         result: TurnResult | None = None
         # The agent's own account per app, under the choice of the chat or agent that started the run.
