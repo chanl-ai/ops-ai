@@ -92,6 +92,9 @@ COPY --from=console-build /app/apps/console/.next/standalone ./
 COPY --from=console-build /app/apps/console/.next/static apps/console/.next-pristine/static
 RUN mv apps/console/.next/* apps/console/.next-pristine/ && rmdir apps/console/.next \
  && find /app/node_modules -maxdepth 3 \( -name 'sharp*' -o -name '@img+sharp*' \) -exec rm -rf {} +
+# The container only runs node. The npm bundled in the base image carries its own cross-spawn, which the image scan
+# flags (CVE-2026-137199, fixed in 7.1.0); with npm gone there is nothing to patch.
+RUN rm -r /usr/local/lib/node_modules/npm && rm /usr/local/bin/npm /usr/local/bin/npx
 COPY packages/usecase-runner/src/console-build.ts packages/usecase-runner/src/console-build.ts
 COPY deploy/images/console-start.mjs deploy/images/console-start.mjs
 RUN useradd --system --uid 10001 --home-dir /app ops && chown -R ops:ops /app/apps/console
