@@ -242,8 +242,9 @@ same prices (nine 256 MB and four 512 MB machines). **Unverified** against an in
 
 No step after a deploy. While public sign-up is off, models-service writes the install's shared default model at
 start-up from `[env]` in `deploy/fly/fly.toml`: `OPENAI_API_BASE` (the keyless fake on this machine,
-`http://127.0.0.1:8746/v1`), `OPS_PROVIDER_MODEL_ID` (`fake-chat`) and `OPS_PRICES` (the price of `default` and
-`assistant`). Every account with no default of its own calls it, so Chat answers on a fresh database with no one's
+`http://127.0.0.1:8746/v1`), `OPS_PROVIDER_MODEL_ID` (`fake-chat`), `OPS_PROVIDER_EMBEDDING_MODEL_ID` (`fake-embed`, for
+the `bank-embed` alias knowledge search embeds with) and `OPS_PRICES` (the price of `default`, `assistant` and
+`bank-embed`). Every account with no default of its own calls it, so Chat answers on a fresh database with no one's
 action. Check it with `GET /v1/models/providers/shared` as any account admin, or on Settings, Models, Connections.
 
 | To | Do |
