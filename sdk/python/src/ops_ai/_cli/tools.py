@@ -4,6 +4,11 @@ Real is the gateway's call with every check), and the tool-call log."""
 from __future__ import annotations
 
 import argparse
+import importlib.util
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, cast
 
 from ops_ai import OpsAI
 from ops_ai._transport import every_page
@@ -48,8 +53,10 @@ def main(argv: list[str]) -> int:
     decide.add_argument("review", help="the review id the module waits on (request-review prints it)")
     decide.add_argument("--decision", default="approved")
     decide.add_argument("--reason")
-    publish = sub.add_parser("publish", parents=common, help="publish a module's next version")
-    publish.add_argument("module")
+    publish = sub.add_parser(
+        "publish", parents=common, help="publish a module's next version, or upload file.py:fn as a code tool"
+    )
+    publish.add_argument("module", help="a module id, or file.py:fn for a @tool function")
     publish.add_argument("--note", default="")
     ns = ap.parse_args(argv)
     try:
@@ -62,7 +69,7 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
     if ns.verb == "list":
         if ns.app:
             return table(ns, list(ops.tools.list(ns.app)), "name", "title", "access", "added")
-        rows = every_page(ops.raw.tools.tool_modules_list_modules, search=ns.search)
+        rows = every_page(ops.raw.tools.tool_modules_list, search=ns.search)
         return table(ns, rows, "id", "displayName", "type", "status", "operationCount")
     if ns.verb == "show":
         return emit(ns, ops.tools.get(ns.id))
@@ -80,10 +87,27 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
     if ns.verb == "decide-review":
         return emit(ns, ops.tools.decide_review(ns.review, ns.decision, reason=ns.reason))
     if ns.verb == "publish":
+        if ".py:" in ns.module:
+            return emit(ns, ops.tools.publish(_function(ns.module), note=ns.note))
         return emit(ns, ops.tools.publish_version(ns.module, ns.note))
     if ns.verb == "calls":
         rows = ops.usage.list(page=1, page_size=ns.limit, tool=ns.tool, thread=ns.thread)
         return table(ns, rows, "id", "at", "title", "outcome", "credential", "actingFor", "environment")
     if ns.verb == "call":
-        return emit(ns, ops.raw.tools.executions_get_execution(ns.id))
+        return emit(ns, ops.raw.tools.executions_get(ns.id))
     return 2
+
+
+def _function(ref: str) -> Callable[..., Any]:
+    """The function `file.py:fn` names, imported as its own module so its source and imports can be read."""
+    path, _, name = ref.rpartition(":")
+    spec = importlib.util.spec_from_file_location(Path(path).stem, path)
+    if spec is None or spec.loader is None or not Path(path).is_file():
+        raise ValueError(f"No Python file at {path}.")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    fn = getattr(module, name, None)
+    if not callable(fn):
+        raise ValueError(f"{path} has no function {name}.")
+    return cast(Callable[..., Any], fn)

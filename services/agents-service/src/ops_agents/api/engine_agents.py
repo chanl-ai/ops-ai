@@ -10,14 +10,16 @@ recorded response on a re-run instead of calling the model again.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import Any, Protocol
+from decimal import Decimal
+from typing import Any, Protocol, cast
 
 from ops_access import BY_KEY, who_can
+from ops_agent_kernel import plan as planner
 from ops_agent_kernel.events import TurnFinished
 from ops_agent_kernel.kernel import run_turn
 from ops_agent_kernel.models import ModelsServiceModels, NoModelKeyError, build_model
 from ops_agent_kernel.ports import KernelPorts
-from ops_agent_kernel.types import AgentSettings, PromptFragment, TurnRequest, TurnResult
+from ops_agent_kernel.types import AgentSettings, LoopSettings, PromptFragment, TurnRequest, TurnResult
 from ops_agents.activities.catalog import AgentDefinition, Catalog, load_catalog
 from ops_agents.activities.gateway import GatewayClient, GatewayToolExecutor, current_run_context, using_accounts
 from ops_agents.activities.knowledge import KbService, Knowledge, NoKnowledgeService
@@ -28,17 +30,18 @@ from ops_agents.activities.tools import LocalToolExecutor
 from ops_agents.domain.accounts import chosen_accounts
 from ops_engine.ports import AgentRequest, AgentResult, PromptRequest, outside_call
 from ops_identity import ServiceClient
-from ops_metering import PriceTable
+from ops_metering import Budget
 from ops_service_kit.errors import NotFound, Unprocessable
 from ops_service_kit.http import Json
 from ops_service_kit.settings import Settings
+from ops_store import isolation
 
+from ..graphs.metering import step_calls
 from ..store.agent_registry import AgentRegistry
 from ..store.engine import AsyncEngine
-from ..store.usage import UsageLedger
 from .agent_registry import definition_of
+from .budgets import BudgetedSource, GatewayBudgets, budgeted, gateway_budgets, spending_from, step_budget
 from .error_words import WordedTools
-from .model_ledger import LedgerModel, LedgerSource, step_calls
 
 
 class AgentUnavailableError(RuntimeError):
@@ -144,6 +147,28 @@ async def kernel_call(
     return result
 
 
+# A step has nobody in the conversation: a pause other than a plan review (a write waiting for approval) is answered by
+# no one, and running the turn again would pause at the same place.
+PAUSED_IN_STEP = (
+    "The agent stopped for a person's approval, and a workflow step has nobody to give it. Turn the approval off for "
+    "this agent's tools, or run it from a chat."
+)
+
+
+def _paused(result: TurnResult) -> AgentResult:
+    """A turn stopped for a person. A plan review waits in Human Tasks with the plan the agent proposed (the step
+    resumes with it kept); any other pause takes the step's error port at once, without a retry."""
+    assert result.interrupt is not None
+    call = result.interrupt.pending_call
+    if call.tool == planner.NAME:
+        plan, _ = planner.given(call.input)
+        if plan is not None:
+            return AgentResult(
+                False, text=result.text, error=result.interrupt.needed, code="plan_review", plan=cast(Json, dict(plan))
+            )
+    return AgentResult(False, text=result.text, error=PAUSED_IN_STEP, code="paused")
+
+
 @dataclass
 class KernelAgents:
     db: AsyncEngine
@@ -153,6 +178,24 @@ class KernelAgents:
     model_alias: str
     # The rules each AI step's run follows (aiSteps, aiStepsMaskPersonalData); without them every step runs, masked.
     rules: RunRules | None = None
+    # The gateway's budgets: each agent step spends from its own (step:<run>:<node>), set from the agent's
+    # per-conversation caps before the turn. None without models-service, when no budget holds.
+    budgets: GatewayBudgets | None = None
+    # The agents_v2 flag: on, a step runs its agent's own loop (a plan review pauses the step in Human Tasks); off, the
+    # default loop, so an existing workflow behaves after an upgrade as it did before.
+    agent_loop: bool = False
+
+    async def _step_budget(self, agent: AgentDefinition, turn_id: str) -> str | None:
+        if self.budgets is None or turn_id.count(":") < 2:
+            return None
+        run, node, _ = turn_id.rsplit(":", 2)
+        budget_id = step_budget(run, node)
+        team = isolation.team()
+        if team is None:
+            return None
+        caps = Budget(agent.max_conversation_calls, None, Decimal(str(agent.max_conversation_cost)))
+        await self.budgets.put(budget_id, "step", team, caps)
+        return budget_id
 
     async def turn(self, request: AgentRequest) -> AgentResult:
         reg = AgentRegistry(self.db)
@@ -183,6 +226,9 @@ class KernelAgents:
             kb_ids=agent.default_kb_ids,
             all_team_knowledge=agent.all_team_knowledge,
             output_schema=request.output_schema,
+            # The agent's own loop, so a step reviews plans (and keeps the loop's limits) as the agent does in chat.
+            loop=agent.loop_settings() if self.agent_loop else LoopSettings(),
+            carried_plan=request.carried_plan,
         )
         result: TurnResult | None = None
         # The agent's own account per app, under the choice of the chat or agent that started the run.
@@ -190,6 +236,7 @@ class KernelAgents:
             using_accounts(chosen_accounts(agent=agent.accounts, chat=current_run_context().accounts)),
             outside_call(),
             step_calls(request.turn_id),
+            spending_from(await self._step_budget(agent, request.turn_id)),
         ):
             async for event in run_turn(req, self.ports):
                 if isinstance(event, TurnFinished):
@@ -201,8 +248,10 @@ class KernelAgents:
             # The answer is wrong, or the turn ended without one (a tool limit, a refusal, no knowledge): a retry
             # repeats the same turn and its spend, so the step's error port takes it at once, with the reason.
             return AgentResult(False, text=result.text, error=result.error, code=result.stop_reason)
-        # Anything else (no model, a refused call, a paused write) is a failed attempt: the wrapper retries it, then
-        # takes the error port.
+        if result.status == "interrupted" and result.interrupt is not None:
+            return _paused(result)
+        # Anything else (no model, a refused call) is a failed attempt: the wrapper retries it, then takes the error
+        # port.
         raise AgentUnavailableError(result.error or f"the turn stopped: {result.stop_reason}")
 
     async def prompt(self, request: PromptRequest) -> AgentResult:
@@ -259,6 +308,7 @@ def kernel_agents(
     gateway: GatewayClient | None,
     tools: ServiceClient | None,
     kb: ServiceClient | None,
+    models: ServiceClient | None,
 ) -> KernelAgents | None:
     """The agent port the worker hands the engine, built as create_app builds a chat turn's ports; None when no model
     is configured (an agent step then fails with that reason)."""
@@ -277,16 +327,25 @@ def kernel_agents(
             model = build_model(settings)
         except NoModelKeyError:
             return None
-    usage = UsageLedger(db, PriceTable.parse(settings.prices))
+    # Through models-service each call names its budget; `models` is the worker's client for it.
+    budgets = gateway_budgets(models, db) if through is not None else None
     directory: ToolDirectory = ToolsOperations(tools) if tools is not None else CatalogTools(catalog)
     inner = GatewayToolExecutor(gateway, directory) if gateway is not None else LocalToolExecutor(catalog)
     # A failed call reaches the model in words, its code kept on the call log (error_words.py).
     executor = WordedTools(inner)
     knowledge: Knowledge = KbService(kb) if kb is not None else NoKnowledgeService()
     ports = KernelPorts(
-        model=LedgerModel(model, usage, settings.model_alias, call_headers=through is not None),
+        model=budgeted(model, budgets, settings.model_alias, headers=through is not None),
         tools=executor,
         knowledge=knowledge,
-        models=LedgerSource(through, usage) if through is not None else None,
+        models=BudgetedSource(through, budgets) if through is not None else None,
     )
-    return KernelAgents(db, catalog, ports, directory, settings.model_alias)
+    return KernelAgents(
+        db,
+        catalog,
+        ports,
+        directory,
+        settings.model_alias,
+        budgets=budgets,
+        agent_loop=settings.feature_flags.on("agents_v2"),
+    )

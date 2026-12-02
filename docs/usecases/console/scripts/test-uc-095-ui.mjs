@@ -57,13 +57,13 @@ await withUiStack(
       await page.keyboard.press('Escape');
       await page.getByTestId('agent-widget-pins').getByText('Hold review').waitFor({ timeout: 15_000 }).catch(() => undefined);
       // The agent page saves on its own: the save that carries composing on is the one this step makes.
-      const saved = armed(page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(`/v1/agents/${agent.id}`) && /"compose":\s*true/.test(r.request().postData() ?? ''), { timeout: 60_000 }));
+      const saved = armed(page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().includes(`/v1/agents/${agent.id}/spec`) && /"compose":\s*true/.test(r.request().postData() ?? ''), { timeout: 60_000 }));
       await page.getByRole('switch', { name: 'Lay out its own widgets' }).click();
       const pinned = (await page.getByTestId('agent-widget-pins').innerText()).includes('Hold review');
       check('the agent page pins Hold review and switches composing on', pinned, { pinned });
       const res = await saved;
       const body = res ? await res.json() : {};
-      check('the saved version holds the widget pin and composing', body.data?.widgetPins?.[0]?.widgetId === 'hold-review' && body.data?.widgets?.compose === true, { pins: body.data?.widgetPins, widgets: body.data?.widgets });
+      check('the saved version holds the widget pin and composing', body.data?.spec?.widgets?.pins?.[0]?.id === 'hold-review' && body.data?.spec?.widgets?.compose === true, { widgets: body.data?.spec?.widgets });
       await json(await fetch(`${agentsUrl}/v1/agents/${agent.id}/publish-requests`, { method: 'POST', headers: J, body: JSON.stringify({ version: body.data.version, note: 'uc-095' }) }));
 
       const thread = (await json(await fetch(`${agentsUrl}/chat/threads`, { method: 'POST', headers: J, body: JSON.stringify({ agentId: agent.id, kbIds: [] }) }))).id;
@@ -72,7 +72,7 @@ await withUiStack(
       await box.waitFor({ timeout: 120_000 });
       const send = async (text) => {
         await box.fill(text);
-        const sent = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/chat\/threads\/[^/]+\/messages$/.test(r.url()), { timeout: 120_000 }));
+        const sent = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 }));
         await page.getByRole('button', { name: 'Send', exact: true }).click();
         const r = await sent;
         await replyDone(r, 60_000);
@@ -87,7 +87,7 @@ await withUiStack(
       check('the agent fills Hold review: payee, amount, badge, buttons and the widget named in its footer', (await hold.getAttribute('data-template')) === 'hold-review' && holdText.includes('Acme Supplies Ltd') && holdText.includes('12,500') && holdText.includes('Hold review · v1') && (await hold.getByRole('button', { name: 'Look up the account' }).count()) === 1, holdText.slice(0, 300));
 
       // Step 3: a button sends its reply, naming its action, and the agent calls that granted tool once.
-      const acted = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/messages$/.test(r.url()), { timeout: 120_000 }));
+      const acted = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 }));
       await hold.getByRole('button', { name: 'Look up the account' }).click();
       const reply = page.getByText('Look up this account. (action: lookup_account, query: CHQ-2219)').first();
       const replied = await reply.waitFor({ timeout: 60_000 }).then(() => true, () => false);

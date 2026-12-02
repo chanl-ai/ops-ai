@@ -13,26 +13,22 @@ ask models-service for the aliases, and the test, eval and job routes run the mo
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Annotated, Literal, TypeAlias, cast
+from typing import Annotated, Final, Literal, TypeAlias, cast
 
 from fastapi import APIRouter, Body, Depends, Query
 from fastapi.responses import JSONResponse, Response
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from ops_access import can, require_provisioner
-from ops_agent_kernel.layout import required_tools
-from ops_agent_kernel.prompt_writer import Brief, Patterns
-from ops_agents.activities.agent_limits import AgentLimits, check_limits, limits_of
-from ops_agents.activities.agent_limits import wire as wire_limits
+from ops_agents.activities.agent_limits import limits_of
 from ops_agents.activities.tool_directory import ToolsUnavailable
-from ops_agents.app import agent_brief, instruction_sections
-from ops_agents.app.brief_draft import draft_brief
+from ops_agents.app import agent_brief
 from ops_agents.app.evals import parse_cases, run_eval
 from ops_agents.domain.evals import TRIGGER_CLI, TRIGGER_MANUAL
 from ops_identity.fastapi import Tx
 from ops_service_kit import narrow
-from ops_service_kit.errors import Conflict, NotFound, ServiceUnavailable, Unprocessable, ValidationFailed
-from ops_service_kit.http import Envelope, In, Json, JsonList, ListResult, Out
+from ops_service_kit.errors import Conflict, NotFound, Unprocessable, ValidationFailed
+from ops_service_kit.http import Envelope, In, Json, JsonList, JsonValue, ListResult, Out
 from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.listing import ListQuery
 from ops_service_kit.names import Name
@@ -41,13 +37,11 @@ from ops_store import isolation
 from ...app.skill_content import Problem, blocker_of
 from ...store.agent_registry import AgentRow, digest_of, refuse_stale
 from ...store.graphs import StoredThread
-from ...store.instruction_sections import InstructionSections
 from ...store.template_copies import TemplateCopies
 from .. import eval_gate, publish_reviews
 from ..account_names import require_team_accounts
 from ..agent_registry import (
     GUARDRAILS,
-    AgentSpec,
     AgentView,
     WorkflowUse,
     a_day_ago,
@@ -66,11 +60,9 @@ from ..agent_test import one_test_turn
 from ..auth import Principal, caller, caller_in, caller_of, maker, principal, reader_of, require_builder
 from ..child_runs import engine_workflows, refusal, team_workflows
 from ..deps import Runtime, runtime
-from ..engine_agents import KernelModels
 from ..envelope import ok
 from ..eval_runs import judge_for, prices_of, run_saved, version_turn
-from ..guardrails import resolve_pins
-from ..model_aliases import chat_aliases, model_setting_problem
+from ..model_aliases import chat_aliases
 from ..publish_policy import Decision, decide, team_document
 from ..review_sla import sla_hours
 from ..rights import rights
@@ -83,18 +75,13 @@ from ..schemas import (
     AgentRun,
     AgentTestTurn,
     AgentVersion,
-    BriefDraft,
     EvalRunRecord,
-    MemorySettings,
     PublishDecisionFields,
     PublishReview,
-    WidgetSettings,
 )
-from ..skills import check_pins_hold
 from ..skills import pin_problems as skill_pin_problems
 from ..team_names import team_name
 from ..timers import arm_job
-from ..widgets import published as published_widget
 from ..workflow_registry import registry as workflow_registry
 from .tool_catalog import ToolRows, directory_tools, known_tools
 
@@ -125,8 +112,12 @@ class Guardrails(In):
 
 
 class AgentInput(In):
-    name: Name
-    role: str = Field(min_length=1, max_length=400)
+    """A new agent: its whole spec document (docs/design/agents-v2/agent-spec-file.md), checked as a spec save checks
+    it; or a name and a role with the fields beside them."""
+
+    spec: dict[str, JsonValue] | None = None
+    name: Name | None = None
+    role: str | None = Field(default=None, min_length=1, max_length=400)
     # A models-service alias; empty runs the agent on the runtime's alias.
     model: str = ""
     channels: list[Channel] = Field(default_factory=lambda: ["chat"])
@@ -134,6 +125,14 @@ class AgentInput(In):
     # Set by the provisioning service only; a person sending either is refused.
     template_id: str | None = Field(default=None, min_length=1, max_length=120)
     protection: Literal["system", "managed"] | None = None
+
+    @model_validator(mode="after")
+    def _one_shape(self) -> AgentInput:
+        if self.spec is not None and (self.name or self.role or self.model or self.instructions):
+            raise ValueError("Send the spec alone; its name and role are in the document.")
+        if self.spec is None and not (self.name and self.role):
+            raise ValueError("Send a spec, or a name and a role.")
+        return self
 
 
 class GuardrailPinInput(In):
@@ -155,51 +154,35 @@ class AgentPatch(In):
     base_version: int
     base_digest: str
     name: Name | None = None
-    role: str | None = Field(default=None, min_length=1, max_length=400)
-    model: str | None = None
-    channels: list[Channel] | None = None
-    instructions: str | None = None
-    tool_ids: list[str] | None = None
-    collections: list[str] | None = None
-    # search_knowledge may search every knowledge base of the agent's team; off, only `collections` (decision D19).
-    all_team_knowledge_bases: bool | None = None
-    # Which skills a person may pick from the / menu in a chat with this agent: team (any published team skill whose
-    # tools it holds), attached (its own skills only) or off. Saved with the version.
-    skill_menu: Literal["team", "attached", "off"] | None = None
-    # The team account each app's calls use, app id to account name, as the whole map; checked when the agent is
-    # published (each must be a team account of the app), never when saved, so a draft may name one not made yet.
-    accounts: (
-        dict[Annotated[str, Field(min_length=1, max_length=120)], Annotated[str, Field(min_length=1, max_length=200)]]
-        | None
-    ) = Field(default=None, max_length=20)
-    guardrails: Guardrails | None = None
-    # Guardrails attached by version: [{guardrailId, version}]; each saved with its version's rule.
-    guardrail_pins: list[GuardrailPinInput] | None = None
-    # What callers may override. Saved with the version and published through its review.
-    limits: AgentLimits | None = None
-    # Widgets by template: [{widgetId, version?}], each snapshotted from the library; version None takes the
-    # latest published. Saved with the version and published through its review.
-    widget_pins: list[WidgetPinInput] | None = None
-    widgets: WidgetSettings | None = None
-    # On or off, and which kinds.
-    memory: MemorySettings | None = None
-    # The agent as a brief. A save that carries it writes `role` and `instructions` from it (promptMode brief unless
-    # the save says full); one that carries neither leaves an agent saved before the brief exactly as it was.
-    brief: Brief | None = None
-    prompt_mode: Literal["brief", "full"] | None = None
-    patterns: Patterns | None = None
-    # The model settings by knob name, as the whole map: checked against the knobs of the version's alias
-    # (GET /v1/model-aliases/{name}/knobs) and refused (422 `model_setting_invalid`) naming the knob it breaks.
-    model_settings: (
-        dict[
-            Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")], float | int | Annotated[str, Field(max_length=40)]
-        ]
-        | None
-    ) = Field(default=None, max_length=12)
     note: str | None = None
     # Set by the provisioning service only.
     template_id: str | None = Field(default=None, min_length=1, max_length=120)
     protection: Literal["system", "managed"] | None = None
+    # What the agent does is saved with PUT /v1/agents/{id}/spec. These fields are named so a caller still sending
+    # them is answered 422 `use_spec` naming each, rather than a validation error on a field it cannot see.
+    role: JsonValue = None
+    model: JsonValue = None
+    channels: JsonValue = None
+    instructions: JsonValue = None
+    tool_ids: JsonValue = None
+    collections: JsonValue = None
+    all_team_knowledge_bases: JsonValue = None
+    skill_menu: JsonValue = None
+    accounts: JsonValue = None
+    guardrails: JsonValue = None
+    guardrail_pins: JsonValue = None
+    limits: JsonValue = None
+    widget_pins: JsonValue = None
+    widgets: JsonValue = None
+    memory: JsonValue = None
+    brief: JsonValue = None
+    prompt_mode: JsonValue = None
+    patterns: JsonValue = None
+    model_settings: JsonValue = None
+
+
+# The fields a PATCH still saves; every other one belongs to the spec.
+_PATCHABLE: Final = frozenset({"base_version", "base_digest", "name", "note", "template_id", "protection"})
 
 
 class PublishRequestInput(In):
@@ -211,11 +194,6 @@ class PublishRequestInput(In):
 
 class PausedInput(In):
     paused: bool
-
-
-class BriefDraftInput(In):
-    # What the agent is for, in the builder's words, or a procedure pasted in.
-    description: str = Field(min_length=1, max_length=8000)
 
 
 class TestInput(In):
@@ -230,6 +208,14 @@ class EvalCheckInput(In):
     text: str | None = None
     # What a `judge` check asks of the reply, in words; required for that type (422 rubric_required).
     rubric: str | None = None
+    # The checks for the new behaviour (domain/evals.py): output_matches' fields, mode_in's modes, pauses_for's kind,
+    # hands_to's agent, and within's limits.
+    fields: dict[str, JsonValue] | None = None
+    modes: list[Literal["direct", "plan", "helpers", "sandbox"]] | None = None
+    kind: Literal["approval", "question", "plan_review"] | None = None
+    agent: str | None = None
+    max_cost_usd: float | None = None
+    max_seconds: float | None = None
 
 
 class EvalCaseContextInput(In):
@@ -389,38 +375,6 @@ def _decorated(row: Json, offered: set[str] | None, uses: list[WorkflowUse]) -> 
     return view
 
 
-async def _checked_tools(rt: Runtime, tool_ids: list[str], granted: list[str]) -> list[str]:
-    """The grants to save: a newly added id the directory does not offer is refused; one already granted that is no
-    longer offered (stale) is dropped, so a stale grant never blocks saving the rest."""
-    known = {t["id"] for t in await known_tools(rt)}
-    # A plugin turned on moments ago is not in the list kept for 30 s: ask tools-service once more before refusing.
-    if any(t not in known and t not in granted and not t.startswith(("workflow:", "agent:")) for t in tool_ids):
-        known = {t["id"] for t in await known_tools(rt, fresh=True)}
-    # A workflow or agent grant already held is kept while its target is paused or unpublished (it is simply not
-    # offered until it is live again); a new one must be a published workflow or agent the directory offers now.
-    offered = [t for t in tool_ids if t in known or (t.startswith(("workflow:", "agent:")) and t in granted)]
-    unknown = [t for t in tool_ids if t not in offered and t not in granted]
-    for t in unknown:
-        if t.startswith("workflow:") and (why := await refusal(rt, t.removeprefix("workflow:"))) is not None:
-            raise ValidationFailed(f"{why.message} An agent cannot be granted it.", code=why.code)
-        if t.startswith("agent:"):
-            aid = t.removeprefix("agent:")
-            try:
-                row = await registry(rt).row(aid)
-            except NotFound as exc:
-                raise ValidationFailed(f"Unknown tools: {t}.", code="unknown_tool") from exc
-            if row.published_version is None:
-                raise ValidationFailed(
-                    f"Agent {aid} is not published, so it cannot be granted.",
-                    code="not_published",
-                )
-            offered.append(t)
-    leftover = [t for t in unknown if t not in offered]
-    if leftover:
-        raise ValidationFailed(f"Unknown tools: {', '.join(leftover)}.", code="unknown_tool")
-    return offered
-
-
 async def require_known_alias(rt: Runtime, alias: str) -> None:
     """Refuses a publish whose agent names an alias models-service does not serve; an empty alias uses the runtime's."""
     if not alias:
@@ -434,7 +388,7 @@ async def require_known_alias(rt: Runtime, alias: str) -> None:
         )
 
 
-@router.get("", response_model=Envelope[ListResult[Agent]])
+@router.get("", name="list", tags=["agents"], response_model=Envelope[ListResult[Agent]])
 async def list_agents(
     *,
     rt: Rt,
@@ -472,8 +426,10 @@ async def changeable(rt: Runtime, me: Principal, agent_id: str, action: str) -> 
     return row
 
 
-@router.post("", response_model=Envelope[Agent], status_code=201)
+@router.post("", name="create", tags=["agents"], response_model=Envelope[Agent], status_code=201)
 async def create_agent(rt: Rt, me: Mk, body: AgentInput) -> JSONResponse:
+    """Creates a draft at version 1. With `spec`, the document is checked as a spec save checks it: 422 `spec_invalid`
+    naming each broken rule, 503 `dependency_unavailable` when a lookup cannot answer, and nothing is created."""
     if not me.team_id:
         # A dev session naming no team acts across teams; an agent belongs to exactly one.
         raise ValidationFailed(
@@ -482,6 +438,14 @@ async def create_agent(rt: Rt, me: Mk, body: AgentInput) -> JSONResponse:
     require_builder(me, area="agents", team_id=me.team_id, action="create", what="an agent")
     if body.template_id is not None or body.protection is not None:
         require_provisioner(caller_of(me), "agents")
+    if body.spec is not None:
+        from .agent_spec import stored_for_new  # noqa: PLC0415 - agent_spec imports this module's changeable
+
+        stored = await stored_for_new(rt, me, me.team_id, body.spec)
+        aid = await registry(rt).create(
+            stored, by=me.email, team_id=me.team_id, template_id=body.template_id, protection=body.protection
+        )
+        return ok(await _view(rt, aid), status=201)
     spec: Json = {
         "name": body.name,
         "role": body.role,
@@ -499,7 +463,7 @@ async def create_agent(rt: Rt, me: Mk, body: AgentInput) -> JSONResponse:
     return ok(await _view(rt, aid), status=201)
 
 
-@router.get("/{agent_id}", response_model=Envelope[Agent])
+@router.get("/{agent_id}", name="get", tags=["agents"], response_model=Envelope[Agent])
 async def get_agent(rt: Rt, me: Reader, agent_id: str) -> JSONResponse:
     directory = await _directory(rt)
     async with isolation.request_transaction():
@@ -509,101 +473,70 @@ async def get_agent(rt: Rt, me: Reader, agent_id: str) -> JSONResponse:
     return ok({**view, **await team_name(rt, cast(str | None, view.get("teamId"))), **rights_of})
 
 
-@router.patch("/{agent_id}", response_model=Envelope[Agent])
+@router.patch("/{agent_id}", name="update", tags=["agents"], response_model=Envelope[Agent])
 async def update_agent(rt: Rt, me: Cl, agent_id: str, body: AgentPatch) -> JSONResponse:
-    """Saves the patched spec as the agent's draft; what is live does not change until it is published.
+    """Renames the agent's draft, and lets the provisioning service record where an installed agent came from. What
+    the agent does is saved with PUT /v1/agents/{id}/spec: a behaviour field here is refused with 422 `use_spec`
+    naming each one, and nothing is saved.
 
     409 `stale_base` when `baseVersion` and `baseDigest` are not the newest copy (its details name who saved it and
     when): read the agent again and repeat the change."""
     reg = registry(rt)
+    # Who may edit is answered before what the body holds: a viewer gets 403, never a hint about the spec route.
     row = await changeable(rt, me, agent_id, "edit")
+    moved = [str(AgentPatch.model_fields[f].alias or f) for f in sorted(body.model_fields_set - _PATCHABLE)]
+    if moved:
+        raise Unprocessable(
+            f"Save {', '.join(moved)} with PUT /v1/agents/{agent_id}/spec, from the spec you read.",
+            code="use_spec",
+            details={"fields": cast(list[JsonValue], moved)},
+        )
     if body.template_id is not None or body.protection is not None:
         require_provisioner(caller_of(me), "agents")
     newest = await reg.version(agent_id, row.version)
-    # The draft as the patch below edits it, key by key.
     spec: Json = dict(newest.spec)
-    # The copy the patch is applied to. The save below names it, so a save landing while tools-service or kb-service
-    # is asked is refused too.
     read = (row.version, digest_of(spec))
     refuse_stale((body.base_version, body.base_digest), *read, saved_by=newest.saved_by, saved_at=newest.saved_at)
-    patch = body.model_dump(
-        exclude_none=True,
-        exclude={
-            "base_version",
-            "base_digest",
-            "note",
-            "guardrails",
-            "guardrail_pins",
-            "limits",
-            "widget_pins",
-            "widgets",
-            "memory",
-            "brief",
-            "prompt_mode",
-            "patterns",
-            "model_settings",
-            "template_id",
-            "protection",
-        },
-        by_alias=True,
-    )
-    if body.tool_ids is not None:
-        patch["toolIds"] = await _checked_tools(rt, body.tool_ids, list(cast(list[str], spec.get("toolIds") or [])))
-    if body.collections is not None:
-        await _check_knowledge(rt, body.collections, list(cast(list[str], spec.get("collections") or [])))
-    spec.update(patch)
-    if body.guardrails is not None:
-        spec["guardrails"] = body.guardrails.model_dump(by_alias=True)
-    if body.tool_ids is not None or body.collections is not None:
-        check_pins_hold(cast(AgentSpec, spec))
-    if body.guardrail_pins is not None:
-        wanted = [p.model_dump(by_alias=True) for p in body.guardrail_pins]
-        spec["guardrailPins"] = await resolve_pins(rt, wanted, list(cast(list[Json], spec.get("guardrailPins") or [])))
-    if body.limits is not None:
-        spec["limits"] = wire_limits(body.limits)
-    if body.widget_pins is not None:
-        spec["widgetPins"] = [*await _widget_pins(rt, body.widget_pins)]
-    if body.widget_pins is not None or body.tool_ids is not None:
-        _check_widget_tools(spec)
-    if body.widgets is not None:
-        spec["widgets"] = body.widgets.model_dump(by_alias=True)
-    if body.memory is not None:
-        spec["memory"] = body.memory.model_dump(by_alias=True)
-    if body.model_settings is not None:
-        alias = str(spec.get("model") or "") or rt.settings.model_alias
-        spec["modelSettings"] = await _checked_model_settings(rt, alias, body.model_settings)
-    spec = agent_brief.patched(
-        spec,
-        brief=body.brief,
-        mode=body.prompt_mode,
-        patterns=body.patterns,
-        writes_prompt=body.instructions is not None or body.role is not None,
-        listing=await instruction_sections.effective(InstructionSections(rt.db)),
-    )
-    # Saved limits must still agree with the version: a changed model or a dropped tool without new limits is refused,
-    # naming the limit, rather than leaving callers a choice the agent no longer has.
-    if "limits" in spec:
-        check_limits(limits_of(spec), spec)
-    await reg.save(agent_id, spec, by=me.email, note=body.note or "", base=read)
+    if body.name is not None and body.name != spec.get("name"):
+        # The spec read next gives this name: export takes a stored key that changed since the document was written.
+        await reg.save(agent_id, {**spec, "name": body.name}, by=me.email, note=body.note or "", base=read)
     await reg.set_template(agent_id, template_id=body.template_id, protection=body.protection)
     return ok(await _view(rt, agent_id))
 
 
-async def _checked_model_settings(rt: Runtime, alias: str, wanted: dict[str, float | int | str]) -> Json:
-    """`wanted` when every knob is one the alias's model takes, in its range; else 422 `model_setting_invalid` naming
-    the first knob it breaks. The models service fits each call again, since the alias can later move models."""
-    if not wanted:
-        return {}
-    if not alias:
-        raise Unprocessable("Model settings apply to the agent's model alias; pick one first.", code="no_model_alias")
-    assert rt.model_aliases is not None
-    held = await rt.model_aliases.knobs(alias)
-    if (why := model_setting_problem(wanted, cast(Json, held["knobs"]))) is not None:
-        raise Unprocessable(why, code="model_setting_invalid", details={"alias": alias})
-    return dict(wanted)
+async def checked_tools(rt: Runtime, tool_ids: list[str], granted: list[str]) -> list[str]:
+    """The grants to save: a newly added id the directory does not offer is refused; one already granted that is no
+    longer offered (stale) is dropped, so a stale grant never blocks saving the rest."""
+    known = {t["id"] for t in await known_tools(rt)}
+    # A plugin turned on moments ago is not in the list kept for 30 s: ask tools-service once more before refusing.
+    if any(t not in known and t not in granted and not t.startswith(("workflow:", "agent:")) for t in tool_ids):
+        known = {t["id"] for t in await known_tools(rt, fresh=True)}
+    # A workflow or agent grant already held is kept while its target is paused or unpublished (it is simply not
+    # offered until it is live again); a new one must be a published workflow or agent the directory offers now.
+    offered = [t for t in tool_ids if t in known or (t.startswith(("workflow:", "agent:")) and t in granted)]
+    unknown = [t for t in tool_ids if t not in offered and t not in granted]
+    for t in unknown:
+        if t.startswith("workflow:") and (why := await refusal(rt, t.removeprefix("workflow:"))) is not None:
+            raise ValidationFailed(f"{why.message} An agent cannot be granted it.", code=why.code)
+        if t.startswith("agent:"):
+            aid = t.removeprefix("agent:")
+            try:
+                row = await registry(rt).row(aid)
+            except NotFound as exc:
+                raise ValidationFailed(f"Unknown tools: {t}.", code="unknown_tool") from exc
+            if row.published_version is None:
+                raise ValidationFailed(
+                    f"Agent {aid} is not published, so it cannot be granted.",
+                    code="not_published",
+                )
+            offered.append(t)
+    leftover = [t for t in unknown if t not in offered]
+    if leftover:
+        raise ValidationFailed(f"Unknown tools: {', '.join(leftover)}.", code="unknown_tool")
+    return offered
 
 
-async def _check_knowledge(rt: Runtime, wanted: list[str], held: list[str]) -> None:
+async def check_knowledge(rt: Runtime, wanted: list[str], held: list[str]) -> None:
     """Each knowledge value a save adds is a knowledge base id kb-service knows (422 naming the rest): the runtime
     reads these as ids, so a name saved here would leave the agent citing nothing. Values the version already holds
     are kept even when their base is gone, so an agent stays saveable and the page shows them to remove.
@@ -620,34 +553,6 @@ async def _check_knowledge(rt: Runtime, wanted: list[str], held: list[str]) -> N
             code="unknown_knowledge_base",
             details={"knowledgeBases": unknown},
         )
-
-
-def _check_widget_tools(spec: Json) -> None:
-    """Every tool a pinned widget's buttons ask for is one the version grants (422 naming it), so a widget never offers
-    an action the agent cannot take; the same holds when a tool is taken away from an agent that pins such a widget."""
-    granted = set(cast(list[str], spec.get("toolIds") or []))
-    for pin in cast(list[Json], spec.get("widgetPins") or []):
-        missing = [t for t in required_tools(pin["tree"]) if t not in granted]
-        if missing:
-            raise Unprocessable(
-                f"The {pin['name']} widget needs {', '.join(missing)}; grant {'it' if len(missing) == 1 else 'them'} "
-                "first, or choose another widget.",
-                code="widget_needs_tool",
-                details={"widgetId": pin["widgetId"], "tools": missing},
-            )
-
-
-async def _widget_pins(rt: Runtime, wanted: list[WidgetPinInput]) -> list[Json]:
-    """Each wanted template snapshotted from the registry or the seeded library, so the version keeps exactly the tree
-    it was reviewed with. An unknown, unpublished or retired template or version is refused naming it (422)."""
-    out: list[Json] = []
-    for w in wanted:
-        found = await published_widget(rt, w.widget_id, w.version)
-        if found is None:
-            at = f"{w.widget_id} v{w.version}" if w.version else w.widget_id
-            raise Unprocessable(f"widgetPins: no published widget {at}.", code="unknown_widget")
-        out.append(found.model_dump(by_alias=True, exclude={"sample"}))
-    return out
 
 
 async def agent_users(rt: Runtime, agent_id: str) -> list[dict[str, str]]:
@@ -675,7 +580,7 @@ async def agent_users(rt: Runtime, agent_id: str) -> list[dict[str, str]]:
     return out
 
 
-@router.delete("/{agent_id}", status_code=204, response_model=None)
+@router.delete("/{agent_id}", name="delete", tags=["agents"], status_code=204, response_model=None)
 async def delete_agent(rt: Rt, me: Cl, _: Tx, agent_id: str) -> Response:
     """Deletes the agent. 409 `in_use` while a workflow of the team runs it, naming each in `details.usedBy`, so the
     person changes or removes those first."""
@@ -800,25 +705,6 @@ async def publish_preview(rt: Rt, me: Me, agent_id: str, version: Annotated[int,
     return ok(decision.record())
 
 
-@router.post("/{agent_id}/brief-draft", response_model=Envelope[BriefDraft])
-async def draft_agent_brief(rt: Rt, me: Me, agent_id: str, body: BriefDraftInput) -> JSONResponse:
-    """A proposed text per brief heading from a description, written by the deployment's model and naming only the
-    tools and knowledge the newest version holds. Nothing is saved; 503 `model_unavailable` with no model."""
-    row = await changeable(rt, me, agent_id, "edit")
-    if rt.ports is None:
-        raise ServiceUnavailable(rt.model_error or "No model is configured.", code="model_unavailable")
-    spec = (await registry(rt).version(agent_id, row.version)).spec
-    proposal = await draft_brief(
-        KernelModels(rt.ports, rt.settings.model_alias),
-        body.description,
-        name=str(spec.get("name") or row.slug),
-        tools=[str(t) for t in cast(list[object], spec.get("toolIds") or [])],
-        knowledge=[str(k) for k in cast(list[object], spec.get("collections") or [])],
-        key=f"brief-draft:{agent_id}:{new_id('draft')}",
-    )
-    return ok(proposal)
-
-
 # The one eval problem that holds a publish request for a reviewer instead of refusing it.
 HELD = "eval_setting_unread"
 
@@ -828,10 +714,17 @@ async def _publish_problems(rt: Runtime, row: AgentRow, version: int, spec: Json
     run as stored, and its evals (`eval_gate`). The check and the publish both read this list."""
     brief = cast(list[Json], agent_brief.publish_problems(spec))
     pins = cast(list[Json], await skill_pin_problems(rt, spec))
-    return [*brief, *pins, *await eval_gate.problems(rt, row, version)]
+    # The spec file's rules, read again now: a helper, skill or tool the draft named at its save may have gone since.
+    from .agent_spec import spec_problems  # noqa: PLC0415 - agent_spec imports this module's changeable
+
+    broken: list[Json] = [
+        {"kind": "spec_invalid", "message": f"{p.message} ({p.path or '/'}, {p.code})"}
+        for p in await spec_problems(rt, row, spec)
+    ]
+    return [*brief, *pins, *broken, *await eval_gate.problems(rt, row, version)]
 
 
-@router.get("/{agent_id}/prompt", response_model=Envelope[AgentPrompt])
+@router.get("/{agent_id}/prompt", name="prompt", tags=["agents"], response_model=Envelope[AgentPrompt])
 async def agent_prompt(
     rt: Rt, _: Reader, __: Tx, agent_id: str, version: Annotated[int | None, Query()] = None
 ) -> JSONResponse:
@@ -930,7 +823,7 @@ async def set_paused(rt: Rt, me: Me, agent_id: str, body: PausedInput) -> JSONRe
     return ok(await _view(rt, agent_id))
 
 
-@router.post("/{agent_id}/test", response_model=Envelope[AgentTestTurn])
+@router.post("/{agent_id}/test", name="test", tags=["agents"], response_model=Envelope[AgentTestTurn])
 async def test_agent(rt: Rt, me: Me, agent_id: str, body: TestInput) -> JSONResponse:
     """One kernel turn on the newest version, draft or not, with no thread kept: the single-turn harness API scripts
     and use cases drive. A write tool stops at its gate, so the reply says where production would pause instead of

@@ -22,8 +22,8 @@ test('the banner is told nothing while a page renders, and once when the service
   await tick();
   assert.deepEqual(seen, [], 'adding queries does not change the answer, so nothing is pushed afterwards either');
 
-  // A read on screen fails with no answer from the services.
-  const obs = new QueryObserver(qc, { queryKey: ['down'], retry: false, queryFn: () => Promise.reject(Object.assign(new Error('fetch failed'), { status: undefined })) });
+  // A read on screen fails with no answer from the services: fetch rejects with a TypeError, as it does in Node.
+  const obs = new QueryObserver(qc, { queryKey: ['down'], retry: false, queryFn: () => Promise.reject(new TypeError('fetch failed')) });
   const unsub = obs.subscribe(() => {});
   await tick();
   await tick();

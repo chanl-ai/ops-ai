@@ -111,6 +111,7 @@ images crash under Docker Desktop's emulation; the pinned 2025 image runs on the
 - A list keyed on `(tenant_id, id)` => pick the ids under the caller's tenant, or another tenant's row of that id comes back
 - A migration number another branch also took => renumber it, regenerate the golden DDL and run `scripts/check_migration_heads.py` after every develop merge
 - A migration with a data-only downgrade => state it as such; `check_downgrades` refuses an empty one
+- A new table with a `team_id` that is not an access filter (a ledger kept for usage) => list it with its reason in both `tests/test_team_reads.py` NOT_YET_MARKED and `scripts/tests/test_team_boundary.py` ALLOWED_TABLES; marking it TEAM_OWNED also switches its row policy to team
 - A system user that reads a table => grant the table in `SYSTEM_USERS` of `deploy/database/mssql.py`, and name the user in its SQL Server team functions
 - A system transaction on SQL Server => revert inside it; reverting after the commit counts two transactions
 - A store change (tables, repositories, migrations, queries) pushed after `make ci-local` alone => ci-local lists `store-mssql` as skipped, so run `deploy/database/mssql_remote.sh test <member> -q <tests>` before the push

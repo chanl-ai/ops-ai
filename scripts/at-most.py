@@ -71,6 +71,12 @@ def main() -> int:
         print("usage: at-most.py <N> <kind> -- <command>...", file=sys.stderr)
         return 2
     n, kind, cmd = int(sys.argv[1]), sys.argv[2], sys.argv[4:]
+    # A command already inside a slot of this kind (a make target that takes the slot, run under at-most) runs at
+    # once: waiting would be on its own parent's slot, which never frees.
+    held = os.environ.get("OPS_SLOT_HELD", "").split(",")
+    if kind in held:
+        return run_in_group(cmd)
+    os.environ["OPS_SLOT_HELD"] = ",".join([*filter(None, held), kind])
     os.makedirs(DIR, exist_ok=True)
     said = False
     while True:
@@ -81,6 +87,10 @@ def main() -> int:
             except BlockingIOError:
                 os.close(fd)
                 continue
+            # The slot's number: a run takes its ports from the thousand that slot owns (isolation.ts in
+            # packages/usecase-runner and docs/usecases/lib/usecase_harness.py), so two runs side by side never
+            # choose the same one between choosing and binding it.
+            os.environ["OPS_SLOT_INDEX"] = str(i)
             os.ftruncate(fd, 0)
             os.write(fd, f"{os.getpid()}\n".encode())  # the kernel frees the lock when this process dies
             started = os.environ.get("OPS_SLOT_STARTED_FILE")  # scripts/usecase_batch.py starts its timeout from this

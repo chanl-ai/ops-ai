@@ -11,6 +11,9 @@ from pathlib import Path
 
 import pytest
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "docs/usecases/lib"))
+from deployed_guard import deployed_use_cases
+
 ROOT = Path(__file__).resolve().parents[2]
 LIB = ROOT / "docs/usecases/lib"
 STAGING = "https://acme-web.fly.dev"
@@ -43,11 +46,12 @@ def _run(
     uc: str = "uc-901",
     layer: str = "api",
     safe: bool = True,
+    mark: str | None = None,
     staging: str | None = "acme-web.fly.dev",
 ) -> tuple[int, str]:
     case = tmp / "usecases"
     case.mkdir(exist_ok=True)
-    mark = "safe" if safe else ""
+    mark = mark if mark is not None else ("safe" if safe else "")
     (case / "README.md").write_text(
         "| Id | Service | Title | Layers | Status | Deployed |\n|---|---|---|---|---|---|\n"
         f"| {uc} | agents-service | t | api, ui | passing | {mark} |\n"
@@ -94,9 +98,11 @@ def test_seeding_is_refused_on_a_deployed_host(tmp_path: Path) -> None:
     assert code != 0 and "deployed-host guard" in out and "SEED-RAN" not in out, out
 
 
-def test_only_the_api_layer_runs_on_a_deployed_host(tmp_path: Path) -> None:
+def test_a_layer_the_safe_row_does_not_list_is_refused_and_one_it_lists_runs(tmp_path: Path) -> None:
     code, out = _run(tmp_path, STAGING, "serve", layer="sdk")
-    assert code != 0 and "deployed-host guard" in out and "base " not in out, out
+    assert code != 0 and "deployed-host guard" in out and "not marked safe" in out and "base " not in out, out
+    code, out = _run(tmp_path, STAGING, "serve", layer="ui")
+    assert code == 0 and f"base {STAGING}" in out, out
 
 
 def test_a_use_case_not_marked_safe_is_refused(tmp_path: Path) -> None:
@@ -110,3 +116,80 @@ def test_a_use_case_not_marked_safe_is_refused(tmp_path: Path) -> None:
 def test_an_unset_or_pattern_staging_host_allows_nothing(tmp_path: Path, staging: str | None) -> None:
     code, out = _run(tmp_path, STAGING, "serve", staging=staging)
     assert code != 0 and "deployed-host guard" in out and "base " not in out, out
+
+
+def test_the_registry_is_found_after_the_readmes_other_tables() -> None:
+    """The README opens with a table of commands; reading its first table as the registry marked nothing safe."""
+    readme = (
+        "| Task | Command |\n|---|---|\n| One | `make usecase-test` |\n\n"
+        "| Id | Service | Title | Layers | Status | Deployed |\n|---|---|---|---|---|---|\n"
+        "| uc-955 | platform-service | t | api | passing | safe |\n| uc-956 | platform-service | t | api | passing |\n"
+    )
+    assert deployed_use_cases(readme) == {"uc-955"}
+    assert deployed_use_cases((ROOT / "docs/usecases/README.md").read_text()) >= {"uc-958"}
+
+
+def _by_hand(tmp: Path, script: str, *args: str) -> tuple[int, str]:
+    """A staging helper started by hand, past the runner: its own guard answers."""
+    case = tmp / "usecases"
+    case.mkdir(exist_ok=True)
+    (case / "README.md").write_text(
+        "| Id | Service | Title | Layers | Status | Deployed |\n|---|---|---|---|---|---|\n"
+        "| uc-901 | console | t | api, sdk, ui | passing | safe |\n"
+        "| uc-902 | console | t | api, sdk, ui | passing | |\n"
+    )
+    code = (
+        f"import sys, runpy; sys.path.insert(0, {str(LIB)!r}); import usecase_harness as h; "
+        f"h.USECASES = h.Path({str(case)!r}); sys.argv = [{script!r}, *{list(args)!r}]; "
+        f"runpy.run_path({str(LIB / script)!r}, run_name='__main__')"
+    )
+    env = {
+        "OPS_USECASE_BASE_URL": STAGING,
+        "OPS_ENV": "staging",
+        "OPS_USECASE_STAGING_HOST": "acme-web.fly.dev",
+        "PATH": "",
+    }
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, check=False)
+    return done.returncode, done.stdout + done.stderr
+
+
+def test_a_page_and_a_ui_script_not_marked_safe_are_refused_with_the_api_message(tmp_path: Path) -> None:
+    uc = "uc-902"
+    code, out = _by_hand(
+        tmp_path,
+        "page_staging.py",
+        "--config",
+        str(tmp_path / "c.json"),
+        "--profiles",
+        "builder",
+        "--uc",
+        uc,
+        "--layer",
+        "sdk",
+    )
+    assert code != 0 and f"{uc} is not marked safe for a deployed host" in out, out
+    code, out = _by_hand(tmp_path, "ui_staging.py", "guard", f"test-{uc}-ui.mjs")
+    assert code != 0 and f"{uc} is not marked safe for a deployed host" in out, out
+
+
+def test_a_safe_row_refuses_a_layer_it_does_not_list(tmp_path: Path) -> None:
+    code, out = _by_hand(
+        tmp_path,
+        "page_staging.py",
+        "--config",
+        str(tmp_path / "c.json"),
+        "--profiles",
+        "builder",
+        "--uc",
+        "uc-901",
+        "--layer",
+        "cli",
+    )
+    assert code != 0 and "uc-901 is not marked safe for a deployed host" in out, out
+
+
+def test_a_row_marked_safe_for_named_layers_refuses_the_others_with_the_one_message(tmp_path: Path) -> None:
+    code, out = _run(tmp_path, STAGING, "serve", layer="api", mark="safe: api")
+    assert code == 0 and f"base {STAGING}" in out, out
+    code, out = _run(tmp_path, STAGING, "serve", layer="ui", mark="safe: api")
+    assert code != 0 and "uc-901 is not marked safe for a deployed host" in out and "base " not in out, out

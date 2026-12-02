@@ -62,7 +62,7 @@ async function ask(page, agent, text) {
   await page.getByRole('option', { name: new RegExp(`^${agent}`) }).click();
   const box = page.getByRole('textbox', { name: 'Message' });
   await box.fill(text);
-  const done = page.waitForResponse((r) => r.request().method() === 'POST' && /\/chat\/threads\/[^/]+\/messages$/.test(r.url()), { timeout: TURN });
+  const done = page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: TURN });
   await box.press('Enter');
   await (await done).finished();
   await page.getByText('Thinking…').waitFor({ state: 'detached', timeout: TURN }).catch(() => undefined);

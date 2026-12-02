@@ -13,7 +13,7 @@ import uuid
 from typing import Any
 
 import httpx
-from usecase_harness import check, every_page, finish
+from usecase_harness import bearer, check, every_page, finish
 
 PLATFORM = f"http://127.0.0.1:{os.environ.get('OPS_PLATFORM_PORT', '8710')}"
 AGENTS = f"http://127.0.0.1:{os.environ.get('OPS_AGENTS_PORT', '8700')}"
@@ -25,7 +25,7 @@ PERSONS = [{"name": "Ana Silva"}, {"name": "Bo Chen"}, {"name": "Cy Okafor"}]
 def headers(email: str, team: str) -> dict[str, str]:
     r = httpx.post(f"{PLATFORM}/v1/auth/sign-in", json={"email": email, "password": "northfield-demo"}, timeout=30)
     assert r.status_code == 200, f"sign-in as {email}: {r.status_code} {r.text[:200]}"
-    return {"Authorization": f"Bearer {r.json()['data']['token']}", "X-Team-Id": team}
+    return bearer({"token": r.json()['data']['token']}, team)
 
 
 def node(id_: str, type_: str, name: str, parameters: dict[str, Any] | None = None) -> dict[str, Any]:

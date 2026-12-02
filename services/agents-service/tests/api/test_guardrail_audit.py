@@ -11,10 +11,11 @@ from typing import Any
 
 import pytest
 from httpx import AsyncClient
-from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, ToolCallPart, UserPromptPart
-from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
-from tests.conftest import sse_events, structured
+from ops_agent_kernel.contract import ModelEndpoint
+from ops_agent_kernel.testing import Answer, Structured
+from ops_service_kit.http import Json
+from tests.conftest import asked, model_on, sse_events
 from tests.engine.test_lifecycle_rights import ADMIN, person
 
 from ..saves import save_agent
@@ -25,31 +26,19 @@ RULE = {"name": "No investment advice", "topics": ["investment advice"], "messag
 ANSWER = "Buy Harbor & Pine shares before Friday."
 
 
-def _withdrawing_model() -> FunctionModel:
+def _withdrawing_model() -> ModelEndpoint:
     """Answers with investment advice, which the after-answer check then finds; the question itself is clean."""
 
-    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        last = messages[-1]
-        prompt = (
-            " ".join(str(p.content) for p in last.parts if isinstance(p, UserPromptPart))
-            if isinstance(last, ModelRequest)
-            else ""
-        )
+    def script(messages: list[Json], tools: list[Json]) -> Answer:
+        prompt = asked(messages)
         if prompt.startswith("<remember>"):
-            return structured(info, {"memories": []})
+            return Structured({"memories": []})
         if prompt.startswith("Blocked topics:"):
             topic = "investment advice" if "shares" in prompt else "none"
-            return ModelResponse(parts=[ToolCallPart("final_result", {"topic": topic, "reason": "test"})])
-        return ModelResponse(parts=[TextPart(ANSWER)])
+            return Structured({"topic": topic, "reason": "test"})
+        return ANSWER
 
-    async def stream(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
-        for part in respond(messages, info).parts:
-            if isinstance(part, TextPart):
-                yield part.content
-            elif isinstance(part, ToolCallPart):
-                yield {0: DeltaToolCall(name=part.tool_name, json_args=json.dumps(part.args))}
-
-    return FunctionModel(respond, stream_function=stream)
+    return model_on(script)
 
 
 @pytest.fixture
@@ -61,7 +50,7 @@ async def client() -> AsyncIterator[AsyncClient]:
 async def _guarded(c: AsyncClient) -> None:
     g = ok(await c.post("/v1/guardrails", json=RULE, headers=ADMIN), 201)
     ok(await c.post(f"/v1/guardrails/{g['id']}/publish-requests", json={"version": 1}, headers=ADMIN), 201)
-    pin = {"guardrailPins": [{"guardrailId": g["id"], "version": 1}]}
+    pin = {"guardrails": [{"id": g["id"], "version": 1}]}
     agent = ok(await save_agent(c, ADVISOR, pin, headers=ADMIN))
     ok(await c.post(f"/v1/agents/{ADVISOR}/publish-requests", json={"version": agent["version"]}, headers=ADMIN), 201)
 
@@ -98,6 +87,9 @@ async def test_a_reader_who_may_not_view_the_audit_never_gets_the_withdrawn_text
     tid, events = await _ask(client, reader)
     reloaded = ok(await client.get(f"/chat/threads/{tid}", headers=reader))
     assert reloaded["messages"][-1]["content"] == RULE["message"]
-    assert ANSWER not in json.dumps(reloaded) and "guardrailAudit" not in json.dumps(reloaded), reloaded
+    # The thread read answers every field, an empty one as null; no message carries an audit record.
+    assert ANSWER not in json.dumps(reloaded), reloaded
+    assert not any(m.get("guardrailAudit") for m in reloaded["messages"]), reloaded
     # The stream never carries the record either: it is written to the journal only.
-    assert not any("guardrailAudit" in json.dumps(e) for e in events)
+    assert ANSWER not in json.dumps([e for e in events if e.get("type") != "text"])
+    assert not any(json.dumps(e).count('"guardrailAudit": [') for e in events), events

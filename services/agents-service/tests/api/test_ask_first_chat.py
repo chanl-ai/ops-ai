@@ -127,3 +127,51 @@ async def test_allow_for_this_chat_stops_asking_here_only(chat: AsyncClient) -> 
     assert (await _calls(chat, james, thread)).count("success") == 2
     _, other, _ = await _ask(chat, james)
     assert other is not None and other["askFirst"] is True, other
+
+
+async def test_allow_for_this_chat_holds_when_decided_as_a_task(chat: AsyncClient) -> None:
+    """The documented decide route carries forChat to the same decision the card makes."""
+    james = person("usr_james", ["team_ops"], role="approver", policies=LOOSE)
+    thread, card, _ = await _ask(chat, james)
+    assert card is not None
+    body = {"decision": "approved", "forChat": True}
+    decided = await chat.post(f"/reviews/{thread}/decision", json=body, headers=james)
+    assert decided.status_code == 200, decided.text
+    _, again, _ = await _ask(chat, james, thread)
+    assert again is None, again
+
+
+async def test_a_card_decided_as_a_task_streams_the_resumed_reply_and_refuses_a_reviewer_not_asked(
+    chat: AsyncClient,
+) -> None:
+    """On the documented routes end to end: the card's write waits, a reviewer who was not asked is refused, and the
+    asker's decision resumes the reply, whose frames a reattach reads as chat.* envelopes ending at chat.done."""
+    james = person("usr_james", ["team_ops"], role="approver", policies=LOOSE)
+    nadia = person("usr_nadia", ["team_ops"], role="approver", policies=LOOSE)
+    made = await chat.post("/v1/threads", json={"chat": {"agentId": "ag_dispute", "kbIds": []}}, headers=james)
+    assert made.status_code == 201, made.text
+    thread = str(made.json()["data"]["id"])
+    sent = await chat.post(
+        f"/v1/threads/{thread}/runs/stream",
+        json={"message": {"content": WRITE}},
+        headers={**james, "Accept": "text/event-stream"},
+    )
+    assert sent.status_code == 200, sent.text
+    widgets = [e["data"]["widget"] for e in sse_events(sent.text) if e.get("event") == "chat.widget"]
+    assert any(w["kind"] == "approval" and w["askFirst"] for w in widgets), widgets
+
+    other = await chat.post(f"/reviews/{thread}/decision", json={"decision": "approved"}, headers=nadia)
+    assert other.status_code == 403, other.text
+
+    decided = await chat.post(
+        f"/reviews/{thread}/decision", json={"decision": "approved", "forChat": True}, headers=james
+    )
+    assert decided.status_code == 200, decided.text
+    runs = (await chat.get(f"/v1/threads/{thread}/runs", headers=james)).json()["data"]
+    resumed = next((str(r["runId"]) for r in cast(list[dict[str, Any]], runs) if r["kind"] == "resume"), None)
+    assert resumed is not None, [(r["kind"], r["status"]) for r in runs]
+    log = await chat.get(f"/v1/threads/{thread}/runs/{resumed}/events?follow=false", headers=james)
+    assert log.status_code == 200, log.text
+    kinds = [e.get("event") for e in sse_events(log.text)]
+    assert kinds and all(str(k).startswith("chat.") for k in kinds) and kinds[-1] == "chat.done", kinds
+    assert (await _calls(chat, james, thread))[-1] == "success"

@@ -109,14 +109,13 @@
         "details": [
           {
             "loc": [
-              "body",
-              "name"
+              "body"
             ],
-            "msg": "Field required"
+            "msg": "Value error, Send a spec, or a name and a role."
           }
         ],
         "kind": "input",
-        "message": "name: Field required",
+        "message": "Value error, Send a spec, or a name and a role.",
         "requestId": "<req>",
         "retryable": false,
         "status": 400
@@ -124,6 +123,13 @@
       "success": false
     },
     "status": 400
+  },
+  "agents.helpers": {
+    "body": {
+      "data": [],
+      "success": true
+    },
+    "status": 200
   },
   "agents.list": {
     "body": {
@@ -892,6 +898,9 @@
         "autoResolvedRate": 0,
         "availability": "not_published",
         "brief": null,
+        "canDelete": true,
+        "canEdit": true,
+        "canPublish": true,
         "channels": [
           "chat"
         ],
@@ -964,6 +973,7 @@
         "staleToolIds": [],
         "tasks24h": 0,
         "teamId": "team_ops",
+        "teamName": null,
         "templateId": null,
         "toolIds": [],
         "updatedAt": "<timeZ>",

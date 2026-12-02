@@ -148,6 +148,7 @@ export function clearChatDrafts() {
 export function Composer({
   onSend,
   streaming,
+  stopping,
   onStop,
   disabledReason,
   placeholder,
@@ -158,10 +159,15 @@ export function Composer({
   onMention,
   draftKey,
   skillsFor,
+  runningLine,
 }: {
   onSend: (text: string, attachments: ChatAttachment[], skill?: SkillPick) => void;
   streaming: boolean;
+  /** Stop was pressed; the reply has not ended yet. */
+  stopping?: boolean;
   onStop: () => void;
+  /** What the running reply is doing, beside Stop (see `runningLine` in thread-messages). */
+  runningLine?: string;
   /** When set, the composer is read-only and says why. */
   disabledReason?: React.ReactNode;
   placeholder: string;
@@ -340,6 +346,8 @@ export function Composer({
       onSubmit={send}
       canSubmit={canSend}
       streaming={streaming}
+      stopping={stopping}
+      runningLine={runningLine}
       onStop={onStop}
       placeholder={placeholder}
       autoFocus={autoFocus}

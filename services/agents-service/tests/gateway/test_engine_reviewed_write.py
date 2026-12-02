@@ -18,6 +18,7 @@ from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_agents.activities.gateway import GatewayClient
+from ops_agents.api.acting_for import CallPeople
 from ops_agents.api.app import create_app
 from ops_agents.api.engine_host import ApprovalMinter, GatewayTools, RunEvents, RunReviews, ThreadLeases
 from ops_agents.api.worker import enter_run
@@ -29,7 +30,7 @@ from ops_engine import default_registry
 from ops_engine.ports import EnginePorts
 from ops_engine.store import RunStore
 from ops_engine.worker import Worker, WorkerHost
-from ops_identity import ServiceClient, dev_service_signer
+from ops_identity import ActingForTokens, ServiceClient, dev_service_signer
 from ops_service_kit.settings import Settings
 from tests.conftest import FakeGraphModels, fixture_knowledge, scripted_model
 
@@ -106,24 +107,28 @@ async def stack(engine: AsyncEngine, gateway: Gateway) -> AsyncIterator[tuple[ht
         knowledge=fixture_knowledge(),
     )
     owner = f"test-{uuid4().hex[:6]}"
+    # The run's calls and its approval asks go to the gateway on one client, as the worker builds it.
+    worker_gateway = GatewayClient(
+        # The run's team rides in the token, as required_client sets it (app.py).
+        ServiceClient(
+            gateway.client,
+            dev_service_signer(),
+            "agents",
+            "tools",
+            ["tools:view"],
+            tenant=lambda: "local",
+            team=current_team,
+        )
+    )
+    # Each call, and the mint at the call, acts for the run's starter, found as the worker finds them.
+    worker_gateway.people = CallPeople.on(ActingForTokens.for_dev(dev_service_signer(), service="agents"), engine)
     host = WorkerHost(
         tx=EngineTransactions(engine),
         registry=default_registry(),
         ports=EnginePorts(
             tools=GatewayTools(
-                GatewayClient(
-                    # The run's team rides in the token, as required_client sets it (app.py).
-                    ServiceClient(
-                        gateway.client,
-                        dev_service_signer(),
-                        "agents",
-                        "tools",
-                        ["tools:view"],
-                        tenant=lambda: "local",
-                        team=current_team,
-                    )
-                ),
-                ApprovalMinter(engine, REVIEW_KEY, 300),
+                worker_gateway,
+                ApprovalMinter(engine, worker_gateway),
             ),
             reviews=RunReviews(),
         ),

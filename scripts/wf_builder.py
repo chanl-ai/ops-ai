@@ -169,7 +169,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     if not args.wait:
         return 0
     run = ops.runs.wait(run_id, timeout=120)
-    full = ops.raw.agents.workflows_get_engine_run(run_id)
+    full = ops.raw.agents.runs_get_engine(run_id)
     if run.get("status") == "waiting":
         waiting = cast(dict[str, Any], full.get("waiting") or {})
         payload = cast(dict[str, Any], waiting.get("payload") or {}) if isinstance(waiting.get("payload"), dict) else {}

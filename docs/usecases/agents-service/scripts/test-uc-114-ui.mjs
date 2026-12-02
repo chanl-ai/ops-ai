@@ -3,7 +3,7 @@
 // publishes go through the agent's publish route as James, the route the agent page's button calls.
 import { AGENTS_PORT, PLATFORM_PORT, check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { publishReviewOn } from '../../lib/workflow_ui.mjs';
-import { agentBase } from '../../lib/agent_save.mjs';
+import { specBody } from '../../lib/agent_save.mjs';
 
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const PRIYA = 'p.shah@harborpine.example';
@@ -63,7 +63,7 @@ await withUiStack(
       return { ...rest, brief: { ...now.brief, ...(role ? { purpose: role } : {}), ...(instructions ? { howToAnswer: instructions } : {}) } };
     };
     const publish = async (patch) => {
-      const saved = await call('PATCH', `/v1/agents/${agent.id}`, J, { ...(await asBrief(patch)), ...(await agentBase(agents, J, agent.id)) });
+      const saved = await call('PUT', `/v1/agents/${agent.id}/spec`, J, await specBody(agents, J, agent.id, await asBrief(patch)));
       const req = await call('POST', `/v1/agents/${agent.id}/publish-requests`, J, { version: saved.body?.data?.version, note: 'uc-114' });
       const d = req.body?.data;
       return { id: d?.id, status: req.status, review: d?.status, record: d?.agentPublish && { reviewRequired: d.agentPublish.reviewRequired, policy: d.agentPublish.policy, majorChange: d.agentPublish.majorChange }, saved: saved.status };
@@ -71,7 +71,7 @@ await withUiStack(
 
     // A new draft, published from the agent page; returns the message the page showed.
     const publishFromPage = async (page, patch) => {
-      const saved = (await call('PATCH', `/v1/agents/${agent.id}`, J, { ...(await asBrief(patch)), ...(await agentBase(agents, J, agent.id)) })).body?.data;
+      const saved = (await call('PUT', `/v1/agents/${agent.id}/spec`, J, await specBody(agents, J, agent.id, await asBrief(patch)))).body?.data;
       await page.goto(`${consoleUrl}/agents/${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await page.getByTestId('request-agent-publish').click();
       await page.locator('#agent-publish-note').fill('uc-114 from the page');

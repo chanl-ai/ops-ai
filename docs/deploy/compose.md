@@ -2,7 +2,11 @@
 
 Status: current.
 
-If your change process requires every setting and command to be reviewed before anything runs on a production machine, an install script will not fit. With Docker Compose, you can review and run each step yourself on one machine. You write the settings file, choose each option and start the containers. The [install script](install.md) runs these same steps for you, so use this page when you want to run them by hand. The steps have run end to end on one machine and have not yet run on a client's servers.
+Your change process may require every setting and every command to be reviewed before anything runs on a production
+machine, which rules out an install script. Docker Compose lets you work that way. You write the settings file, choose
+each option and start the containers yourself, on one machine. The [install script](install.md) runs these same steps
+for you, so use this page when you want to run them by hand. The steps have run end to end on one machine and have not
+yet run on a client's servers.
 
 ## What you need before you start
 
@@ -25,14 +29,18 @@ If your change process requires every setting and command to be reviewed before 
      /app/deploy/fly/generate_keys.py >> ~/ops-ai.env
    ```
 
-   The folder name `fly` is historical, and the script only prints keys. The template already has a blank line for each generated key, such as `OPS_PLATFORM_SIGNING_KEY=`. Delete each blank line whose key appears in the generated block, so that no key appears twice. Then set at least these:
+   The folder name `fly` is historical, and the script only prints keys. The template already has a blank line for each
+   generated key, such as `OPS_PLATFORM_SIGNING_KEY=`. Delete each blank line whose key appears in the generated block, so
+   that no key appears twice. `OPS_SESSION_TOKEN_KEY` is one of them: the agents service and its worker refuse to start
+   without it (`deploy/compose/app.yaml`). A settings file made for an earlier release may lack it; see
+   [New keys in a release](upgrade.md#new-keys-in-a-release). Then set at least these:
 
    - `OPS_PUBLIC_ORIGIN` and `OPS_PUBLIC_PORT`: the address people open and the one port the proxy publishes.
    - `OPS_IMAGE_PREFIX=ghcr.io/chanl-ai/ops-ai` and `OPS_IMAGE_TAG=1.2.0`.
    - The database: `OPS_DATABASE_URL` for a login that may change the schema, or the seven
      `OPS_DATABASE_URL_<SERVICE>` lines when your DBA applied it.
    - `OPS_BOOTSTRAP_TENANT_NAME`, `OPS_BOOTSTRAP_TEAM_NAME`, `OPS_BOOTSTRAP_ADMIN_EMAIL`, `OPS_BOOTSTRAP_ADMIN_NAME` and
-     `OPS_BOOTSTRAP_ADMIN_PASSWORD` (12 characters or more). These name the organisation and the first admin. Leave
+     `OPS_BOOTSTRAP_ADMIN_PASSWORD` (12 characters or more), which name the organisation and the first admin. Leave
      `OPS_BOOTSTRAP_TENANT_ID` at `local`.
 
 2. **Start it.**
@@ -49,9 +57,12 @@ If your change process requires every setting and command to be reviewed before 
 
 ## Connect a model
 
-Agents cannot answer until a model is connected. Connect the model after the first `up -d`, because the command runs inside the agents container. It signs in as the first admin, binds the account's model alias `default` to your endpoint and prints a model key once. It asks for the admin's password at the terminal or reads it from stdin, and never takes it from the command line.
-
-Run the command below twice, once with `--key-id purpose:agents` and once with `purpose:documents`. Put both keys in the settings file as `OPS_MODELS_KEY_AGENTS` and `OPS_MODELS_KEY_DOCUMENTS`, then start again. You can change the model later on Settings › Workspace › Models.
+Agents cannot answer until a model is connected. Do this after the first `up -d`, because the command runs inside the
+agents container. It signs in as the first admin, binds the account's model alias `default` to your endpoint and
+prints a model key once. It asks for the admin's password at the terminal (or reads it from stdin), never from the
+command line. Run the command below twice, once with `--key-id purpose:agents` and once with `purpose:documents`. Put
+both keys in the settings file as `OPS_MODELS_KEY_AGENTS` and `OPS_MODELS_KEY_DOCUMENTS`, then start again. Later
+changes to the model are made on Settings › Workspace › Models.
 
 ```bash
 $C run --rm --no-deps -e OPS_INSTALL_ADMIN_EMAIL=<first admin email> agents python /app/deploy/fly/connect_model.py \
@@ -63,15 +74,20 @@ $C run --rm --no-deps -e OPS_INSTALL_ADMIN_EMAIL=<first admin email> agents pyth
 $C up -d
 ```
 
-Each run prints one line, `OPS_MODELS_KEY=<secret>`, and shows it only once. If a key with that id already exists, the script says so and prints nothing to copy.
+Each run prints one line, `OPS_MODELS_KEY=<secret>`, and shows it only once. If a key with that id already exists, the
+script says so and prints nothing to copy.
 
-Save your provider's key in the console, under Settings › Workspace › Models › Connections, using the name you gave `--key-ref`. Outside development, Ops AI refuses a provider key in the settings file. Until a model is connected, the agents service reports itself as unhealthy.
+Save your provider's key in the console, under Settings › Workspace › Models › Connections, using the name you gave `--key-ref`.
+Outside development, Ops AI refuses a provider key in the settings file. Until a model is connected, the agents service
+reports itself as unhealthy.
 
-A third key, `OPS_MODELS_KEY_KB`, lets the knowledge service embed documents for search by meaning. It also needs an embedding alias ([Set the embedding model](install.md#set-the-embedding-model)). Without both, search uses keywords.
+A third key, `OPS_MODELS_KEY_KB`, lets the knowledge service embed documents for search by meaning. It also needs an
+embedding alias ([Set the embedding model](install.md#set-the-embedding-model)). Without them, search uses keywords.
 
 ## Try it without a database or a provider
 
-For a first look, the trial file adds a PostgreSQL container and a test model that answers from fixed rules and calls no provider. Set `OPS_TRY_POSTGRES_PASSWORD` and point `OPS_DATABASE_URL` at
+For a first look, the trial file adds a PostgreSQL container and a test model that answers from fixed rules and calls
+no provider. Set `OPS_TRY_POSTGRES_PASSWORD` and point `OPS_DATABASE_URL` at
 `postgresql+asyncpg://ops:<that password>@postgres:5432/ops`, then:
 
 ```bash
@@ -84,7 +100,8 @@ Connect the model with `--base-url http://fake-model:8746/v1 --model fake-chat -
 
 ## Keep secrets in files
 
-Any setting can instead be a file under `/run/secrets`, named after the setting in lower case. Ops AI reads the file when the setting is empty. In a Compose override file, that looks like this:
+Any setting may instead be a file under `/run/secrets` named after it in lower case. Ops AI reads the file when the
+setting is empty. In a Compose override file:
 
 ```yaml
 services:
@@ -111,12 +128,15 @@ bucket in Settings › Workspace › Storage.
 
 ## What success looks like
 
-`$C ps` lists every service as running, and the services with health checks as healthy. Your address shows the sign-in page, and the first admin can sign in. Health is also reported at `/api/platform/v1/health` on the published port.
+`$C ps` lists every service as running, and the ones with health checks as healthy. Opening your address shows the sign-in
+page, and the first admin can sign in. Health is also at `/api/platform/v1/health` on the published port.
 
 ## Limits
 
 - Ops AI has no TLS inside. Put your own TLS terminator or load balancer in front of the published port.
-- With a release package, the default plugins folder is two levels above the package's `compose/` folder, outside the package. Set `OPS_PLUGINS_HOST_DIR` to a folder you own, even an empty one. Otherwise Docker creates the default folder there as root.
+- With a release package, the default plugins folder is two levels above the package's `compose/` folder, outside the
+  package. Set `OPS_PLUGINS_HOST_DIR` to a folder you own, even an empty one, or Docker creates the default folder
+  there as root.
 - The app that serves chat widgets on your other sites has no image yet.
 - Each Python image carries every service's code. Smaller images per service are planned.
 

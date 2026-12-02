@@ -40,7 +40,7 @@ into it before reviewing it.
 | Fragment | Targets | Owns |
 |---|---|---|
 | `make/env.mk` | none | Ports (overridable defaults), `OPS_PORT_OFFSET`, compose project, the stack's state folders in the main checkout, the `OPS_*` the services read derived from the ports, the help formatter |
-| `make/dev.mk` | `up`, `down`, `restart`, `health`, `logs`, `ports`, `api`, `sdk-call` | The local stack through `scripts/stack.sh`; one route or SDK call as a seeded person (`scripts/api_as.py`) |
+| `make/dev.mk` | `up`, `down`, `restart`, `health`, `logs`, `ports`, `converter-up`, `converter-down`, `api`, `sdk-call` | The local stack through `scripts/stack.sh`; one route or SDK call as a seeded person (`scripts/api_as.py`) |
 | `make/cli.mk` | `<area>-<verb>` (`chat`, `kb-*`, `apps-*`, `tools-*`, `runs-*`, `tasks-*`, `cases-*`, `files-*`, `documents-*`, `people-*`, `models-*`, `memories-*`), `test-data-clean` | The `opsai` command (`sdk/python`) as a seeded person (`AS=`); the list: `make/CLAUDE.md` |
 | `make/db.mk` | `db-up`, `db-down`, `db-shell`, `db-reset`, `migrate`, `migration` | Compose (PostgreSQL, OPA) and Alembic |
 | `make/db-scripts.mk` | `db-ddl`, `db-upgrade-sql`, `db-drift`, `db-release`, `db-scripts-proof`; `mssql-remote-up`, `-proxy`, `-test`, `-status`, `-sweep`, `-down` | The schema as scripts a DBA applies (`deploy/database/schema.py`, `docs/deploy/database.md`); the shared SQL Server on Fly for both-database tests from a Mac (`deploy/database/mssql_remote.sh`) |
@@ -130,7 +130,7 @@ shell or secrets manager to `OPS_*`.
 | `OPS_TEST_DATABASE_URL` | `…/ops_test_r<make pid>_<hex>`, one per make run so two runs never share one; `test_db.py` drops finished runs' databases first; a caller's explicit `OPS_DATABASE_URL` wins | `env.mk` | `make test`, every service `test` target and `python-verify`, through `scripts/test_db.py`, which creates and migrates it. The store conformance suites run beside it on `<that database>_conformance` (`packages/ops_store` `backends()`), created on first use, so a session that sets its own test database also gets its own conformance database |
 | `OPS_OPA_URL` | `http://127.0.0.1:8181` | settings default; `env.mk` from `OPS_OPA_PORT` | tools |
 | `OPS_CORS_ORIGINS` | console ports 3016, 3017 | settings default; `env.mk` from the console ports | agents |
-| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | unset | your secrets manager | agents (chat); unset by `verify` and by `experiment` |
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | unset; in a worktree, `OPENAI_API_KEY` from the main checkout's `.env` | your secrets manager | agents (chat); unset by `verify` and by `experiment`; `make/env.mk` reads only that one key from the main checkout's `.env` |
 | `NEXT_PUBLIC_OPS_CHAT_API_URL` | agents URL | `stack.sh`, console `run` | console |
 | `KEEP_DB`, `RESET`, `CONFIRM`, `FOLLOW`, `NAME`, `UC`, `LAYER`, `E`, `ARGS`, `APPROVED_REAL_CALLS`, `BRANCH`, `PKG`, `T` | unset | you | `down`, `up`, `reset-db`, `logs`, `migration`, `usecase-test`, `experiment`, `review`, `test`; `KEEP_DATA` is accepted and changes nothing |
 | `REVIEW_DIR` | `<main checkout>-review` | `git.mk` | `make review` |
@@ -180,6 +180,7 @@ All of these are in the main checkout, whichever worktree runs the stack.
 | Models service | 8730 |
 | KB, files, documents services | 8740, 8750, 8760 |
 | Code runner | 8770 |
+| Converter container (`make converter-up`) | 8780 |
 | API reference page | 8799 |
 | OPA | 8181 |
 | PostgreSQL | 5477 |

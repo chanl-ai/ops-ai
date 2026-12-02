@@ -2,10 +2,13 @@
 # bounded: a fixed or per-record set; owed: unbounded, to move onto ListQuery. POST /v1/tool-modules/discover is
 # not a GET: it answers the operations of a source the caller just gave, held in the browser while the dialog is open.
 agents-service GET /v1/activity  # owed: pages; search not wired (list_page has no search columns)
+agents-service GET /v1/agents/loops  # bounded: the fixed set of loop kinds this release defines
 agents-service GET /v1/agents/{agent_id}/live  # bounded: one agent's live places
+agents-service GET /v1/agents/{agent_id}/helpers  # bounded: one spec's helpers, at most 12
 agents-service GET /v1/agents/{agent_id}/runs  # bounded: an agent's most recent runs, capped by the route
 agents-service GET /v1/agents/{agent_id}/versions  # bounded: one agent's versions
 agents-service GET /v1/batches/{batch_id}  # bounded: one batch and its items
+agents-service GET /v1/chat-targets  # bounded: the live agents the caller's team may chat with, for New chat
 agents-service GET /v1/channels/mailboxes  # owed: every mailbox of the team; takes search but no page
 agents-service GET /v1/eval-runs/{run_id}  # bounded: one kept eval run and its cases' results
 agents-service GET /v1/graphs  # owed: every graph name, read by the workflow editor

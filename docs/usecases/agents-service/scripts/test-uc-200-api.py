@@ -15,7 +15,7 @@ import time
 import uuid
 
 import httpx
-from usecase_harness import check, finish, service_headers
+from usecase_harness import bearer, check, finish, service_headers
 
 from ops_service_kit.ids import input_hash
 from ops_tools.tokens import Binding, mint
@@ -35,7 +35,7 @@ THREAD = f"uc200_{RUN}"
 def headers(email: str, team: str) -> dict[str, str]:
     r = httpx.post(f"{PLATFORM}/v1/auth/sign-in", json={"email": email, "password": "northfield-demo"}, timeout=30)
     assert r.status_code == 200, f"sign-in as {email}: {r.status_code} {r.text[:200]}"
-    return {"Authorization": f"Bearer {r.json()['data']['token']}", "X-Team-Id": team}
+    return bearer({"token": r.json()['data']['token']}, team)
 
 
 def private_address() -> str:

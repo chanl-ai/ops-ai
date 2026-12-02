@@ -11,8 +11,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Health */
-        get: operations["health_health"];
+        /** Get */
+        get: operations["health_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -29,10 +29,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Health Background
+         * Background
          * @description This service's background processes and their state; counts and error types only, no record's data.
          */
-        get: operations["health_health_background"];
+        get: operations["health_background"];
         put?: never;
         post?: never;
         delete?: never;
@@ -49,18 +49,18 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Types
+         * List
          * @description The team's types on the shared list contract, by name and searched on it, and whether the caller may add
          *     one (the console's New type). sortBy name or latestVersion with sortOrder sets the order; equal versions
          *     keep name order.
          */
-        get: operations["document_types_list_types"];
+        get: operations["document_types_list"];
         put?: never;
         /**
-         * Create Type
+         * Create
          * @description A document type and its version 1; the name is unique in the team.
          */
-        post: operations["document_types_create_type"];
+        post: operations["document_types_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -74,17 +74,17 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Type */
-        get: operations["document_types_get_type"];
+        /** Get */
+        get: operations["document_types_get"];
         put?: never;
         post?: never;
         /**
-         * Delete Type
+         * Delete
          * @description Deletes the team's type with its versions and samples; reads already made keep their fields. 409 `in_use`
          *     while a workflow of the team reads it, naming each in `details.usedBy`. An app's resource row reads not added
          *     again once its copy is deleted.
          */
-        delete: operations["document_types_delete_type"];
+        delete: operations["document_types_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -483,7 +483,8 @@ export interface paths {
         /**
          * Get Reading
          * @description The reading as it is now, with every page or the one asked for once done; status none when never asked
-         *     for. A file the team cannot see is 404, whoever else holds its bytes.
+         *     for. A file the team cannot see is 404, whoever else holds its bytes. `pictureSensitivity` names the same
+         *     reading the POST asked for.
          */
         get: operations["documents_get_reading"];
         put?: never;
@@ -524,13 +525,13 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Copy Resource
+         * Copy
          * @description Add to team: makes the team's own copy of the document type, 201 with it, or 200 with the copy the team
          *     already holds of this version. `resource` is `<source>:<template id>`; the source has a colon of its own
          *     (`plugin:<id>`), so the template id follows the last one. 404 `template_not_found` when the team's apps bring
          *     no such resource, `template_version_not_found` for a version they do not ship.
          */
-        post: operations["resources_copy_resource"];
+        post: operations["resources_copy"];
         delete?: never;
         options?: never;
         head?: never;
@@ -599,13 +600,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Templates
+         * List
          * @description The document types the team's plugins bring, each with its state for the team, the copies the team holds of
          *     it and whether the caller may add it. A copy whose template the app no longer ships, while the app is still on,
          *     is listed too, as `removed_upstream`; a copy of an app turned off for the team reads `added`. A page of the
          *     shared list query; `search` matches the title and the plugin's title.
          */
-        get: operations["templates_list_templates"];
+        get: operations["templates_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1380,6 +1381,8 @@ export interface components {
             pagesTotal: number | null;
             /** Readerversion */
             readerVersion: string;
+            /** Renditionid */
+            renditionId?: string | null;
             settings: components["schemas"]["ReadingSettingsOut"];
             /**
              * Status
@@ -1520,7 +1523,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "text" | "ocr" | "mixed" | "none";
+            source: "text" | "ocr" | "mixed" | "model" | "none";
             /** Width */
             width: number | null;
         };
@@ -1634,7 +1637,7 @@ export interface components {
              * @default text
              * @enum {string}
              */
-            readBy: "text" | "ocr";
+            readBy: "text" | "ocr" | "model";
             /** Sheet */
             sheet?: string | null;
             /** Text */
@@ -1706,6 +1709,8 @@ export interface components {
              * @enum {string}
              */
             ocr: "off" | "auto" | "always";
+            /** Picturesensitivity */
+            pictureSensitivity?: ("public" | "internal" | "confidential" | "restricted") | null;
         };
         /** ReadingLine */
         ReadingLine: {
@@ -1748,7 +1753,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "text" | "ocr" | "mixed" | "none";
+            source: "text" | "ocr" | "mixed" | "model" | "none";
             /**
              * Text
              * @default
@@ -2065,7 +2070,7 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    health_health: {
+    health_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -2094,7 +2099,7 @@ export interface operations {
             };
         };
     };
-    health_health_background: {
+    health_background: {
         parameters: {
             query?: never;
             header?: never;
@@ -2114,7 +2119,7 @@ export interface operations {
             };
         };
     };
-    document_types_list_types: {
+    document_types_list: {
         parameters: {
             query?: {
                 page?: number;
@@ -2222,7 +2227,7 @@ export interface operations {
             };
         };
     };
-    document_types_create_type: {
+    document_types_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -2327,7 +2332,7 @@ export interface operations {
             };
         };
     };
-    document_types_get_type: {
+    document_types_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -2430,7 +2435,7 @@ export interface operations {
             };
         };
     };
-    document_types_delete_type: {
+    document_types_delete: {
         parameters: {
             query?: never;
             header?: never;
@@ -4656,6 +4661,7 @@ export interface operations {
                 ocr?: "off" | "auto" | "always";
                 language?: string;
                 page?: number | null;
+                pictureSensitivity?: string | null;
             };
             header?: never;
             path: {
@@ -4863,7 +4869,7 @@ export interface operations {
             };
         };
     };
-    resources_copy_resource: {
+    resources_copy: {
         parameters: {
             query?: never;
             header?: never;
@@ -5295,7 +5301,7 @@ export interface operations {
             };
         };
     };
-    templates_list_templates: {
+    templates_list: {
         parameters: {
             query?: {
                 kind?: "document_type" | null;

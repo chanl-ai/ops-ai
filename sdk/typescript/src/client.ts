@@ -48,6 +48,10 @@ export type ArgsOf<O> = ([PathOf<O>] extends [never] ? { path?: undefined } : { 
   query?: QueryOf<O>;
   headers?: Record<string, string>;
   body?: BodyOf<O>;
+  /** Cancels the request; it is not retried after. */
+  signal?: AbortSignal;
+  /** This call's own limit in place of the client's `timeoutMs`. */
+  timeoutMs?: number;
 };
 export type RawService<Ops> = { [K in keyof Ops]: (args?: ArgsOf<Ops[K]>) => Promise<DataOf<Ops[K]>> };
 
@@ -57,7 +61,7 @@ function rawService<Ops>(t: Transport, service: Service, table: Record<string, O
   ) as RawService<Ops>;
 }
 
-/** Every public operation, by service and operationId: `ops.raw.agents.agents_list_agents({ query: { page: 2 } })`. */
+/** Every public operation, by service and operationId: `ops.raw.agents.agents_list({ query: { page: 2 } })`. */
 export class Raw {
   readonly platform: RawService<PlatformOps>;
   readonly agents: RawService<AgentsOps>;
@@ -91,24 +95,24 @@ interface Noun {
 
 /** Which operation each verb of a resource calls; the Python SDK reads the same table (sdk/python/src/ops_ai/_client.py). */
 export const NOUNS = {
-  teams: { service: 'platform', list: 'teams_list_teams' },
-  agents: { service: 'agents', list: 'agents_list_agents', get: 'agents_get_agent', create: 'agents_create_agent' },
-  workflows: { service: 'agents', list: 'workflows_list_workflows', get: 'workflows_get_workflow' },
-  threads: { service: 'agents', list: 'threads_list_threads', get: 'threads_thread_state', create: 'threads_create_thread' },
-  cases: { service: 'agents', list: 'cases_list_cases', get: 'cases_get_case', create: 'cases_open_case' },
-  tools: { service: 'tools', list: 'tool_modules_list_modules', get: 'tool_modules_get_module' },
+  teams: { service: 'platform', list: 'teams_list' },
+  agents: { service: 'agents', list: 'agents_list', get: 'agents_get', create: 'agents_create' },
+  workflows: { service: 'agents', list: 'workflows_list', get: 'workflows_get' },
+  threads: { service: 'agents', list: 'threads_list', get: 'threads_state', create: 'threads_create' },
+  cases: { service: 'agents', list: 'cases_list', get: 'cases_get', create: 'cases_open' },
+  tools: { service: 'tools', list: 'tool_modules_list', get: 'tool_modules_get' },
   knowledge: {
-    service: 'kb', list: 'knowledge_bases_list_knowledge_bases', get: 'knowledge_bases_get_knowledge_base',
-    create: 'knowledge_bases_create_knowledge_base',
+    service: 'kb', list: 'knowledge_bases_list', get: 'knowledge_bases_get',
+    create: 'knowledge_bases_create',
   },
-  files: { service: 'files', list: 'files_list_files', get: 'files_get_file' },
-  runs: { service: 'agents', list: 'workflows_list_engine_runs', get: 'workflows_get_engine_run' },
-  tasks: { service: 'agents', list: 'reviews_list_reviews', get: 'reviews_get_review' },
-  skills: { service: 'agents', list: 'agents_list_skills', get: 'agents_get_skill', create: 'agents_create_skill' },
-  guardrails: { service: 'agents', list: 'agents_list_guardrails', get: 'agents_get_guardrail' },
-  widgets: { service: 'agents', list: 'agents_list_widgets', get: 'agents_get_widget' },
-  caseTypes: { service: 'agents', list: 'cases_list_case_types', get: 'cases_get_case_type' },
-  taskTypes: { service: 'agents', list: 'reviews_list_task_types', get: 'reviews_get_task_type' },
+  files: { service: 'files', list: 'files_list', get: 'files_get' },
+  runs: { service: 'agents', list: 'runs_list_engine', get: 'runs_get_engine' },
+  tasks: { service: 'agents', list: 'tasks_list', get: 'tasks_get_review' },
+  skills: { service: 'agents', list: 'skills_list', get: 'skills_get', create: 'skills_create' },
+  guardrails: { service: 'agents', list: 'guardrails_list', get: 'guardrails_get' },
+  widgets: { service: 'agents', list: 'widgets_list', get: 'widgets_get' },
+  caseTypes: { service: 'agents', list: 'cases_list_types', get: 'cases_get_type' },
+  taskTypes: { service: 'agents', list: 'tasks_list_types', get: 'tasks_get_type' },
 } as const satisfies Record<string, Noun>;
 
 export class Resource {
@@ -160,12 +164,12 @@ export class Skills extends Resource {
   async saveDraft(id: string, fields: Record<string, unknown>, { note = '', base }: { note?: string; base?: { version: number; digest?: string | null } } = {}) {
     const read = base?.digest ? base : await this.get(id);
     const body = Object.fromEntries(SKILL_KEYS.filter((k) => k in fields).map((k) => [k, fields[k]]));
-    return this.raw.agents.agents_save_skill_draft({ path: { skill_id: id }, body: based({ ...body, note }, read) as never });
+    return this.raw.agents.skills_save_draft({ path: { skill_id: id }, body: based({ ...body, note }, read) as never });
   }
 
   /** Asks to publish the newest draft. A skill that cannot be published is refused with `cannot_request`, and the error's details name each problem and the step it is on. */
   publish(id: string, note = '') {
-    return this.raw.agents.agents_request_skill_publish({ path: { skill_id: id }, body: { note } });
+    return this.raw.agents.skills_request_publish({ path: { skill_id: id }, body: { note } });
   }
 
   /** What the skill's steps can mention with @, grouped by kind. `ids` (`kind:id` each) answers the labels of what a saved text names. */
@@ -188,7 +192,7 @@ export class Threads extends Resource {
 /** A run is over in these states; `waiting` means it stopped at a step that waits on a person or another system. */
 export const TERMINAL = ['succeeded', 'failed', 'cancelled'] as const;
 
-type RunDetail = DataOf<AgentsOps['workflows_get_engine_run']>;
+type RunDetail = DataOf<AgentsOps['runs_get_engine']>;
 /** A run, with `taskId` when it waits on a human task, so the next call is `tasks.decide`. */
 export type WaitedRun = RunDetail & { taskId?: string };
 
@@ -200,7 +204,7 @@ export class Runs extends Resource {
   /** Starts a run of the workflow's current version; `fields` takes `version`, `runKey` and `mode`. */
   start(workflowId: string, options: { input?: Record<string, unknown>; [field: string]: unknown } = {}) {
     const { input, ...fields } = options;
-    return this.raw.agents.workflows_start_engine_run({ body: { workflowId, input: input ?? {}, ...fields } as never });
+    return this.raw.agents.runs_start_engine({ body: { workflowId, input: input ?? {}, ...fields } as never });
   }
 
   /** The run once it has ended or stopped at a human task (then `taskId` names the task). `check: true` throws
@@ -208,7 +212,7 @@ export class Runs extends Resource {
   async wait(runId: string, { timeoutMs = 600_000, intervalMs = 1000, check = false } = {}): Promise<WaitedRun> {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
-      const run = await this.raw.agents.workflows_get_engine_run({ path: { run_id: runId } });
+      const run = await this.raw.agents.runs_get_engine({ path: { run_id: runId } });
       if ((TERMINAL as readonly string[]).includes(run.status) || run.status === 'waiting') {
         if (check && run.status === 'failed') throw new RunFailed(run as never);
         const task = (run.waiting?.payload as { review_id?: string } | undefined)?.review_id;
@@ -221,22 +225,22 @@ export class Runs extends Resource {
 
   /** The run's events as they happen, until it ends or waits. */
   stream(runId: string, after?: string) {
-    const op = agentsOperations.workflows_engine_run_events;
+    const op = agentsOperations.runs_engine_events;
     return this.t.stream('agents', op, { path: { run_id: runId }, query: { after, follow: true } });
   }
 
   cancel(runId: string) {
-    return this.raw.agents.workflows_cancel_engine_run({ path: { run_id: runId } });
+    return this.raw.agents.runs_cancel_engine({ path: { run_id: runId } });
   }
 
   /** Queues a Stuck run again from its last recorded step; nothing it sent is sent again. */
   retry(runId: string) {
-    return this.raw.agents.workflows_retry_engine_run({ path: { run_id: runId } });
+    return this.raw.agents.runs_retry_engine({ path: { run_id: runId } });
   }
 
   /** Queues a Failed or Stuck run again from its failed step, on the version it started on. */
   redrive(runId: string) {
-    return this.raw.agents.workflows_redrive_engine_run({ path: { run_id: runId } });
+    return this.raw.agents.runs_redrive_engine({ path: { run_id: runId } });
   }
 
   /** Redrives or cancels every run the filter matches; returns the runs changed and those skipped. */
@@ -244,12 +248,12 @@ export class Runs extends Resource {
     action: 'redrive' | 'cancel',
     filter: { workflowId?: string; kind?: string; code?: string; createdFrom?: string; createdTo?: string } = {},
   ) {
-    return this.raw.agents.workflows_bulk_engine_runs({ body: { action, filter } });
+    return this.raw.agents.runs_bulk_engine({ body: { action, filter } });
   }
 
   /** Starts the run of an email the mailbox listener set aside, under the email's own run key. */
   runSetAsideEmail(eventId: string) {
-    return this.raw.agents.workflows_run_set_aside_email({ path: { event_id: eventId } });
+    return this.raw.agents.runs_set_aside_email({ path: { event_id: eventId } });
   }
 }
 
@@ -261,7 +265,7 @@ export class Tasks extends Resource {
 
   /** Sends one of the actions the task offers. The approval token is the server's to issue; nothing here makes one. */
   decide(taskId: string, decision: string, fields: { reason?: string; [field: string]: unknown } = {}) {
-    return this.raw.agents.reviews_decide({ path: { thread_id: taskId }, body: { decision, ...fields } as never });
+    return this.raw.agents.tasks_decide({ path: { thread_id: taskId }, body: { decision, ...fields } as never });
   }
 
   /**
@@ -315,18 +319,18 @@ export class Knowledge extends Resource {
     super(t, NOUNS.knowledge);
   }
 
-  search(body: ArgsOf<KbOps['knowledge_bases_search_knowledge']>['body']) {
-    return this.raw.kb.knowledge_bases_search_knowledge({ body });
+  search(body: ArgsOf<KbOps['knowledge_bases_search']>['body']) {
+    return this.raw.kb.knowledge_bases_search({ body });
   }
 
   /** A knowledge base, as Knowledge > New knowledge base makes one. */
-  addBase(name: string, fields: Omit<ArgsOf<KbOps['knowledge_bases_create_knowledge_base']>['body'], 'name'> = {}) {
-    return this.raw.kb.knowledge_bases_create_knowledge_base({ body: { ...fields, name } as never });
+  addBase(name: string, fields: Omit<ArgsOf<KbOps['knowledge_bases_create']>['body'], 'name'> = {}) {
+    return this.raw.kb.knowledge_bases_create({ body: { ...fields, name } as never });
   }
 
   /** A source feeding the given knowledge bases. A `push` source (the default) takes items through `push`. */
   addSource(name: string, kbIds: string[], fields: { type?: string } & Record<string, unknown> = {}) {
-    return this.raw.kb.sources_create_source({ body: { type: 'push', ...fields, name, kbIds } as never });
+    return this.raw.kb.sources_create({ body: { type: 'push', ...fields, name, kbIds } as never });
   }
 
   /** A written page; the same title saves a new version. */
@@ -337,6 +341,11 @@ export class Knowledge extends Resource {
   /** Puts one item into a push source. The same name and text again answers `unchanged`. */
   push(sourceId: string, name: string, item: { title: string; text: string } & Record<string, unknown>) {
     return this.raw.kb.sources_put_item({ path: { source_id: sourceId }, body: { ...item, name } as never });
+  }
+
+  /** What was read from one page of a document's file (the first unless `page` is given), by section, each paragraph with its places on the page, and every page's summary. */
+  text(itemId: string, page?: number) {
+    return this.raw.kb.items_get_text({ path: { item_id: itemId }, query: page ? { page } : {} });
   }
 }
 

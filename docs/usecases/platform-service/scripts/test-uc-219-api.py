@@ -6,7 +6,7 @@ from __future__ import annotations
 import secrets
 
 import httpx
-from usecase_harness import INVITED_PASSWORD, bearer, check, data, finish, invited, people_stack, signed_in
+from usecase_harness import in_team, INVITED_PASSWORD, bearer, check, data, finish, invited, people_stack, signed_in
 
 PRIYA = "p.shah@harborpine.example"
 WANJIRU = "w.kamau@harborpine.example"
@@ -47,7 +47,7 @@ with people_stack() as (api, _):
         r.text[:200],
     )
 
-    other = {**admin, "X-Team-Id": "team_fraud"}
+    other = {**admin, **in_team("team_fraud")}
     r = api.post(
         "/v1/settings/members/invite", json={"emails": ["y@harborpine.example"], "role": "viewer"}, headers=other
     )

@@ -8,6 +8,7 @@ from typing import cast
 
 from ops_agent_kernel.judge import Verdict
 from ops_agents.app.evals import JudgeFn, TurnFn, parse_cases, run_eval, stored_run
+from ops_agents.domain.agent_spec import eval_set
 from ops_agents.domain.evals import ASSET_AGENT, CASE_ACTIVE, CHECK_STATUS_PASS
 from ops_metering import PriceTable
 from ops_service_kit.http import Json, JsonList
@@ -42,21 +43,26 @@ def judge_for(rt: Runtime) -> JudgeFn:
 
 
 def prices_of(rt: Runtime) -> PriceTable:
-    """The service's model prices (OPS_PRICES), the table the usage ledger prices calls with."""
-    return rt.usage.prices if rt.usage is not None else PriceTable.parse(rt.settings.prices)
+    """The service's model prices (OPS_PRICES)."""
+    return PriceTable.parse(rt.settings.prices)
 
 
 async def run_saved(rt: Runtime, me: Principal, row: AgentRow, *, trigger: str) -> Json:
-    """Runs the agent's active saved cases on its newest version, and on the live one when that is another, and keeps
-    the run with the version's content digest as it started, which is what the publish gate matches it on, so
-    repeating it keeps a second run. Answers the run as stored (`stored_run`). No saved cases, or an
-    unknown check type, is 422. The caller checks who may run (`evals.run`)."""
+    """Runs the newest version's cases (its spec's `evals.cases`, else the agent's active saved cases) on it, and on
+    the live version when that is another, and keeps the run with the version's content digest as it started, which is
+    what the publish gate matches it on, so repeating it keeps a second run. Answers the run as stored (`stored_run`).
+    No cases, or an unknown check type, is 422. The caller checks who may run (`evals.run`)."""
     store = EvalStore(rt.db)
-    cases = parse_cases([x["body"] for x in await store.cases(ASSET_AGENT, row.id) if x["status"] == CASE_ACTIVE])
     version, published = int(row.version), row.published_version
     live = int(published) if published is not None and int(published) != version else None
     # Read before the cases run: a save landing while they run rewrites the draft, and the run must not vouch for it.
-    digest = (await registry(rt).version(row.id, version)).digest
+    newest = await registry(rt).version(row.id, version)
+    digest = newest.digest
+    held = eval_set(newest.spec)
+    if held is not None:
+        cases = parse_cases(held.cases)
+    else:
+        cases = parse_cases([x["body"] for x in await store.cases(ASSET_AGENT, row.id) if x["status"] == CASE_ACTIVE])
     started = time.perf_counter()
     run = await run_eval(
         row.id,

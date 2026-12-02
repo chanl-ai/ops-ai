@@ -14,12 +14,12 @@ from sqlalchemy.pool import StaticPool
 
 from ops_agents.activities.catalog import load_catalog
 from ops_agents.activities.tool_directory import OperationRef
-from ops_agents.api.chat_threads import AssistantBuilder
+from ops_agents.api.chat_threads import AssistantBuilder, MessageDraft
 from ops_agents.api.review_text import describe_call, humanize
 from ops_agents.api.routers.tool_catalog import known_tools, tool_options
 from ops_agents.store.agent_registry import registry_agents
 from ops_agents.store.tenancy import LOCAL_TENANT, tenant_scope
-from ops_contracts.chat import ApprovalWidget, ChatMessage, WidgetEvent
+from ops_contracts.chat import ApprovalWidget, WidgetEvent
 from ops_service_kit.http import Json
 from tests.conftest import SEED
 
@@ -107,7 +107,7 @@ async def test_the_tools_picker_labels_and_finds_a_plugin_tool_by_its_title(monk
 def test_a_chat_approval_card_names_a_plugin_tool_by_its_title() -> None:
     titles = {"salesforce_update_record": "Update a record"}
     builder = AssistantBuilder(
-        load_catalog(SEED), ChatMessage(id="m1", role="assistant", content="", at="t"), titles=titles
+        load_catalog(SEED), MessageDraft(id="m1", role="assistant", content="", at="t"), titles=titles
     )
     held = {
         "tool": "salesforce_update_record",

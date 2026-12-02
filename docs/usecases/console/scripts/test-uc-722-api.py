@@ -7,7 +7,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from usecase_harness import agents, check, data, finish, platform, service_headers, tools
+from usecase_harness import bearer, agents, check, data, finish, platform, service_headers, tools
 
 PASSWORD = "northfield-demo"
 THREAD = f"uc722_{int(time.time())}"
@@ -22,7 +22,7 @@ def held(view: dict[str, Any], team: str) -> set[str]:
 def cells(api: Any, email: str, team: str) -> set[str]:
     r = api.post("/v1/auth/sign-in", json={"email": email, "password": PASSWORD})
     token = data(r)["token"] if r.status_code == 200 else ""
-    view = data(api.get("/v1/me/permissions", headers={"Authorization": f"Bearer {token}", "X-Team-Id": team}))
+    view = data(api.get("/v1/me/permissions", headers=bearer({"token": token}, team)))
     return held(view, team)
 
 

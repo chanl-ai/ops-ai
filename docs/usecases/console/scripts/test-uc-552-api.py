@@ -8,7 +8,7 @@ from __future__ import annotations
 from contextlib import ExitStack
 from datetime import UTC, datetime, timedelta
 
-from usecase_harness import TEAM, agents, check, data, engine_worker, finish, until
+from usecase_harness import dev_user, TEAM, agents, check, data, engine_worker, finish, until
 
 DEFINITION = """
 schemaVersion: 2
@@ -28,7 +28,7 @@ connections:
   - {from: {node: review, port: approve}, to: {node: approved, port: in}}
   - {from: {node: review, port: reject}, to: {node: rejected, port: in}}
 """
-MAYA = {**TEAM, "X-Dev-User": "m.okafor@harborpine.example"}
+MAYA = {**TEAM, **dev_user("m.okafor@harborpine.example")}
 PAST = "2020-01-01T00:00:00.000Z"
 
 

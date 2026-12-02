@@ -12,7 +12,6 @@
 3 tests/test_calls.py
 6 tests/test_catalog_events.py
 1 tests/test_catalog_resync.py
-5 tests/test_code_runs.py
 1 tests/test_connections.py
 8 tests/test_egress_cookies.py
 4 tests/test_failure_sides.py

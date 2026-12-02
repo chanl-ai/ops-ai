@@ -72,10 +72,10 @@ from .skills import SkillCreateInput
 from .template_types import OfferedTemplate
 from .tool_catalog import known_tools
 
-router = APIRouter(prefix="/v1/templates", tags=["templates"])
+router = APIRouter(prefix="/v1/templates")
 # Add to team in the screen's words: a resource is an agent, skill or workflow an app brings, copied into the
 # team. documents-service answers the same copy route for document types.
-resources = APIRouter(prefix="/v1/resources", tags=["resources"])
+resources = APIRouter(prefix="/v1/resources")
 Rt: TypeAlias = Annotated[Runtime, Depends(runtime)]  # noqa: UP040 - FastAPI reads Annotated aliases
 Me: TypeAlias = Annotated[Principal, Depends(caller)]  # noqa: UP040
 
@@ -337,7 +337,7 @@ async def _record_digest(rt: Runtime, kind: str, record_id: str) -> str | None:
     return found.digest if found else None
 
 
-@router.get("", response_model=Envelope[ListResult[TemplateView]])
+@router.get("", tags=["templates"], name="list", response_model=Envelope[ListResult[TemplateView]])
 async def list_templates(
     rt: Rt,
     me: Annotated[Principal, Depends(reader_of("agents"))],
@@ -489,8 +489,8 @@ async def _make_agent(rt: Runtime, me: Principal, team: str, t: OfferedTemplate,
     """The agent create route's spec, through its checks: the tools offered to the team (400 `unknown_tool`), the
     team's knowledge bases (422 `unknown_knowledge_base`) and a served model alias (422 `unknown_model_alias`)."""
     b = t.get("body") or {}
-    tools = await agent_routes._checked_tools(rt, list(t["requires"]["tools"]), [])  # pyright: ignore[reportPrivateUsage]
-    await agent_routes._check_knowledge(rt, body.knowledge_bases, [])  # pyright: ignore[reportPrivateUsage]
+    tools = await agent_routes.checked_tools(rt, list(t["requires"]["tools"]), [])
+    await agent_routes.check_knowledge(rt, body.knowledge_bases, [])
     model = body.model_alias or str(b.get("model") or "")
     await require_known_alias(rt, model)
     name = body.name or str(b.get("name") or t["title"])
@@ -683,6 +683,8 @@ def _template(offered: dict[str, OfferedTemplate], source: str, template_id: str
 
 @resources.post(
     "/{resource}/copies",
+    tags=["resources"],
+    name="copy",
     response_model=Envelope[Installation],
     status_code=201,
     responses={200: {"model": Envelope[Installation], "description": "The team already holds a copy of this version"}},
@@ -759,7 +761,7 @@ async def copy_resource(rt: Rt, me: Maker, resource: str, body: InstallInput) ->
     return ok({"copy": _copy_view(row), "created": True, "needs": needs}, status=201)
 
 
-@resources.post("/plan", response_model=Envelope[Plan])
+@resources.post("/plan", name="plan", tags=["resources"], response_model=Envelope[Plan])
 async def plan_resources(rt: Rt, me: Me, body: PlanInput) -> JSONResponse:
     """The preview of Add selected: each ticked resource and each one it brings with it, the ones the team already
     holds (used as they are), the tools each uses, the bindings to fill, and anything the caller would be refused, in
@@ -965,7 +967,7 @@ async def _template_body(rt: Runtime, team: str, kind: str, t: OfferedTemplate, 
     if kind == "agent":
         wanted = list(t["requires"]["tools"])
         try:
-            tools = await agent_routes._checked_tools(rt, wanted, [])  # pyright: ignore[reportPrivateUsage]
+            tools = await agent_routes.checked_tools(rt, wanted, [])
         except ValidationFailed as e:
             # The add check's refusal, as the update's 422: the request is well formed, and the template asks for a
             # tool the team cannot call (a plugin off for it, or one no longer offered). Nothing is saved.

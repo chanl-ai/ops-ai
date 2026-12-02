@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import secrets
 
-from usecase_harness import INVITED_PASSWORD, bearer, check, data, finish, invited, people_stack, save_agent, signed_in
+from usecase_harness import INVITED_PASSWORD, bearer, check, data, finish, invited, people_stack, save_agent, signed_in, new_agent
 
 PRIYA = "p.shah@harborpine.example"
 
@@ -23,7 +23,7 @@ with people_stack(agents_env={"OPS_REGISTRY_AUTO_APPROVE": "false"}) as (api, ag
     builder = bearer(signed_in(api, builder_email, INVITED_PASSWORD), "team_ops")
 
     agent = data(
-        agents.post("/v1/agents", json={"name": f"Desk {secrets.token_hex(2)}", "role": "Answers"}, headers=builder)
+        agents.post("/v1/agents", json=new_agent(f"Desk {secrets.token_hex(2)}", "Answers"), headers=builder)
     )
     r = agents.post(f"/v1/agents/{agent['id']}/publish-requests", json={"version": agent["version"]}, headers=builder)
     request = data(r) if r.status_code in (200, 201) else {}
@@ -36,7 +36,7 @@ with people_stack(agents_env={"OPS_REGISTRY_AUTO_APPROVE": "false"}) as (api, ag
         r.status_code == 200 and data(r).get("status") == "approved",
         r.text[:200],
     )
-    r = agents.post("/v1/agents", json={"name": "Reviewer's agent", "role": "Answers"}, headers=reviewer)
+    r = agents.post("/v1/agents", json=new_agent("Reviewer's agent", "Answers"), headers=reviewer)
     check("the reviewer cannot create an agent (403)", r.status_code == 403, r.text[:200])
     r = save_agent(agents, agent["id"], {"role": "Changed by a reviewer"}, headers=reviewer)
     check("the reviewer cannot edit the agent they approved (403)", r.status_code == 403, r.text[:200])

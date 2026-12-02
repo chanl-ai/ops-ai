@@ -28,7 +28,7 @@ class ThreadEvent(In):
     type: Literal["customer_reply"]
 
 
-@router.post("/{thread_id}/events", response_model=Envelope[ThreadEventResult])
+@router.post("/{thread_id}/events", name="event", tags=["threads"], response_model=Envelope[ThreadEventResult])
 async def thread_event(rt: Rt, me: Me, thread_id: str, body: ThreadEvent) -> JSONResponse:
     """A channel event, as the mailbox adapter delivers it: a builder or admin of the thread's team, the role the
     inbox route takes, since restarting an SLA clock changes when the case escalates. No request transaction: the

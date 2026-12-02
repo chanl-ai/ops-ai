@@ -20,7 +20,7 @@ provider key is read. No real model is called.
 |---|---|---|
 | 1 | Create an agent on `bank-reasoning`, publish it, run its test turn | The turn reports `bank-reasoning` and the scripted reasoning reply |
 | 2 | Read models-service's call log for the key | One `ok` row on `bank-reasoning`, provider model `scripted-reasoning` |
-| 3 | Run a thread on the agent's graph | The run's `model_call` event and models-service's row for the thread name the same alias, request hash and token counts |
+| 3 | Run a thread on the agent's graph | The run's `model_call` event and models-service's one row for the thread name the same alias and token counts, and the row names the thread |
 | 4 | Publish an agent naming `no-such-alias` | 422 `unknown_model_alias` |
 | 5 | Run the test turn a third time inside the minute | 429 `rate_limited` |
 | 6 | Read the denied rows | Exactly one, `rate_limited`: the client did not retry |

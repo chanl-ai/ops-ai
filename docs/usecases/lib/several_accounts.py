@@ -21,7 +21,7 @@ from uuid import uuid4
 
 import httpx
 from fake_salesforce import salesforce
-from usecase_harness import PLUGINS_REPO
+from usecase_harness import in_team, PLUGINS_REPO
 from usecase_harness import (
     PLATFORM_INTERNAL_PORT,
     PLATFORM_PORT,
@@ -67,7 +67,7 @@ class Rig:
     def headers(self, team: str = "team_ops", acting_for: str | None = None) -> dict[str, str]:
         """A service call as agents-service makes it for a run in `team`, acting for `acting_for` (an email) or for
         nobody."""
-        out = service_headers("tools", tenant=self.tenant, service="agents", team=team) | {"X-Team-Id": team}
+        out = service_headers("tools", tenant=self.tenant, service="agents", team=team) | in_team(team)
         if acting_for:
             minted = self.inner.post(
                 "/v1/acting-for-tokens",
@@ -241,7 +241,7 @@ class GitRig:
                 headers=service_headers("platform", tenant=self.tenant, service="agents", team="team_ops"),
             )
             headers["X-Acting-For"] = str((data(minted) or {}).get("token") or "")
-        return self.gw.post("/v1/calls", json=body, headers=headers | {"X-Team-Id": "team_ops"})
+        return self.gw.post("/v1/calls", json=body, headers=headers | in_team("team_ops"))
 
     def finish(self, who: dict[str, str], opened: str) -> httpx.Response:
         back = self.gh["sign_in"](opened) if opened else {}

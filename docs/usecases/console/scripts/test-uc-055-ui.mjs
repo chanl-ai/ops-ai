@@ -5,6 +5,7 @@
 import { AGENTS_PORT, PLATFORM_PORT, TOOLS_PORT, approveToolReview, check, chromium, finish, required, withUiStack, replyDone } from '@ops-ai/usecase-runner/harness';
 import { PEOPLE, allowBank, authHeaders, securityAdminOn, setTestRunsDoNotAsk, setWriteApprovals, setup, signInAs } from '@ops-ai/usecase-runner/steps';
 import { grantTools, openHeldChatWrite } from '../../lib/workflow_ui.mjs';
+import { removeStaleTools } from '../../lib/tools_picker.mjs';
 
 const tools = `http://127.0.0.1:${TOOLS_PORT}`;
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
@@ -44,7 +45,7 @@ async function chat(page, consoleUrl, text) {
   const box = page.getByLabel('Message');
   await box.waitFor({ timeout: 120_000 });
   await box.fill(text);
-  const sent = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/chat\/threads\/[^/]+\/messages$/.test(r.url()), { timeout: 120_000 }));
+  const sent = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 }));
   // The composer's Send is the one labelled Send; a message's own actions can carry the same text.
   await page.locator('button[aria-label="Send"]').click();
   const res = await sent;
@@ -156,9 +157,11 @@ await withUiStack(
         // The two-person rule on: James, a Builder, may decide reviews but not his own write, so Maya decides it in
         // step 9. Step 9b turns it off again.
         await twoPersonRule(samInOps, true);
-        await james.goto(`${consoleUrl}/agents/${AGENT}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        // The agent page saves each edit into its draft by itself; the save after the last grant holds every tool.
-        const patched = armed(james.waitForResponse((r) => r.request().method() === 'PATCH' && r.url() === `${agents}/v1/agents/${AGENT}` && ['get_account', 'place_hold'].every((op) => (r.request().postData() ?? '').includes(`"${op}"`)), { timeout: 60_000 }));
+        await james.goto(`${consoleUrl}/build/agents/${AGENT}/tools`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        // Tools are granted on the agent's Tools tab; the page saves each edit into its draft by itself; the save after the last grant holds every tool.
+        const patched = armed(james.waitForResponse((r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/agents/${AGENT}/spec` && ['get_account', 'place_hold'].every((op) => (r.request().postData() ?? '').includes(`"${op}"`)), { timeout: 60_000 }));
+        // The demo agent holds two tools this stack's directory does not offer; a publish is refused while it does.
+        await removeStaleTools(james);
         await grantTools(james, ['get_account', 'place_hold'], JAMES);
         const patchRes = await patched;
         const saved = patchRes ? (await patchRes.json()).data : undefined;
@@ -169,7 +172,7 @@ await withUiStack(
         await publish.getByRole('button', { name: /^(Request publish|Publish)$/ }).click();
         const pubRes = await requested;
         const review = pubRes ? (await pubRes.json()).data : undefined;
-        const held = saved?.toolIds ?? [];
+        const held = saved?.spec?.toolIds ?? saved?.toolIds ?? [];
         check('6 James grants both operations to Branch Concierge and publishes it', patchRes?.status() === 200 && held.includes('get_account') && held.includes('place_hold') && pubRes?.status() === 201 && review?.status === 'approved', { patch: patchRes?.status(), toolIds: held, publish: pubRes?.status(), review: review?.status });
       });
 
@@ -198,9 +201,10 @@ await withUiStack(
       // 9. An approver on the module's team decides it in Reviews; the write runs once.
       await step('9 Maya approves the held write in Reviews and it runs once', async () => {
         const maya = await signIn(browser, consoleUrl, MAYA, errors);
-        const form = await openHeldChatWrite(maya, consoleUrl, heldThread);
+        await openHeldChatWrite(maya, consoleUrl, heldThread);
         const decided = armed(maya.waitForResponse((r) => r.request().method() === 'POST' && /\/decision$/.test(r.url()), { timeout: 60_000 }));
-        await form.getByRole('button', { name: 'Approve', exact: true }).click();
+        // Approve and Reject sit in the task bar above the form, not inside it.
+        await maya.getByTestId('task-bar-decide').getByRole('button', { name: 'Approve', exact: true }).click();
         const res = await decided;
         // The approval resumes the conversation, which then makes the call; give it a moment to land.
         let sent = before;
@@ -263,7 +267,7 @@ await withUiStack(
         const grant = james.getByTestId('agent-tools-rows');
         let stale = false;
         for (const until = Date.now() + 45_000; !stale && Date.now() < until; ) {
-          await james.goto(`${consoleUrl}/agents/${AGENT}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+          await james.goto(`${consoleUrl}/build/agents/${AGENT}/tools`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
           stale = await grant.getByText('No longer offered').waitFor({ timeout: 5_000 }).then(() => true, () => false);
           if (!stale) await james.waitForTimeout(5_000);
         }

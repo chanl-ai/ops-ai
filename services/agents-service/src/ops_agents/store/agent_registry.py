@@ -29,7 +29,7 @@ from ops_store.team_scope import any_team, team_visible
 
 from .base import metadata
 from .graphs import graph_threads, mine
-from .tenancy import OWNER, SERVE_PUBLISHED, UNIQUE_KEY, current_tenant
+from .tenancy import HELPER_VIEWS, OWNER, SERVE_PUBLISHED, UNIQUE_KEY, current_tenant
 from .versioned import VersionedRegistry
 
 registry_agents = sa.Table(
@@ -157,7 +157,16 @@ SPEC_FIELDS = (
 )
 # What a key a version was saved without reads as: a version from before `modelSettings` runs on the model's
 # defaults, the same as one saved with no settings, so saving it with `{}` is no change.
-ABSENT_AS: dict[str, JsonValue] = {"modelSettings": {}}
+# What a version without the key reads as: a spec save writes each of these, a version saved before it may not.
+ABSENT_AS: dict[str, JsonValue] = {
+    "modelSettings": {},
+    "skillPins": [],
+    "guardrailPins": [],
+    "widgetPins": [],
+    "skillMenu": "team",
+    "allTeamKnowledgeBases": False,
+    "patterns": {"thinking": "default", "parallelReads": True},
+}
 
 
 # (agent, version) pairs per statement of published_specs: two parameters each, under SQL Server's 2100.
@@ -340,6 +349,17 @@ class PublishRequestRow(Out):
     team_id: str
 
 
+class HelperRow(Out):
+    """A helper agent as its asker's helpers list reads it: its team, live version, and the served version's name
+    and role."""
+
+    id: str
+    team_id: str
+    published_version: int | None
+    name: str
+    role: str
+
+
 class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
     # A slug and a version number are unique keys (CAS); a save writes its version row and moves the agent in one
     # transaction, as does a publish (TRANSACTION). Only one publish request per subject may be pending (CAS).
@@ -407,6 +427,32 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
             async with self.tx() as c:
                 found = (await c.execute(q)).all()
         return {str(i): str(team or "") for i, team in found if str(i) in ids}
+
+    async def helpers(self, ids: set[str]) -> dict[str, HelperRow]:
+        """Of `ids`, each agent of the caller's tenant with its team, live version and the name and role of the version
+        it serves, in any team and in one query. The caller decides per row what it may show (`HELPER_VIEWS`)."""
+        if not ids:
+            return {}
+        a, v = registry_agents, registry_agent_versions
+        served = sa.func.coalesce(a.c.published_version, a.c.version)
+        q = (
+            sa.select(a.c.id, a.c.team_id, a.c.published_version, v.c.spec)
+            .join(v, sa.and_(v.c.agent_id == a.c.id, v.c.version == served, v.c.tenant_id == a.c.tenant_id))
+            .where(a.c.tenant_id == current_tenant(), a.c.id.in_(sorted(ids)), any_team(a, HELPER_VIEWS))
+        )
+        with isolation.tenant_wide(HELPER_VIEWS):
+            async with self.tx() as c:
+                found = (await c.execute(q)).mappings().all()
+        return {
+            str(r["id"]): HelperRow(
+                id=str(r["id"]),
+                team_id=str(r["team_id"] or ""),
+                published_version=r["published_version"],
+                name=str(r["spec"].get("name") or r["id"]),
+                role=str(r["spec"].get("role") or ""),
+            )
+            for r in found
+        }
 
     async def page(self, params: ListParams, *, since: str) -> ListPage:
         """One page of the acting team's agents, each row with its newest version's spec and `tasks_24h`, the threads

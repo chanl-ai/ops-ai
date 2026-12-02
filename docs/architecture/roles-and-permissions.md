@@ -79,7 +79,7 @@ attached by rule, never picked: Security admin and Owner.
 | Role | Stored membership value | Meaning | Who holds it |
 |---|---|---|---|
 | Admin | `admin` | Every cell in the team. Security-team actions still need a role in the Security team | Team admins; Admin in `*` is a workspace admin (an organisation admin) who acts in any team |
-| Builder | `builder` | Every cell in the team except people and access (members, roles, assignments), the team's approval rules, the workspace's settings, the team's own settings (`team`: its default agent), and changes to the team's apps, secrets and auth configs (`connections.manage`, `secrets_egress`), which stay with Admin; builders read the apps (`connections.view`) and a team may tick `connections.manage` on a custom role (`_NOT_BUILDERS` in `catalogue.py`) | Team builders |
+| Builder | `builder` | Every cell in the team except people and access (members, roles, assignments), the team's approval rules, the workspace's settings, the team's own settings (`team`: its default agent), and changes to the team's apps and auth configs (`connections.manage`), which stay with Admin; builders read the apps (`connections.view`) and a team may tick `connections.manage` on a custom role (`_NOT_BUILDERS` in `catalogue.py`); builders add, change and remove their own team's secrets (`secrets_egress` create, edit, delete) unless the workspace turns on `securityTeamAddsSecrets` (`_TEAM_SECRETS`) | Team builders |
 | Reviewer | `approver` (people read Reviewer) | Reads; decides the team's reviews; in the Security team, decides module security reviews | Team reviewers |
 | Viewer | `viewer` | Reads the team's work, chats with its agents | Team viewers; every invite starts here |
 | Chat user | `chat_user` | Chats with the team's published agents and reads only their own threads | A first SSO sign-in; a grant; an invite or a role change (E31) |
@@ -87,7 +87,7 @@ attached by rule, never picked: Security admin and Owner.
 | Owner (attached) | (none) | Transfers, closes and restores the workspace (`workspace.manage`). Granted `install.manage` only in the install's own account: it changes the shared default model every account may call. Owners of accounts made by sign-up or the provisioner do not hold it (E59) | The workspace's one owner, moved only by a transfer (E42). One install serves one account, so the owner is the install admin: the install's first admin becomes it. In the dev seed it is the person the seed file names as `owner` (`services/platform-service/seed/people.json`), who signs in with the demo password, rather than the bootstrap's admin |
 
 Privileged cells (`PRIVILEGED`, `privileged_cells` in `catalogue.py`) are never given through a group: every `access`
-cell but `access.view` (which every member holds), `workspace.manage`, `install.manage`, `secrets_egress` create, edit and delete, and the four Security-team actions. A module's
+cell but `access.view` (which every member holds), `workspace.manage`, `install.manage` and the four Security-team actions; a secret's create, edit and delete are not among them, and a role given through a group holds them in every team but the Security team (the token names it `<role>@group`, `access_role` in `catalogue.py`), so an identity provider cannot move secret writes there when `securityTeamAddsSecrets` is on. A module's
 security review (`secrets_egress.decide`) counts only where it grants something, in the Security team or in every
 team, so a group may give Reviewer in an ordinary team. Giving a group a role that holds one is refused
 (`PrivilegedForGroupError`, `RoleStore.assign`; 409 `privileged_for_group` on `POST /v1/roles/{id}/holders`); a group's assignment whose role gains one later counts for nothing
@@ -167,10 +167,10 @@ role holds are left out.
 | tools | decide | all | all | all | no | no | no | no |
 | tools | manage | all | all | no | no | no | no | no |
 | secrets_egress | view | all | all | all | all | all | no | no |
-| secrets_egress | create | all | no | no | no | all | no | no |
-| secrets_egress | edit | all | no | no | no | all | no | no |
+| secrets_egress | create | all | all | no | no | all | no | no |
+| secrets_egress | edit | all | all | no | no | all | no | no |
 | secrets_egress | publish | all | no | no | no | no | no | no |
-| secrets_egress | delete | all | no | no | no | all | no | no |
+| secrets_egress | delete | all | all | no | no | all | no | no |
 | secrets_egress | run | all | no | no | no | no | no | no |
 | secrets_egress | decide (Security team) | all | no | all | no | all | no | no |
 | secrets_egress | manage (Security team) | all | no | no | no | all | no | no |
@@ -208,9 +208,9 @@ role holds are left out.
 | documents | manage | all | all | no | no | no | no | no |
 | chat | view | all | all | own | own | no | own | no |
 | chat | create | all | all | no | no | no | no | no |
-| chat | edit | all | all | no | no | no | no | no |
+| chat | edit | all | all | own | own | no | own | no |
 | chat | publish | all | all | no | no | no | no | no |
-| chat | delete | all | all | no | no | no | no | no |
+| chat | delete | all | all | own | own | no | own | no |
 | chat | run | all | all | all | all | no | all | no |
 | chat | decide | all | all | all | no | no | no | no |
 | chat | manage | all | all | no | no | no | no | no |
@@ -553,6 +553,8 @@ decision fails the script, so a row is decided here before code rests on it.
 | E57 | A file brought in from a watched folder is readable by every member who reads Files, whoever may see it in the source: the source's access list is stored with the time it was read (and "not known" is kept apart from an empty list) but not applied. Conditions: only Admin and Builder add a watch (`watches.manage`), each change writes an audit entry naming the folders, and the dialog's review step says the whole team can read the files. Applying the list waits for the person-to-source identity match | `services/files-service/src/ops_files/watch_routes.py` (`watch_manager`), `services/files-service/src/ops_files/watches.py` (the stored `access_list`), `apps/console/src/components/files/watch-folder-dialog.tsx` (the notice) | Owner, 2026-11-23 (decision 3 of folder-batch extraction): record the list as a dated snapshot and apply it later, as knowledge sources hold the same position today | 2026-11-23 | decided |
 | E58 | The workspace's agent instruction sections are changed with `settings.manage` held in the team the request acts in, so a team's Admin outside the Security team changes them, unlike the other `SECURITY_TEAM_ACTIONS` (E26). `GET /v1/me` lists the Security-team cells a team's own grid holds apart, under each team's `heldInTeam`, so a Security-only screen still reads them as held in the Security team only | `_may_change`, `services/agents-service/src/ops_agents/api/routers/instruction_sections.py`; `permissions_view`, `services/platform-service/src/ops_platform/roles.py` | Owner, 2026-11-24: the section list is a workspace setting an Admin keeps; a cell of its own (as `approvals.manage` replaced `settings.manage` for the approval rules) is the cleaner follow-up | 2026-11-24 | decided |
 | E59 | The seeded Owner role differs by account: only the install's own account's Owner (`install_account()`: the bootstrap tenant, or the development tenant when none is set in single mode) is granted `install.manage`, the right to change the shared default model. On an install with many accounts and no bootstrap account no person is granted it, and models-service writes the shared default from its own settings at start-up, with no API call | `services/platform-service/src/ops_platform/tenants.py` (`install_account`); `store/roles.py` (`grant_install_right`), called at boot (`__main__.py`) and when the account is seeded (`store/seeding.py`); migration `20261128_1200_install_right` | One install serves its own account first; an Owner of any other account holds no install right, so a hosted sign-up never changes what every account uses. Reset of the install account's Owner keeps the cell | 2026-11-28 | decided |
+| E60 | An approval token is minted only for what agents-service recorded: an approver with no recorded `reviews.decide` approval is refused with 409 `approver_not_recorded`; a mint that names no person (no X-Acting-For) is refused with 403 `asker_required` unless the record names no asker and the header says `no-person`; and a mint whose X-Acting-For differs from the recorded asker is refused with 403 `asker_mismatch` | `ApprovalMinter.mint`, `services/tools-service/src/ops_tools/approvals.py` | These are data checks against the recorded review, not role rules: who may approve is decided by `can()` in agents-service when the review is decided (E13); the gateway checks the token matches that record, so the own-request rule holds the person who really asked | 2026-11-29 | decided |
+| E61 | An agent spec grants only what its author may pick: on create (`POST /v1/agents {spec}`), spec save (`PUT /v1/agents/{id}/spec`), try (`POST /v1/agents/spec/try`) and validate, each tool, knowledge base, skill, guardrail or helper the spec adds over the newest version needs the author's view cell for that kind in the agent's team (`chat.run` for a helper); each hook needs `secrets_egress.manage` (a Security admin); each sandbox host (`sandbox.network.allow`, a secret's hosts) needs `tools.create`, as setting an app's address does; and a budget ceiling above the one the newest version holds needs `agents.publish`. Otherwise 403 `grant_refused` with one problem per item and its path, and nothing is saved. What the newest version already holds stays, and the provisioning service is not checked | `GRANTS`, `grant_problems`, `services/agents-service/src/ops_agents/api/routers/agent_spec.py`; the chat builder's offers (`_offers`, same file) read the same `GRANTS` table | A drafted or uploaded spec must not grant more than the person saving it could choose by hand; the drafter's offers filter alone left the routes open. The hook, host and budget cells are existing cells chosen because none of their own exists | 2026-11-30 | decided, after the chat builder security review |
 
 ## Access rules
 
