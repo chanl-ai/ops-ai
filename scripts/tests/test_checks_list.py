@@ -100,7 +100,15 @@ def staged_names(tmp_path: Path, *paths: str) -> list[str]:
     staged = tmp_path / "staged.txt"
     staged.write_text("\n".join(paths) + "\n")
     out = make(
-        "checks", "STAGED=1", f"STAGED_FILES={staged}", "PY=echo", "PYTEST=echo", "LINT_IMPORTS=echo", "PYRIGHT=echo"
+        "checks",
+        "STAGED=1",
+        f"STAGED_FILES={staged}",
+        "PY=echo",
+        "PYTEST=echo",
+        "LINT_IMPORTS=echo",
+        "PYRIGHT=echo",
+        "PNPM=echo",
+        "SDK_TS_BUILD=echo",
     )
     return [line.removeprefix("== ") for line in out.splitlines() if line.startswith("== ")]
 
