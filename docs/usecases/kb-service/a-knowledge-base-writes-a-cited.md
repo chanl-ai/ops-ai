@@ -34,7 +34,7 @@ OpenAI stands in for the provider.
 | Needs | How |
 |---|---|
 | PostgreSQL with pgvector | `make db-up` |
-| kb-service with its files-service and documents-service, models-service and the fake OpenAI | `kb()`, `models()` and `fake_openai()` in the harness |
+| A target stack (a box or staging) whose models-service answers from the demo fake OpenAI | `make usecase-test UC=uc-967 LAYER=api` on the box; the knowledge rules are in `services/models-service/seed/demo-fake-openai/script.json` |
 
 ## Steps and expected results
 
