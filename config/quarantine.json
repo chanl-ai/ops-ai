@@ -245,6 +245,27 @@
       "expires": "2026-12-16",
       "reason": "fails on develop nightly run 46731512731 and on PR 402 (waitForURL timeouts on console pages)",
       "added": "2026-12-02"
+    },
+    {
+      "id": "uc-081",
+      "owner": "ops-release",
+      "expires": "2026-12-16",
+      "reason": "red on the 12-01 nightly and on unrelated PR #414 (browser closed at the New workflow dialog); bug lane to fix or remove",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "uc-200",
+      "owner": "ops-release",
+      "expires": "2026-12-16",
+      "reason": "red on the 12-01 nightly and on unrelated PR #414 (connection refused); bug lane to fix or remove",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "uc-568",
+      "owner": "ops-release",
+      "expires": "2026-12-16",
+      "reason": "document steps fail with ocr_unavailable on CI (no text recognition in the CI documents service), red on the nightly and #414; bug lane to fix or remove",
+      "added": "2026-12-02"
     }
   ]
 }
