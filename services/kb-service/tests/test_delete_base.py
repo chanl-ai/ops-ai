@@ -49,7 +49,9 @@ async def test_a_builder_deleting_a_base_keeps_a_source_another_teams_base_reads
         r = await james.delete(f"/v1/knowledge-bases/{kb}")
         assert r.status_code == 204, r.text
         data(await james.get(f"/v1/sources/{src}"))
-    assert (risk["id"], src) in await store.links(tenant)
+    async with _signed_in(engine, tenant, "ana@harborpine.example", "team_risk", {"team_risk": "builder"}) as ana:
+        kept = data(await ana.get(f"/v1/knowledge-bases/{risk['id']}"))["sources"]
+        assert src in {s["sourceId"] for s in kept}, kept
 
 
 async def test_a_base_whose_pages_source_is_syncing_stays_for_a_retry(
