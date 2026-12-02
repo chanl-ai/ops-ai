@@ -1591,7 +1591,7 @@ cd ops-ai
 <div class="table-wrap"><table>
 <thead><tr><th>Flag</th><th>What it does</th></tr></thead>
 <tbody>
-<tr><td><code>--model-input-price</code>, <code>--model-output-price</code></td><td>The price per million tokens, which the cost log uses. Both default to 0</td></tr>
+<tr><td><code>--model-input-price</code>, <code>--model-output-price</code></td><td>The price per million tokens, which the cost log uses. Set both or neither; left unset, the model catalog's price is used, and a model the catalog does not list needs both</td></tr>
 <tr><td><code>--model-budget</code></td><td>The spending cap on each model key. Default 100</td></tr>
 <tr><td><code>--dba-timeout &lt;seconds&gt;</code></td><td>How long an unattended run waits for your DBA. Default 3600</td></tr>
 <tr><td><code>--env-file &lt;file&gt;</code></td><td>Where the settings file lives. Default <code>./ops-ai.env</code></td></tr>

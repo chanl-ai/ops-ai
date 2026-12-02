@@ -47,7 +47,7 @@ These flags change how the script behaves.
 
 | Flag | What it does |
 |---|---|
-| `--model-input-price`, `--model-output-price` | The price per million tokens, which the cost log uses. Both default to 0 |
+| `--model-input-price`, `--model-output-price` | The price per million tokens, which the cost log uses. Set both or neither; left unset, the model catalog's price is used, and a model the catalog does not list needs both |
 | `--model-budget` | The spending cap on each model key. Default 100 |
 | `--dba-timeout <seconds>` | How long an unattended run waits for your DBA. Default 3600 |
 | `--env-file <file>` | Where the settings file lives. Default `./ops-ai.env` |
