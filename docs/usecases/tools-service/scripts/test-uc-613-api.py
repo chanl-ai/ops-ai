@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from usecase_harness import ROOT, check, data, fake_openai, finish, kb, models, service_headers, tools
+from usecase_harness import in_team, ROOT, check, data, fake_openai, finish, kb, models, service_headers, tools
 
 DOCS = ROOT / "services" / "documents-service"
 RULES = DOCS / "tests" / "fixtures" / "fake-model"
@@ -25,7 +25,7 @@ BUILT_IN = ("builtin:files", "builtin:document-types")
 
 
 def upload(files_url: str, team: str, name: str, body: bytes) -> str:
-    with httpx.Client(base_url=files_url, headers={"X-Team-Id": team}, timeout=60) as f:
+    with httpx.Client(base_url=files_url, headers=in_team(team), timeout=60) as f:
         meta = {"name": name, "size": len(body), "mime": "application/pdf", "purpose": "case_attachment"}
         ticket = data(f.post("/v1/files/uploads", json={**meta, "digest": hashlib.sha256(body).hexdigest()}))
         f.put(ticket["uploadUrl"], headers=ticket.get("headers") or {}, content=body).raise_for_status()
@@ -47,7 +47,7 @@ def output(r: httpx.Response) -> dict[str, Any]:
 
 def rows(gw: httpx.Client, path: str, params: dict[str, str] | None = None) -> list[dict[str, Any]]:
     """A list route's rows as a person of team_ops sees them (dev auth)."""
-    got = data(gw.get(path, params=params or {}, headers={"X-Team-Id": OPS}))
+    got = data(gw.get(path, params=params or {}, headers=in_team(OPS)))
     found = got.get("data", got.get("items")) if isinstance(got, dict) else got
     return list(found or [])
 
@@ -65,7 +65,7 @@ def main() -> None:
         # identical bytes are stored once under the first name.
         mine = upload(files_url, OPS, "levy-uc613.pdf", body + b"\n%uc613")
         upload(files_url, RETAIL, "retail-only-uc613.pdf", body + b"\n%retail")
-        with httpx.Client(base_url=documents_url, headers={"X-Team-Id": OPS}, timeout=30) as docs:
+        with httpx.Client(base_url=documents_url, headers=in_team(OPS), timeout=30) as docs:
             kinds = data(docs.get("/v1/document-types"))["data"]
         levy_name = next(k["name"] for k in kinds if k["id"] == "tax_levy")
         reach = {"OPS_FILES_URL": files_url, "OPS_DOCUMENTS_URL": documents_url}
@@ -87,7 +87,7 @@ def main() -> None:
             )
             logged = [rows(gw, "/v1/executions", {"tool": t}) for t in ("read_file", "read_document")]
             # A built-in app has its own menu, not a card on the Apps grid (2026-11-01); its page answers.
-            pages = {a: data(gw.get(f"/v1/apps/{a}", headers={"X-Team-Id": OPS})) or {} for a in BUILT_IN}
+            pages = {a: data(gw.get(f"/v1/apps/{a}", headers=in_team(OPS))) or {} for a in BUILT_IN}
             names = {(p.get("card") or {}).get("name") for p in pages.values()}
             check(
                 "3 each read is in the call log, and Files and Document types are the team's built-in apps",

@@ -4,20 +4,25 @@
 // file is uploaded or picked from Files. The copies are read from the committed files at run time, so the run tests
 // the schemas the demo ships. OPS_UC445_SHARED=1 drives the local shared stack (console :3016) instead of a private
 // one and saves its screenshots under evidenceDir('445', <OPS_UC445_PHASE, default after>).
-import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { AGENTS_PORT, PLATFORM_PORT, ROOT, check, chromium, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { ROOT, check, chromium, evidenceDir, finish, uiTarget, withUiStack } from '@ops-ai/usecase-runner/harness';
 
 const SHARED = process.env.OPS_UC445_SHARED === '1';
-const agents = `http://127.0.0.1:${SHARED ? 8700 : AGENTS_PORT}`;
-const platform = `http://127.0.0.1:${SHARED ? 8710 : PLATFORM_PORT}`;
-const JAMES = 'j.richardson@harborpine.example';
-const PDF = join(ROOT, 'services/documents-service/tests/fixtures/restraining/TEST012.pdf');
+// James locally, the builder role account on staging; on staging every name carries the run's prefix and is cleaned up.
+const T = uiTarget('builder', { email: 'j.richardson@harborpine.example', password: 'northfield-demo' });
+const agents = SHARED ? 'http://127.0.0.1:8700' : T.agents;
+const platform = SHARED ? 'http://127.0.0.1:8710' : T.platform;
+const JAMES = T.email;
+// The upload carries the prefix too, so the cleanup finds it by name.
+const PDF_NAME = T.name('TEST012.pdf', 'id').replace(/^(\w+)_/, '$1-');
+const PDF = join(mkdtempSync(join(tmpdir(), 'uc445-pdf-')), T.deployed ? PDF_NAME : 'TEST012.pdf');
+copyFileSync(join(ROOT, 'services/documents-service/tests/fixtures/restraining/TEST012.pdf'), PDF);
 // Screenshots are the card's evidence only from the shared stack; a private run keeps them in its own temp folder.
 const SHOTS = SHARED ? evidenceDir('445', process.env.OPS_UC445_PHASE ?? 'after') : mkdtempSync(join(tmpdir(), 'uc445-'));
-const tokenFor = async (email) => (await (await fetch(`${platform}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'northfield-demo' }) })).json()).data.token;
+const tokenFor = async (email) => (await (await fetch(`${platform}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: T.password }) })).json()).data.token;
 
 async function step(name, body) {
   try {
@@ -35,13 +40,13 @@ function copies(agentId) {
   // The seed marks the notice read as started only by the email intake; this use case starts it by hand.
   for (const n of notice.nodes) if (n.type === 'ops.trigger.request') delete n.parameters.onlyFromWorkflows;
   return {
-    dispute: { ...dispute, id: 'uc445_dispute', name: 'Card dispute intake (uc-445)' },
-    notice: { ...notice, id: 'uc445_notice', name: 'Mailed document (uc-445)' },
+    dispute: { ...dispute, id: T.name('uc445_dispute'), name: T.name('Card dispute intake (uc-445)', 'label') },
+    notice: { ...notice, id: T.name('uc445_notice'), name: T.name('Mailed document (uc-445)', 'label') },
   };
 }
 
 async function body(consoleUrl) {
-  const J = { Authorization: `Bearer ${await tokenFor(JAMES)}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' };
+  const J = { Authorization: `Bearer ${await tokenFor(JAMES)}`, 'X-Team-Id': T.team, 'Content-Type': 'application/json' };
   const agentList = await (await fetch(`${agents}/v1/agents?pageSize=1`, { headers: J })).json();
   const agentId = agentList.data?.data?.[0]?.id;
   if (!agentId) throw new Error(`setup: no agent in Operations: ${JSON.stringify(agentList).slice(0, 300)}`);
@@ -59,7 +64,7 @@ async function body(consoleUrl) {
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto(`${consoleUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
     await page.getByLabel('Email').fill(JAMES);
-    await page.getByLabel('Password').fill('northfield-demo');
+    await page.getByLabel('Password').fill(T.password);
     await page.getByRole('button', { name: /^Sign in/ }).first().click();
     await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
 
@@ -134,7 +139,7 @@ async function body(consoleUrl) {
       await shot('dispute-filled');
       if (!isChoice) return;
       const { status, sent, run } = await startTest();
-      check('1d the run receives the choice by its value', status < 300 && sent.input?.cardType === 'debit' && run?.input?.cardType === 'debit' && run?.input?.ssnLast4 === '5555', { status, input: sent.input, runInput: run?.input });
+      check('1d the run receives the choice by its value', status < 300 && sent.input?.cardType === 'debit' && run?.input?.cardType === 'debit' && sent.input?.ssnLast4 === '5555' && run?.input?.ssnLast4 === '[SSN]', { status, input: sent.input, runInput: run?.input });
     });
 
     let uploaded = null;
@@ -149,7 +154,7 @@ async function body(consoleUrl) {
       await form.locator('#run-from').fill('levies@courts.example');
       await form.locator('#run-mailbox').fill('legal-orders@harborpine.example');
       await form.locator('input[type="file"]').first().setInputFiles(PDF);
-      await form.getByText('TEST012.pdf').first().waitFor({ timeout: 60_000 });
+      await form.getByText(T.deployed ? PDF_NAME : 'TEST012.pdf').first().waitFor({ timeout: 60_000 });
       await shot('notice-uploaded');
       const { status, sent, run } = await startTest();
       uploaded = typeof sent.input?.fileId === 'string' ? sent.input.fileId : null;
@@ -162,8 +167,8 @@ async function body(consoleUrl) {
       await form.locator('#run-from').fill('levies@courts.example');
       await form.locator('#run-mailbox').fill('legal-orders@harborpine.example');
       await form.getByTestId('run-files-fileId-pick').getByRole('button', { name: /Pick a file from Files/ }).click();
-      await page.getByPlaceholder('Search files', { exact: true }).fill('TEST012');
-      await page.getByRole('option', { name: /TEST012\.pdf/ }).first().click();
+      await page.getByPlaceholder('Search files', { exact: true }).fill(T.deployed ? PDF_NAME : 'TEST012');
+      await page.getByRole('option', { name: new RegExp(PDF_NAME.replace(/[.-]/g, '\\$&') || 'TEST012\\.pdf') }).first().click();
       await shot('notice-picked');
       const { status, sent, run } = await startTest();
       check('3 the notice picks a file already in Files and the run gets its id', status < 300 && typeof sent.input?.fileId === 'string' && /^fil_/.test(sent.input.fileId) && run?.input?.fileId === sent.input.fileId, { status, input: sent.input, runInput: run?.input });
@@ -174,6 +179,11 @@ async function body(consoleUrl) {
   }
 }
 
-if (SHARED) await body('http://localhost:3016');
-else await withUiStack(body, { platform: true });
+try {
+  if (SHARED) await body('http://localhost:3016');
+  else await withUiStack(body, { platform: true });
+} finally {
+  // Runs whether the checks passed or not: deletes the prefix's workflows and file, or archives a workflow that has run.
+  T.cleanUp();
+}
 finish();

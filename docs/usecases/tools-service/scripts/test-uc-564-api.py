@@ -17,6 +17,7 @@ from apps_layer import run_path
 from fake_salesforce import LIST_VIEW_ID, salesforce
 from steps import required
 from usecase_harness import (
+    in_team,
     PLATFORM_INTERNAL_PORT,
     PLATFORM_PORT,
     PLUGINS_REPO,
@@ -25,6 +26,7 @@ from usecase_harness import (
     check,
     data,
     finish,
+    new_agent,
     platform,
     save_agent,
     service_headers,
@@ -69,7 +71,7 @@ def call(
         )
         headers["X-Acting-For"] = str((data(minted) or {}).get("token") or "")
     body = {"tool": tool, "input": args, "key": uuid4().hex, "runContext": {"environment": "live"}}
-    return gw.post("/v1/calls", json=body, headers=headers | {"X-Team-Id": team})
+    return gw.post("/v1/calls", json=body, headers=headers | in_team(team))
 
 
 def code_of(r: httpx.Response) -> str:
@@ -81,7 +83,7 @@ def code_of(r: httpx.Response) -> str:
 
 def grantable(gw: httpx.Client, team: str = "team_ops") -> set[str]:
     headers = service_headers("tools", tenant=TENANT["id"], service="agents", scopes=["tools:view"], team=team)
-    rows = data(gw.get("/v1/grantable-operations", headers=headers | {"X-Team-Id": team})) or []
+    rows = data(gw.get("/v1/grantable-operations", headers=headers | in_team(team))) or []
     return {str(r["name"]) for r in rows}
 
 
@@ -329,7 +331,7 @@ with ExitStack() as stack:
     james = bearer(signed_in(api, "j.richardson@harborpine.example"), "team_ops")
     wanjiru = bearer(signed_in(api, "w.kamau@harborpine.example"), "team_platform")
     maya = bearer(signed_in(api, "m.okafor@harborpine.example"), "team_ops")
-    helper = required(chat.post("/v1/agents", json={"name": "Case desk", "role": "Finds cases"}, headers=james), "/v1/agents")
+    helper = required(chat.post("/v1/agents", json=new_agent("Case desk", "Finds cases"), headers=james), "/v1/agents")
     first = (
 required(save_agent(chat, helper.get("id"), {"instructions": "Find cases."}, headers=james), "set the helper's instructions")
     )

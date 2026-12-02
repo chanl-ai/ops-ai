@@ -20,14 +20,14 @@ from typing import Any
 os.environ["OPS_DEV_POLICIES"] = '{"requesterMayDecide": false}'
 
 import httpx
-from usecase_harness import DEMO_JAMES, DEMO_MAYA, chat, check, data, demo, finish, save_agent, turn_text
+from usecase_harness import in_team, dev_user, DEMO_JAMES, DEMO_MAYA, chat, check, data, demo, finish, save_agent, turn_text
 
 AGENT = "ag_advisor"
 UNGRANTED = "open_dispute"
-OPS = {"X-Team-Id": "team_ops"}
-MAYA = {**OPS, "X-Dev-User": DEMO_MAYA}
+OPS = in_team("team_ops")
+MAYA = {**OPS, **dev_user(DEMO_MAYA)}
 # Maya asks in chat; the asker does not decide her own request (the two-person rule, pinned on above), so James does.
-JAMES = {**OPS, "X-Dev-User": DEMO_JAMES}
+JAMES = {**OPS, **dev_user(DEMO_JAMES)}
 
 
 def calls(events: list[dict[str, Any]], name: str | None = None) -> list[dict[str, Any]]:

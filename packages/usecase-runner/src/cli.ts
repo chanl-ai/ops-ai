@@ -91,7 +91,7 @@ export async function test(
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
   if (!deployed) console.log(`database ${ownedDb ? 'one per use case, each dropped after it' : env.OPS_USECASE_DB}; ports agents ${env.OPS_USECASE_AGENTS_PORT}, tools ${env.OPS_USECASE_TOOLS_PORT}, models ${env.OPS_USECASE_MODELS_PORT}, kb ${env.OPS_USECASE_KB_PORT}, files ${env.OPS_USECASE_FILES_PORT}, fake openai ${env.OPS_USECASE_FAKE_OPENAI_PORT}, platform ${env.OPS_USECASE_PLATFORM_PORT}, console ${env.OPS_USECASE_CONSOLE_PORT}`);
-  return await runAll(root, targets, layerArg, databaseFor);
+  return await runAll(root, targets, layerArg, databaseFor, base);
 }
 
 async function runAll(
@@ -99,12 +99,14 @@ async function runAll(
   targets: UseCase[],
   layerArg: string | undefined,
   databaseFor: (run: (env: NodeJS.ProcessEnv) => Promise<Outcome>) => Promise<Outcome>,
+  targetEnv: NodeJS.ProcessEnv,
 ): Promise<number> {
   // A malformed Stories table stops the run before any script, so no layer prints a pass that the exit then contradicts.
   for (const uc of targets) storiesOf(root, uc);
   const outcomes: Outcome[] = [];
   for (const uc of targets) {
-    const layers: Layer[] = layerArg ? [layerArg as Layer] : uc.layers;
+    // On a deployed host a run with no layer named takes only the layers the Deployed cell allows.
+    const layers: Layer[] = layerArg ? [layerArg as Layer] : targetEnv[BASE_URL_VAR] ? uc.deployedLayers : uc.layers;
     for (const layer of layers) {
       const r = resolveScript(root, uc, layer);
       if (r.kind === 'unavailable') {
@@ -116,8 +118,12 @@ async function runAll(
         continue;
       }
       console.log(`\n== ${uc.id} ${layer}: ${uc.title} (${r.path})`);
+      // A script that makes its data under scratch() starts nothing: it reaches the stack `make up` started (or staging)
+      // through client(), so it gets no database or ports of its own.
+      const onTarget = r.kind === 'script' && /\bscratch\(/.test(readFileSync(join(root, r.path), 'utf8'));
+      const own = onTarget ? (run: (env: NodeJS.ProcessEnv) => Promise<Outcome>) => run(targetEnv) : databaseFor;
       outcomes.push(
-        await databaseFor(async (env) => {
+        await own(async (env) => {
           const noPlugins = r.kind === 'page' ? undefined : pluginsRepoRefusal(env, join(root, r.path));
           if (noPlugins) {
             console.log(noPlugins);

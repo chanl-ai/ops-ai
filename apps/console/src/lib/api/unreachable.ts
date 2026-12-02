@@ -8,7 +8,21 @@ export function isUnreachable(e: unknown): boolean {
   // A sign-in refusal is an answer (a wrong password, an empty email) unless the service sent a 5xx; only a call that
   // got no response at all carries no status.
   if ((e as Error | null)?.name === 'AuthError') return (status ?? 0) >= 500;
-  return !!e && (status === undefined || (status >= 500 && !answeredOutage(e)));
+  if (status === undefined) return noResponse(e);
+  return status >= 500 && !answeredOutage(e);
+}
+
+/**
+ * A call that got no response at all: fetch rejects with a TypeError worded per browser (Chrome, Node, Safari, Firefox),
+ * or the call timed out. Any other error without a status is a fault in the page's own code, and blaming the services
+ * for it hid one behind the outage banner while no request had failed.
+ */
+const FETCH_FAILED = /^(Failed to fetch|fetch failed|Load failed|NetworkError when attempting to fetch resource)/;
+function noResponse(e: unknown): boolean {
+  if (!e) return false;
+  const { name, message } = e as { name?: unknown; message?: unknown };
+  if (name === 'TimeoutError') return true;
+  return name === 'TypeError' && typeof message === 'string' && FETCH_FAILED.test(message);
 }
 
 /**

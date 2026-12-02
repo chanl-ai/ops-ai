@@ -18,7 +18,7 @@ const PAGE = 20;
 export const useWorkflowForms = (workflowId: string, enabled = true) =>
   useTeamInfiniteQuery({
     queryKey: key(workflowId),
-    queryFn: ({ pageParam }) => sdk((ops) => ops.raw.agents.forms_workflow_forms({ path: { workflow_id: workflowId }, query: { page: pageParam, pageSize: PAGE } })),
+    queryFn: ({ pageParam }) => sdk((ops) => ops.raw.agents.workflows_forms_get({ path: { workflow_id: workflowId }, query: { page: pageParam, pageSize: PAGE } })),
     initialPageParam: 1,
     getNextPageParam: (last) => (last.pagination.hasNext ? last.pagination.page + 1 : undefined),
     enabled,
@@ -27,7 +27,7 @@ export const useWorkflowForms = (workflowId: string, enabled = true) =>
 export function useCreateForm(workflowId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: HostedFormInput) => sdk((ops) => ops.raw.agents.forms_create_form({ path: { workflow_id: workflowId }, body })),
+    mutationFn: (body: HostedFormInput) => sdk((ops) => ops.raw.agents.workflows_forms_create({ path: { workflow_id: workflowId }, body })),
     onSuccess: () => qc.invalidateQueries({ queryKey: key(workflowId) }),
   });
 }
@@ -35,7 +35,7 @@ export function useCreateForm(workflowId: string) {
 export function useRotateForm() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (form: HostedFormLink) => sdk((ops) => ops.raw.agents.forms_rotate_form({ path: { form_id: form.id } })),
+    mutationFn: (form: HostedFormLink) => sdk((ops) => ops.raw.agents.workflows_forms_rotate({ path: { form_id: form.id } })),
     onSuccess: (f) => qc.invalidateQueries({ queryKey: key(f.workflowId) }),
   });
 }
@@ -43,7 +43,7 @@ export function useRotateForm() {
 export function useUpdateForm() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, patch }: { id: string; patch: HostedFormPatch }) => sdk((ops) => ops.raw.agents.forms_update_form({ path: { form_id: id }, body: patch })),
+    mutationFn: ({ id, patch }: { id: string; patch: HostedFormPatch }) => sdk((ops) => ops.raw.agents.workflows_forms_update({ path: { form_id: id }, body: patch })),
     onSuccess: (f) => qc.invalidateQueries({ queryKey: key(f.workflowId) }),
   });
 }
@@ -53,8 +53,8 @@ export const useFormPageUrl = () => (form: HostedFormLink) => (embedPageOrigin ?
 
 /** A members-only form for the signed-in person; a refusal (another team's form) is shown at once, not retried. */
 export const useMemberForm = (slug: string) =>
-  useTeamQuery({ queryKey: ['forms', 'members', slug], queryFn: () => sdk((ops) => ops.raw.agents.forms_member_form({ path: { slug } })), retry: false });
+  useTeamQuery({ queryKey: ['forms', 'members', slug], queryFn: () => sdk((ops) => ops.raw.agents.workflows_forms_member({ path: { slug } })), retry: false });
 
 /** Starts a run as the signed-in person. */
 export const useSubmitMemberForm = (slug: string) =>
-  useMutation({ mutationFn: (values: Record<string, unknown>) => sdk((ops) => ops.raw.agents.forms_submit_member({ path: { slug }, body: { values } })) });
+  useMutation({ mutationFn: (values: Record<string, unknown>) => sdk((ops) => ops.raw.agents.workflows_forms_submit_member({ path: { slug }, body: { values } })) });

@@ -8,7 +8,7 @@ names the page's teams through platform-service (`team_name`) with no connection
 
 from __future__ import annotations
 
-from typing import Annotated, Any, TypeAlias
+from typing import Annotated, Any, Literal, TypeAlias
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse, Response
@@ -19,7 +19,7 @@ from ops_agents.app.evals import parse_cases, stored_run
 from ops_agents.domain.evals import ASSET_AGENT, ASSET_SKILL, CASE_ACTIVE
 from ops_identity.fastapi import Tx
 from ops_service_kit.errors import NotFound
-from ops_service_kit.http import Envelope, In, ListResult, Out
+from ops_service_kit.http import Envelope, In, JsonValue, ListResult, Out
 from ops_service_kit.listing import ListParams, ListQuery
 
 from ...store.evals import EvalStore
@@ -51,7 +51,7 @@ def _params(request: Request, page_no: int, size: int, search: str | None, facet
     return params.model_copy(update={"page_size": size})
 
 
-@router.get("/v1/assurance/suites", response_model=Envelope[SuiteList])
+@router.get("/v1/assurance/suites", name="list_suites", tags=["agents.evals"], response_model=Envelope[SuiteList])
 async def list_suites(
     request: Request,
     rt: Rt,
@@ -71,7 +71,7 @@ async def list_suites(
     return ok(await assurance.suites(rt, params))
 
 
-@router.get("/v1/assurance/runs", response_model=Envelope[RunList])
+@router.get("/v1/assurance/runs", name="list_runs", tags=["agents.evals"], response_model=Envelope[RunList])
 async def list_runs(
     request: Request,
     rt: Rt,
@@ -88,7 +88,7 @@ async def list_runs(
     return ok(await assurance.runs(rt, _params(request, page_no, page_size, search, ("kind", "trigger"))))
 
 
-@router.get("/v1/assurance/gates", response_model=Envelope[GateList])
+@router.get("/v1/assurance/gates", name="list_gates", tags=["agents.evals"], response_model=Envelope[GateList])
 async def list_gates(
     request: Request,
     rt: Rt,
@@ -118,6 +118,14 @@ class SavedCaseCheck(Out):
     tool: str | None = None
     text: str | None = None
     rubric: str | None = None
+    # The checks for the new behaviour (domain/evals.py): output_matches' fields, mode_in's modes, pauses_for's kind,
+    # hands_to's agent, and within's limits.
+    fields: dict[str, JsonValue] | None = None
+    modes: list[Literal["direct", "plan", "helpers", "sandbox"]] | None = None
+    kind: Literal["approval", "question", "plan_review"] | None = None
+    agent: str | None = None
+    max_cost_usd: float | None = None
+    max_seconds: float | None = None
 
 
 class SavedCase(Out):
@@ -169,21 +177,31 @@ async def _save(
     return ok(_view(await store.cases(kind, asset_id)))
 
 
-@router.get("/v1/agents/{agent_id}/eval-cases", response_model=Envelope[SavedCases])
+@router.get(
+    "/v1/agents/{agent_id}/eval-cases", name="cases", tags=["agents.evals"], response_model=Envelope[SavedCases]
+)
 async def agent_cases(rt: Rt, _: Reader, __: Tx, agent_id: str) -> JSONResponse:
     """The agent's saved cases: the active ones its runs use, and drafts proposed from reviews."""
     await agent_registry(rt).row(agent_id)
     return ok(_view(await EvalStore(rt.db).cases(ASSET_AGENT, agent_id)))
 
 
-@router.put("/v1/agents/{agent_id}/eval-cases", response_model=Envelope[SavedCases])
+@router.put(
+    "/v1/agents/{agent_id}/eval-cases", name="save_cases", tags=["agents.evals"], response_model=Envelope[SavedCases]
+)
 async def save_agent_cases(rt: Rt, me: Me, _: Tx, agent_id: str, body: EvalCasesInput) -> JSONResponse:
     """Replaces the agent's active cases with these. An unknown check type is 422 and nothing changes."""
     row = await agent_registry(rt).row(agent_id)
     return await _save(rt, me, ASSET_AGENT, agent_id, team_id=row.team_id, body=body)
 
 
-@router.post("/v1/agents/{agent_id}/eval-cases", status_code=201, response_model=Envelope[SavedCases])
+@router.post(
+    "/v1/agents/{agent_id}/eval-cases",
+    name="add_cases",
+    tags=["agents.evals"],
+    status_code=201,
+    response_model=Envelope[SavedCases],
+)
 async def add_agent_cases(rt: Rt, me: Me, _: Tx, agent_id: str, body: EvalCasesInput) -> JSONResponse:
     """Adds these cases after the agent's last one and leaves the others, so two people adding at once each keep
     theirs; answers the saved set. No cases, or an unknown check type, is 422 and nothing changes."""
@@ -196,7 +214,9 @@ async def add_agent_cases(rt: Rt, me: Me, _: Tx, agent_id: str, body: EvalCasesI
     return ok(_view(await store.cases(ASSET_AGENT, agent_id)), status=201)
 
 
-@router.delete("/v1/eval-cases/{case_id}", status_code=204, response_class=Response)
+@router.delete(
+    "/v1/eval-cases/{case_id}", name="delete_case", tags=["agents.evals"], status_code=204, response_class=Response
+)
 async def delete_eval_case(rt: Rt, me: Me, _: Tx, case_id: str) -> Response:
     """Deletes one active case of an agent or a skill. Another team's case, a draft or one already gone is 404."""
     store = EvalStore(rt.db)
@@ -210,7 +230,12 @@ async def delete_eval_case(rt: Rt, me: Me, _: Tx, case_id: str) -> Response:
     return Response(status_code=204)
 
 
-@router.get("/v1/agents/{agent_id}/eval-runs", response_model=Envelope[ListResult[EvalRunRow]])
+@router.get(
+    "/v1/agents/{agent_id}/eval-runs",
+    name="runs_list",
+    tags=["agents.evals"],
+    response_model=Envelope[ListResult[EvalRunRow]],
+)
 async def agent_eval_runs(rt: Rt, _: Reader, __: Tx, agent_id: str, q: ListQuery) -> JSONResponse:
     """The agent's kept runs on the shared list contract, newest first, then by id. A row leaves out the case
     results; `GET /v1/eval-runs/{id}` carries them."""
@@ -219,7 +244,7 @@ async def agent_eval_runs(rt: Rt, _: Reader, __: Tx, agent_id: str, q: ListQuery
     return ok({**page, "data": [stored_run(r, results=False) for r in page["data"]]})
 
 
-@router.get("/v1/eval-runs/{run_id}", response_model=Envelope[EvalRunRecord])
+@router.get("/v1/eval-runs/{run_id}", name="run", tags=["agents.evals"], response_model=Envelope[EvalRunRecord])
 async def eval_run(rt: Rt, _: Reader, __: Tx, run_id: str) -> JSONResponse:
     """One kept run of an agent with each case's result. Another team's run is 404."""
     row = await EvalStore(rt.db).run(run_id)
@@ -228,13 +253,20 @@ async def eval_run(rt: Rt, _: Reader, __: Tx, run_id: str) -> JSONResponse:
     return ok(stored_run(row))
 
 
-@router.get("/v1/skills/{skill_id}/eval-cases", response_model=Envelope[SavedCases])
+@router.get(
+    "/v1/skills/{skill_id}/eval-cases", name="skill_cases", tags=["agents.evals"], response_model=Envelope[SavedCases]
+)
 async def skill_cases(rt: Rt, _: Reader, __: Tx, skill_id: str) -> JSONResponse:
     await SkillRegistry(rt.db).row(skill_id)
     return ok(_view(await EvalStore(rt.db).cases(ASSET_SKILL, skill_id)))
 
 
-@router.put("/v1/skills/{skill_id}/eval-cases", response_model=Envelope[SavedCases])
+@router.put(
+    "/v1/skills/{skill_id}/eval-cases",
+    name="save_skill_cases",
+    tags=["agents.evals"],
+    response_model=Envelope[SavedCases],
+)
 async def save_skill_cases(rt: Rt, me: Me, _: Tx, skill_id: str, body: EvalCasesInput) -> JSONResponse:
     row = await SkillRegistry(rt.db).row(skill_id)
     return await _save(rt, me, ASSET_SKILL, skill_id, team_id=row.team_id, body=body)

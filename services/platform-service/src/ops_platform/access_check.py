@@ -7,7 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import NotRequired, TypedDict
 
-from ops_access import BUILTIN_ROLES, Access, Grids, Scope, active, effective
+from ops_access import BUILTIN_ROLES, Access, Grids, Scope, access_role, active, effective
 from ops_identity import Principal
 from ops_service_kit import narrow
 from ops_service_kit.errors import Forbidden, NotFound
@@ -133,7 +133,9 @@ class AccessCheck:
             tenant_id=tenant,
             team_id=team,
             team_ids=list(held.teams),
-            access={t: [a.role_id for a in live if a.team_id == t] for t in {a.team_id for a in live}},
+            access={
+                t: [access_role(a.role_id, a.via) for a in live if a.team_id == t] for t in {a.team_id for a in live}
+            },
             permission_version=version,
             auth_method="session",
             policies=await self.policies.token_values(tenant),

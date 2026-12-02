@@ -6,10 +6,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from usecase_harness import agents, check, data, every_page, finish, sse
+from usecase_harness import dev_user, agents, check, data, every_page, finish, sse
 
-MAYA = {"X-Team-Id": "team_ops", "X-Dev-User": "m.okafor@harborpine.example"}
-JAMES = {"X-Team-Id": "team_ops", "X-Dev-User": "j.richardson@harborpine.example"}
+MAYA = dev_user("m.okafor@harborpine.example", team="team_ops")
+JAMES = dev_user("j.richardson@harborpine.example", team="team_ops")
 
 
 def say(api: Any, who: dict[str, str], text: str) -> list[dict[str, Any]]:

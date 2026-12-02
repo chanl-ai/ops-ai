@@ -36,7 +36,7 @@ def test_one_agent_starts_in_stream_wait_and_background() -> None:
     deadline = time.monotonic() + 20
     state: dict = {}
     while time.monotonic() < deadline:
-        state = ops.raw.agents.threads_thread_state(background["threadId"])
+        state = ops.raw.agents.threads_state(background["threadId"])
         values = state.get("values") or state.get("state") or state
         if isinstance(values, dict) and (values.get("reply") or state.get("reply")):
             break

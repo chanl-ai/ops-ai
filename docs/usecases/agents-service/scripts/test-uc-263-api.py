@@ -25,7 +25,11 @@ def post(api: httpx.Client, title: str) -> str:
 def regions(api: httpx.Client, task_id: str) -> dict[str, Any]:
     def opened() -> dict[str, Any] | None:
         res = api.get(f"/reviews/{task_id}", headers=OPS)
-        return data(res) if res.status_code == 200 and data(res).get("task") else None
+        # The assist is written by a model call after the task opens and reads {pending} until then, as the console
+        # shows it; the task is read once that call has answered.
+        task = data(res).get("task") if res.status_code == 200 else None
+        waiting = any(r["region"] == "assist" and (r.get("data") or {}).get("pending") for r in (task or {}).get("regions", []))
+        return data(res) if task and not waiting else None
 
     review = until(opened) or {}
     return {r["region"]: r["data"] for r in (review.get("task") or {}).get("regions", [])}

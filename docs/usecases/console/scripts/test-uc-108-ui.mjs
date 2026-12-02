@@ -26,7 +26,7 @@ async function signIn(browser, consoleUrl, email, errors) {
 async function send(page, text) {
   const box = page.getByRole('textbox', { name: 'Message' });
   await box.fill(text);
-  const sent = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/chat\/threads\/[^/]+\/messages$/.test(r.url()), { timeout: 120_000 }));
+  const sent = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 }));
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   const res = await sent;
   await replyDone(res, 60_000);
@@ -61,8 +61,9 @@ await withUiStack(
       const card = james.getByTestId('budget-card');
       const shown = await card.waitFor({ timeout: 60_000 }).then(() => true, () => false);
       const text = shown ? await card.innerText() : '';
-      const ledger = (await (await fetch(`${agents}/chat/threads/${jt}`, { headers: J })).json()).data.messages.find((m) => m.budget)?.budget;
-      const paused = { shown, text, ledger, raise: await james.getByTestId('budget-raise').count(), composer: await james.getByText('paused on its budget').count() };
+      const messages = (await (await fetch(`${agents}/chat/threads/${jt}`, { headers: J })).json()).data.messages;
+      const ledger = messages.find((m) => m.budget)?.budget;
+      const paused = { shown, text, ledger, messages: shown ? undefined : messages.map((m) => `${m.role}: ${String(m.content).slice(0, 60)}${m.errorCode ? ` [${m.errorCode}]` : ''}`), raise: await james.getByTestId('budget-raise').count(), composer: await james.getByText('paused on its budget').count() };
       // Builder and Admin hold chat.manage by default, so James's card offers Raise beside Continue.
       check('a spent budget shows a card with the server’s numbers, with Continue and, for a builder, Raise', shown && !!ledger && text.includes(`${ledger.spent} of ${ledger.cap} model calls`) && paused.raise === 1 && paused.composer > 0, paused);
 
@@ -72,7 +73,7 @@ await withUiStack(
       check('someone else cannot continue James’s chat, and an approver without chat.manage cannot raise it', otherContinue.status === 403 && otherRaise.status === 403, { otherContinue: otherContinue.status, otherRaise: otherRaise.status });
 
       // Continue: the paused turn answers and the card says who continued.
-      const answered = armed(james.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/chat/threads/${jt}/budget`), { timeout: 120_000 }));
+      const answered = armed(james.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/v1/threads/${jt}/runs/stream`), { timeout: 120_000 }));
       await card.getByTestId('budget-continue').click();
       const continued = (await answered)?.status();
       const done = await james.getByTestId('budget-answered').waitFor({ timeout: 60_000 }).then(() => true, () => false);
@@ -88,7 +89,7 @@ await withUiStack(
       await send(priya, 'And on weekends?');
       await priya.getByTestId('budget-raise').click({ timeout: 60_000 });
       await priya.getByLabel('New model-call cap').fill('5');
-      const raisedRes = armed(priya.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/chat/threads/${pt}/budget`), { timeout: 120_000 }));
+      const raisedRes = armed(priya.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/v1/threads/${pt}/runs/stream`), { timeout: 120_000 }));
       await priya.getByTestId('budget-raise-save').click();
       const raised = (await raisedRes)?.status();
       const note = await priya.getByTestId('budget-answered').innerText({ timeout: 60_000 }).catch(() => '');
@@ -99,7 +100,9 @@ await withUiStack(
       await browser.close();
     }
   },
-  { platform: true },
+  // A conversation's budget is kept by the model gateway, so turns run through models-service (the demo stack's fake
+  // OpenAI); the scripted model alone holds no budget.
+  { platform: true, demo: true },
 );
 
 finish();

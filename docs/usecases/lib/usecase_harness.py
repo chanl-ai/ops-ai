@@ -13,6 +13,7 @@ import hashlib
 import html
 import json
 import os
+import random
 import re
 import signal
 import socket
@@ -79,6 +80,13 @@ ROOT = Path(__file__).resolve().parents[3]
 # A deployed host to run the same scripts against (`OPS_USECASE_BASE_URL=https://<host>`): its one origin answers for
 # every service, its database is migrated by its own deploy, and nothing here starts a process or makes a database.
 BASE_URL = os.environ.get("OPS_USECASE_BASE_URL", "").rstrip("/")
+# `local` (the default): a stack this run starts, dev headers and the seeded dev people. `staging`: the deployed host in
+# OPS_USECASE_BASE_URL, signed in as the staging role accounts; dev headers are never sent there.
+OPS_ENV = os.environ.get("OPS_ENV") or ("staging" if BASE_URL else "local")
+if OPS_ENV not in ("local", "staging") or (OPS_ENV == "staging") != bool(BASE_URL):
+    raise SystemExit("FAIL OPS_ENV=staging goes with OPS_USECASE_BASE_URL (make usecase-test ENV=staging sets both)")
+# The services the deployed origin routes at /api/<service>/ (deploy/fly/Caddyfile); any other is not reachable there.
+ROUTED = frozenset({"platform", "agents", "tools", "kb", "files", "documents"})
 USECASES = Path(__file__).resolve().parents[1]
 # The services a deployed host runs; a fake provider, a proxy or a sign-in server stays on this machine.
 DEPLOYED = frozenset({"agents", "tools", "models", "kb", "files", "documents", "platform", "runner"})
@@ -122,6 +130,24 @@ def _case_id() -> str:
 LOG_DIR = evidence_dir(_case_id(), "logs")
 # The dev user's own team, where the dev seeds put the fixture knowledge; a thread runs in the team it was made in.
 TEAM = {"X-Team-Id": "team_ops"}
+
+
+def dev_user(name: str, *, team: str | None = None) -> dict[str, str]:
+    """The dev-auth headers for a seeded person (and the team they act in): the one place a script gets them. Refused on
+    a deployed host, which runs outside dev mode and never takes them."""
+    if OPS_ENV != "local":
+        raise SystemExit("FAIL dev headers are local only; sign in with as_role(api, role) to run on staging")
+    return {"X-Dev-User": name} | in_team(team)
+
+
+def in_team(team: str | None) -> dict[str, str]:
+    """The header that names the team a call acts in, beside a session token or dev headers."""
+    return {"X-Team-Id": team} if team else {}
+
+
+def local_url(port: int) -> str:
+    """The address of a service this run started, on its port."""
+    return f"http://127.0.0.1:{port}"
 
 
 def _external_host() -> str:
@@ -293,9 +319,12 @@ def _serve(
     if BASE_URL and name in DEPLOYED:
         _deployed_guard()
         # The service is already up behind the origin: it must answer its health route, and it is never stopped here.
-        if httpx.get(f"{BASE_URL}{health}", timeout=15).status_code != 200:
-            raise SystemExit(f"FAIL {BASE_URL}{health} is not healthy")
-        yield BASE_URL
+        if name not in ROUTED:
+            raise SystemExit(f"FAIL {name} is not routed on the deployed origin (deploy/fly/Caddyfile)")
+        url = f"{BASE_URL}/api/{name}"
+        if httpx.get(f"{url}{health}", timeout=15).status_code != 200:
+            raise SystemExit(f"FAIL {url}{health} is not healthy")
+        yield url
         return
     if not _port_free(port):
         raise SystemExit(f"FAIL port {port} is already in use; stop that process or set OPS_USECASE_*_PORT")
@@ -578,6 +607,18 @@ def seed_fixture_knowledge(kb_url: str, files_url: str, platform_url: str | None
 
 
 def free_port() -> int:
+    """A free port. Under scripts/at-most.py the slot's own thousand ports (from 20000), so runs side by side never
+    pick the same one between choosing and binding it; as isolation.ts does."""
+    slot = os.environ.get("OPS_SLOT_INDEX", "")
+    if slot.isdigit() and int(slot) < 10:
+        for _ in range(100):
+            port = 20000 + int(slot) * 1000 + random.randrange(1000)
+            with socket.socket() as s:
+                try:
+                    s.bind(("127.0.0.1", port))
+                except OSError:
+                    continue
+                return port
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return int(s.getsockname()[1])
@@ -874,11 +915,35 @@ def as_role(api: httpx.Client, role: str, team: str | None = None) -> dict[str, 
     """A standard dev user's headers: the role's seeded person (services/platform-service/seed/dev-roles.json:
     admin, builder, approver, viewer, security, platform) signed in through the password sign-in, acting in the team the
     sign-in names unless `team` is given. The same map and rule `make api AS=<role>` uses (scripts/api_as.py)."""
+    if OPS_ENV == "staging":
+        return _staging_role(api, role, team)
     sys.path.insert(0, str(ROOT / "scripts"))
     from api_as import roles, team_of  # scripts/ is on the path only from here
 
     session = signed_in(api, roles()[role])
     return bearer(session, team or team_of(session.get("principal", {})))
+
+
+_STAGING_SESSIONS: dict[str, dict[str, Any]] = {}
+
+
+def _staging_role(api: httpx.Client, role: str, team: str | None) -> dict[str, str]:
+    """The role's staging account (STG_ROLE_<ROLE>_* in staging-roles.env, by deploy/fly/role_accounts.py) signed in
+    once per run; its session token is the only credential sent. A role with no account is a FAIL, never a fallback
+    to dev headers. The address and password are never printed."""
+    _deployed_guard()
+    if role not in _STAGING_SESSIONS:
+        accounts = role_accounts()
+        who = accounts.deployed_account(accounts.read_env(accounts.roles_file()), role)
+        if who is None:
+            raise SystemExit(f"FAIL no staging account for {role} in {accounts.roles_file()}; fix: {accounts.SEED_FIX}")
+        r = api.post("/v1/auth/sign-in", json={"email": who.email, "password": who.password})
+        check(f"the {role} staging account signs in (200)", r.status_code == 200, r.status_code)
+        if r.status_code != 200:
+            raise SystemExit(f"FAIL the {role} staging account cannot sign in; fix: {accounts.SEED_FIX}")
+        _STAGING_SESSIONS[role] = {**data(r), "team": who.team}
+    session = _STAGING_SESSIONS[role]
+    return bearer(session, team or session["team"])
 
 
 # The password every person a use case invites sets when accepting.
@@ -1000,17 +1065,67 @@ def data(res: httpx.Response) -> Any:
     return body.get("data") if isinstance(body, dict) else None
 
 
+# The brief editor's headings, in the order the prompt reads them, as the spec's section kinds and headings.
+_BRIEF_HEADINGS = (
+    ("purpose", "purpose", "Purpose"),
+    ("goal", "goal", "Goal"),
+    ("howToAnswer", "how_to_answer", "How to answer"),
+    ("handOff", "hand_off", "Hand off"),
+    ("examples", "examples", "Examples"),
+    ("never", "never", "Never"),
+    ("success", "success", "Success checks"),
+)
+
+
+def _with_prompt(spec: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
+    """`spec` with `fields` written in, where the prompt keys take the agent page's draft shape: a `brief` of the
+    editor's headings becomes the spec's sections and replaces plain instructions, and `instructions` replaces a
+    brief (apps/console/src/lib/agent-spec-fields.ts does the same for the page)."""
+    out = {**spec, **{k: v for k, v in fields.items() if k not in ("brief", "instructions")}}
+    if "instructions" in fields:
+        out["instructions"] = fields["instructions"]
+        out.pop("brief", None)
+        if out.get("promptMode") == "brief":
+            out.pop("promptMode")
+    if (brief := fields.get("brief")) is not None:
+        sections: list[dict[str, str]] = []
+        for field, kind, heading in _BRIEF_HEADINGS:
+            value = brief.get(field)
+            text = "\n".join(str(v) for v in value) if isinstance(value, list) else str(value or "")
+            if text.strip():
+                sections.append({"kind": kind, "heading": heading, "text": text})
+        for added in brief.get("sections") or []:
+            kind = str(added.get("kind") or "custom")
+            sections.append({"kind": kind, "heading": str(added.get("name") or kind), "text": str(added.get("text") or "")})
+        out["brief"] = {"sections": sections}
+        out.pop("instructions", None)
+        out["promptMode"] = fields.get("promptMode", "brief")
+    return out
+def new_agent(name: str, role: str, **more: Any) -> dict[str, Any]:
+    """The `POST /v1/agents` body for the smallest spec with `name` and `role`; `more` adds spec keys such as model."""
+    return {"spec": {"apiVersion": "ops.ai/v2", "name": name, "role": role, **more}}
+
+
 def save_agent(
     client: httpx.Client, agent_id: Any, fields: dict[str, Any], *, headers: Any = None, read_headers: Any = None
 ) -> httpx.Response:
-    """PATCH an agent as `headers`, naming the copy it just read (baseVersion, baseDigest) as the API requires.
-
-    The copy is read as `read_headers` (default `headers`), so a caller who may not read the agent can still reach
-    the refusal under test; returns the PATCH response."""
-    path = f"/v1/agents/{agent_id}"
+    """Save spec keys on an agent as `headers`, the way every agent tab does: the spec is read as `read_headers`
+    (default `headers`), each key of `fields` replaces its part (a `brief` in the editor's shape, see `_with_prompt`),
+    and the document goes back by PUT naming the copy it read (baseVersion, baseDigest). A caller who may not read the
+    agent still reaches the refusal under test. A `note` goes with the save. A refused PUT is returned as it came; a
+    saved one is followed by a read of the agent, returned in its place, as the console's save does."""
+    path = f"/v1/agents/{agent_id}/spec"
     seen: dict[str, Any] = data(client.get(path, headers=read_headers if read_headers is not None else headers)) or {}
-    body = {**fields, "baseVersion": seen.get("version"), "baseDigest": seen.get("digest")}
-    return client.patch(path, json=body, headers=headers)
+    rest = {k: v for k, v in fields.items() if k != "note"}
+    body: dict[str, Any] = {
+        "spec": _with_prompt(seen.get("spec") or {}, rest), "baseVersion": seen.get("version"), "baseDigest": seen.get("digest"),
+    }  # fmt: skip
+    if "note" in fields:
+        body["note"] = fields["note"]
+    saved = client.put(path, json=body, headers=headers)
+    if saved.status_code != 200:
+        return saved
+    return client.get(f"/v1/agents/{agent_id}", headers=headers)
 
 
 def every_page(client: httpx.Client, path: str, *, headers: Any = None, **params: Any) -> list[dict[str, Any]]:
@@ -1238,3 +1353,164 @@ def turn_parts(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def turn_citations(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [c for e in events if e.get("type") == "citations" for c in e.get("citations") or []]
+
+
+# ---- the runner owns the target ------------------------------------------------------------------------------------
+# A migrated use case starts nothing and writes no URL or header: `client(service, role, run)` is the one way to reach
+# the target the runner chose (OPS_ENV), and `scratch()` is the one way to make data on it. `make usecase-test
+# ENV=local` runs against the stack `make up` started; ENV=staging against the staging app, as the role accounts.
+
+_LOCAL_TEAM = "team_ops"
+_USED_MODEL_CALLS = {"count": 0}
+_MODEL_ROUTE = re.compile(r"/chat/threads/[^/]+/messages|/v1/runs\b|/test-runs?\b|/v1/threads/[^/]+/(?:run|messages)")
+
+
+def target_team() -> str:
+    """The one team a use case writes in: STG_ROLES_TEAM on staging, the sample team locally."""
+    if OPS_ENV == "local":
+        return _LOCAL_TEAM
+    accounts = role_accounts()
+    team = accounts.read_env(accounts.roles_file()).get(accounts.TEAM_KEY, "")
+    if not team:
+        raise SystemExit(f"FAIL {accounts.TEAM_KEY} is not set in {accounts.roles_file()}")
+    return team
+
+
+def _role_headers(role: str, team: str | None) -> dict[str, str]:
+    if team not in (None, target_team()):
+        raise SystemExit(f"FAIL a use case acts only in {target_team()}, not {team}")
+    # The stack `make up` started signs people in through platform-service; locally that is the dev people's password
+    # sign-in, on staging the role accounts' (as_role picks by OPS_ENV).
+    with httpx.Client(base_url=service_url("platform"), timeout=30) as platform_api:
+        return as_role(platform_api, role, None)
+
+
+def service_url(service: str) -> str:
+    """Where `service` answers on the target: the local stack's port, or the staging origin's /api/<service>."""
+    if OPS_ENV == "staging":
+        _deployed_guard()
+        if service not in ROUTED:
+            raise SystemExit(f"FAIL {service} is not routed on the deployed origin (deploy/fly/Caddyfile)")
+        return f"{BASE_URL}/api/{service}"
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from api_as import addresses
+
+    return addresses("local")[service]
+
+
+def role_accounts() -> Any:
+    """deploy/fly/role_accounts.py: the staging role names, their accounts and the roles team, read in one place."""
+    if "role_accounts" not in sys.modules:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("role_accounts", ROOT / "deploy" / "fly" / "role_accounts.py")
+        assert spec and spec.loader
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module  # its dataclass looks its own module up by name
+        spec.loader.exec_module(module)
+    return sys.modules["role_accounts"]
+
+
+# What a run's names start with on a deployed host. The sweep deletes by this prefix, so it refuses anything else.
+RUN_PREFIX = re.compile(r"^uc\d{4}[0-9a-f]{4}$")
+
+
+def run_prefix() -> str:
+    return f"uc{os.getpid() % 10000:04d}{os.urandom(2).hex()}"
+
+
+class Scratch:
+    """The data one run makes: names carry the run's prefix, every create the client sees is recorded as it happens
+    (and written to the evidence folder, so a killed run can still be swept), and `cleanup` deletes them last-first."""
+
+    def __init__(self) -> None:
+        self.prefix = run_prefix()
+        self.made: list[tuple[httpx.Client, str, dict[str, str]]] = []
+        self.ledger = evidence_dir(_case_id(), "scratch") / f"{self.prefix}.txt"
+
+    def name(self, base: str) -> str:
+        return f"{self.prefix}-{base}"
+
+    def track(self, client: httpx.Client, path: str, headers: dict[str, str] | None = None) -> None:
+        self.made.append((client, path, dict(headers or {})))
+        self.ledger.parent.mkdir(parents=True, exist_ok=True)
+        with self.ledger.open("a") as fh:
+            fh.write(f"{client.base_url}{path}\n")
+
+    def cleanup(self, only: httpx.Client | None = None) -> None:
+        left: list[str] = []
+        mine = [m for m in self.made if only is None or m[0] is only]
+        self.made = [m for m in self.made if m not in mine]
+        for client, path, headers in reversed(mine):
+            try:
+                gone = client.delete(path, headers=headers).status_code in (200, 202, 204, 404)
+            except httpx.HTTPError:
+                gone = False
+            if not gone:
+                left.append(path)
+        if mine:
+            check("everything the run made is deleted", not left, left)
+
+
+class _Client(httpx.Client):
+    """A client that signs every call as its role and records what a call creates (201 with an id), for cleanup."""
+
+    run: Scratch | None = None
+
+    def request(self, method: str, url: Any, **kwargs: Any) -> httpx.Response:
+        res = super().request(method, url, **kwargs)
+        # Requests that make the model answer: a chat message, a run or a test run. Reported per run, so a staging run's
+        # model spend is known (R-WALK-11).
+        if method == "POST" and _MODEL_ROUTE.search(str(url)):
+            _USED_MODEL_CALLS["count"] += 1
+        if self.run is not None and method in ("POST", "PUT") and res.status_code == 201:
+            try:
+                made = (res.json().get("data") or {}).get("id")
+            except ValueError:
+                made = None
+            path = str(url).split("?")[0].rstrip("/")
+            if made:
+                self.run.track(self, path if method == "PUT" else f"{path}/{made}", dict(kwargs.get("headers") or {}))
+            elif method == "PUT":
+                self.run.track(self, path, dict(kwargs.get("headers") or {}))
+        return res
+
+
+@contextmanager
+def scratch() -> Generator[Scratch]:
+    """The run's own data: deleted on the way out, also when the script fails."""
+    run = Scratch()
+    try:
+        yield run
+    finally:
+        run.cleanup()
+
+
+@contextmanager
+def client(service: str, role: str = "admin", run: Scratch | None = None) -> Generator[httpx.Client]:
+    """A client of `service` on the target, signed in as `role` and acting in the target team. Creates it sees are
+    deleted by `run.cleanup()`."""
+    headers = _role_headers(role, None)
+    with _Client(base_url=service_url(service), headers=headers, timeout=60) as c:
+        c.run = run
+        try:
+            yield c
+        finally:
+            # Deleted while this client is still open, whether the script passed or failed.
+            if run is not None:
+                run.cleanup(only=c)
+            print(f"MODEL-CALLS {_USED_MODEL_CALLS['count']} ({OPS_ENV})", flush=True)
+
+
+def person(role: str) -> str:
+    """The email of the person `client(.., role)` acts as, for a field that names an owner."""
+    if OPS_ENV == "local":
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from api_as import roles
+
+        return roles()[role]
+    accounts = role_accounts()
+    who = accounts.deployed_account(accounts.read_env(accounts.roles_file()), role)
+    if who is None:
+        raise SystemExit(f"FAIL no staging account for {role}; fix: {accounts.SEED_FIX}")
+    return who.email

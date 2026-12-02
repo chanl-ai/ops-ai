@@ -30,6 +30,8 @@ import httpx
 from reportlab.lib.pagesizes import LETTER
 from reportlab.pdfgen import canvas
 from usecase_harness import (
+    in_team,
+    dev_user,
     discovered,
     picks,
     AGENTS_DIR,
@@ -61,9 +63,9 @@ MAILPIT = f"http://127.0.0.1:{os.environ.get('OPS_MAILPIT_HTTP_PORT', '8025')}"
 RUN = uuid.uuid4().hex[:8]
 ADDRESS = f"intake-{RUN}@harborpine.test"
 IMAP_HOST, SMTP_HOST, SECRET = "mail.harborpine.test", "smtp.harborpine.test", "DEV_IMAP_PASSWORD"
-OPS = {"X-Team-Id": "team_ops"}
-MAYA = {**OPS, "X-Dev-User": "m.okafor@harborpine.example"}
-SECURITY = {"X-Dev-User": "Nadia Petrov", "X-Team-Id": "team_security"}
+OPS = in_team("team_ops")
+MAYA = {**OPS, **dev_user("m.okafor@harborpine.example")}
+SECURITY = dev_user("Nadia Petrov", team="team_security")
 SETTLED = ("succeeded", "failed", "cancelled")
 CSV = (
     b"name,address,ssn_last4,amount,court,case_no\n"

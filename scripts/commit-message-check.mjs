@@ -21,8 +21,9 @@ export function problems(message) {
   const lines = message.split('\n').filter((l) => !l.startsWith('#'));
   const subject = (lines[0] ?? '').trim();
   const out = [];
-  if (subject.length > MAX_SUBJECT) out.push(`subject is ${subject.length} characters; keep it to ${MAX_SUBJECT}`);
+  // git writes merge and revert subjects itself, so a long branch name must not refuse them.
   if (/^(Merge|Revert|fixup!|squash!)/.test(subject)) return out;
+  if (subject.length > MAX_SUBJECT) out.push(`subject is ${subject.length} characters; keep it to ${MAX_SUBJECT}`);
   const body = lines.slice(1).map((l) => l.trim()).filter((l) => l && !TRAILER.test(l));
   if (body.length > MAX_BODY_LINES) out.push(`body has ${body.length} lines; keep it to ${MAX_BODY_LINES}: why the old behaviour was wrong, and what ran to prove the fix`);
   const chars = body.join(' ').length;
@@ -97,6 +98,8 @@ function selfTest() {
     ['fix(x): y\n\n' + 'a'.repeat(400) + '\n', 1],
     ['feat(console): what is new moves to a button and shows the version\n\nChangelog: whats-new\n', 0],
     ['fix(x): y\n\nPreviously the walk read the sidebar too early.\n', 1],
+    ['fix(x): ' + 'a'.repeat(70) + '\n', 1],
+    ["Merge remote-tracking branch 'origin/develop' into docs/usecases-workflows-jobs-with-a-long-name\n", 0],
   ];
   let failed = 0;
   const code = ['services/kb-service/src/kb/api.py'];

@@ -102,7 +102,7 @@ def _team(me: Principal) -> str:
     return team
 
 
-@router.post("", response_model=Envelope[TaskCreated], status_code=201)
+@router.post("", name="create", tags=["tasks"], response_model=Envelope[TaskCreated], status_code=201)
 async def create_task(
     rt: Rt,
     me: Me,
@@ -158,7 +158,7 @@ def _action(review: engine_reviews.EngineReview, resume: engine_reviews.Decision
 _PERSONAL = ("decisionReason", "resume")
 
 
-@router.get("/{task_id}", response_model=Envelope[TaskState])
+@router.get("/{task_id}", name="get", tags=["tasks"], response_model=Envelope[TaskState])
 async def get_task(rt: Rt, me: Me, task_id: str) -> JSONResponse:
     """The task's status and, once decided, the action, reason, values and decider; the reason and values masked for a
     person who may not decide it (`hitl_facade.sees_real_values`), as the task's own page shows them."""

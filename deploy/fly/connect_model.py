@@ -6,8 +6,10 @@ admin token, signed with agents-service's own key (OPS_SERVICE_SIGNING_KEY), so 
 
     printf '%s\n' "$ADMIN_PASSWORD" | OPS_INSTALL_ADMIN_EMAIL=<first admin> python deploy/fly/connect_model.py \
         --models-url <models-service URL> --base-url <provider base URL>/v1 --key-ref provider --alias default \
-        --model <provider model id> --input-price <per million> --output-price <per million> --budget 25 \
-        --key-id purpose:agents --password-stdin
+        --model <provider model id> --budget 25 --key-id purpose:agents --password-stdin
+
+Prices (`--input-price` and `--output-price`, per million tokens) are optional as a pair: leave both out and
+models-service uses the model catalog's price; give both for a model the catalog does not list.
 
 For an Azure OpenAI resource add `--type azure-openai --api-version <v1 or a date> --region <region>`, with the
 resource's endpoint as `--base-url` and the deployment as `--model`; all four default from OPENAI_API_TYPE,
@@ -41,6 +43,13 @@ def _check(r: httpx.Response, *ok: int) -> dict[str, Any]:
     if r.status_code not in ok:
         sys.exit(f"{r.request.method} {r.request.url.path}: {r.status_code} {r.text}")
     return r.json() if r.content else {}
+
+
+def _error_code(r: httpx.Response) -> str | None:
+    try:
+        return r.json()["error"]["code"]
+    except (ValueError, KeyError, TypeError):
+        return None
 
 
 def main() -> None:
@@ -79,8 +88,8 @@ def main() -> None:
         help="the provider's model id; defaults to the OPS_PROVIDER_MODEL_ID secret",
     )
     p.add_argument("--sensitivity", default="confidential")
-    p.add_argument("--input-price", required=True, help="per million input tokens")
-    p.add_argument("--output-price", required=True, help="per million output tokens")
+    p.add_argument("--input-price", default=None, help="per million input tokens; with --output-price, or neither")
+    p.add_argument("--output-price", default=None, help="per million output tokens; with --input-price, or neither")
     p.add_argument("--budget", required=True, help="the key's spending cap")
     p.add_argument(
         "--key-id",
@@ -92,6 +101,10 @@ def main() -> None:
         sys.exit("name the provider's model with --model or the OPS_PROVIDER_MODEL_ID secret; on Azure, the deployment")
     if not a.base_url:
         sys.exit("name the endpoint with --base-url or OPENAI_API_BASE")
+    a.input_price, a.output_price = a.input_price or None, a.output_price or None  # "" is unset
+    if (a.input_price is None) != (a.output_price is None):
+        sys.exit("give both --input-price and --output-price, or neither (the model catalog's price is used)")
+    prices = {} if a.input_price is None else {"inputPerMillion": a.input_price, "outputPerMillion": a.output_price}
     where = {"baseUrl": a.base_url, "keyRef": a.key_ref}
     if a.type == "azure-openai":
         where |= {"apiVersion": a.api_version, "region": a.region}
@@ -134,12 +147,23 @@ def main() -> None:
             "providerId": pid,
             "modelId": a.model,
             "clearedSensitivity": a.sensitivity,
-            "inputPerMillion": a.input_price,
-            "outputPerMillion": a.output_price,
+            **prices,
         }
         alias = c.post("/v1/models/aliases", json={"name": a.alias, "kind": "chat", **version})
         if alias.status_code == 409:
             alias = c.post(f"/v1/models/aliases/{a.alias}/versions", json=version)
+        if alias.status_code == 422 and _error_code(alias) == "price_required":
+            given = (
+                f"a price of {a.input_price}/{a.output_price} was given, and a zero price is refused for a model "
+                "the catalog does not list as free (an old answers file may still hold 0/0)"
+                if a.input_price is not None
+                else "no price was given"
+            )
+            sys.exit(
+                f"{a.model} has no price in the model catalog and {given}: set MODEL_INPUT_PRICE and "
+                "MODEL_OUTPUT_PRICE (install.sh: --model-input-price and --model-output-price; this script: "
+                "--input-price and --output-price, per million tokens) and run again"
+            )
         ref = _check(alias, 201)["data"]
         print(f"alias {ref['name']}: version {ref['version']} on {a.model}")
         service = {"Authorization": f"Bearer {token}"}

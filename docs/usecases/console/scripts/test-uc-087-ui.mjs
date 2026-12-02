@@ -9,7 +9,7 @@ const LONG = 'What is the daily wire limit for a personal account opened by a mi
 const RAIL_PAGE = 30;
 const tokenFor = async (email) => (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'northfield-demo' }) })).json()).data.token;
 const armed = (p) => (p.catch(() => undefined), p);
-const MESSAGES = /\/chat\/threads\/[^/]+\/messages$/;
+const MESSAGES = /\/v1\/threads\/[^/]+\/runs\/stream$/;
 // A reply streams; wait for its end, but never past 60 s, so a stream that stays open cannot hang the run.
 const settled = async (p) => {
   const res = await p;
@@ -78,10 +78,11 @@ await withUiStack(
       const working = await stop.waitFor({ timeout: 3_000 }).then(() => true, () => false);
       const thinking = await page.getByText(/Thinking…|Searching .*…/).first().isVisible().catch(() => false);
       if (working) await stop.click();
-      const back = await page.getByRole('button', { name: 'Send', exact: true }).waitFor({ timeout: 5_000 }).then(() => true, () => false);
-      await new Promise((r) => setTimeout(r, 7_000));
-      const afterStop = (await thread(tid)).messages.length;
-      check('a slow reply shows the agent working with Stop, and Stop hands the composer back with nothing sent', held === 1 && working && thinking && back && afterStop === 2, { held, working, thinking, back, afterStop });
+      // Stop before the run is named is kept and cancels the run once it starts, so the question is stored with a
+      // stopped reply and Send comes back when that reply ends.
+      const back = await page.getByRole('button', { name: 'Send', exact: true }).waitFor({ timeout: 20_000 }).then(() => true, () => false);
+      const afterStop = (await thread(tid)).messages;
+      check('a slow reply shows the agent working with Stop, and Stop ends the reply and hands the composer back', held === 1 && working && thinking && back && afterStop.length === 4 && afterStop[2].content === 'Is anyone there?', { held, working, thinking, back, afterStop: afterStop.map((m) => `${m.role}: ${String(m.content).slice(0, 40)}`) });
       await page.unroute(MESSAGES);
 
       // Error: the send is refused; the typed message is kept with Retry, and Retry sends it.
@@ -97,7 +98,7 @@ await withUiStack(
       await settled(retried);
       await page.getByText('Check my limits').last().waitFor({ timeout: 30_000 }).catch(() => undefined);
       const afterRetry = await thread(tid);
-      check('a refused send shows why and keeps the message, and Retry sends it', refused && reason && afterRetry.messages.length === 4 && afterRetry.messages[2].content === 'Check my limits', { refused, reason, messages: afterRetry.messages.length });
+      check('a refused send shows why and keeps the message, and Retry sends it', refused && reason && afterRetry.messages.length === 6 && afterRetry.messages[4].content === 'Check my limits', { refused, reason, messages: afterRetry.messages.length });
 
       // The chats column pages by cursor as it scrolls, and search runs on the server: the oldest thread, past the first page, is found by
       // words in its question that its title does not show.
@@ -107,18 +108,24 @@ await withUiStack(
       for (let i = 0; i < RAIL_PAGE + 2; i++) await make();
       const total = (await (await fetch(`${agents}/chat/threads?pageSize=1`, { headers: J })).json()).data.pagination.total;
       const searches = [];
-      page.on('request', (r) => r.url().includes('/chat/threads?') && new URL(r.url()).searchParams.get('search') && searches.push(new URL(r.url()).searchParams.get('search')));
+      page.on('request', (r) => r.url().includes('/v1/threads?') && new URL(r.url()).searchParams.get('search') && searches.push(new URL(r.url()).searchParams.get('search')));
       await page.goto(`${consoleUrl}/chat`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       // Opened once, the column stays open in this browser.
       const ROWS = '[data-testid="chat-list-column"] a[href^="/chat/th_"]';
       const rows = page.locator(ROWS);
       await rows.first().waitFor({ timeout: 60_000 });
-      await page.waitForFunction((sel) => document.querySelectorAll(sel).length > 0, ROWS);
+      // The page opens on the console's saved query cache (lib/query-cache.ts), which holds only the chat made in the
+      // browser, since the rest were made by API; the first page replaces it a moment later. Count once exactly one
+      // page and its more link are drawn: a count taken earlier sees the cached row, one taken later may include page 2.
+      await page.waitForFunction(([sel, n]) => document.querySelectorAll(sel).length === n && !!document.querySelector('[data-testid="chat-list-more"]'), [ROWS, RAIL_PAGE], { timeout: 60_000 }).catch(() => undefined);
       const first = await rows.count();
       const more = column.getByTestId('chat-list-more');
-      const offered = (await more.count()) > 0;
+      const offered = await more.waitFor({ timeout: 15_000 }).then(() => true, () => false);
+      const searched = armed(page.waitForResponse((r) => r.url().includes('/v1/threads?') && new URL(r.url()).searchParams.get('search') === 'saskatchewan', { timeout: 30_000 }));
       await column.getByRole('textbox', { name: 'Search chats' }).fill('saskatchewan');
-      await page.waitForFunction((sel) => document.querySelectorAll(sel).length === 1, ROWS, { timeout: 15_000 }).catch(() => undefined);
+      // The list keeps its rows on screen while the search is asked (keepPreviousData), so wait for the answer.
+      await searched.catch(() => undefined);
+      await page.waitForFunction(([sel, href]) => { const els = document.querySelectorAll(sel); return els.length === 1 && els[0].getAttribute('href') === href; }, [ROWS, `/chat/${oldest}`], { timeout: 15_000 }).catch(() => undefined);
       const found = await rows.evaluateAll((els) => els.map((e) => e.getAttribute('href')));
       const title = (await thread(oldest)).title;
       check('search runs on the server and finds a question its title does not show, past the first page', found.length === 1 && found[0] === `/chat/${oldest}` && !/saskatchewan/i.test(title) && searches.includes('saskatchewan'), { found, title, searches, first });
@@ -134,10 +141,10 @@ await withUiStack(
       check('the chats column shows a page of chats and reads the next as it scrolls, with no chat twice', first === RAIL_PAGE && offered && all.length === total && new Set(all).size === total && (await more.count()) === 0, { first, offered, shown: all.length, unique: new Set(all).size, total });
 
       // Error: the list cannot load; the column says so on a button that tries again, and it loads.
-      await page.route('**/chat/threads?*', (route) => (route.request().method() === 'GET' ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ success: false, error: { code: 'internal', message: 'Something went wrong.', status: 500 } }) }) : route.continue()));
+      await page.route('**/v1/threads?*', (route) => (route.request().method() === 'GET' ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ success: false, error: { code: 'internal', message: 'Something went wrong.', status: 500 } }) }) : route.continue()));
       await page.reload({ waitUntil: 'domcontentloaded' });
       const failed = await column.getByText(/Couldn’t load chats/).waitFor({ timeout: 60_000 }).then(() => true, () => false);
-      await page.unroute('**/chat/threads?*');
+      await page.unroute('**/v1/threads?*');
       if (failed) await column.getByRole('button', { name: 'Couldn’t load chats. Try again' }).click();
       const recovered = await rows.first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
       check('a list that cannot load says so on a button that tries again, and it loads', failed && recovered, { failed, recovered });

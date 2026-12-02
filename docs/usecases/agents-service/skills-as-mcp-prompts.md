@@ -63,7 +63,7 @@ Expected: installed, as a draft.
 An assistant is offered published skills only, so the draft is sent for publish first.
 
 ```python tab="MCP"
-priya.raw.agents.agents_request_skill_publish(record, {"note": "Published by the use case"})
+priya.raw.agents.skills_request_publish(record, {"note": "Published by the use case"})
 ```
 
 Expected: the skill is published (the dev stack approves at once).

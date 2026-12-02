@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from usecase_harness import (
+    dev_user,
     AGENTS_DIR,
     DB,
     _env,  # pyright: ignore[reportPrivateUsage]
@@ -25,9 +26,9 @@ from usecase_harness import (
     service_headers,
 )
 
-OPS = {"X-Team-Id": "team_ops", "X-Dev-User": "j.richardson@harborpine.example"}
-FRAUD = {"X-Team-Id": "team_security", "X-Dev-User": "s.adeyemi@harborpine.example"}
-CARDS = {"X-Team-Id": "team_cards", "X-Dev-User": "j.richardson@harborpine.example"}
+OPS = dev_user("j.richardson@harborpine.example", team="team_ops")
+FRAUD = dev_user("s.adeyemi@harborpine.example", team="team_security")
+CARDS = dev_user("j.richardson@harborpine.example", team="team_cards")
 
 
 def ids(rows: Any) -> list[str]:

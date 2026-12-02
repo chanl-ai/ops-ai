@@ -29,6 +29,7 @@ from ops_store.outbox import run_relay
 from ops_store.schema_version import require_current_schema
 
 from .app import create_gateway_app
+from .approvals import AgentsReviewApprovals
 from .apps import Apps, apps_router
 from .auth import Authenticator, Tokens
 from .auth.discovery import Discovery
@@ -274,6 +275,8 @@ def main() -> None:
             workspace=platform_tools(settings, agents_url),
         ),
         review_key=settings.review_key.get_secret_value(),
+        # Every approver a token names has a review row in agents-service, which owns them.
+        review_approvals=AgentsReviewApprovals(client("agents", agents_url, ["agents:view"])),
         auth=Auth.from_settings(settings, audience="tools"),
         write_approvals=write_approvals,
         requester_policy=RequesterMayDecide(

@@ -243,6 +243,10 @@ jobs:
           python: "false"
           node: "true"
       - run: pnpm verify
+      # Builds the embed app and looks for the console's API client and mock in it; pnpm verify type-checks the embed
+      # but never builds it, so an import that skips the `@/lib/api` alias only shows here.
+      - name: Embed bundle holds no console client
+        run: pnpm -C apps/embed check:bundle
 
   docs:
     needs: plan
@@ -480,6 +484,14 @@ jobs:
     # continue-on-error leaves the job's own check red when a use case fails, and reports its result to `ready` and
     # `ci-ok` (through `needs`) as success, so a failure shows on the run without holding the queue.
     continue-on-error: true
+    # The pick is split over four runners, each its own slice (ci_usecases.py pick --shard), so a wide change finishes
+    # inside the limit: a run takes about 50 seconds to boot a stack, on three slots per runner. A runner with no
+    # use case in its slice ends after the pick.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    name: usecases (${{ matrix.shard }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     services:
@@ -500,7 +512,7 @@ jobs:
         run: |
           set -o pipefail
           base=$(git merge-base "$BASE_SHA" HEAD)
-          ids=$(python3 scripts/ci_usecases.py pick --base "$base" | tr '\n' ' ' | xargs)
+          ids=$(python3 scripts/ci_usecases.py pick --base "$base" --shard "${{ matrix.shard }}/4" | tr '\n' ' ' | xargs)
           echo "ids=$ids" >> "$GITHUB_OUTPUT"
           echo "use cases: ${ids:-none}"
       - if: steps.pick.outputs.ids != ''
@@ -526,7 +538,7 @@ jobs:
       - if: always() && steps.pick.outputs.ids != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: usecase-logs
+          name: usecase-logs-${{ matrix.shard }}
           path: |
             .logs/usecases
             ${{ runner.temp }}/usecases.json
@@ -597,6 +609,14 @@ jobs:
         with:
           name: generated-patch
           path: ${{ runner.temp }}/patch
+      - name: The base revision's copy of the key action
+        # The checkout is the pull request's branch, and the action below runs with the deploy key: the pull request
+        # must not be able to edit it, so the base revision's copy replaces it first.
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch -q --depth=1 origin "$BASE"
+          git show "$BASE:.github/actions/push-key/action.yml" > .github/actions/push-key/action.yml
       - uses: ./.github/actions/push-key
         with:
           key: ${{ secrets.RELEASE_MAIN_DEPLOY_KEY }}
@@ -722,15 +742,19 @@ jobs:
     if: ${{ !cancelled() && needs.plan.outputs.release == 'true' && needs.staging.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    # STG_APP is a variable of the staging environment, not of the repository; without this line it expands empty.
+    environment: staging
     env:
-      # The address the deploy job built: STG_APP lives in the staging environment, which this job does not enter.
-      ORIGIN: ${{ needs.staging.outputs.url }}
+      ORIGIN: https://${{ vars.STG_APP }}.fly.dev
       # By digest, so a moved tag cannot change what runs here.
       ZAP_IMAGE: ghcr.io/zaproxy/zaproxy:2.16.1@sha256:7840969c7c9fead565bf9734b12f49f6886db90b1d35b1f74d79710bbd081dab
     steps:
+      - name: Require a staging host
+        run: |
+          host="${ORIGIN#https://}"; host="${host%.fly.dev}"
+          [ -n "$host" ] || { echo "::error::STG_APP is empty: set it as a variable of the staging environment (ORIGIN=$ORIGIN)"; exit 1; }
       - name: ZAP baseline scan of staging
         run: |
-          [ -n "$ORIGIN" ] || { echo "::error title=Nothing to scan::the staging job gave no address"; exit 1; }
           mkdir -p zap && chmod 777 zap
           docker run --rm -v "$PWD/zap:/zap/wrk:rw" "$ZAP_IMAGE" zap-baseline.py -t "$ORIGIN" -m 1 -I -r zap.html -J zap.json
       - if: always()

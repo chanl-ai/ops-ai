@@ -317,16 +317,14 @@ def test_a_failing_dependants_command_fails_the_plan(tmp_path: Path) -> None:
     (fake / "uv").chmod(0o755)
     listed = tmp_path / "changed.txt"
     listed.write_text("packages/ops_store/src/ops_store/base.py\n")
-    # The ref and flags are blanked: on a release or hotfix push the runner's own GITHUB_REF makes the plan full without
-    # asking for dependants, so the fake would never be called.
+    # GITHUB_REF and CI_FULL are set empty: on a release branch's runner the inherited ref makes the plan full, and a
+    # full plan never asks for the dependants.
     env = {
         **CLEAN_MAKE_ENV,
         "PATH": f"{fake}:{os.environ['PATH']}",
         "GITHUB_EVENT_NAME": "merge_group",
         "GITHUB_REF": "",
         "CI_FULL": "",
-        "CI_TESTED": "",
-        "CI_TRIVIAL": "",
     }
     done = subprocess.run(
         ["bash", "scripts/ci-plan.sh", str(listed)], cwd=ROOT, env=env, capture_output=True, text=True, check=False
@@ -343,7 +341,7 @@ def test_a_release_or_main_push_runs_every_job_even_when_told_it_was_tested(tmp_
 def test_a_pull_request_that_changes_scripts_or_a_workflow_runs_the_script_tests(tmp_path: Path) -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     step = next(s for s in jobs["checks"]["steps"] if s.get("name") == "Script tests")
-    for changed in ("scripts/pr_flow.py", ".github/workflows/ci.yml"):
+    for changed in ("scripts/pr_flow.py", ".github/workflows/ci.yml", "docs/usecases/lib/deployed_guard.py"):
         p = plan(tmp_path, changed, event="pull_request")
         assert ci_local.condition(step["if"], p) is True, (changed, p)
     assert ci_local.condition(step["if"], plan(tmp_path, "apps/console/src/x.ts", event="pull_request")) is False

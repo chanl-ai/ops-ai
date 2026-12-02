@@ -1,49 +1,44 @@
 /**
- * Chat as the chat screen calls it: agents-service's `/v1/chat/*` routes. They are left out of the OpenAPI document, so
- * the generated layer has none of them; each is declared here as an operation and sent through the same transport. The
- * Python SDK has the same layer (sdk/python/src/ops_ai/_chat.py).
+ * Chat on agents-service's documented thread routes: a conversation is a thread started with `chat`, a turn is a
+ * `message` on POST /v1/threads/{id}/runs/stream, and an approval card is decided as the task it holds
+ * (POST /reviews/{id}/decision). Each call is the generated operation of the same name, sent through the same
+ * transport. The Python SDK has the same layer (sdk/python/src/ops_ai/_chat.py).
  *
- * A reply streams as server-sent events, each a JSON object with a `type`: `status`, `text` (a delta), `replace` (the
- * whole text so far), `tool_end`, `widget`, `error` and `done` (the stored message). `say` waits for the whole reply
- * and returns its events; `stream` yields them as they arrive.
+ * A reply streams as `chat.<type>` envelopes; each frame yielded here is the envelope's `data` (`start` naming its
+ * `runId`, `status`, `text`, `replace`, `tool_end`, `widget`, `error`, `done` with the stored message) plus the
+ * envelope's `seq`, which `resume` picks a dropped reply up after. `say` waits for the whole reply; `stream` yields it.
  */
+import type { components } from './generated/agents.js';
+import { agentsOperations as G } from './generated/agents-operations.js';
 import { type CallArgs, type Operation, PAGE_MAX, eachRow, pageItems, type Transport } from './transport.js';
+
+/** One reply's run as `trace` answers it. */
+export type RunTrace = components['schemas']['RunTrace'];
 
 type Obj = Record<string, any>;
 
 const LINKED = 'CONNECTION_NOT_LINKED';
 const REASONS: Record<string, string> = { APP_OFF_FOR_TEAM: 'app_off', ACCOUNT_CHOICE_NEEDED: 'account_choice' };
-export const WIDGET_ACTIONS = ['approve', 'reject', 'submit'] as const;
+export const WIDGET_ACTIONS = ['approve', 'reject'] as const;
 
-const op = (method: string, path: string, pathParams: string[] = [], stream = false): Operation => ({
-  method,
-  path,
-  pathParams,
-  query: [],
-  headers: [],
-  body: ['POST', 'PUT', 'PATCH'].includes(method) ? 'json' : null,
-  stream,
-});
-
-const T = ['thread_id'];
-const OPERATIONS = {
-  agents: op('GET', '/v1/chat/agents'),
-  default_agent: op('GET', '/v1/chat/default-agent'),
-  threads: op('GET', '/v1/chat/threads'),
-  create: op('POST', '/v1/chat/threads'),
-  get: op('GET', '/v1/chat/threads/{thread_id}', T),
-  update: op('PATCH', '/v1/chat/threads/{thread_id}', T),
-  delete: op('DELETE', '/v1/chat/threads/{thread_id}', T),
-  send: op('POST', '/v1/chat/threads/{thread_id}/messages', T, true),
-  feedback: op('PUT', '/v1/chat/threads/{thread_id}/messages/{message_id}/feedback', [...T, 'message_id']),
-  widget_action: op('POST', '/v1/chat/threads/{thread_id}/messages/{message_id}/widgets/{widget_id}/actions', [
-    ...T,
-    'message_id',
-    'widget_id',
-  ]),
-  connectors: op('GET', '/v1/chat/threads/{thread_id}/connectors', T),
-  set_connectors: op('PUT', '/v1/chat/threads/{thread_id}/connectors', T),
-} as const;
+/** Each chat verb and the documented operation it sends. */
+export const CHAT_OPERATIONS = {
+  agents: G.agents_chat_options,
+  default_agent: G.agents_get_default,
+  threads: G.threads_list,
+  create: G.threads_create,
+  get: G.threads_get,
+  update: G.threads_update,
+  delete: G.threads_delete,
+  send: G.threads_stream_run,
+  reattach: G.threads_reattach,
+  feedback: G.threads_messages_update,
+  decide: G.tasks_decide,
+  stop: G.threads_cancel_run,
+  connectors: G.threads_connectors_list,
+  set_connectors: G.threads_connectors_update,
+  trace: G.threads_run_trace,
+} satisfies Record<string, Operation>;
 
 /** New chat's body: no agent starts on the team's default; `test` is an agent page's Test panel. */
 export function threadBody(agent?: string, o: { kbIds?: string[]; test?: boolean; title?: string } = {}): Obj {
@@ -61,15 +56,30 @@ export function sendBody(text: string, o: { skill?: string; part?: string; input
   return { content: text, ...(o.skill ? { skill: pick } : {}) };
 }
 
-/** A widget's action as its buttons send it: approve, reject with a reason, or submit the form's values. */
-export function actionBody(action: string, o: { reason?: string; values?: Record<string, string> } = {}): Obj {
-  if (action === 'approve') return { type: 'approve' };
-  if (action === 'reject') {
-    if (!o.reason) throw new TypeError('a reject needs a reason, as the widget asks for one');
-    return { type: 'reject', reason: o.reason };
+/** An approval card's button as its task's decision: approve (`forChat` is "Allow for this chat"), or reject with a reason. */
+export function actionBody(action: string, o: { reason?: string; forChat?: boolean; stepUp?: string } = {}): Obj {
+  if (action === 'approve') {
+    return { decision: 'approved', ...(o.forChat ? { forChat: true } : {}), ...(o.stepUp ? { stepUpToken: o.stepUp } : {}) };
   }
-  if (action === 'submit') return { type: 'submit', values: { ...(o.values ?? {}) } };
-  throw new TypeError(`a widget action is one of ${WIDGET_ACTIONS.join(', ')}, not ${action}`);
+  if (action === 'reject') {
+    if (!o.reason) throw new TypeError('a reject needs a reason, as the card asks for one');
+    return { decision: 'rejected', reason: o.reason };
+  }
+  throw new TypeError(`a card's action is one of ${WIDGET_ACTIONS.join(', ')}, not ${action}`);
+}
+
+/** One envelope's frame with its seq, or null for a ping or a frame of another kind. */
+function frameOf(e: { data?: unknown }): Obj | null {
+  const env = e.data as Obj | undefined;
+  if (!env || typeof env !== 'object' || !env.data || typeof env.data !== 'object') return null;
+  return { ...(env.data as Obj), seq: env.seq };
+}
+
+async function* framesOf(events: AsyncIterable<{ data?: unknown }>): AsyncGenerator<Obj> {
+  for await (const e of events) {
+    const f = frameOf(e);
+    if (f) yield f;
+  }
 }
 
 /** The card a failed tool call shows (the app to connect, or why it cannot be used), or null for any other call. */
@@ -87,8 +97,8 @@ export function connectCard(call: Obj): Obj | null {
 export class Chat {
   constructor(private readonly t: Transport) {}
 
-  private call(name: keyof typeof OPERATIONS, args: CallArgs = {}): Promise<any> {
-    return this.t.call('agents', OPERATIONS[name], args);
+  private call(name: keyof typeof CHAT_OPERATIONS, args: CallArgs = {}): Promise<any> {
+    return this.t.call('agents', CHAT_OPERATIONS[name], args);
   }
 
   /** The agents New chat offers this person. */
@@ -102,18 +112,20 @@ export class Chat {
 
   /** One page of the person's conversations, newest first (`test: true` lists the agent Test panel's). */
   async threads(query: Record<string, unknown> = {}): Promise<Obj[]> {
-    return pageItems(await this.call('threads', { query }))[0] as Obj[];
+    return pageItems(await this.call('threads', { query: { conversation: true, ...query } }))[0] as Obj[];
   }
 
   /** Every conversation `threads` would list, page after page (50 rows a page). */
   async everyThread(query: Record<string, unknown> = {}): Promise<Obj[]> {
     const rows: Obj[] = [];
-    for await (const row of eachRow((q) => this.call('threads', { query: q }), { pageSize: PAGE_MAX, ...query })) rows.push(row);
+    const asked = { conversation: true, pageSize: PAGE_MAX, ...query };
+    for await (const row of eachRow((q) => this.call('threads', { query: q }), asked)) rows.push(row);
     return rows;
   }
 
-  start(agent?: string, options: { kbIds?: string[]; test?: boolean; title?: string } = {}): Promise<Obj> {
-    return this.call('create', { body: threadBody(agent, options) });
+  async start(agent?: string, options: { kbIds?: string[]; test?: boolean; title?: string } = {}): Promise<Obj> {
+    const made = (await this.call('create', { body: { chat: threadBody(agent, options) } })) as Obj;
+    return this.get(String(made.id ?? made.threadId));
   }
 
   /** The conversation as the chat reads it: its messages, each with its tool calls and widgets. */
@@ -121,19 +133,26 @@ export class Chat {
     return this.call('get', { path: { thread_id: thread } });
   }
 
-  /** Sends a message and yields the reply's events as they stream; `skill`, `part` and `inputs` pick a skill for this reply only. */
+  rename(thread: string, title: string): Promise<Obj> {
+    return this.call('update', { path: { thread_id: thread }, body: { title } });
+  }
+
+  /** Sends a message and yields the reply's frames as they stream; `skill`, `part` and `inputs` pick a skill for this reply only. */
   async *stream(
     thread: string,
     text: string,
     options: { skill?: string; part?: string; inputs?: Record<string, string> } = {},
   ): AsyncGenerator<Obj> {
-    const events = (await this.call('send', { path: { thread_id: thread }, body: sendBody(text, options) })) as AsyncIterable<{
-      data: unknown;
-    }>;
-    for await (const e of events) if (e.data && typeof e.data === 'object') yield e.data as Obj;
+    const body = { message: sendBody(text, options) };
+    yield* framesOf(await this.call('send', { path: { thread_id: thread }, body }));
   }
 
-  /** Sends a message and returns the reply's events once it has finished. */
+  /** The frames of reply `run` after the one whose seq is `after`, each once, live until its done or error. */
+  async *resume(thread: string, run: string, after = 0): AsyncGenerator<Obj> {
+    yield* framesOf(await this.call('reattach', { path: { thread_id: thread, run_id: run }, query: { after, follow: true } }));
+  }
+
+  /** Sends a message and returns the reply's frames once it has finished. */
   async say(
     thread: string,
     text: string,
@@ -144,13 +163,44 @@ export class Chat {
     return events;
   }
 
-  /** A widget's action (`actionBody`); answers the widget in its new state. */
-  act(thread: string, message: string, widget: string, action: Obj): Promise<Obj> {
-    return this.call('widget_action', { path: { thread_id: thread, message_id: message, widget_id: widget }, body: action });
+  /** Decides an approval card (`actionBody`) as the task it holds; answers the card in its new state. */
+  async act(thread: string, _message: string, widget: string, action: Obj): Promise<Obj> {
+    await this.call('decide', { path: { thread_id: thread }, body: action });
+    const read = await this.get(thread);
+    for (const m of read.messages ?? []) for (const w of m.widgets ?? []) if (w.id === widget) return w as Obj;
+    return {};
   }
 
-  feedback(thread: string, message: string, feedback: string | null): Promise<unknown> {
+  /** Stops the reply `run` (the `runId` of its start frame) while it runs: no further model or tool call. */
+  stop(thread: string, run: string): Promise<Obj> {
+    return this.call('stop', { path: { thread_id: thread, run_id: run } });
+  }
+
+  /**
+   * Answers a conversation paused on its budget: `continue` (its owner) adds one more allotment, `raise` (who holds
+   * chat.manage in its team) sets new caps. The paused turn runs and the conversation comes back with its reply.
+   */
+  async budget(thread: string, action: 'continue' | 'raise', o: { maxCalls?: number; maxCost?: number } = {}): Promise<Obj> {
+    const caps: Obj = {};
+    if (o.maxCalls !== undefined) caps.maxCalls = o.maxCalls;
+    if (o.maxCost !== undefined) caps.maxCost = o.maxCost;
+    if (action === 'raise' && !Object.keys(caps).length) throw new TypeError('a raise names a new call or cost cap');
+    const body = { resume: { decision: 'approved', ...(action === 'raise' ? { budget: caps } : {}) } };
+    for await (const _ of framesOf(await this.call('send', { path: { thread_id: thread }, body }))) void _;
+    return this.get(thread);
+  }
+
+  /** Rates a reply (`{ rating: 'up' }`, or down with a reason); null clears it. */
+  feedback(thread: string, message: string, feedback: Obj | null): Promise<unknown> {
     return this.call('feedback', { path: { thread_id: thread, message_id: message }, body: { feedback } });
+  }
+
+  /**
+   * One reply's run, step by step (a reply's `runId`): its loop, version, usage and budget, and each step's time,
+   * usage, input and output, masked where the agent masks personal data. `kind` keeps one kind of step.
+   */
+  trace(thread: string, run: string, options: { kind?: RunTrace['steps'][number]['kind'] } = {}): Promise<RunTrace> {
+    return this.call('trace', { path: { thread_id: thread, run_id: run }, query: options.kind ? { kind: options.kind } : {} });
   }
 
   /** The chat's connectors as its composer picker lists them. */

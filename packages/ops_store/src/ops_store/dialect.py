@@ -444,6 +444,45 @@ def _json_text_length_other(e: JsonTextLength, c: SQLCompiler, **kw: Any) -> str
     return f"(CASE WHEN json_type({col}, '$.{key}') = 'text' THEN length(json_extract({col}, '$.{key}')) END)"
 
 
+class json_array_length(FunctionElement[int]):  # noqa: N801
+    """The number of items in the array at a nested path of a JSON column (`"a", "b"` reads `$.a.b`), NULL when the
+    path is absent or holds no array."""
+
+    type = sa.Integer()
+    inherit_cache = True
+
+    def __init__(self, column: sa.ColumnElement[Any], *path: str) -> None:
+        if not path:
+            raise ValueError("ops_store.dialect: json_array_length needs a path")
+        # The path is a clause, not an attribute, so two paths never share a cached statement.
+        super().__init__(column, sa.literal_column("'" + ".".join(_literal_text(_checked_key(k)) for k in path) + "'"))
+
+
+def _path_of(e: FunctionElement[Any]) -> list[str]:
+    return _key_of(e).split(".")
+
+
+@compiles(json_array_length, "postgresql")
+def _array_length_pg(e: json_array_length, c: SQLCompiler, **kw: Any) -> str:
+    col = c.process(e.clauses.clauses[0], **kw)
+    at = f"(CAST({col} AS JSON) #> '{{{','.join(_path_of(e))}}}')"
+    return f"(CASE WHEN json_typeof({at}) = 'array' THEN json_array_length({at}) END)"
+
+
+@compiles(json_array_length, "mssql")
+def _array_length_mssql(e: json_array_length, c: SQLCompiler, **kw: Any) -> str:
+    col, path = c.process(e.clauses.clauses[0], **kw), _key_of(e)
+    # JSON_QUERY answers an array or object as its text and a scalar as NULL, so its first character tells an array.
+    count = f"(SELECT COUNT(*) FROM OPENJSON({col}, '$.{path}'))"  # noqa: S608 - the path goes through _checked_key
+    return f"(CASE WHEN LEFT(JSON_QUERY({col}, '$.{path}'), 1) = '[' THEN {count} END)"
+
+
+@compiles(json_array_length)
+def _array_length_other(e: json_array_length, c: SQLCompiler, **kw: Any) -> str:
+    col, path = c.process(e.clauses.clauses[0], **kw), _key_of(e)
+    return f"(CASE WHEN json_type({col}, '$.{path}') = 'array' THEN json_array_length({col}, '$.{path}') END)"
+
+
 class json_array_has(ColumnElement[bool]):  # noqa: N801
     """Rows whose JSON array field `key` holds the string `value`."""
 

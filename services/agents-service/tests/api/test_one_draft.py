@@ -95,22 +95,25 @@ async def test_two_saves_at_once_after_publish_leave_one_draft(database_url: str
 async def test_an_agent_save_made_from_an_old_copy_or_naming_no_copy_is_refused(tmp_path: Path) -> None:
     async with _app(str(tmp_path / "db.sqlite")) as c:
         aid = _ok(await c.post("/v1/agents", json={"name": "Typed", "role": "first"}), 201)["id"]
-        opened = _ok(await c.get(f"/v1/agents/{aid}"))
+        path = f"/v1/agents/{aid}/spec"
+        opened = _ok(await c.get(path))
         base = {"baseVersion": opened["version"], "baseDigest": opened["digest"]}
         # The builder's @ insert lands after the page read the agent and before its autosave is sent.
         granted = _ok(await c.post(f"/v1/agents/{aid}/references", json={"kind": "tool", "id": "lookup_customer"}))
         assert [g["id"] for g in granted["added"]] == ["lookup_customer"], granted
 
-        late = await c.patch(f"/v1/agents/{aid}", json={"role": "typed meanwhile", **base})
+        late = await c.put(path, json={"spec": {**opened["spec"], "role": "typed meanwhile"}, **base})
         assert (late.status_code, late.json()["error"]["code"]) == (409, "stale_base"), late.text
         assert set(late.json()["error"]["details"]) >= {"savedBy", "savedAt"}, late.text
         kept = _ok(await c.get(f"/v1/agents/{aid}"))
         assert (kept["toolIds"], kept["role"]) == (["lookup_customer"], "first"), kept
 
-        unnamed = await c.patch(f"/v1/agents/{aid}", json={"role": "names no copy"})
+        newest = _ok(await c.get(path))
+        unnamed = await c.put(path, json={"spec": {**newest["spec"], "role": "names no copy"}})
         assert unnamed.status_code == 400 and "baseVersion" in unnamed.text, unnamed.text
-        again = {"baseVersion": kept["version"], "baseDigest": kept["digest"]}
-        saved = _ok(await c.patch(f"/v1/agents/{aid}", json={"role": "typed meanwhile", **again}))
+        again = {"baseVersion": newest["version"], "baseDigest": newest["digest"]}
+        _ok(await c.put(path, json={"spec": {**newest["spec"], "role": "typed meanwhile"}, **again}))
+        saved = _ok(await c.get(f"/v1/agents/{aid}"))
         assert (saved["toolIds"], saved["role"]) == (["lookup_customer"], "typed meanwhile"), saved
 
 

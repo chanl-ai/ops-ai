@@ -60,6 +60,8 @@ const chat: ChatApi = {
   // The widget talks to one agent and keeps no memories of its own; both are console features.
   defaultAgent: new Proxy({} as ChatApi['defaultAgent'], { get: () => refused('change the default agent') }),
   memories: new Proxy({} as ChatApi['memories'], { get: () => refused('read memories') }),
+  // The widget names no cancel route; a refused stop makes the composer close the stream instead.
+  stop: async () => refused('cancel a run')(),
   threads: {
     list: refused('list conversations') as never,
     get: (id) => json('GET', `/threads/${id}`),
@@ -99,6 +101,8 @@ export const filesOnService = false;
 export const queriesNeedTeam = false;
 // The embedded chat has no sign-in pages, so a tool that needs a person's own account shows as a failed call.
 export const personalSignIn = false;
+/** The generated SDK client (console lib/api/ops-sdk.ts) reads each service's address here; the widget talks only to its chat route. */
+export const serviceUrls: Partial<Record<'platform' | 'agents' | 'tools' | 'kb' | 'files' | 'documents', string>> = {};
 /** The bank page brands the widget itself; the console's demo brand never applies here. */
 export const brand: { name?: string; logo?: string } = {};
 

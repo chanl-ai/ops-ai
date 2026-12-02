@@ -15,12 +15,12 @@ import uuid
 from pathlib import Path
 
 import httpx
-from usecase_harness import AGENTS_PORT, TEAM, agents, check, data, fake_openai, finish, models, save_agent
+from usecase_harness import dev_user, AGENTS_PORT, TEAM, agents, check, data, fake_openai, finish, models, save_agent
 
 KEY = "sk-ant-uc792-0123456789abcdef"
 os.environ["FAKE_OPENAI_API_KEY"] = KEY
-ADMIN = {"X-Team-Id": "team_security", "X-Dev-User": "n.petrov@harborpine.example"}
-BUILDER = {**TEAM, "X-Dev-User": "m.okafor@harborpine.example"}
+ADMIN = dev_user("n.petrov@harborpine.example", team="team_security")
+BUILDER = {**TEAM, **dev_user("m.okafor@harborpine.example")}
 MODEL = "claude-haiku-4-5"
 # Anthropic's list price for Claude Haiku 4.5, per million tokens in and out.
 PRICE = {"inputPerMillion": "1", "outputPerMillion": "5"}

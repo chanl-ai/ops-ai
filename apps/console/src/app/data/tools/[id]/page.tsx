@@ -260,7 +260,6 @@ export default function ModulePage() {
                     {m.operations.length
                       ? 'Workflows cannot request it yet. Check the operations’ access classes and record bindings, then request a security review from the header.'
                       : 'Add its first operation, by hand or from an MCP server or OpenAPI spec. Review and approval come when you request a security review.'}
-                    {m.operations.some((o) => o.executor === 'code') && ' Code operations run in the gateway sandbox, which ships after the first workflow; until then they can be drafted and stubbed but not called.'}
                   </AlertDescription>
                 </Alert>
               )}

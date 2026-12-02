@@ -61,7 +61,7 @@ A few more flags change how the script behaves.
 
 | Flag | What it does |
 |---|---|
-| `--model-input-price`, `--model-output-price` | The price per million tokens, which the cost log uses. Both default to 0 |
+| `--model-input-price`, `--model-output-price` | The price per million tokens, which the cost log uses. Set both or neither; left unset, the model catalog's price is used, and a model the catalog does not list needs both |
 | `--model-budget` | The spending cap on each model key. Default 100 |
 | `--dba-timeout <seconds>` | How long an unattended run waits for your DBA. Default 3600 |
 | `--env-file <file>` | Where the settings file lives. Default `./ops-ai.env` |
@@ -175,6 +175,7 @@ OPS_FLAGS=mcp_gateway,tool_search
 | `tool_search` | Agents with many tools search for the one they need |
 | `plugin_updates` | Each team keeps the plugin version it took and reviews an upgrade before its tools change |
 | `area_tabs` | The console shows one area at a time, picked from the top bar |
+| `agents_v2` | A workflow's agent step runs its agent's own loop, so a plan the agent's builder reviews pauses the step in Human Tasks. Off, every agent step runs as it did in 1.1.0 |
 
 If `OPS_FLAGS` contains a name that Ops AI does not recognise, every service stops at start and lists the flags it
 knows. A misspelt flag therefore shows up at once, instead of leaving you to think a feature is on when it is not.
@@ -433,7 +434,8 @@ unreadable.
 
 | Key | Steps |
 |---|---|
-| Approval key (`OPS_REVIEW_KEY`) | Set the new value for the agents and tools services and restart both. Approvals that are waiting must be given again |
+| Approval key (`OPS_REVIEW_KEY`) | Set the new value for the tools service and restart it. Approvals that are waiting must be given again |
+| Session-token key (`OPS_SESSION_TOKEN_KEY`) | Set the new value for the agents service and restart it and its worker. Open widget chats, step-ups and resume links are made again |
 | A service's signing key | Give the service a new key and key id. Add its public key to every other service's trusted list beside the old one, restart the other services, then restart the service itself. Finally remove the old key id and restart the others again |
 | Sign-in token key (`OPS_PLATFORM_SIGNING_KEY`) | Set a new key and key id and restart every service. People may need to sign in again |
 | Secrets key (`OPS_SECRETS_KEY`) | Avoid changing it for now. Changing it makes every stored credential unreadable, so each one must be entered again, and a rotation that re-encrypts them is planned |

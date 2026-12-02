@@ -1,9 +1,9 @@
 """The OpenAPI gate every service runs: its document is complete and committed, which is what a generated SDK is built
 from. A service's `scripts/check_openapi.py` builds its app's document and calls `report`.
 
-Findings: an operation with no operationId or tag, an operationId not named `<tag>_<handler>` (FastAPI's default,
-such as `delete_file_v1_files_file_id_delete`, is the usual cause), an operation with no `x-ops-public` marking or an
-unknown one, a repeated operationId, a request body that is a bare object, a
+Findings: an operation with no operationId or tag, an operationId not named `<tag>_<handler>` (FastAPI's default, such
+as `delete_file_v1_files_file_id_delete`, is the usual cause), a name that breaks the SDK naming rules, an operation
+with no `x-ops-public` marking or an unknown one, a repeated operationId, a request body that is a bare object, a
 success response with no schema that is not on the untyped allowlist, an allowlisted operation that is typed now, an
 allowlist whose header disagrees with its lines or whose count grew against the committed one, and a committed
 openapi.json that differs from the app's document. Used by scripts and tests only (the `testing` extra), never by a
@@ -23,9 +23,33 @@ from .http import PUBLIC_MARK, PUBLIC_MARKS, tag_name
 
 HEADER = re.compile(r"^# (\d+) untyped operations")
 METHODS = ("get", "post", "put", "patch", "delete")
-# FastAPI's default operation name carries the path and ends in the route's own method,
-# `delete_file_v1_files_file_id_delete`; a handler such as `bulk_delete` on a POST is a real name.
+# FastAPI's default operation name carries the versioned path, `delete_file_v1_files_file_id_delete`; a handler named
+# for its verb (`me_get` on a GET) is a real name (sdk-v2 N2).
 DEFAULT_PATH = re.compile(r"_v\d+_")
+# sdk-v2 N1 and N3: a tag is one resource in lower case, words joined by `-`, and a sub-resource is `parent.child`.
+TAG = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*(\.[a-z][a-z0-9]*(-[a-z0-9]+)*)?$")
+
+
+def resource_words(tag: str) -> set[str]:
+    """Each word of a tag, singular and plural, and two adjacent words run together (`sign-in` -> `signin`)."""
+    parts = tag_name(tag).split("_")
+    joined = ["".join(parts[i : i + 2]) for i in range(len(parts) - 1)]
+    return {v for w in (*parts, *joined) for v in (w, w.removesuffix("s"), w + "s") if v}
+
+
+def naming(oid: str, tag: str) -> list[str]:
+    """The SDK naming rules a `<tag>_<handler>` id breaks (sdk-v2 N1, N2, N3, N5); N6 is not enforced."""
+    out: list[str] = []
+    if not TAG.match(tag):
+        rule = "N3" if tag.count(".") > 1 else "N1"
+        out.append(f"{oid}: {rule} tag {tag!r} is not one lower-case resource, a sub-resource written parent.child")
+    words = oid.removeprefix(f"{tag_name(tag)}_").split("_")
+    repeated = sorted(set(words) & resource_words(tag))
+    if repeated:
+        out.append(f"{oid}: N2 the handler repeats its tag ({', '.join(repeated)})")
+    if len(words) > 3:
+        out.append(f"{oid}: N5 the handler is {len(words)} words, more than three")
+    return out
 
 
 def render(doc: dict[str, Any]) -> str:
@@ -96,12 +120,10 @@ def problems(doc: dict[str, Any], *, allowlist_path: Path, document_path: Path, 
             seen[oid] = where
             if not op.get("tags"):
                 out.append(f"{oid}: no tag")
-            elif (
-                not oid.startswith(f"{tag_name(op['tags'][0])}_")
-                or DEFAULT_PATH.search(oid)
-                or oid.endswith(f"_{method}")
-            ):
+            elif not oid.startswith(f"{tag_name(op['tags'][0])}_") or DEFAULT_PATH.search(oid):
                 out.append(f"{oid}: not named <tag>_<handler>; build the app with ops_service_kit.http.operation_id")
+            else:
+                out += naming(oid, str(op["tags"][0]))
             if op.get(PUBLIC_MARK) not in PUBLIC_MARKS:
                 out.append(f"{oid}: {PUBLIC_MARK} is {op.get(PUBLIC_MARK)!r}, not one of {', '.join(PUBLIC_MARKS)}")
             body = op.get("requestBody", {}).get("content", {}).get("application/json", {}).get("schema")

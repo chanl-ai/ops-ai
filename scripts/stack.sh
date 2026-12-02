@@ -361,6 +361,12 @@ start() {
     echo "runner: its Python build could not be fetched or checked, not starting it" >&2
     return 1
   fi
+  # next dev serves the SDK from its built dist, which make sdk does not rebuild; a dist older than the generated sources
+  # makes every console read through a renamed operation throw while no request fails.
+  if [[ "$svc" == console && "${OPS_CONSOLE_MODE:-dev}" != prod ]] && ! sh scripts/ensure-sdk-ts-built.sh; then
+    echo "console: the TypeScript SDK did not build, not starting it" >&2
+    return 1
+  fi
   nohup $(cmd_of "$svc") >"$LOG_DIR/$svc.log" 2>&1 &
   echo $! >"$(pidfile "$svc")"
   echo "$AUTH" >"$(authfile "$svc")"
