@@ -190,3 +190,36 @@ async def test_a_removed_source_lets_go_of_its_files_and_their_drawings(engine: 
         assert (await client.delete(f"/v1/sources/{first['id']}")).status_code == 204
     kept = {("source", second["id"])}
     assert fake.references[fid] == kept and fake.references[drawing] == kept, fake.references
+
+
+async def test_a_deleted_base_takes_its_own_sources_and_lets_go_of_their_files(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    """A deleted base left its documents and pages sources behind, so Files refused to delete their files as in use.
+    A source another base also reads stays."""
+    fake = FakeFilesService()
+    files = fake.client()
+    async with kb_client(engine, tenant, files=FilesServiceIntake(files)) as client:
+        kb = data(await client.post("/v1/knowledge-bases", json={"name": "Travel", "owner": "maya@x.com"}), 201)
+        other = data(await client.post("/v1/knowledge-bases", json={"name": "Finance", "owner": "maya@x.com"}), 201)
+        fid = await stored(fake, files, tenant, "travel.pdf", HARDSHIP)
+        docs = data(await client.post(f"/v1/knowledge-bases/{kb['id']}/documents", json={"fileIds": [fid]}))
+        shared = await file_source(client)
+        for b in (kb, other):
+            data(await client.post(f"/v1/knowledge-bases/{b['id']}/sources", json={"sourceIds": [shared["id"]]}))
+        assert fake.files[fid]["referenceCount"] == 1, fake.files[fid]
+        assert (await client.delete(f"/v1/knowledge-bases/{kb['id']}")).status_code == 204
+        left = {s["name"] for s in data(await client.get("/v1/sources"))["data"]}
+        assert left == {shared["name"]}, left
+        assert (await client.get(f"/v1/sources/{docs['sourceId']}")).status_code == 404
+        assert fake.files[fid]["referenceCount"] == 0, "Files can delete the base's file once the base is gone"
+
+
+async def test_a_deleted_base_takes_its_pages_source(client: httpx.AsyncClient) -> None:
+    kb = data(await client.post("/v1/knowledge-bases", json={"name": "Travel", "owner": "maya@x.com"}), 201)
+    data(
+        await client.post(f"/v1/knowledge-bases/{kb['id']}/pages", json={"title": "Per diem", "text": "40 a day."}), 201
+    )
+    assert [s["name"] for s in data(await client.get("/v1/sources"))["data"]] == ["Travel pages"]
+    assert (await client.delete(f"/v1/knowledge-bases/{kb['id']}")).status_code == 204
+    assert data(await client.get("/v1/sources"))["data"] == []
