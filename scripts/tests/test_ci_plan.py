@@ -317,7 +317,15 @@ def test_a_failing_dependants_command_fails_the_plan(tmp_path: Path) -> None:
     (fake / "uv").chmod(0o755)
     listed = tmp_path / "changed.txt"
     listed.write_text("packages/ops_store/src/ops_store/base.py\n")
-    env = {**CLEAN_MAKE_ENV, "PATH": f"{fake}:{os.environ['PATH']}", "GITHUB_EVENT_NAME": "merge_group"}
+    # GITHUB_REF and CI_FULL are set empty: on a release branch's runner the inherited ref makes the plan full, and a
+    # full plan never asks for the dependants.
+    env = {
+        **CLEAN_MAKE_ENV,
+        "PATH": f"{fake}:{os.environ['PATH']}",
+        "GITHUB_EVENT_NAME": "merge_group",
+        "GITHUB_REF": "",
+        "CI_FULL": "",
+    }
     done = subprocess.run(
         ["bash", "scripts/ci-plan.sh", str(listed)], cwd=ROOT, env=env, capture_output=True, text=True, check=False
     )
