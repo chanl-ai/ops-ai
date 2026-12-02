@@ -8,7 +8,7 @@ so turning it on again needs nothing more."""
 
 # No `from __future__ import annotations`: FastAPI resolves the `Depends(caller)` annotations at import.
 
-from typing import Annotated, Any, Literal, Protocol, TypedDict
+from typing import Annotated, Any, Literal, TypedDict
 from urllib.parse import urlencode, urlsplit
 
 from fastapi import APIRouter, Depends
@@ -27,7 +27,7 @@ from ..auth.kinds import Kind, kind_of
 from ..callers import caller_in
 from ..connections.schemas import CREDENTIAL_MAX, AccountIn
 from ..connections.service import ConnectionService, connection_rights
-from ..held_hosts import HostHeld
+from ..held_hosts import HostGate, HostHeld
 from ..modules.directory import Directory
 from ..modules.routes import ERRORS
 from ..modules.service import Caller
@@ -166,11 +166,6 @@ class SourceHost(Out):
     # The Security task a waiting host is asked on (Human Tasks), when the account's policy asks Security.
     run_key: str | None = None
     reason: str | None = None
-
-
-class HostGate(Protocol):
-    async def hold_unless_listed(self, who: Caller, host: str | None, app: str) -> None: ...
-    async def host_passes(self, tenant_id: str, host: str) -> bool: ...
 
 
 class KnowledgeSourceView(Out):
