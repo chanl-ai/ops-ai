@@ -190,7 +190,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-256 | console | A case page says what it is about, what it waits on and what is next | ui | `console/case-page-assembled.md` |
 | uc-404 | console | The console says when its services are out of reach, when a session has ended and when a linked task is gone | ui | `console/services-unreachable.md` |
 | uc-450 | console | The demo team shows each case and workflow once, and Dispute Desk finds a seeded dispute's charge at the bank | ui | `console/demo-team-shows-each-once.md` |
-| uc-445 | console | Start a run opens the chosen workflow's form at once, names fields by their titles, offers choices as selects, and uploads or picks a file | ui | `(no doc)` |
+| uc-445 | console | Start a run opens the chosen workflow's form at once, names fields by their titles, offers choices as selects, and uploads or picks a file | ui | `console/start-run-form.md` |
 | uc-466 | console | Start run draws the trigger's start form: a test email runs as a mailbox email does and reaches a Human Task; Files starts a workflow with a file; sub-workflows are not offered; a re-upload under another purpose reuses the file | ui | `console/start-from-the-trigger.md` |
 | uc-469 | console | A person lands on Chat's home, asks what needs them, approves a Human Task from its card and sees the run move on | ui | `console/chat-home.md` |
 | uc-460 | console | A reviewer works Human Tasks grouped by case, decides beside a fixed decision panel with step-up and options, moves to the case's next task, reassigns, and every old task link opens there; each task says its step in words, the approvals it needs and what the reader may do, and search runs on the server | api, ui | `console/human-tasks-queue.md` |
@@ -342,3 +342,4 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-963 | agents-service | A builder brings an agent in from a file or a blank start | api, sdk, cli, ui | `agents-service/a-builder-brings-an-agent-in.md` |
 | uc-964 | agents-service | A workflow step waits for its plan to be approved | api, ui | `agents-service/a-workflow-step-waits-for-its.md` |
 | uc-965 | agents-service | Edit an agent's brief and skills | ui | `agents/edit-an-agents-brief-and-skills.md` |
+| uc-967 | platform-service | One caller cannot spend everyone's limits | api | `platform-service/one-caller-cannot-spend-everyone-s.md` |

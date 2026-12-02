@@ -286,6 +286,12 @@ class Platform:
         return await self.public.post("/v1/auth/sign-in", json={"email": p.email, "password": password})
 
 
+def rig_address() -> dict[str, str]:
+    """A source address of the rig's own, forwarded by its trusted peer: wrong passwords count per address in a
+    database the session's tests share and later runs keep, so one shared address would lock every test out."""
+    return {"X-Forwarded-For": f"10.{secrets.randbelow(256)}.{secrets.randbelow(256)}.{secrets.randbelow(254) + 1}"}
+
+
 @pytest.fixture
 async def platform(engine: AsyncEngine, database_url: str) -> AsyncIterator[Platform]:
     store = IdentityStore.open(database_url)
@@ -297,6 +303,7 @@ async def platform(engine: AsyncEngine, database_url: str) -> AsyncIterator[Plat
             transport=httpx.ASGITransport(app=public),
             base_url="http://platform",
             event_hooks={"response": [response_checker(public)]},
+            headers=rig_address(),
         ) as pub,
         httpx.AsyncClient(
             transport=httpx.ASGITransport(app=internal),
@@ -637,6 +644,7 @@ async def signin(engine: AsyncEngine, database_url: str) -> AsyncIterator[SignIn
             transport=httpx.ASGITransport(app=public),
             base_url=PUBLIC_URL,
             event_hooks={"response": [response_checker(public)]},
+            headers=rig_address(),
         ) as pub,
         httpx.AsyncClient(transport=options.transport, base_url=IDP) as idp,
     ):

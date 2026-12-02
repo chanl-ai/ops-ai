@@ -9,10 +9,12 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import re
+import secrets
 
 import httpx
 import sqlalchemy as sa
 
+from ops_platform.signin_options import Limits
 from ops_platform.store.roles import ensure_builtin_roles
 from ops_platform.store.tables import audit_entries, signin_email_failures, signin_lockouts, tenants
 from ops_service_kit.ids import new_id, now_iso
@@ -23,8 +25,15 @@ WRONG = "not the password at all"
 NEW = "a long new password 2"
 
 
-async def _sign_in(rig: SignInRig, email: str, password: str) -> httpx.Response:
-    return await rig.public.post("/v1/auth/sign-in", json={"email": email, "password": password})
+async def _sign_in(rig: SignInRig, email: str, password: str, *, address: str | None = None) -> httpx.Response:
+    """A sign-in, from `address` when given: the rig's peer is a trusted proxy, so the forwarded address counts."""
+    headers = {"X-Forwarded-For": address} if address else None
+    return await rig.public.post("/v1/auth/sign-in", json={"email": email, "password": password}, headers=headers)
+
+
+def _an_address() -> str:
+    """A documentation-range address of this run's own: counts per address outlive a run in the test database."""
+    return f"198.51.{secrets.randbelow(256)}.{secrets.randbelow(254) + 1}"
 
 
 async def test_five_wrong_passwords_lock_even_the_right_one_out(signin: SignInRig) -> None:
@@ -121,6 +130,26 @@ async def test_an_unknown_email_is_answered_exactly_as_a_known_one(signin: SignI
         seen[email] = [(r.status_code, r.json()["error"]["code"]) for r in replies]
     assert seen[known] == seen[unknown], seen
     assert [code for code, _ in seen[unknown]] == [401, 401, 401, 401, 429, 429], seen
+
+
+async def test_one_address_trying_many_emails_is_locked_whatever_email_it_names(signin: SignInRig) -> None:
+    # F9: wrong passwords counted only per email let one address rotate emails, four guesses each, and never lock.
+    # They also count per source address now, and a right password does not clear that count: an attacker holding
+    # one account of their own would otherwise reset it between guesses.
+    mine, other = f"addr-mine@{signin.zone}", f"addr-other@{signin.zone}"
+    await signin.person(mine)
+    await signin.person(other)
+    here, elsewhere = _an_address(), _an_address()
+    limit = Limits().address_max_failures
+    guesses = [f"guess-{i // 4}@{signin.zone}" for i in range(limit)]
+    codes = [(await _sign_in(signin, e, WRONG, address=here)).status_code for e in guesses[:-1]]
+    assert codes == [401] * (limit - 1), codes
+    assert (await _sign_in(signin, mine, DEMO_PASSWORD, address=here)).status_code == 200
+    last = await _sign_in(signin, guesses[-1], WRONG, address=here)
+    assert last.status_code == 429 and last.json()["error"]["code"] == "signin_locked", last.text
+    refused = await _sign_in(signin, other, DEMO_PASSWORD, address=here)
+    assert refused.status_code == 429 and refused.json()["error"]["code"] == "signin_locked", refused.text
+    assert (await _sign_in(signin, other, DEMO_PASSWORD, address=elsewhere)).status_code == 200
 
 
 async def test_the_table_keeps_no_address_and_no_plain_hash_of_one(signin: SignInRig) -> None:
