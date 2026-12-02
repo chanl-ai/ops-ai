@@ -434,3 +434,4 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-964 | agents-service | A workflow step waits for its plan to be approved | api, ui | current |
 | uc-965 | agents-service | Edit an agent's brief and skills | sdk, cli, ui | draft |
 | uc-985 | kb-service | A knowledge base writes a cited answer in its test | api | draft |
+| uc-986 | kb-service | Delete one document from a knowledge base | api | draft |

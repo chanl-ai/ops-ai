@@ -2774,14 +2774,42 @@ class KnowledgeService:
 
     # ── Item review and lookups ──────────────────────────────────────────
 
-    async def _changeable_item(self, who: Who, item_id: str) -> tuple[ItemRow, SourceRow]:
+    async def _changeable_item(self, who: Who, item_id: str, step: str = "edit") -> tuple[ItemRow, SourceRow]:
         found = await self.store.items(who.tenant_id, item_id=item_id)
         if not found:
             raise NotFound("No item with that id.")
         i = found[0]
         s = await self._source_row(who, i.source_id)
-        self._may_change(who, s.team_id, i.title)
+        self._may_change(who, s.team_id, i.title, step)
         return i, s
+
+    async def delete_item(self, who: Who, item_id: str) -> None:
+        """Takes one document, and its attachments, out of every base its source feeds, under the source's lease so
+        no sync reads it back meanwhile. A file the source holds leaves the source (every version of that name); a
+        page or record a tool source lists is tombstoned, so the next sync skips it until the tombstone is lifted."""
+        i, s = await self._changeable_item(who, item_id, "delete")
+        lease = await self.take_lease(who.tenant_id, i.source_id)
+        if lease is None:
+            raise Conflict(f"{s.name} is syncing or rebuilding now; wait for that run to end.", code="sync_running")
+        try:
+            s = await self._source_row(who, i.source_id)
+            held = await self.store.items(who.tenant_id, source_ids=[str(s.id)])
+            gone = [i, *(c for c in held if c.parent_id == i.id)]
+            dropped: set[str] = set()
+            if s.type == "tool":
+                cfg: Json = dict(s.config or {})
+                marks = dict(narrow.an_object(cfg.get("tombstones") or {}, "tombstones"))
+                marks[i.path] = {"at": datetime.now(UTC).isoformat(), "reason": f"Deleted by {who.email}."}
+                cfg["tombstones"] = marks
+                await self.store.update_source(who.tenant_id, str(s.id), {"config": cfg})
+            else:
+                names = s.file_names or {}
+                mine = {f for f in s.file_ids if names.get(f) == i.path} | {i.file_id}
+                dropped = await self.store.drop_files(who.tenant_id, str(s.id), mine, owner=lease.owner) or set()
+            await self.store.remove_items(who.tenant_id, [g.id for g in gone])
+            await self._let_go_unused(who, s, [*dropped, *(f for g in gone for f in (g.file_id, g.rendition_id))])
+        finally:
+            await lease.release()
 
     async def verify_item(self, who: Who, item_id: str, *, verified: bool) -> ItemView:
         i, s = await self._changeable_item(who, item_id)
