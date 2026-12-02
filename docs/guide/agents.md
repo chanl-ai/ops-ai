@@ -6,9 +6,10 @@ If your team handles requests that never follow the same steps twice, an agent c
 
 An agent is a model with a brief, tools, knowledge, skills, helper agents, guardrails and a budget, and inside those
 limits it chooses its own next step. You write it as a form in the console or as one file, and both save the same
-draft. You can reach the published agent through chat or the API, and a workflow can call it with an agent step. An
-agent with no budget, no approval on its writes and no access to your documents has to guess, and a risk review will
-stop a guess that changes a customer's account.
+draft. You can reach the published agent through chat or the API, and a workflow can call it with an agent step.
+
+Give the agent a budget, approval on its writes and the documents it needs. Without them it has to guess, and a risk
+review will stop any guess that changes a customer's account.
 
 ## Write and test your first agent
 
@@ -119,7 +120,7 @@ helper runs with its own tools and permissions.
 
 ## The agent file
 
-A file with `apiVersion: ops.ai/v2` holds the whole agent. It holds either `instructions` or a `brief`, not both. `opsai agents validate` lists every broken rule at its path,
+A file with `apiVersion: ops.ai/v2` holds the whole agent. Give the agent either `instructions` (plain text) or a `brief` (headed sections), not both. `opsai agents validate` lists every broken rule at its path,
 and a file with a broken rule is refused with nothing saved. `opsai agents apply` creates the agent, or saves the file on the agent with the same id or name, and prints
 `unchanged` when nothing differs. A file is refused when it names a field the spec does not have.
 
@@ -160,7 +161,7 @@ A case checks one reply. These are the keys under `expect`:
 | `output` | Each field of the typed answer equals its value |
 | `mode` | Every mode the reply used is in the list: `direct`, `plan`, `helpers` or `sandbox` |
 | `handoff` | The chat was handed to that agent |
-| `pausesFor`, `pausesOn` | The reply paused for `approval`, `question` or `plan_review`, or for approval of a call to that tool, so nothing was sent |
+| `pausesFor`, `pausesOn` | The reply paused for `approval`, `question` or `plan_review`, or for approval of a call to that tool. The call itself never runs |
 | `maxCostUsd`, `maxSeconds` | The reply stayed within the cost and the time |
 | `rubric` | A model judges the reply against the rubric. The judge runs only once the other checks pass |
 
@@ -232,8 +233,8 @@ draft = ops.agents.apply("agent.yaml")
 ops.agents.chat(draft["id"], "What documents open a business account?")
 ```
 
-`ops.agents.eval(id, cases)` scores a set of cases against a published agent, in Python and in TypeScript as
-`ops.agents.eval(id, cases)`. Without cases it runs the saved ones, as `opsai agents eval` does.
+Python and TypeScript both call `ops.agents.eval(id, cases)`, which scores the cases you pass against the agent's newest
+version. Without cases it runs the saved ones, as `opsai agents eval` does.
 
 To stop a reply while it is still working, run `opsai chat stop <thread> <run>`, or call `stop` on the SDK's `chat`. The
 reply makes no further tool call and shows as stopped.
