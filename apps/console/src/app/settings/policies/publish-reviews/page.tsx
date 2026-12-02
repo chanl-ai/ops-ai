@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 
 import { PublishModeEditor } from '@/components/settings/publish-mode-editor';
 import { SettingsPageLayout } from '@/components/settings/settings-page-layout';
+import { cellOf } from '@/components/shared/locked-reason';
 import { NoAccess, QueryError } from '@/components/shared/query-states';
 import { Note } from '@/components/shared/setting/note';
 import { SettingCard } from '@/components/shared/setting/setting-card';
@@ -67,7 +68,7 @@ export default function PublishReviewsPage() {
             saving={set.isPending}
             dirty={JSON.stringify(draft) !== JSON.stringify(saved)}
             locked={!canEdit}
-            requiredRole={roles.join(' or ') || undefined}
+            cell={cellOf(cell)}
           >
             <PublishModeEditor value={draft} onChange={setDraft} disabled={!canEdit} />
           </SettingCard>

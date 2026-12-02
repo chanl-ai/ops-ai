@@ -660,6 +660,9 @@ component registry.
 | `InviteLinksDialog` | `apps/console/src/components/shared/invite-links-dialog.tsx` | Showing the links of the invitations just made, once, each with a copy button; the service keeps only a hash |
 | `MEMBER_ROLES`, `roleLabel` | `apps/console/src/components/access/roles.ts` | The roles with the name people read ("Reviewer" for the stored `approver`) and a one-line description; the invite, the role change and the role facet read it |
 | `useTeamRole()` | `apps/console/src/hooks/me-queries.ts` | Offering an action to the roles that may take it (Invite, Export of the audit log, legal holds) |
+| `SettingCard` `cell` | `apps/console/src/components/shared/setting/setting-card.tsx` | A setting someone may see but not change: pass the cell it needs (`{ area, action, everyTeam? }`); the card locks itself from `useCan` and shows `LockNote` in place of Save, but only once the check says no, so nothing flashes while it loads |
+| `LockNote`, `useLockReason` | `apps/console/src/components/shared/locked-reason.tsx` | The one sentence a lock says: the refusal `GET /v1/me/why` gives for the cell, then who in the team can give roles. A page never writes a role's name into a lock |
+| `NoAccess` | `apps/console/src/components/shared/query-states.tsx` | A page whose data the role may not read: the page checks the read cell first and asks for nothing it would be refused |
 
 An empty review queue or the team switcher that offers "Invite a reviewer" opens `InviteDialog` and then
 `InviteLinksDialog` with the result of `useInviteMembers()`; `MembersPanel` is the Access page's own list and is not

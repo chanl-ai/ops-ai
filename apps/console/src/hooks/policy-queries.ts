@@ -5,13 +5,17 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type { PolicyEditor, PolicyValue } from '@/lib/types/workspace-policies';
 
-import { useMyPermissions } from './me-queries';
+import { useCan, useMyPermissions } from './me-queries';
 import { useTeam } from './use-team';
 import { useTeamQuery } from './team-query';
 
 const KEY = ['workspace-policies'] as const;
 
-export const useWorkspacePolicies = () => useTeamQuery({ queryKey: KEY, queryFn: () => api.workspacePolicies.list() });
+/** The policies in the team the console acts in; platform-service reads them only to access.view, so nothing is asked without it. */
+export function useWorkspacePolicies() {
+  const mayRead = useCan('access', 'view') === true;
+  return useTeamQuery({ queryKey: KEY, queryFn: () => api.workspacePolicies.list(), enabled: mayRead });
+}
 /** Whether the person may change policies in the team they act in, as the server's own permissions say. */
 export function usePolicyEditor(): { data?: PolicyEditor; isPending: boolean } {
   // The resolved team: the stored choice may name a team the person is not in, and the requests then act in their first one.

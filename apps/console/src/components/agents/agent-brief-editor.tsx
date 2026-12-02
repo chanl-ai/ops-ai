@@ -192,7 +192,7 @@ export function AgentBriefEditor({
         headerSlot={cardHeader}
         onRemoveBlock={mode === 'brief' ? removeSection : undefined}
         onChip={mode === 'brief' ? pickChip : undefined}
-        belowSlot={mode === 'brief' ? <AddSection sections={sections} workspace={workspace} state={{ loading: listQuery.isPending, error: listQuery.isError, retry: () => void listQuery.refetch() }} onAdd={addSection} /> : undefined}
+        belowSlot={mode === 'brief' ? <AddSection sections={sections} workspace={workspace} state={{ loading: listQuery.isLoading, error: listQuery.isError, retry: () => void listQuery.refetch() }} onAdd={addSection} /> : undefined}
         showHint={false}
         hint="Type @ to add a tool, knowledge, skill or agent"
       />
