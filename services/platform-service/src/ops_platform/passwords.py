@@ -150,11 +150,17 @@ class Passwords:
         NUL, so the two never share a row."""
         return hmac.new(self.email_key, b"\x00source\x00" + source.encode(), hashlib.sha256).hexdigest()
 
+    def _counted(self, source: str | None) -> str | None:
+        """The source to count, or None when the install turned the per-address count off (limit 0): then an address
+        that was locked is let through again too."""
+        return source if source and self.limits.address_max_failures > 0 else None
+
     async def screen_email(self, email: str, password: str, *, source: str | None = None) -> None:
         """Refuses a sign-in for an email, or a source address, locked by wrong passwords, known or not, after the
         same hashing work a check costs: sign-in counts per email so an unknown one locks exactly as a known one
         does, and per source so one address cannot try many emails."""
         now = _now()
+        source = self._counted(source)
         for key in (self._email_hash(email), *((self._source_hash(source),) if source else ())):
             until = await self.store.email_locked_until(key, now=_iso(now))
             if until is not None:
@@ -167,17 +173,16 @@ class Passwords:
         now = _now()
         lock_until = _iso(now + timedelta(seconds=self.limits.lockout_s))
         counts = [(self._email_hash(email), self.limits.max_failures)]
+        source = self._counted(source)
         if source:
             counts.append((self._source_hash(source), self.limits.address_max_failures))
         locked = False
+        window_start = _iso(now - timedelta(seconds=self.limits.failure_window_s))
         for key, most in counts:
             locked |= await self.store.count_email_failure(
-                key,
-                at=_iso(now),
-                window_start=_iso(now - timedelta(seconds=self.limits.failure_window_s)),
-                max_failures=most,
-                lock_until=lock_until,
+                key, at=_iso(now), window_start=window_start, max_failures=most, lock_until=lock_until
             )
+        await self.store.sweep_email_failures(at=_iso(now), window_start=window_start)
         if locked:
             raise _locked(lock_until, now)
 

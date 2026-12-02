@@ -660,6 +660,18 @@ class SignInStore(TenantDb):
             )
         return True
 
+    async def sweep_email_failures(self, *, at: str, window_start: str) -> None:
+        """Removes counts whose window and lock have both passed. A source address's count is never cleared by a
+        right password, so without this the table keeps one row per address that ever sent a wrong one. Its own
+        transaction, after the count, so the scan never holds the count's row lock."""
+        t = signin_email_failures
+        async with self.install_tx(SIGNIN_LOCKOUT, tables=(signin_email_failures,)) as c:
+            await c.execute(
+                t.delete().where(
+                    t.c.first_failed_at < window_start, sa.or_(t.c.locked_until.is_(None), t.c.locked_until < at)
+                )
+            )
+
     async def clear_email_failures(self, email_hash: str) -> None:
         async with self.install_tx(SIGNIN_LOCKOUT, tables=(signin_email_failures,)) as c:
             await c.execute(signin_email_failures.delete().where(signin_email_failures.c.email_hash == email_hash))
