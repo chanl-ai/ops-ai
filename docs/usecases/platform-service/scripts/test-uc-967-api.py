@@ -31,9 +31,12 @@ AUTH = {
     "OPS_PLATFORM_INTERNAL_PORT": str(PLATFORM_INTERNAL_PORT),
 }
 
+# The seeded core-banking module belongs to the Platform team, whose people are Tomas and Wanjiru.
+TOMAS, WANJIRU = "t.reyes@harborpine.example", "w.kamau@harborpine.example"
 JAMES, MAYA = "j.richardson@harborpine.example", "m.okafor@harborpine.example"
 PRIYA, RAVI = "p.shah@harborpine.example", "r.menon@harborpine.example"
 PER_CALLER, PER_ADDRESS = 2, 6
+TEAM = "team_platform"
 TOOL, RECORD = "get_customer_profile", {"customerId": "CUS-118842"}
 WRONG, RIGHT = "not the password at all", "northfield-demo"
 # Two documentation-range addresses: the clinic's office and a branch across town.
@@ -46,14 +49,14 @@ def refusal(r: Any) -> tuple[int, str]:
 
 
 def read_as(gw: httpx.Client, inner: httpx.Client, tenant: str, email: str) -> httpx.Response:
-    """A read as agents-service makes it for a run `email` started in Operations, with the acting-for token
+    """A read as agents-service makes it for a run `email` started in Platform, with the acting-for token
     platform-service signs for that person; the gateway never takes the person from the body."""
     minted = inner.post(
         "/v1/acting-for-tokens",
         json={"email": email},
-        headers=service_headers("platform", tenant=tenant, service="agents", team="team_ops"),
+        headers=service_headers("platform", tenant=tenant, service="agents", team=TEAM),
     )
-    headers = service_headers("tools", tenant=tenant, service="agents", team="team_ops") | in_team("team_ops")
+    headers = service_headers("tools", tenant=tenant, service="agents", team=TEAM) | in_team(TEAM)
     headers["X-Acting-For"] = str((data(minted) or {}).get("token") or "")
     body = {"tool": TOOL, "input": RECORD, "key": uuid4().hex, "runContext": {"environment": "live"}}
     return gw.post("/v1/calls", json=body, headers=headers)
@@ -66,27 +69,27 @@ with (
     me = data(api.get("/v1/me", headers=as_role(api, "admin", "team_ops"))) or {}
     tenant = str(me.get("tenantId") or (me.get("principal") or {}).get("tenantId") or "")
 
-    # 1. James's run reads a customer twice, his limit for the minute.
-    james = [read_as(gw, inner, tenant, JAMES) for _ in range(PER_CALLER)]
+    # 1. Tomas's run reads a customer twice, his limit for the minute.
+    james = [read_as(gw, inner, tenant, TOMAS) for _ in range(PER_CALLER)]
     check(
-        "1 James's first two reads run (200)",
+        "1 Tomas's first two reads run (200)",
         [r.status_code for r in james] == [200] * PER_CALLER,
         [r.text[:160] for r in james],
     )
 
     # 2. His third read in the minute is refused, naming his own limit.
-    over = read_as(gw, inner, tenant, JAMES)
+    over = read_as(gw, inner, tenant, TOMAS)
     details = ((over.json().get("error") or {}).get("details") or {}) if over.status_code == 429 else {}
     check(
-        "2 James's third read is refused 429 RATE_LIMITED at his limit of two",
+        "2 Tomas's third read is refused 429 RATE_LIMITED at his limit of two",
         refusal(over) == (429, "RATE_LIMITED") and details.get("limit") == PER_CALLER,
         over.text[:200],
     )
 
-    # 3. Maya, in the same team, reads the same customer: James's limit is his alone.
-    maya = read_as(gw, inner, tenant, MAYA)
+    # 3. Wanjiru, in the same team, reads the same customer: Tomas's limit is his alone.
+    maya = read_as(gw, inner, tenant, WANJIRU)
     check(
-        "3 Maya's read runs while James is held (200, the stub answers)",
+        "3 Wanjiru's read runs while Tomas is held (200, the stub answers)",
         maya.status_code == 200 and (data(maya) or {}).get("ok") is True,
         maya.text[:200],
     )
