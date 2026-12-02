@@ -58,9 +58,9 @@ class RateWindows(Store):
             await c.execute(insert_ignore(c, t, row, keys=["tenant_id", "operation", "window_start"]))
             raised = t.update().where(*key, t.c.window_start == start).values(calls=t.c.calls + 1).returning(t.c.calls)
             calls = int((await c.execute(raised)).scalar_one())
-        # Every key of the tenant, not only this one: per-caller keys are one per person and operation, and a person who
-        # never calls again would leave their windows behind. Its own transaction, so the sweep holds no row the count
-        # above locked.
-        async with self.tx() as c:
-            await c.execute(t.delete().where(t.c.tenant_id == tenant_id, t.c.window_start < db_after(-3600)))
+            if calls == 1:
+                # Every key of the tenant, not only this one: per-caller keys are one per person and operation, and a
+                # person who never calls again would leave their windows behind. Once per new window, not per call,
+                # since the filter reads every window the tenant has.
+                await c.execute(t.delete().where(t.c.tenant_id == tenant_id, t.c.window_start < db_after(-3600)))
         return Spent(allowed=calls <= limit, calls=calls, reset_at=(start + timedelta(minutes=1)).isoformat())
