@@ -88,9 +88,9 @@ can take. Ops AI comes with five types. A builder can copy one to make a more sp
 | Who answers | Each level above | Don't ask, ask the person in the chat, or ask a reviewer with a role you choose | Don't ask |
 | Two-person rule | Settings › Govern › Policies › Approvals › Advanced | When on, someone other than the person who asked must decide. Team admins can still decide their own requests | Off, so the person who asked may decide |
 | Test runs on live accounts ask first | Settings › Govern › Policies › Approvals | A test run that has no sandbox account asks before each write | On |
-| Step-up | Govern › Policies, or a tool's approval policy | The approver signs in again (within five minutes) before the decision counts | Off |
+| Step-up | Governance › Policies, or a tool's approval policy | The approver signs in again (within five minutes) before the decision counts | Off |
 | Two approvers | A tool's approval policy | Two different people must approve; the same person twice is refused. Use it for anything that moves money | Off |
-| Task assist | Govern › Policies | A model summarises the task and suggests an action, marked as AI | Off |
+| Task assist | Governance › Policies | A model summarises the task and suggests an action, marked as AI | Off |
 
 Whatever these settings say, every write an AI assistant makes over MCP waits for a person. Whether someone may decide
 at all depends on their role's decide permission ([Teams and access](teams-and-access.md)).

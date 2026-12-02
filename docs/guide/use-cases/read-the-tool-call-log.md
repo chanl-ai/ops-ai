@@ -25,10 +25,10 @@ tool](../build-your-first-tool.md) makes one, and [Connect an app to an agent](c
 
 | Step | Where | Expected |
 |---|---|---|
-| Open the log | **Govern › Activity › Tool calls** | Every call with its operation, caller, run, decision, status, latency and time. Model calls show in the same list, and the **Kind** filter separates them |
+| Open the log | **Governance › Activity › Tool calls** | Every call with its operation, caller, run, decision, status, latency and time. Model calls show in the same list, and the **Kind** filter separates them |
 | Find one call | Search for the tool, the run or the case, or use the **Workflow**, **Approval** and **Status** filters | Only the calls that match |
-| Read a refusal | **Govern › Activity › Tool calls**, with the **Status** filter set to denied. A denial comes from a change nobody approved, a call missing a required field, or a tool that no connected app provides | The call is logged as denied, and nothing left the gateway |
-| Read a tool's activity | **Data › Tools**, open the tool, **Activity** tab | Calls and error rate over 24 hours, p95 latency (how long the slowest 5 percent of calls took), calls refused at the gateway, and calls per day for 14 days |
+| Read a refusal | **Governance › Activity › Tool calls**, with the **Status** filter set to denied. A denial comes from a change nobody approved, a call missing a required field, or a tool that no connected app provides | The call is logged as denied, and nothing left the gateway |
+| Read a tool's activity | **Data Gateway › Tools**, open the tool, **Activity** tab | Calls and error rate over 24 hours, p95 latency (how long the slowest 5 percent of calls took), calls refused at the gateway, and calls per day for 14 days |
 
 From the command line:
 

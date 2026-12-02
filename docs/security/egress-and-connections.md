@@ -19,8 +19,8 @@ A Security admin allows one host, then a builder connects an app that uses it.
    ```
 
 2. If the host is on a private network, choose **Add range** and enter the network in CIDR form, for example `10.20.0.0/16`. Public hosts need no range.
-3. As a builder, open the app in **Data › Apps**, turn it on and run one of its tools.
-4. Open **Govern › Activity** and find the call. It shows the tool, who it ran for and what came back.
+3. As a builder, open the app in **Data Gateway › Apps**, turn it on and run one of its tools.
+4. Open **Governance › Activity** and find the call. It shows the tool, who it ran for and what came back.
 
 When a builder connects an app that names an address nobody has allowed, the default is to hold the request and create a human task for the Security team. Approving the task adds the host to the list and the builder's screen retries what it was doing.
 
@@ -61,10 +61,10 @@ A refusal lists every condition that failed.
 
 | Setting | What it does | Default | Who changes it |
 |---|---|---|---|
-| New app addresses | What happens when an app or tool names an address nobody has allowed: ask Security, let builders allow it in their own name, allow any public address, or refuse anything not listed | Ask Security | A Security admin, in Govern › Policies |
+| New app addresses | What happens when an app or tool names an address nobody has allowed: ask Security, let builders allow it in their own name, allow any public address, or refuse anything not listed | Ask Security | A Security admin, in Governance › Policies |
 | Allow-list | The hosts and private ranges tools may reach | Empty | A Security admin, in Settings › Govern › Security › Egress, or with `opsai egress` |
-| Only Security adds secrets | Builders may not add their team's own secrets | Off: builders add and use their team's secrets | A Security admin, in Govern › Policies |
-| Credentials | Entered once in the console, sealed with AES-256-GCM, never returned by any API, scrubbed from answers and logs, and limited to the teams they are shared with | Not applicable | A Security admin for shared credentials, or a builder for a team's own, in Data › Secrets |
+| Only Security adds secrets | Builders may not add their team's own secrets | Off: builders add and use their team's secrets | A Security admin, in Governance › Policies |
+| Credentials | Entered once in the console, sealed with AES-256-GCM, never returned by any API, scrubbed from answers and logs, and limited to the teams they are shared with | Not applicable | A Security admin for shared credentials, or a builder for a team's own, in Data Gateway › Secrets |
 
 ## Limits today
 

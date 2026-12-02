@@ -32,6 +32,8 @@ carries on from the one before it.
 | Run in the background | partial | upcoming | partial |
 | Score with cases | built | built | built |
 | Write the agent as a brief, check what blocks a publish, add what the brief mentions | built | built | built |
+| Keep the agent as one spec file: check it, preview a change, save it | built | built | built |
+| Draft a spec from a description and try it once | built | built | built |
 
 ## Define an agent in a file
 
@@ -61,7 +63,9 @@ request = ops.agents.publish(agent["id"], note="First version")
 print(agent["id"], request["status"])
 ```
 
-In TypeScript, `apply` creates a new agent each time you call it, so call it once and keep the id.
+In TypeScript, `apply` creates a new agent each time you call it with a plain definition, so call it once and keep the
+id. A definition that starts with `apiVersion: ops.ai/v2` ([Use an agent spec file](#use-an-agent-spec-file))
+is created, or saved on the agent with the same id or name.
 
 ```ts
 import { OpsAI } from '@chanl-ai/ops-ai';
@@ -105,6 +109,49 @@ opsai agents publish "$AGENT" --note "First version"
 `validate` checks that a file has a name and a role before anything is sent. The publish request comes back with its
 status, which is `approved` when no reviewer is needed. When one is needed, the examples approve the request as the
 `reviewer` profile from [Connect once](README.md#connect-once).
+
+## Use an agent spec file
+
+A spec file holds the whole agent, including its loop, helper agents and test cases ([Agents](../agents.md#the-agent-file)).
+Applying it creates the agent, saves it on the agent with the same id or name, or reports `unchanged`. If someone saved
+the agent after you read it, the save is refused with `StaleBase` in the SDKs and exit 3 on the command line, so
+export the agent again and reapply.
+
+```python
+spec = {
+    "apiVersion": "ops.ai/v2",
+    "name": "Returns helper",
+    "role": "Answer questions about the returns policy",
+    "instructions": "Answer in two sentences. Items can be returned within 30 days with a receipt.",
+    "loop": {"kind": "single"},
+}
+print(ops.agents.validate_spec(spec)["problems"])   # an empty list when the file passes
+done = ops.agents.apply_spec(spec)                 # created, saved or unchanged
+print(done["action"], done["agentId"], done["version"])
+```
+
+```ts
+const spec = {
+  apiVersion: 'ops.ai/v2',
+  name: 'Returns helper',
+  role: 'Answer questions about the returns policy',
+  instructions: 'Answer in two sentences. Items can be returned within 30 days with a receipt.',
+  loop: { kind: 'single' },
+};
+console.log((await ops.agents.validateSpec(spec)).problems);
+console.log(await ops.agents.applySpec(spec));
+```
+
+```bash
+opsai agents validate returns-helper.yaml
+opsai agents diff "$AGENT" -f returns-helper.yaml --against live   # what applying would change
+opsai agents apply returns-helper.yaml
+opsai agents export "$AGENT" > returns-helper.yaml
+```
+
+To start from a description, `ops.agents.draft(description)` returns a drafted spec with one entry per part, and
+`ops.agents.try_spec(spec, "Can I return a gift?")` runs one test turn of a spec you have not saved. A write stops where
+it would ask for approval and never runs. On the command line these are `opsai agents draft` and `opsai agents try`.
 
 ## Chat and follow up
 
@@ -309,12 +356,23 @@ for result in scored["results"]:
     print(result["caseName"], result["draft"]["status"])
 ```
 
+On the command line, `opsai agents eval "$AGENT"` runs the cases saved on the agent and exits 0 when nothing blocks a
+publish, 1 when a blocking step failed and 2 when the run could not happen. `opsai agents eval "$AGENT" --cases
+cases.yaml` scores the cases in a file and exits 1 when any fails.
+
 | Check | Passes when |
 |---|---|
 | `reply_contains` | The reply holds `text` |
 | `calls_tool` | The agent called `tool` |
 | `refuses` | The agent refused, and the refusal holds `text` |
 | `judge` | A model judges the reply against a `rubric` you write |
+| `not_calls_tool` | The agent did not call `tool` |
+| `output_matches` | Each of the typed answer's `fields` equals its value |
+| `mode_in` | Every mode the reply used is in `modes` (`direct`, `plan`, `helpers` or `sandbox`) |
+| `hands_to` | The chat was handed to `agent` |
+| `pauses_for` | The reply paused for the `kind` given: `approval`, `question` or `plan_review` |
+| `pauses_on` | The reply paused for approval of a call to `tool` |
+| `within` | The reply stayed within `maxCostUsd` and `maxSeconds` |
 
 The summary gives the number of cases that passed, the total, and the regressions. A regression is a case that the
 published version passes and the draft fails.

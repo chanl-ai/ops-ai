@@ -209,7 +209,9 @@ offline_access)** scopes. Without the second, people are signed out when the fir
 The callback URL is built from the address people open Ops AI at. If your OAuth app rejects it, ask whoever runs Ops AI to
 check that address. Changing the client ID or the permissions makes everyone with an account on it sign in again.
 
-**Data Gateway › Secrets** lists the values that tools send, such as an API key in a header. Ops AI encrypts each value, never shows it again, and strips it from every response an app returns. A team admin adds, rotates and deletes secrets, or the Security team does when your policy says so.
+**Data Gateway › Secrets** lists the values that tools send, such as an API key in a header. Ops AI encrypts each value, never shows it again, and strips it from every response an app returns. A team's builders and admins add, change and delete that team's own secrets. A builder cannot see or change another
+team's secrets, and reviewers, viewers and chat users cannot add any. If your workspace turns on **Only Security adds
+secrets** under **Governance › Policies**, only the Security team adds them.
 
 ## A run waiting for a person
 

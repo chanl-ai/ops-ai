@@ -33,9 +33,9 @@ These settings control masking and the features that send data to a model.
 | Setting | What it does | Default | Who changes it |
 |---|---|---|---|
 | Mask personal data, per agent | Masks what people see of that agent's chats | On | A builder, in the agent's guardrails. Switching it off is a security change, so its publish always waits for a second person's review |
-| Mask personal data in AI steps, per team | Masks what people see of workflow AI steps and document type examples | On | A builder or admin of the team, in Govern › Policies |
-| AI steps in workflows, per team | Lets the team's workflows use the AI steps Classify, Summarise, Extract from text and Draft | Off | A builder or admin of the team, in Govern › Policies |
-| Page images to the model, per team | Lets document types show the model the image of a scanned page | Off | A Security admin, in Govern › Policies |
+| Mask personal data in AI steps, per team | Masks what people see of workflow AI steps and document type examples | On | A builder or admin of the team, in Governance › Policies |
+| AI steps in workflows, per team | Lets the team's workflows use the AI steps Classify, Summarise, Extract from text and Draft | Off | A builder or admin of the team, in Governance › Policies |
+| Page images to the model, per team | Lets document types show the model the image of a scanned page | Off | A Security admin, in Governance › Policies |
 
 Which model may receive the real values is decided per model alias, as [Model calls](model-calls.md) explains.
 
@@ -61,7 +61,7 @@ Ops AI sends no telemetry. Keep the installation's secrets key with your backups
 | Files | Each upload purpose has a retention class, and a file cannot be deleted before its date. On S3 and Azure Blob, a write-once class sets the store's object lock in compliance mode | A Security admin, in Settings › Workspace › Storage |
 | Legal hold | A held file cannot be deleted by anyone until the hold is lifted, and each hold keeps its history | A person with file management rights |
 | Deleting a file | Also removes what was read from it, such as extractions and their corrections | Members who may delete the file |
-| Agent memories | Kept until the person removes them. With a retention period set, memories older than that are deleted and each deletion is recorded | A builder or admin, in Govern › Policies |
+| Agent memories | Kept until the person removes them. With a retention period set, memories older than that are deleted and each deletion is recorded | A builder or admin, in Governance › Policies |
 | Secret use and change records | Deleted after 90 days | Not configurable |
 | Sign-ins in progress | Expire after ten minutes | Not configurable |
 

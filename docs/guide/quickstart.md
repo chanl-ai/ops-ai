@@ -100,7 +100,7 @@ The workflow below takes a support request, maps its fields onto one shape and e
 
    The run ends with the status `succeeded` and the outcome `accepted`. If you leave out `customerEmail`, the request is refused at the start.
 
-3. **See it in the console.** Open **Build › Workflows › Runs** and pick the run. Each step shows its input and output.
+3. **See it in the console.** Open **Agent Builder › Workflows › Runs** and pick the run. Each step shows its input and output.
 
 4. **Call it from Python.** The Python client signs in with the same profile.
 
@@ -119,7 +119,7 @@ A new run is a test run unless you ask for a live one with `--live`. A live run 
 ## Expected result
 
 - `./install.sh status` prints an address, and you are signed in to the console there as the first admin.
-- `opsai workflows run` ends `succeeded` with the outcome `accepted`, and the same run appears under **Build ›
+- `opsai workflows run` ends `succeeded` with the outcome `accepted`, and the same run appears under **Agent Builder ›
   Workflows › Runs** with each step's input and output saved.
 - The Python call prints the same status, because the command line and the code read the same run.
 

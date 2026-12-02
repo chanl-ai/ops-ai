@@ -37,8 +37,8 @@ opsai people roles
 opsai tasks list --view open
 ```
 
-In the console you will find the same views in three places. **Govern › Access** shows roles and tool access,
-**Govern › Policies** holds approvals and the allow-list, and the approval settings are under **Settings › Govern › Policies › Approvals**.
+In the console you will find the same views in three places. **Governance › Access** shows roles and tool access,
+**Governance › Policies** holds approvals and the allow-list, and the approval settings are under **Settings › Govern › Policies › Approvals**.
 
 ## Sign-in and SSO
 
@@ -92,7 +92,7 @@ no code looks at a role's name, what a role may do is always what its grid says.
 | The token is bound to the tool, the run's step and the hash of the exact input the approver saw; any change to the input voids every approval of it | Built |
 | A token lives 15 minutes; a late resume renews it from the recorded approvals of that exact call for up to 24 hours, so a reviewer is never asked twice | Built |
 | Each operation's policy sets how many distinct people must approve and whether each needs a fresh sign-in; the same person cannot approve twice | Built |
-| Whether the person who asked may also decide is a setting: the two-person rule (`requesterMayDecide` off), off by default and never binding a team's Admins, changed by a team admin in Governance › Approvals › Advanced | Built |
+| Whether the person who asked may also decide is a setting: the two-person rule (`requesterMayDecide` off), off by default and never binding a team's Admins, changed by a team admin in Settings › Govern › Policies › Approvals › Advanced | Built |
 | Publishing an agent, workflow, skill, guardrail, task type or widget needs a second person's review, unless the team's publish policy says otherwise; a major change to a tool module needs the Security team's review | Built |
 | Approval tokens are signed with a shared key that the agents and tools services both hold. Signing with an asymmetric key that only the reviews code holds | Planned |
 
@@ -141,7 +141,7 @@ can explain to the person what stopped the call.*
 
 | Item | What holds | Status |
 |---|---|---|
-| Credentials for your systems | Entered once by a Security admin in the console; encrypted with AES-256-GCM under `OPS_SECRETS_KEY`, bound to the tenant and the credential's name; never returned by any API; scrubbed from answers and logs; every create, rotate, delete and use audited; limited to the teams it is shared with | Built |
+| Credentials for your systems | Entered once in the console, by a builder or admin for their own team's secrets or by a Security admin for any team's (a builder cannot touch another team's secrets, and reviewers and viewers add none; with the **Only Security adds secrets** policy on, only the Security team adds them); encrypted with AES-256-GCM under `OPS_SECRETS_KEY`, bound to the tenant and the credential's name; never returned by any API; scrubbed from answers and logs; every create, rotate, delete and use audited; limited to the teams it is shared with | Built |
 | The model provider's key | Saved by an account admin on Settings › Workspace › Models › Connections, encrypted by the AI gateway and read by it alone at call time; no team sees it. Outside development the AI gateway refuses provider keys from its environment | Built |
 | Storage credentials | Sealed with the same key | Built |
 | Where credential values are kept | Every value above, and each person's own sign-ins and the model provider keys, is written and read through one credential store; each row keeps only its reference. By default (`OPS_CREDENTIAL_STORE=sealed`) the reference is the value sealed into the row, so nothing is held outside the database. Keeping values in your own key vault is a new adapter behind the same store, with no change to tables or callers | Store built; vault adapter planned |

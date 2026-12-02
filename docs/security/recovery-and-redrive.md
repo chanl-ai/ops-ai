@@ -11,7 +11,7 @@ This page shows you how to restart a failed run safely, and what Ops AI does wit
 A builder fixes the cause of a failure and then sends the run on from where it stopped.
 
 <!-- site: steps -->
-1. Open the failed run in **Build › Workflows › Runs**. The page names the step that failed, the attempt, the kind of error and whether trying again could help.
+1. Open the failed run in **Agent Builder › Workflows › Runs**. The page names the step that failed, the attempt, the kind of error and whether trying again could help.
 2. Fix the cause, for example by setting the address on the app connection the step uses.
 3. Press **Redrive**, or run `opsai runs redrive <run-id>`. The run goes back to Queued, runs the failed step again as its next attempt and carries on.
 4. Look at the steps that finished before the failure. Each of them shows a single attempt. Ops AI reused the result it had saved for those steps and did not run them again.

@@ -55,8 +55,8 @@ If the application code were the only place that filtered by team, one missed fi
 
 | Setting | What it does | Default | Who changes it |
 |---|---|---|---|
-| Private chat threads | Each chat is read only by the person who started it. Off: the team's admins read the team's chats too | On | A Security admin, in Govern › Policies |
-| Team membership | Which teams a person belongs to, and their role in each | Set by invitation or by sign-in group rules ([Identity and sign-in](identity-and-sign-in.md)) | A team admin, in Govern › Access |
+| Private chat threads | Each chat is read only by the person who started it. Off: the team's admins read the team's chats too | On | A Security admin, in Governance › Policies |
+| Team membership | Which teams a person belongs to, and their role in each | Set by invitation or by sign-in group rules ([Identity and sign-in](identity-and-sign-in.md)) | A team admin, in Governance › Access |
 | One organisation or several per installation | A self-hosted install holds one organisation, and a hosted install can hold several | One | The operator, at install |
 
 ## Limits today

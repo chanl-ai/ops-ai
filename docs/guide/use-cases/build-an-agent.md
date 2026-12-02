@@ -22,8 +22,9 @@ an API key from the console's Settings › Team › API keys in `X-Api-Key` and 
 ## Steps
 
 <!-- site: steps -->
-1. **Write the agent.** An agent needs a name and a role; its instructions say what it answers and how. Start in the
-   console under **Build › Agents**, or from code:
+1. **Write the agent.** An agent needs a name and a role; its instructions say what it answers and how. In the console,
+   open **Agent Builder › Agents** and press **New agent**. Describe the job, accept or change each part the chat
+   drafts, and press **Create agent**; or start blank, or upload an agent file. From code:
 
    ```python tab="Python"
    from ops_ai import OpsAI
@@ -132,8 +133,9 @@ an API key from the console's Settings › Team › API keys in `X-Api-Key` and 
 
    No tools yet? [Connect an app to an agent](connect-an-app.md) turns one on.
 
-5. **Publish it.** People chat with the published version, so a change reaches them only after you publish. A first
-   publish waits for a second person to review it ([how a version moves](#version-lifecycle)).
+5. **Publish it.** People chat with the published version, so a change reaches them only after you publish. If the agent
+   has saved test cases, the command line runs them first and stops when they fail. A first publish waits for a second
+   person to review it ([how a version moves](#version-lifecycle)).
 
    ```python tab="Python"
    request = ops.agents.publish(agent["id"], note="First version")
@@ -202,7 +204,9 @@ it started on.
 
 ## Limits
 
-- `apply` in TypeScript creates a new agent each call; use `update` with the id to change a draft.
+- `apply` in TypeScript creates a new agent each call for a plain definition; use `update` with the id to change a
+  draft. A file that starts with `apiVersion: ops.ai/v2` ([Agents](../agents.md#the-agent-file)) is created, or saved
+  on the agent with the same id or name, as in Python.
 - Adding knowledge and granting tools over HTTP need the draft's version with each change; use an SDK or the command
   line for those steps.
 
@@ -211,5 +215,5 @@ it started on.
 <!-- site: cards -->
 - [Connect an app to an agent](connect-an-app.md): Let the agent read and write a system such as Salesforce.
 - [Hold a write for approval](approve-a-write.md): Make the agent's writes wait for a reviewer.
-- [Agents](../agents.md): Every part of an agent, from skills to guardrails and budgets.
+- [Agents](../agents.md): Every part of an agent, from skills and loops to helpers, guardrails and budgets.
 - [Agent examples](../examples/agents.md): Streaming runs, scoring with test cases and more, in each SDK.

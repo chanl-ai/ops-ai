@@ -54,7 +54,7 @@ If each agent held its own provider key, you could not tell which agent spent th
 | Budget per organisation on a shared key | An organisation's share of a key's budget | Not set | Whoever operates the installation |
 | Budget per conversation | Caps on model calls and cost for each chat. A spent budget pauses the chat until a person continues or ends it | 200 calls and 5.00 in the price table's currency, when the agent sets none. Never unlimited | A builder, on the agent |
 | Model calls per turn | How many model calls one answer may make | 50 | A builder, on the agent |
-| AI steps in workflows | Whether a team's workflows may call a model at all | Off | A builder or admin of the team, in Govern › Policies |
+| AI steps in workflows | Whether a team's workflows may call a model at all | Off | A builder or admin of the team, in Governance › Policies |
 
 ## Gaps to plan around
 

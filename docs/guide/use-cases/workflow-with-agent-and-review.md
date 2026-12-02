@@ -28,13 +28,13 @@ workflows, and the reviewer must be a different person if your team has turned o
 
 | Step | Where | Expected |
 |---|---|---|
-| Create the draft | **Build › Workflows**, **New workflow**. Give it a name and say what starts it in plain words, then **Create** | A draft opens on the canvas and its badge reads Draft. Nothing runs until you publish |
+| Create the draft | **Agent Builder › Workflows**, **New workflow**. Give it a name and say what starts it in plain words, then **Create** | A draft opens on the canvas and its badge reads Draft. Nothing runs until you publish |
 | Add the Agent step | **Add step** (or press N), search for Agent, then open its **Agent** field | The field lists your published agents. Pick one and write the prompt |
 | List the answer's fields | In the Agent step's **Answer format**, list the fields the answer must have | The next step can pick those fields by name |
 | Add the branch | **Add step**, search for If. Press **Use a field…**, pick a field from the agent's answer, then set the value it must match | The If has a True and a False path |
 | Add the review | **Add step**, search for Human review. Drag a line from the If's True or False port to it, for the path that needs a person | The step's side panel opens, and its title and summary say what the reviewer will read |
 | Finish the paths | **Add step**, search for End, and add one for each way the run can finish. Connect each path to one, then save | The draft is stored as the next version |
-| Publish | **Publish**, then write a note to the reviewer and choose **Send for review** (the button reads **Publish** when your team does not review publishes) | If your team reviews publishes, the badge reads In review until a second person approves it in **Govern › Reviews**, then Live. Otherwise it reads Live at once |
+| Publish | **Publish**, then write a note to the reviewer and choose **Send for review** (the button reads **Publish** when your team does not review publishes) | If your team reviews publishes, the badge reads In review until a second person approves it in **Governance › Reviews**, then Live. Otherwise it reads Live at once |
 | Run | **Start run**, with an input that makes the agent's answer match the If's value, so the run takes the review path | The run page shows each step with its input and output, and the run stops at the review |
 | Decide | **Work › Human Tasks**, open the task and choose **Approve** or **Reject**, with a reason where the option asks for one | The run leaves the review by the path you chose and ends |
 

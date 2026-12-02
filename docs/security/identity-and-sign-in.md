@@ -62,13 +62,13 @@ Passwords work where the workspace has no sign-in provider, or where a password 
 |---|---|---|---|
 | Sign-in providers and domains | Which provider serves which verified email domain | None: passwords only | A Security admin, in Settings › Govern › Security › Sign-in |
 | Group rules | A provider group adds its members to a team with a role, never Admin | No rules | A Security admin, through the API on the provider |
-| Company sign-in required | People on a verified domain sign in only through the provider. Up to three named Security admins keep a password as a break-glass way in. Each use is audited and the Security admins are told | Off | A Security admin, in Govern › Policies. Naming the break-glass admins is done through the API |
-| Step-up on every approval | Every approver signs in again before deciding | Off: only operations that ask for it | A Security admin, in Govern › Policies |
-| Invitations | Invite people by email with a single-use link | Not applicable | A team admin, in Govern › Access |
+| Company sign-in required | People on a verified domain sign in only through the provider. Up to three named Security admins keep a password as a break-glass way in. Each use is audited and the Security admins are told | Off | A Security admin, in Governance › Policies. Naming the break-glass admins is done through the API |
+| Step-up on every approval | Every approver signs in again before deciding | Off: only operations that ask for it | A Security admin, in Governance › Policies |
+| Invitations | Invite people by email with a single-use link | Not applicable | A team admin, in Governance › Access |
 
 ## Gaps to plan around
 
-- SCIM provisioning is planned. Until then, accounts are created at first sign-in and group rules are applied at each sign-in. Ops AI does not ask your provider again during a session, so a person you remove at the provider keeps their session for up to 8 hours. To cut access sooner, remove their roles in **Govern › Access**, which applies on their next request.
+- SCIM provisioning is planned. Until then, accounts are created at first sign-in and group rules are applied at each sign-in. Ops AI does not ask your provider again during a session, so a person you remove at the provider keeps their session for up to 8 hours. To cut access sooner, remove their roles in **Governance › Access**, which applies on their next request.
 - Group rules, the test sign-in and break-glass accounts are set through the API today, and the console does not edit them yet.
 
 ## Next
