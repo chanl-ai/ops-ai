@@ -10,6 +10,7 @@ import type { MemberRole, RoleCell, RoleInput } from '@/lib/types/settings';
 import { type OptionSource } from './options-queries';
 import { usePagedQuery } from './paged-query';
 import { useSession } from './auth-queries';
+import { useFlagStates } from './flag-queries';
 import { useTeam } from './use-team';
 import { useSessionQuery, useTeamQuery } from './team-query';
 
@@ -167,13 +168,12 @@ export function useCanInTeam(area: string, action: string): boolean | undefined 
  */
 export function useNavAllows(): (needs?: NavGate) => boolean | undefined {
   const can = useCanCheck();
-  const me = useMe();
+  const flag = useFlagStates();
   return (needs) => {
     if (!needs) return true;
     if ('flag' in needs) {
-      // As useFlagState reads it: no /v1/me (off platform sign-in) or a failed read is off; undefined while it loads.
-      if (!me.isEnabled || me.isError) return false;
-      return me.data ? !!me.data.flags?.find((f) => f.name === needs.flag)?.on : undefined;
+      const state = flag(needs.flag);
+      return state === 'loading' ? undefined : state === 'on';
     }
     return can(needs.area, needs.action, needs.everyTeam);
   };

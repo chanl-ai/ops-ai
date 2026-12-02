@@ -1,10 +1,13 @@
 """The Risk area's reads, by failure mode: served while the install has not turned risk_area on; an answer that is not
-the typed contract or does not say it is sample data; a record another team names; and a person reading in a team they
-are not in. The rig's client checks every answer against the committed OpenAPI document."""
+the typed contract or does not say it is sample data; an unknown record; a person reading in a team they are not in;
+and a route that asks the source for another team than the one the caller acts in. The rig's client checks every answer
+against the committed OpenAPI document."""
 
 from __future__ import annotations
 
 import pytest
+
+from ops_platform.risk import RiskAssessmentDraft, SampleRiskSource
 
 from .conftest import DEMO_PASSWORD, SignInRig
 
@@ -63,3 +66,25 @@ async def test_a_person_reading_in_a_team_they_are_not_in_is_refused(risk_on: No
         r = await signin.public.get(path, headers={**token, "X-Team-Id": signin.ops_team})
         assert r.status_code == 403, (path, r.text)
         assert r.json()["error"]["code"] == "team_forbidden"
+
+
+async def test_another_teams_caller_cannot_read_this_teams_assessment(risk_on: None, signin: SignInRig) -> None:
+    # The sample answers every team alike; a stored source answers only the owning team. Owned by the Security team
+    # here, so the route must ask for the team the caller acts in, never one it was given.
+    sample = signin.app.state.risk_source
+
+    class OwnedBySecurity(SampleRiskSource):
+        async def draft(self, tenant_id: str, team_id: str, assessment_id: str) -> RiskAssessmentDraft | None:
+            return await sample.draft(tenant_id, team_id, assessment_id) if team_id == signin.security_team else None
+
+    signin.app.state.risk_source = OwnedBySecurity(sample.data)
+    try:
+        own = await signin.public.get(ROUTES[2], headers={**signin.admin, "X-Team-Id": signin.security_team})
+        assert own.status_code == 200, own.text
+        email = f"risk-other@{signin.zone}"
+        await signin.person(email)
+        r = await signin.public.post("/v1/auth/sign-in", json={"email": email, "password": DEMO_PASSWORD})
+        other = await signin.public.get(ROUTES[2], headers={"Authorization": f"Bearer {r.json()['data']['token']}"})
+        assert other.status_code == 404, other.text
+    finally:
+        signin.app.state.risk_source = sample
