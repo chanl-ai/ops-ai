@@ -23,6 +23,7 @@ from typing import Any, TypedDict, cast
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from ops_access import can, require_provisioner
+from ops_contracts.knowledge_answer import withheld
 from ops_documents_client import DocumentsRefused
 from ops_identity import Principal, ServiceUnreachable
 from ops_ingest import InvalidIngestError, ParsedDocument, SplitResult, split, validate_settings
@@ -2466,8 +2467,9 @@ class KnowledgeService:
 
     async def query(self, who: Who, kb_id: str, question: str, *, collection: str | None = None) -> QueryView:
         """The query route and the console's Playground: the passages one knowledge base returns for a question, with
-        each lane's score, which lanes ran, and the embedding tokens the question cost. No model writes an answer here;
-        an answer is a kernel turn (agents-service), where the rule that withholds an uncited answer lives."""
+        each lane's score, which lanes ran, and the embedding tokens the question cost. A base whose answer shape is
+        answer_with_citations also gets an answer written from the passages (`_written`); when no model can write one,
+        the passages come back as chunks with the reason in answerSkipped."""
         b = await self.store.base(who.tenant_id, kb_id)
         if b is None:
             raise NotFound("No knowledge base with that id.")
@@ -2483,11 +2485,30 @@ class KnowledgeService:
             item = items.get(p.item_id)
             return sources[item.source_id].name if item and item.source_id in sources else ""
 
+        retrieval_ms = int((datetime.now(UTC) - started).total_seconds() * 1000)
+        rule = settings_of(b)["answer"]
+        answer = passages[0].snippet if passages else rule["noAnswerMessage"]
+        shape, synthesis_ms, skipped = "chunks", 0, None
+        if passages and rule["shape"] == "answer_with_citations":
+            alias = str(settings_of(b)["retrieval"].get("queryModel") or self.query_alias)
+            synthesis = time.monotonic()
+            try:
+                written = await self._written(who.tenant_id, question, passages, alias)
+                held = withheld(
+                    written,
+                    shape=rule["shape"],
+                    withhold_uncited=bool(rule["withholdUncited"]),
+                    no_answer_message=rule["noAnswerMessage"],
+                )
+                answer = held or written
+                shape, synthesis_ms = "answer_with_citations", ms_since(synthesis)
+            except QueryStepFailed as e:
+                skipped = e.reason
         return {
             "id": new_id("qry"),
             "question": question,
             "matchers": [],
-            "answer": passages[0].snippet if passages else settings_of(b)["answer"]["noAnswerMessage"],
+            "answer": answer,
             "citations": [
                 {
                     "n": n + 1,
@@ -2517,10 +2538,22 @@ class KnowledgeService:
             ],
             **cast(FoundParts, {"noAnswer": True} if not passages else {}),
             **cast(FoundParts, found_out(found).model_dump(by_alias=True, exclude_unset=True)),
-            "retrievalMs": int((datetime.now(UTC) - started).total_seconds() * 1000),
-            "synthesisMs": 0,
-            "shape": "chunks",
+            "retrievalMs": retrieval_ms,
+            "synthesisMs": synthesis_ms,
+            "shape": shape,
+            **cast(FoundParts, {"answerSkipped": skipped} if skipped else {}),
         }
+
+    async def _written(self, tenant: str, question: str, passages: list[Passage], alias: str) -> str:
+        """The answer a chat model writes from the passages, numbered as the citations are, so its [n] is citation n.
+        Bounded by the search wait, so a slow model gives the passages back instead of holding the Playground."""
+        if self.query_model is None:
+            raise QueryStepFailed("no_query_model")
+        try:
+            async with asyncio.timeout(self.search_wait_s):
+                return await self.query_model.answer(question, passages, alias=alias, tenant=tenant)
+        except TimeoutError as e:
+            raise QueryStepFailed("timeout") from e
 
     async def embedding_coverage(self, who: Who, kb_id: str) -> EmbeddingView | None:
         """How many of the base's units have a vector of the environment's model; None without one."""
@@ -4216,6 +4249,8 @@ class FoundParts(TypedDict, total=False):
     rewrite: Json | None
     rerank: Json | None
     noAnswer: bool
+    # Why no answer was written for a base that asks for one (query_steps' reasons): the passages come back instead.
+    answerSkipped: str
 
 
 class QueryView(FoundParts):

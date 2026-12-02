@@ -5,7 +5,7 @@ Status: draft. Id: `uc-agents-1`. Service: `agents-service`. Layers: api, ui.
 Short title: Choose an agent's tools by app
 
 A builder gives an agent its tools one app at a time. They search for a tool or an app, open the app, tick the tools they
-want, and add them in one save. The agent's page then lists its tools grouped by app, with how
+want or select all of them, and add them in one save. The agent's page then lists its tools grouped by app, with how
 many of the app's tools the agent holds. The search, the grouping and the counts come from the server.
 
 ## Stories
@@ -17,7 +17,7 @@ many of the app's tools the agent holds. The search, the grouping and the counts
 | S3 | An app nobody has answers not found | api | 5 | 5 |
 | S4 | A tool the agent holds stays listed when nothing offers it any more | api | 6 | 6 |
 | S5 | A builder opens Add tools, searches for a tool and opens its app | ui | 7-9 | 8 |
-| S6 | Ticking tools, then Add, grants the tools in one save; the Tools section shows the app's row and Publish stays usable | ui | 10-11 | 11 |
+| S6 | Select all, then Add, grants the tools in one save; the Tools section shows the app's row and Publish stays usable | ui | 10-11 | 11 |
 | S7 | A granted agent that was paused stays on the page with Remove, and the header counts the tools drawn | ui | 12 | 12 |
 
 ## Preconditions
@@ -44,7 +44,7 @@ agents-service a second time on the same database, pointed at a tools-service ad
 | 6 | Publish a second agent, grant it to the first as a tool, then pause it | It is no longer offered; every tool the agent holds is still named, by an app's granted tools or by `staleToolIds` |
 | 7 | On the agent's page, press Add tools | A dialog with a search field and a card for each app the server lists |
 | 8 | Type a tool's name in the search | Its app's card stays, the tool is listed under it, the other apps' cards go |
-| 9 | Open the app and tick each of its tools | The app's tools are listed; the button reads "Add N tools" |
+| 9 | Open the app and press Select all | The app's tools are listed; the server names every tool the agent lacks (`/tool-ids`), each is ticked, and the button reads "Add N tools" |
 | 10 | Press Add N tools | One save of the agent's tools, holding all N |
 | 11 | Read the Tools section and the header | One row for the app, reading "N of N tools"; Publish is not disabled |
 | 12 | Grant a second, published agent as a tool, pause it and reload the page | Each tool the agent holds has a Remove button, and the header's count equals them |

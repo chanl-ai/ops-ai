@@ -50,9 +50,10 @@ const RERANKED: ColumnDef<SearchPassage> = { id: 'reranked', header: 'Reranked',
 // first two are past the table's edge.
 const RERANK_SHOWN = { reranked: true };
 
-/** Why a model step around the search did not run, in words. */
-function stepReason(reason: string) {
+/** Why a model step around the search, or the base's written answer, did not run, in words. */
+export function stepReason(reason: string) {
   if (reason === 'no_query_model') return 'this installation has no models-service for kb-service';
+  if (reason === 'timeout') return 'the model took longer than the search may wait';
   if (reason === 'unreadable_answer') return 'the model’s answer could not be read';
   if (reason.startsWith('model_unavailable')) return `the model did not answer (${reason.split(':').slice(1).join(':').trim() || 'unavailable'})`;
   return reason;
