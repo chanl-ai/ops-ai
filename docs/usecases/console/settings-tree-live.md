@@ -17,26 +17,22 @@ Policies stay on their current page until `GET` and `PUT /v1/policies` exist.
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | Sam opens Webhooks | the app sidebar is gone; the settings sidebar shows a back arrow, Find, Workspace, Team, Govern and My account, and no role switch |
+| 1 | Sam opens Storage | the app sidebar is gone; the settings sidebar shows a back arrow, Find, Workspace, Team, Govern and My account, and no role switch |
 | 2 | He presses F, types "storage" and picks the result | Find has focus; Storage opens |
 | 3 | He opens Secrets | the header names it and holds Add secret, once |
 | 4 | He opens each moved page by its old route | it lands on the new route |
+| 5 | On an install without the `sample_settings` flag he looks for Usage, Notifications, Webhooks, Gate policies and My security | no link or Find result offers them, and each route answers not found |
 
 ## Moved so far
 
 | Old route | New route |
 |---|---|
-| `/reviews/policies` | `/settings/policies/gates` |
 | `/settings/publish-reviews` | `/settings/policies/publish-reviews` |
 | `/settings/general` | `/settings/team` |
-| `/account/security` | `/settings/account/security` |
 | `/account` | `/settings/account` |
-| `/settings/usage` | `/settings/workspace/usage` |
 | `/settings/secrets` | `/integrations/credentials` (Secrets tab) |
 | `/settings/egress` | `/settings/security/egress` |
 | `/settings/sign-in` | `/settings/security/sign-in` |
-| `/settings/notifications` | `/settings/team/notifications` |
-| `/settings/webhooks` | `/settings/team/webhooks` |
 | `/settings/api-keys` | `/settings/team/api-keys` |
 | `/settings/storage` | `/settings/workspace/storage` |
 

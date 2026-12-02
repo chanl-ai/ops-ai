@@ -1,25 +1,20 @@
 // uc-152 the live settings follow the approved tree, ui layer: docs/usecases/console/settings-tree-live.md.
 // Signed in through platform-service as Sam (Security admin). Settings has its own sidebar; a moved page answers at its
 // new route and its old route redirects to it.
-import { PLATFORM_PORT, TOOLS_PORT, check, chromium, expectSampleData, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { PLATFORM_PORT, TOOLS_PORT, check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 
-// Pages this walk opens that are still on sample data and say so (uc-125 checks their notice); only the routing is checked here.
-// API keys is live, its scope list included (platform-service GET /v1/settings/lookups).
-expectSampleData('/settings/account/security', '/settings/team/notifications', '/settings/team/webhooks', '/settings/policies/gates', '/settings/workspace/usage');
+// The settings pages still on sample data are off on an install without the sample_settings flag, which this stack is:
+// their routes answer not found and no link offers them (step 5). uc-125 turns the flag on to check their notice.
+const HIDDEN = ['/settings/workspace/usage', '/settings/team/notifications', '/settings/team/webhooks', '/settings/policies/gates', '/settings/account/security'];
 
 // Old route -> new route, one entry per page moved so far.
 const MOVED = [
-  ['/reviews/policies', '/settings/policies/gates'],
   ['/settings/publish-reviews', '/settings/policies/publish-reviews'],
   ['/settings/general', '/settings/team'],
-  ['/account/security', '/settings/account/security'],
   ['/account', '/settings/account'],
-  ['/settings/usage', '/settings/workspace/usage'],
   ['/settings/secrets', '/data/secrets'],
   ['/settings/egress', '/settings/security/egress'],
   ['/settings/sign-in', '/settings/security/sign-in'],
-  ['/settings/notifications', '/settings/team/notifications'],
-  ['/settings/webhooks', '/settings/team/webhooks'],
   ['/settings/api-keys', '/settings/team/api-keys'],
   ['/settings/storage', '/settings/workspace/storage'],
 ];
@@ -43,7 +38,7 @@ await withUiStack(
       const sam = await signIn(browser, consoleUrl);
 
       // Inside settings the app sidebar is replaced by the settings sidebar: back arrow, Find, groups, My account.
-      await sam.goto(`${consoleUrl}/settings/webhooks`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await sam.goto(`${consoleUrl}/settings/workspace/storage`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await sam.getByTestId('page-header').waitFor({ timeout: 120_000 });
       const shell = {
         back: await sam.getByRole('link', { name: 'Back to the console' }).count(),
@@ -124,14 +119,14 @@ await withUiStack(
       }
       check('Workspace General and Team General say they are sample data with Save off; Team General also holds the default agent', general['/settings/workspace'].notice === 1 && general['/settings/team'].notice === 1 && general['/settings/workspace'].saveEnabled === 0 && general['/settings/team'].saveEnabled === 0 && general['/settings/team'].defaultAgent === 1, general);
 
-      // One sidebar row is current: Webhooks under /settings/team/webhooks, not General.
-      await sam.goto(`${consoleUrl}/settings/team/webhooks`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      // One sidebar row is current: Storage under /settings/workspace/storage, not General.
+      await sam.goto(`${consoleUrl}/settings/workspace/storage`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await sam.getByTestId('page-header').waitFor({ timeout: 120_000 });
       const lit = sam.locator('[data-sidebar="menu-button"][data-active="true"], [data-sidebar="menu-sub-button"][data-active="true"]');
-      // Rows that need a role appear once the reader's roles load; an admin holds the one Webhooks needs.
-      await lit.filter({ hasText: 'Webhooks' }).first().waitFor({ timeout: 30_000 }).catch(() => {});
+      // Rows that need a role appear once the reader's roles load; a Security admin holds the one Storage needs.
+      await lit.filter({ hasText: 'Storage' }).first().waitFor({ timeout: 30_000 }).catch(() => {});
       const current = await lit.allInnerTexts();
-      check('on Team › Webhooks exactly Webhooks is the current sidebar row', current.length === 1 && current[0].trim() === 'Webhooks', current);
+      check('on Workspace › Storage exactly Storage is the current sidebar row', current.length === 1 && current[0].trim() === 'Storage', current);
 
       // My memory: its own entry in the settings sidebar (the account tabs are gone), the memory list on it, and no Preview
       // badge (agents-service serves it).
@@ -158,6 +153,28 @@ await withUiStack(
       await sam.waitForTimeout(500);
       check('Storage at its new route shows no Preview badge', (await sam.getByTestId('page-header').getByTestId('preview-badge').count()) === 0);
       check('every moved page lives at its new route and its old route redirects there', Object.values(seen).every(Boolean), seen);
+
+      // 5 With the sample_settings flag off, the pages still on sample data are gone: not in the sidebar, Find or the
+      // account menu, and their routes answer not found.
+      await sam.goto(`${consoleUrl}/settings/workspace/storage`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await sam.getByTestId('page-header').waitFor({ timeout: 120_000 });
+      await sam.waitForTimeout(1_000);
+      const links = await sam.locator('a[href]').evaluateAll((as) => as.map((a) => new URL(a.href).pathname));
+      const offered = HIDDEN.filter((h) => links.includes(h));
+      const findHits = [];
+      for (const q of ['usage', 'notifications', 'webhooks', 'gate', 'security']) {
+        await sam.getByTestId('settings-find').fill(q);
+        await sam.waitForTimeout(300);
+        const hrefs = await sam.getByTestId('settings-find-results').locator('a[href]').evaluateAll((as) => as.map((a) => new URL(a.href).pathname)).catch(() => []);
+        findHits.push(...hrefs.filter((h) => HIDDEN.includes(h)));
+      }
+      await sam.getByTestId('settings-find').fill('');
+      const notFound = {};
+      for (const h of HIDDEN) {
+        await sam.goto(`${consoleUrl}${h}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        notFound[h] = await sam.getByText(/could not be found/i).first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
+      }
+      check('5 the settings pages still on sample data are not offered and answer not found', offered.length === 0 && findHits.length === 0 && Object.values(notFound).every(Boolean), { offered, findHits, notFound });
 
       check('no page errors', (sam.errors ?? []).length === 0, sam.errors);
     } finally {

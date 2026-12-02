@@ -334,7 +334,7 @@ async function walk(consoleUrl, browser, errors, mode) {
     await priya.setViewportSize({ width: 1440, height: 1000 });
     const seen = {};
     // The settings trails are the longest (four crumbs), then a Governance child page.
-    for (const route of ['/policies', '/settings/policies/gates', '/settings/security/egress', '/settings/workspace/model-providers', '/tools/calls', '/logs/background']) {
+    for (const route of ['/policies', '/settings/policies/publish-reviews', '/settings/security/egress', '/settings/workspace/model-providers', '/tools/calls', '/logs/background']) {
       await open(priya, route);
       seen[route] = await priya.evaluate(() => {
         const nav = document.querySelector('header nav[aria-label=Breadcrumb]');
