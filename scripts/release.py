@@ -14,7 +14,7 @@ There is no release branch: a candidate is a tag vX.Y.Z-rc.N on a develop commit
                  moves rc/X.Y.Z to it (fast-forward only) and opens the pull request rc/X.Y.Z into main, or updates the
                  open one. An rc tag publishes nothing
   rc-head        exits 1 unless SHA, the head of the pull request from BRANCH (rc/X.Y.Z), is the commit of a
-                 vX.Y.Z-rc.N tag (release-gate)
+                 vX.Y.Z-rc.N tag and on origin/develop (release-gate)
   finish         what release-finish.yml does after the pull request merged: prints the tag to make for BRANCH at SHA
                  (version from deploy/release/version there), refusing when the file and the branch name disagree
   latest         prints the newest vX.Y.Z tag reachable from origin/main (release candidates are not releases): the
@@ -175,9 +175,10 @@ def proof_problem(jobs: list[dict[str, Any]]) -> str | None:
     return None
 
 
-def rc_head_problem(branch: str, sha: str, tag_commits: dict[str, str]) -> str | None:
+def rc_head_problem(branch: str, sha: str, tag_commits: dict[str, str], on_develop: bool) -> str | None:
     """Why the pull request from rc/X.Y.Z, whose head is sha, does not carry a release candidate: its head must be the
-    commit of a vX.Y.Z-rc.N tag (tag_commits maps tag names to commits). None for a hotfix branch, which has no tag."""
+    commit of a vX.Y.Z-rc.N tag (tag_commits maps tag names to commits) and on develop (on_develop), since nothing
+    merges main back. None for a hotfix branch, which has no tag."""
     named = RC_BRANCH.fullmatch(branch)
     if not named:
         return None if branch.startswith("hotfix/") else f"{branch} is not an rc/X.Y.Z or hotfix branch"
@@ -185,6 +186,8 @@ def rc_head_problem(branch: str, sha: str, tag_commits: dict[str, str]) -> str |
     held = sorted(t for t, c in tag_commits.items() if c == sha and re.fullmatch(rf"v{re.escape(v)}-rc\.\d+", t))
     if not held:
         return f"{branch} is at {sha[:8]}, which no v{v}-rc.N tag names; run make release-rc V={v} to move it"
+    if not on_develop:
+        return f"{branch} is at {sha[:8]}, which is not on origin/develop; a candidate is a develop commit"
     return None
 
 
@@ -374,12 +377,13 @@ def rc(dry: bool) -> int:
     if not held:
         run("git", "tag", name, sha)
         run("git", "push", "origin", f"refs/tags/{name}")
-    run("gh", "workflow", "run", "deploy-staging.yml", "--ref", name, "-f", f"ref={name}", "-f", f"reason={name}")
+    # The pointer goes first: it freezes staging, so a develop merge cannot queue a deploy that replaces this one.
     # A plain push only fast-forwards: rc/X.Y.Z never moves back to an older candidate.
     run("git", "push", "origin", f"{sha}:refs/heads/{branch}")
     pointed = run("git", "ls-remote", "origin", f"refs/heads/{branch}").split()
     if not pointed or pointed[0] != sha:
         raise Refusal(f"{branch} on origin is not at {name} ({sha[:8]}) after the push")
+    run("gh", "workflow", "run", "deploy-staging.yml", "--ref", name, "-f", f"ref={name}", "-f", f"reason={name}")
     title, text = f"release: {v}", release_body(v, "release", sha, sha, name)
     pr = open_pr(branch, "main")
     if pr:
@@ -443,8 +447,11 @@ def main() -> int:
         if command == "rc":
             return rc(dry)
         if command == "rc-head":
-            run("git", "fetch", "--quiet", "--tags", "origin")
-            why = rc_head_problem(os.environ.get("BRANCH", ""), os.environ.get("SHA", ""), tag_commits())
+            run("git", "fetch", "--quiet", "--tags", "origin", "+refs/heads/develop:refs/remotes/origin/develop")
+            sha = os.environ.get("SHA", "")
+            ancestor = ["git", "merge-base", "--is-ancestor", sha, "origin/develop"]
+            on_develop = subprocess.run(ancestor, check=False, capture_output=True).returncode == 0
+            why = rc_head_problem(os.environ.get("BRANCH", ""), sha, tag_commits(), on_develop)
             if why:
                 raise Refusal(why)
             print("release: the pull request carries the candidate's tagged commit")

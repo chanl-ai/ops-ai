@@ -354,7 +354,7 @@ def test_the_repo_job_is_one_matrix_entry_per_suite_and_check(tmp_path: Path) ->
     assert len(parts) >= 8 and plan(tmp_path, "docs/guide/plugins.md")["repo_jobs"] == "[]"
 
 
-def test_a_merge_back_of_version_fields_plans_no_job_but_a_release_branch_push_still_runs_all(tmp_path: Path) -> None:
+def test_a_version_only_pull_request_plans_no_job_but_an_rc_push_still_runs_all(tmp_path: Path) -> None:
     jobs = ("checks", "service", "package", "console", "docs", "repo", "store-mssql", "usecases")
     for event in ("pull_request", "merge_group"):
         p = plan(tmp_path, "deploy/release/version", event=event, trivial="true")
@@ -381,6 +381,10 @@ def test_the_release_pull_request_runs_release_gate_alone_and_a_frozen_staging_i
         and "seq 300" in wait["run"]
         and gate["timeout-minutes"] > 150
     ), gate
+    # The staging deploy counts only for the candidate's tag with its walk, read from the dispatch run's title.
+    title = yaml.safe_load((ROOT / ".github/workflows/deploy-staging.yml").read_text())["run-name"]
+    assert "inputs.ref" in title and "inputs.skip_walk" in title, title
+    assert "select(.display_title == $title)" in wait["run"] and '"deploy-staging ref=$tag walk=run"' in wait["run"]
     # ci-ok no longer waits for anything outside the suite.
     assert not any("push run" in s.get("name", "") for s in ci["ci-ok"]["steps"]), ci["ci-ok"]["steps"]
     on = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())[True]

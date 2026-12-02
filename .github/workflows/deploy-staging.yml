@@ -12,6 +12,9 @@
 # process up, OCR, plugins, a signed-in request, then the click walk and the smoke check (skip_walk leaves both out). When a step fails
 # after the machine was replaced, the job redeploys the release staging ran before (`make stg-rollback TO=`) and fails.
 name: deploy-staging
+# release-gate reads this title to accept only a deploy of the candidate's tag with its walk (a dispatch run's ref and
+# head_sha are the workflow's, not inputs.ref). A call from ci.yml keeps the caller's name.
+run-name: "deploy-staging ref=${{ inputs.ref }} walk=${{ inputs.skip_walk && 'skipped' || 'run' }}"
 
 on:
   workflow_call:

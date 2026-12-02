@@ -721,7 +721,10 @@ jobs:
             case "$BRANCH" in rc/*) ;; *) echo '{"jobs": []}'; return ;; esac
             tag=$(git tag --points-at "$SHA" --sort=-v:refname --list "v${BRANCH#rc/}-rc.*" | head -1)
             [ -n "$tag" ] || { echo '{"jobs": []}'; return; }
-            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy-staging.yml/runs?event=workflow_dispatch&branch=$tag&head_sha=$SHA&status=success&per_page=1" --jq '.workflow_runs[0].id // empty')
+            # inputs.ref and skip_walk are only in the run's title (deploy-staging.yml run-name); another ref or a skipped
+            # walk is not this candidate's deploy.
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy-staging.yml/runs?event=workflow_dispatch&branch=$tag&head_sha=$SHA&status=success&per_page=50" \
+              | jq -r --arg title "deploy-staging ref=$tag walk=run" '[.workflow_runs[] | select(.display_title == $title)][0].id // empty')
             if [ -z "$id" ]; then echo '{"jobs": []}'; return; fi
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" --jq '{jobs: [.jobs[] | .name = "staging / " + .name]}'
           }

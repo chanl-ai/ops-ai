@@ -214,10 +214,50 @@ def test_the_rc_branch_points_at_the_tagged_commit_not_develops_tip(tmp_path: Pa
     pointer = git(work, "ls-remote", "origin", "refs/heads/rc/1.1.0").split()[0]
     assert pointer == candidate == git(work, "rev-parse", "v1.1.0-rc.1^{commit}").strip()
     assert '"--ref", "v1.1.0-rc.1"' in calls(tmp_path)
-    tags = {"v1.1.0-rc.1": candidate, "v1.2.0-rc.1": "f" * 40}
-    assert release.rc_head_problem("rc/1.1.0", candidate, tags) is None
-    assert release.rc_head_problem("rc/1.1.0", "f" * 40, tags)  # another version's candidate
-    assert release.rc_head_problem("rc/1.1.0", "e" * 40, tags)  # a commit pushed onto the pointer by hand
+    # rc/1.1.0 only fast-forwards: develop's newer tip may follow, the older candidate may not come back.
+    newer = release_cmd(work, tmp_path, command="rc", DRY="0")
+    assert newer.returncode == 0, newer.stderr
+    back = release_cmd(work, tmp_path, command="rc", DRY="0", AT=candidate)
+    assert back.returncode == 1 and "does not follow" in back.stderr, back.stderr
+    assert calls(tmp_path).count('"workflow", "run"') == 2  # refused before a third deploy or tag
+
+
+def off_develop_commit(work: Path, base: str) -> str:
+    git(work, "checkout", "-q", base)
+    (work / "side").write_text("z")
+    git(work, "add", "side")
+    git(work, "commit", "-q", "-m", "feat: never merged into develop")
+    return git(work, "rev-parse", "HEAD").strip()
+
+
+def test_a_candidate_is_refused_on_a_commit_that_is_not_on_develop(tmp_path: Path) -> None:
+    work = release_repo(tmp_path)
+    side = off_develop_commit(work, merge_version_pull_request(work, tmp_path))
+    run = release_cmd(work, tmp_path, command="rc", DRY="0", AT=side)
+    assert run.returncode == 1 and "is not on origin/develop" in run.stderr, run.stderr
+    assert "-rc" not in git(work, "ls-remote", "--tags", "origin") and "workflow" not in calls(tmp_path)
+
+
+def test_a_candidate_is_refused_on_a_commit_without_a_green_ci_run(tmp_path: Path) -> None:
+    work = release_repo(tmp_path)
+    merge_version_pull_request(work, tmp_path)
+    red = {"runs": {"ci.yml": [{"databaseId": 1, "conclusion": "failure", "status": "completed"}]}}
+    run = release_cmd(work, tmp_path, red, command="rc", DRY="0")
+    assert run.returncode == 1 and "has no green ci.yml run" in run.stderr, run.stderr
+    assert "-rc" not in git(work, "ls-remote", "--tags", "origin") and "workflow" not in calls(tmp_path)
+
+
+def test_release_gate_refuses_an_rc_head_that_is_untagged_or_tagged_by_hand_off_develop(tmp_path: Path) -> None:
+    work = release_repo(tmp_path)
+    candidate = merge_version_pull_request(work, tmp_path)
+    assert release_cmd(work, tmp_path, command="rc", DRY="0").returncode == 0
+    side = off_develop_commit(work, candidate)
+    git(work, "tag", "v1.1.0-rc.9", side)
+    git(work, "push", "-q", "origin", "v1.1.0-rc.9", f"{side}:refs/heads/rc/1.1.0")
+    git(work, "tag", "-d", "v1.1.0-rc.9")  # the gate reads the tag from origin, as the runner does
+    for sha, why in ((candidate, ""), (side, "is not on origin/develop"), ("e" * 40, "no v1.1.0-rc.N tag")):
+        gate = release_cmd(work, tmp_path, command="rc-head", BRANCH="rc/1.1.0", SHA=sha)
+        assert (gate.returncode == 0) == (not why) and why in gate.stderr, (sha, gate.stderr)
 
 
 def test_a_rerun_updates_the_one_rc_pull_request_instead_of_opening_a_second(tmp_path: Path) -> None:

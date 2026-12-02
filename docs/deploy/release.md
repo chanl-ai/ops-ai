@@ -36,7 +36,7 @@ notice naming the branch, so the candidate on staging is not overwritten. The br
 | The pull request merged but there is no tag, or `rc/X.Y.Z` still exists | `gh workflow run release-finish.yml -f branch=rc/X.Y.Z`; a rerun validates and keeps a tag that already exists, starts the publish workflows only for a tag it made, and deletes the branch whenever the tag is good |
 | A label did not start a run (`ci:full`) | Labels start no run; push, or `make gha-verify BRANCH=<branch>` |
 | A release pull request into `main` is blocked | The required check is `release-gate` (the maintainer adds it to the protection of `main`); `ci-ok` does not wait for the push run |
-| `release-gate` says the head is not a candidate | Someone pushed to `rc/X.Y.Z`; run `make release-rc V=X.Y.Z` on a develop commit, which moves it back to a tag |
+| `release-gate` says the head is not a candidate | Someone pushed to `rc/X.Y.Z`, or its tag is not on `develop`. `make release-rc V=X.Y.Z` fast-forwards it to a newer tagged develop commit; when that is refused, delete `rc/X.Y.Z` (`git push origin :rc/X.Y.Z`) and run it again |
 | `release-gate` finds no staging deploy | The deploy `make release-rc` started for the tag failed or did not start: run `make release-rc V=X.Y.Z DRY=0` again (it reuses the tag), then re-run the gate |
 | `main` has a hotfix `develop` lacks | Open a pull request into `develop` that merges the hotfix branch, or cherry-pick the commit `make release-doctor LIVE=1` names |
 | Staging shows the wrong build | `make stg-deploy-ci REF=vX.Y.Z-rc.N`; `STAGING_HOLD` and the freeze are in [Staging](fly-staging.md) |
