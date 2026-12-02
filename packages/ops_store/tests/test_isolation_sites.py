@@ -58,6 +58,9 @@ WIDENINGS: dict[str, set[str]] = {
     # Whether the caller's tenant holds an agent and which of its teams owns it, before the serving catalogue (every
     # tenant's agents by id) serves it.
     "OWNER": {"services/agents-service/src/ops_agents/store/agent_registry.py"},
+    # The agents a spec names as helpers, in any team of the tenant, so a reader past one team's view sees its team
+    # and not its name.
+    "HELPER_VIEWS": {"services/agents-service/src/ops_agents/store/agent_registry.py"},
     # Under the registry's team policy (agents 0109) a chosen agent slug, widget id or workflow id is checked against
     # every team of the tenant before it is taken.
     "UNIQUE_KEY": {

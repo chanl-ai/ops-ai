@@ -13,6 +13,7 @@ is scrubbed from the answer the function receives."""
 
 from __future__ import annotations
 
+import ast
 import json
 from dataclasses import asdict
 from typing import Any, TypedDict, cast
@@ -20,7 +21,7 @@ from typing import Any, TypedDict, cast
 from ops_agent_kernel.ports import ToolOutcome
 from ops_identity import ActingForPerson, Principal, ServiceCallError, ServiceClient, ServiceUnreachable
 from ops_policy import HmacSigner, TokenError, mint, verify
-from ops_service_kit.errors import Unauthorized, Unprocessable
+from ops_service_kit.errors import ServiceUnavailable, Unauthorized, Unprocessable, ValidationFailed
 from ops_service_kit.http import Json
 
 from .executor import URL_VAR
@@ -56,6 +57,21 @@ class RunClaims(TypedDict):
 
 def failed(code: str, message: str, **more: Any) -> ToolOutcome:
     return ToolOutcome(False, {"error": {"code": code, "message": message}, **more})
+
+
+def imported_modules(source: str) -> list[str]:
+    """The top-level modules a function's source imports, in order of first use; a relative import names none."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError as e:
+        raise ValidationFailed(f"The function does not parse: {e.msg} on line {e.lineno}.") from e
+    names: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names += [a.name.split(".")[0] for a in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            names.append(node.module.split(".")[0])
+    return list(dict.fromkeys(names))
 
 
 def code_signer(secrets_key: str) -> HmacSigner:
@@ -100,6 +116,32 @@ class CodeExecutor:
             ),
         }
         return mint(claims, self.signer, ttl_s=int(float(limits.get("timeS", 10)) + TOKEN_GRACE_S))
+
+    async def check_imports(self, source: str, *, tenant: str, team: str | None) -> None:
+        """Refuse a function that imports a module the runner's Python cannot, naming it (422
+        `import_not_available`). The runner owns its build, so it is asked each time; when it cannot answer, the save
+        is refused (503) rather than kept unchecked."""
+        wanted = imported_modules(source)
+        if not wanted:
+            return
+        if self.runner is None:
+            raise ServiceUnavailable(
+                "This gateway has no code runner to check the function's imports.", code="runner_unavailable"
+            )
+        try:
+            answer = cast(Json, await self.runner.get("/v1/imports", tenant=tenant, team=team))
+        except (ServiceUnreachable, ServiceCallError) as e:
+            raise ServiceUnavailable(
+                "The code runner did not answer, so the function's imports cannot be checked. Try again.",
+                code="runner_unavailable",
+            ) from e
+        known = set(cast(list[str], answer.get("modules") or []))
+        if missing := [m for m in wanted if m not in known]:
+            raise Unprocessable(
+                f"The code runner cannot import {missing[0]}: a function may import the standard library only.",
+                code="import_not_available",
+                details={"module": missing[0]},
+            )
 
     async def run(
         self,

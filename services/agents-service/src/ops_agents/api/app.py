@@ -16,9 +16,10 @@ import httpx
 import httpx2
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic_ai.models import Model
+from fastapi.routing import APIRoute
 
 from ops_access.platform_events import platform_events_router
+from ops_agent_kernel.contract import ModelEndpoint
 from ops_agent_kernel.models import ModelsServiceModels, NoModelKeyError, build_model
 from ops_agent_kernel.ports import KernelPorts
 from ops_agents.activities.catalog import load_catalog
@@ -27,18 +28,19 @@ from ops_agents.activities.knowledge import KbService, Knowledge, NoKnowledgeSer
 from ops_agents.activities.tool_directory import CatalogTools, ToolDirectory, ToolsApps, ToolsOperations
 from ops_agents.activities.tools import LocalReplySender, LocalToolExecutor, ReplySender
 from ops_agents.api.error_words import WordedTools
+from ops_agents.domain.agent_spec import AgentSpec
 from ops_agents.graphs import agent_wrapper
 from ops_agents.graphs.checkpointer import open_checkpointer
 from ops_agents.graphs.common import GraphDeps
 from ops_agents.graphs.definition import CompiledCache, WorkflowDefinition
 from ops_agents.graphs.metering import MeteredModels
-from ops_agents.graphs.models import GraphModels, PydanticAiModels
+from ops_agents.graphs.models import GatewayModels, GraphModels
 from ops_agents.graphs.registry import build_graphs
+from ops_contracts.thread_events import StreamFrame
 from ops_documents_client import DocumentsClient
 from ops_files_client import FilesClient
 from ops_identity import Auth, ServiceClient, install_auth
-from ops_metering import PriceTable
-from ops_service_kit.http import operation_id
+from ops_service_kit.http import declare_documents, declare_streams, operation_id
 from ops_service_kit.ids import now_iso
 from ops_service_kit.logging import get_logger
 from ops_service_kit.settings import Settings
@@ -52,13 +54,13 @@ from ..store.graphs import GraphStore
 from ..store.leases import Leases
 from ..store.mailboxes import MailboxRow, MailboxStore
 from ..store.tenancy import LOCAL_TENANT, SEED, current_team, current_tenant
-from ..store.usage import UsageLedger
 from . import agent_registry, engine_seed, guardrails, skills, workflow_registry
 from .acting_for import CallPeople, acting_for_tokens
 from .agent_calls import AgentCalls
 from .api_key_copy import key_changed_handler
 from .approval_renewal import ApprovalRenewal
 from .apps_line import AppsLine
+from .budgets import BudgetedSource, budgeted, gateway_budgets
 from .chat_attachments import ChatAttachmentReader
 from .child_runs import ChildRuns
 from .deps import Runtime
@@ -69,8 +71,7 @@ from .file_text import ReadingText
 from .memory import MemoryReads
 from .memory_retention import PlatformRetention, expire_forever
 from .metering import CountingModels
-from .model_aliases import HttpModelAliases, StaticModelAliases
-from .model_ledger import LedgerModel, LedgerSource
+from .model_aliases import HttpModelAliases, ModelAliases, StaticModelAliases
 from .ops_tools import OpsReads, catch_up_assistants, team_created_handlers
 from .people_names import PlatformPeopleNames
 from .platform_policies import PlatformPolicies
@@ -86,6 +87,7 @@ from .routers import (
     cases,
     channel_list,
     chat,
+    conversations,
     events,
     forms,
     graph_list,
@@ -103,6 +105,7 @@ from .routers import (
     tool_catalog,
     workflows,
 )
+from .routers import agent_spec as agent_spec_routes
 from .routers import ai_steps as ai_step_routes
 from .routers import assurance as assurance_routes
 from .routers import case_types as case_type_routes
@@ -133,6 +136,7 @@ from .schemas import ERROR_RESPONSES
 from .sweeper import sweep_forever
 from .team_names import PlatformTeamNames
 from .timers import poll_forever
+from .turn_stop import ThreadStops
 
 log = get_logger("ops_agents.api")
 
@@ -260,7 +264,7 @@ def _no_team() -> str | None:
 async def open_runtime(
     settings: Settings,
     *,
-    model: Model | None = None,
+    model: ModelEndpoint | None = None,
     engine: Database | None = None,
     checkpointer: Any = None,
     graph_models: GraphModels | None = None,
@@ -313,28 +317,39 @@ async def open_runtime(
     inner = GatewayToolExecutor(gateway_client, directory) if gateway_client else LocalToolExecutor(catalog)
     tools = WordedTools(inner)
     replies: ReplySender = GatewayReplySender(gateway_client) if gateway_client else LocalReplySender()
-    # Every model call of a graph run is one record: the budget sums them, a crashed node's re-run replays them
-    # (store/model_calls.py, api/model_ledger.py).
-    usage = UsageLedger(db, PriceTable.parse(settings.prices))
-    kernel_model = (
-        LedgerModel(model, usage, settings.model_alias, call_headers=through_models is not None)
-        if model is not None
-        else None
-    )
-    per_alias = LedgerSource(through_models, usage) if through_models is not None else None
-    kb_http = kb_client or (httpx.AsyncClient(base_url=settings.kb_url, timeout=10) if settings.kb_url else None)
-    if knowledge is None:
-        knowledge = KbService(required_client(settings, kb_http, "kb")) if kb_http is not None else NoKnowledgeService()
-    ports = (
-        KernelPorts(model=kernel_model, tools=tools, knowledge=knowledge, models=per_alias, tool_caches=ChatReads())
-        if kernel_model
-        else None
-    )
-
     # models-service answers which aliases an agent may name; without it only the runtime's own alias is known.
     models_http = models_client or (
         httpx.AsyncClient(base_url=settings.models_url, timeout=10) if settings.models_url else None
     )
+    # Through models-service each call names its budget and replay key, and the gateway admits, replays and records it
+    # (api/budgets.py). Without it no budget holds.
+    budgets = (
+        gateway_budgets(service_client(settings, models_http, "models"), db)
+        if through_models is not None and models_http
+        else None
+    )
+    kernel_model = (
+        budgeted(model, budgets, settings.model_alias, headers=through_models is not None)
+        if model is not None
+        else None
+    )
+    per_alias = BudgetedSource(through_models, budgets) if through_models is not None else None
+    kb_http = kb_client or (httpx.AsyncClient(base_url=settings.kb_url, timeout=10) if settings.kb_url else None)
+    if knowledge is None:
+        knowledge = KbService(required_client(settings, kb_http, "kb")) if kb_http is not None else NoKnowledgeService()
+    ports = (
+        KernelPorts(
+            model=kernel_model,
+            tools=tools,
+            knowledge=knowledge,
+            models=per_alias,
+            tool_caches=ChatReads(),
+            stop=ThreadStops(GraphStore(db)),
+        )
+        if kernel_model
+        else None
+    )
+
     # The review deadline policy (reviewSlaHours) lives in platform-service; with no platform URL the default holds.
     policies_http = httpx.AsyncClient(base_url=settings.platform_url, timeout=10) if settings.platform_url else None
 
@@ -352,6 +367,7 @@ async def open_runtime(
         else StaticModelAliases({settings.model_alias})
     )
     rt.tools = gateway_client
+    rt.approvals = gateway_client
     rt.tool_reviews = gateway_client or (
         GatewayClient(
             required_client(settings, httpx.AsyncClient(base_url=settings.tools_url, timeout=30), "tools", timeout=30)
@@ -374,7 +390,7 @@ async def open_runtime(
             )
     rt.knowledge_bases = knowledge
     if gateway_client is not None:
-        gateway_client.renewer = ApprovalRenewal(rt)
+        gateway_client.renewer = ApprovalRenewal(rt, gateway_client)
         gateway_client.people = CallPeople.on(acting_for_tokens(settings, gateway_client.http), db)
         if gateway_http is not None:
             # The Tools page's app states, on a client of its own: only this read claims connections:view.
@@ -389,9 +405,9 @@ async def open_runtime(
         if ports is not None and model is not None:
             # LangGraph's checkpoint tables live on the same database as the chat tables.
             saver = checkpointer or await stack.enter_async_context(open_checkpointer(settings.database_url))
-            rt.usage = usage
+            rt.usage = budgets
             models = MeteredModels(
-                CountingModels(graph_models or PydanticAiModels(model)), rt.usage, settings.model_alias
+                CountingModels(graph_models or GatewayModels(kernel_model or model)), rt.usage, settings.model_alias
             )
             channels = ChannelStore(db)
             rt.channels = channels
@@ -443,7 +459,7 @@ async def open_runtime(
 def create_app(
     settings: Settings,
     *,
-    model: Model | None = None,
+    model: ModelEndpoint | None = None,
     engine: Database | None = None,
     checkpointer: Any = None,
     graph_models: GraphModels | None = None,
@@ -453,8 +469,10 @@ def create_app(
     auth: Auth | None = None,
     kb_client: httpx.AsyncClient | None = None,
     knowledge: Knowledge | None = None,
+    model_aliases: ModelAliases | None = None,
 ) -> FastAPI:
-    """Tests inject a scripted model, an in-memory database, an in-memory checkpointer and fake graph models;
+    """`model_aliases` replaces models-service's alias catalogue (the scripted dev server's model takes the usual
+    knobs). Tests inject a scripted model, an in-memory database, an in-memory checkpointer and fake graph models;
     `completions_client` reaches an in-process models-service; `auth` resolves callers against a stand-in for
     platform-service; `kb_client` reaches a stand-in for kb-service; `knowledge` replaces kb-service outright (tests
     with fixture passages)."""
@@ -473,6 +491,8 @@ def create_app(
             kb_client=kb_client,
             knowledge=knowledge,
         ) as (rt, stack):
+            if model_aliases is not None:
+                rt.model_aliases = model_aliases
             rt.platform_keys = app.state.ops_auth.identity.keys
             db, catalog, ports = rt.db, rt.catalog, rt.ports
             store = rt.graph_store
@@ -533,6 +553,10 @@ def create_app(
         generate_unique_id_function=operation_id,
     )
     install_auth(app, auth or Auth.from_settings(settings, audience="agents"))
+    # The thread stream's events, typed in the document (ops_contracts.thread_events) so each SDK reads them typed.
+    declare_streams(app, {"threads_stream_run": StreamFrame})
+    # The spec routes carry the document as stored JSON; its shape is still typed for the SDKs and the console.
+    declare_documents(app, [AgentSpec])
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -546,87 +570,99 @@ def create_app(
     install_error_handlers(app)
 
     def mount(router: APIRouter, tag: str, **kw: Any) -> None:
-        # One tag per family in docs/architecture/api.md; every route declares the error envelope.
-        app.include_router(router, tags=[tag], responses=ERROR_RESPONSES, **kw)
+        # One router holds several resources, so a route's own `tags=` names its resource (sdk-v2 N1, N3) and the
+        # router's tag is only the fallback; `include_router(tags=)` would put it first. Every route declares the
+        # error envelope.
+        for route in router.routes:
+            if isinstance(route, APIRoute) and not route.tags:
+                route.tags = [tag]
+        app.include_router(router, responses=ERROR_RESPONSES, **kw)
 
-    mount(health.router, "Health")
+    mount(health.router, "health")
     # The console calls `/chat/*` on its base URL; `/v1/chat/*` is the versioned path spec 17 mounts. Both stay out of
     # the OpenAPI document: the chat facade is being removed in favour of the thread calls.
-    mount(chat.router, "Chat", include_in_schema=False)
-    mount(chat.router, "Chat", prefix="/v1", include_in_schema=False)
-    mount(chat_settings_routes.router, "Chat", include_in_schema=False)
+    mount(chat.router, "chat", include_in_schema=False)
+    mount(chat.router, "chat", prefix="/v1", include_in_schema=False)
+    mount(chat_settings_routes.router, "chat", include_in_schema=False)
+    mount(chat_settings_routes.router, "chat", prefix="/v1", include_in_schema=False)
     # A chat's connectors, for the composer's picker and the SDK's chat set_connectors.
-    mount(chat_connectors_routes.router, "Chat", include_in_schema=False)
-    mount(chat_connectors_routes.router, "Chat", prefix="/v1", include_in_schema=False)
+    mount(chat_connectors_routes.router, "chat", include_in_schema=False)
+    mount(chat_connectors_routes.router, "chat", prefix="/v1", include_in_schema=False)
     # The widget API reuses the chat facade, so it stays out of the OpenAPI document with it.
-    mount(embed_routes.deployments_router, "Widget", include_in_schema=False)
-    mount(embed_routes.mint_router, "Widget", include_in_schema=False)
-    mount(embed_routes.config_router, "Widget", include_in_schema=False)
-    mount(embed_routes.widget_router, "Widget", include_in_schema=False)
-    mount(embed_routes.bundle_router, "Widget", include_in_schema=False)
-    mount(graphs.router, "Threads")
-    mount(graph_list.router, "Graphs")
-    mount(agents.router, "Agents")
+    mount(embed_routes.deployments_router, "widget", include_in_schema=False)
+    mount(embed_routes.mint_router, "widget", include_in_schema=False)
+    mount(embed_routes.config_router, "widget", include_in_schema=False)
+    mount(embed_routes.widget_router, "widget", include_in_schema=False)
+    mount(embed_routes.bundle_router, "widget", include_in_schema=False)
+    mount(graphs.router, "threads")
+    # A conversation on the thread routes, and the chat's pickers: each calls the chat handler that owns the job.
+    mount(conversations.router, "threads")
+    mount(conversations.targets_router, "agents")
+    mount(graph_list.router, "graphs")
+    # Before the agents router, so `/v1/agents/spec/validate` is never read as an agent id.
+    mount(agent_spec_routes.router, "agents")
+    mount(agents.router, "agents")
     # Before workflows.router: its /v1/workflows/{workflow_id} would take /v1/workflows/node-types as an id.
-    mount(engine_routes.router, "Workflows")
-    mount(schedule_routes.workflow_router, "Workflows")
-    mount(schedule_routes.router, "Schedules")
-    mount(engine_routes.runs_router, "Workflows")
-    mount(engine_routes.run_start_router, "Workflows")
+    mount(engine_routes.router, "workflows")
+    mount(schedule_routes.workflow_router, "workflows")
+    mount(schedule_routes.router, "schedules")
+    mount(engine_routes.runs_router, "workflows")
+    mount(engine_routes.run_start_router, "workflows")
     # An outside system resumes the step it was handed, by the step's own token; no person's.
-    mount(run_resume_routes.router, "Workflows")
-    mount(workflows.router, "Workflows")
-    mount(workflows.refs_router, "Workflows")
-    mount(knowledge_usage_routes.router, "Agents")
-    mount(tool_uses_routes.router, "Agents")
-    mount(team_assistant_routes.router, "Agents")
-    mount(tool_uses_routes.document_type_router, "Workflows")
-    mount(tool_uses_routes.account_router, "Workflows")
-    mount(tool_uses_routes.model_alias_router, "Agents")
-    mount(team_usage_routes.router, "Workflows")
-    mount(tool_catalog.router, "Agents")
-    mount(tool_apps.router, "Agents")
-    mount(assurance_routes.router, "Assurance")
-    mount(guardrail_routes.router, "Agents")
-    mount(skill_routes.router, "Agents")
-    mount(try_routes.router, "Agents")
-    mount(reference_routes.router, "Agents")
-    mount(widget_routes.router, "Agents")
-    mount(model_alias_catalog.router, "Agents")
-    mount(prompt_variables.router, "Agents")
-    mount(instruction_section_routes.router, "Agents")
-    mount(publish_requests.router, "Reviews")
-    mount(publish_requests.open_router, "Reviews")
-    mount(graphs.versions_router, "Graphs")
-    mount(reviews.router, "Threads")
-    mount(reviews.console_router, "Reviews")
-    mount(cases.router, "Cases")
-    mount(case_records.router, "Cases")
-    mount(task_type_routes.router, "Reviews")
-    mount(case_type_routes.router, "Cases")
-    mount(task_routes.router, "Reviews")
-    mount(ai_step_routes.router, "Workflows")
-    mount(activity.router, "Activity")
-    mount(forms.router, "Forms")
-    mount(templates.router, "Templates")
-    mount(templates.resources, "Resources")
-    mount(batches.router, "Batches")
-    mount(background.router, "Background")
-    mount(channel_list.router, "Channels")
-    mount(channel_list.live_router, "Channels")
-    mount(service_events.router, "Workflows")
+    mount(run_resume_routes.router, "workflows")
+    mount(workflows.router, "workflows")
+    mount(workflows.refs_router, "workflows")
+    mount(knowledge_usage_routes.router, "agents")
+    mount(tool_uses_routes.router, "agents")
+    mount(team_assistant_routes.router, "agents")
+    mount(tool_uses_routes.document_type_router, "workflows")
+    mount(tool_uses_routes.account_router, "workflows")
+    mount(tool_uses_routes.model_alias_router, "agents")
+    mount(tool_uses_routes.review_approvals_router, "agents")
+    mount(team_usage_routes.router, "workflows")
+    mount(tool_catalog.router, "agents")
+    mount(tool_apps.router, "agents")
+    mount(assurance_routes.router, "assurance")
+    mount(guardrail_routes.router, "agents")
+    mount(skill_routes.router, "agents")
+    mount(try_routes.router, "agents")
+    mount(reference_routes.router, "agents")
+    mount(widget_routes.router, "agents")
+    mount(model_alias_catalog.router, "agents")
+    mount(prompt_variables.router, "agents")
+    mount(instruction_section_routes.router, "agents")
+    mount(publish_requests.router, "tasks")
+    mount(publish_requests.open_router, "tasks")
+    mount(graphs.versions_router, "graphs")
+    mount(reviews.router, "threads")
+    mount(reviews.console_router, "tasks")
+    mount(cases.router, "cases")
+    mount(case_records.router, "cases")
+    mount(task_type_routes.router, "tasks")
+    mount(case_type_routes.router, "cases")
+    mount(task_routes.router, "tasks")
+    mount(ai_step_routes.router, "workflows")
+    mount(activity.router, "activity")
+    mount(forms.router, "forms")
+    mount(templates.router, "templates")
+    mount(templates.resources, "resources")
+    mount(batches.router, "batches")
+    mount(background.router, "background")
+    mount(channel_list.router, "channels")
+    mount(channel_list.live_router, "channels")
+    mount(service_events.router, "workflows")
     # platform-service's events: a new team gets its Ops Assistant, its default here, before its first chat; a changed
     # API key updates the copy the Channels list reads.
     handlers = team_created_handlers(lambda: cast(Runtime, app.state.runtime))
     handlers |= key_changed_handler(lambda: cast(Runtime, app.state.runtime).db)
-    mount(platform_events_router(handlers, tags=()), "Agents")
-    mount(overview.router, "Cases")
-    mount(step_up.router, "Auth")
-    mount(events.router, "Threads")
-    mount(timer_routes.router, "Threads")
-    mount(routing_routes.router, "Threads")
-    mount(channel_routes.deployments_router, "Deployments")
-    mount(memory_routes.router, "Memory")
-    mount(mailbox_routes.router, "Channels")
-    mount(channel_routes.inbox_router, "Threads")
+    mount(platform_events_router(handlers, tags=()), "agents")
+    mount(overview.router, "cases")
+    mount(step_up.router, "auth")
+    mount(events.router, "threads")
+    mount(timer_routes.router, "threads")
+    mount(routing_routes.router, "threads")
+    mount(channel_routes.deployments_router, "deployments")
+    mount(memory_routes.router, "memory")
+    mount(mailbox_routes.router, "channels")
+    mount(channel_routes.inbox_router, "threads")
     return app

@@ -46,11 +46,20 @@ export function deployedRoles(file) {
   return viewer ? [...roles, { ...viewer, role: 'member' }] : roles;
 }
 
+/** The console to walk: the flag, OPS_CONSOLE_ORIGIN, the console port make exports for the stack's OPS_PORT_OFFSET,
+ * then the profile's. A local origin is written as localhost: the dev server refuses scripts loaded from 127.0.0.1, so
+ * a walk there never signs in. */
+export function originOf(flagged, env, profiled) {
+  const port = env.OPS_CONSOLE_PORT ?? (env.OPS_PORT_OFFSET ? String(3016 + Number(env.OPS_PORT_OFFSET)) : undefined);
+  const raw = flagged ?? env.OPS_CONSOLE_ORIGIN ?? (port ? `http://localhost:${port}` : profiled);
+  return raw.replace(/^(https?:\/\/)127\.0\.0\.1(?=[:/]|$)/, '$1localhost');
+}
+
 /** Facts the walk needs, read from the profile with the flags on top. */
 function settings(profile) {
   const console_ = profile.table('Console', 'Setting');
   const value = (key) => plain(console_.find((r) => plain(r.Setting).toLowerCase() === key)?.Value ?? '');
-  const origin = flag('origin') ?? process.env.OPS_CONSOLE_ORIGIN ?? value('console origin').split(/\s/)[0];
+  const origin = originOf(flag('origin'), process.env, value('console origin').split(/\s/)[0]);
   const local = /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(origin);
   const rolesEnv = typeof flag('roles-env') === 'string' ? flag('roles-env') : local ? undefined : join(process.env.OPS_STAGING_CONFIG ?? join(homedir(), '.config', 'ops-ai'), 'staging-roles.env');
   const roles = rolesEnv
@@ -266,6 +275,8 @@ async function selfTest() {
     ['an element wider than the viewport is reported as sideways scroll', bad.scrollsSideways && bad.overflowing.some((o) => o.includes('#wide'))],
     ['a control with no accessible name is counted', bad.unnamedControls === 1],
     ['a clean page is OK with nothing listed', good.ok && !good.errors.length && !good.failed.length && !good.scrollsSideways],
+    ['the origin follows the stack offset on localhost', originOf(undefined, { OPS_PORT_OFFSET: '100' }, 'http://localhost:3016') === 'http://localhost:3116'],
+    ['a local 127.0.0.1 origin is walked as localhost', originOf('http://127.0.0.1:3216', {}, 'x') === 'http://localhost:3216'],
   ];
   for (const [name, ok] of cases) console.log(`${ok ? 'PASS' : 'FAIL'} ${name}`);
   return cases.every(([, ok]) => ok) ? 0 : 1;

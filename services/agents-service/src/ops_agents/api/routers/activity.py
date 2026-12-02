@@ -235,7 +235,7 @@ async def _case(rt: Runtime, scope: Scope, case_id: str) -> tuple[str, str]:
     return case_id, row.team_id
 
 
-@router.get("", response_model=Envelope[ListResult[ActivityRow]])
+@router.get("", name="list", tags=["activity"], response_model=Envelope[ListResult[ActivityRow]])
 async def list_activity(rt: Rt, me: Me, q: Annotated[ActivityQuery, Query()]) -> JSONResponse:
     """What happened, newest first, a page at a time, in the selected team (`team=all`: every team the caller is in).
     Each kind is read where the caller may view its area, and a chat only where they may read it: their own while the

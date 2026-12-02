@@ -58,9 +58,10 @@ await withUiStack(
       await james.getByRole('button', { name: 'Add case', exact: true }).last().click();
       check('17 a judge case does not save without its rubric', (await james.getByText('Fill in every check, or remove the empty ones.').count()) === 1, null);
       await james.getByLabel('What a good reply does').fill('Explains in plain words why the wire is held');
-      const saved = james.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/v1/agents/ag_branch/eval-cases'), { timeout: 60_000 });
+      // Eval cases are part of the agent's spec, so the tab saves them with the spec.
+      const saved = james.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/v1/agents/ag_branch/spec'), { timeout: 60_000 });
       await james.getByRole('button', { name: 'Add case', exact: true }).last().click();
-      check('18 James saves the judge case', (await saved).status() === 201, null);
+      check('18 James saves the judge case', (await saved).status() === 200, null);
       const ran = james.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/v1/agents/ag_branch/eval-runs'), { timeout: 120_000 });
       await james.getByTestId('run-evals-button').click();
       check('19 James runs the saved cases, three now', (await ran).status() === 200, null);

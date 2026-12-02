@@ -13,10 +13,10 @@ from typing import Any
 
 import httpx
 from steps import required
-from usecase_harness import AGENTS_PORT, TOOLS_PORT, agents, check, data, engine_worker, finish, tools, until
+from usecase_harness import in_team, dev_user, AGENTS_PORT, TOOLS_PORT, agents, check, data, engine_worker, finish, tools, until
 
-OPS = {"X-Team-Id": "team_ops"}
-MAYA = {**OPS, "X-Dev-User": "m.okafor@harborpine.example"}
+OPS = in_team("team_ops")
+MAYA = {**OPS, **dev_user("m.okafor@harborpine.example")}
 
 PAUSE = """
 schemaVersion: 2

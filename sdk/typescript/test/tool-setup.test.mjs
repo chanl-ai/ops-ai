@@ -57,10 +57,15 @@ test('a review decision goes to the review the version waits on', async () => {
 
 test('granting tools keeps the ones the agent already holds', async () => {
   const seen = [];
-  const ops = client(() => [200, { id: 'agt_1', version: 3, digest: 'd3', toolIds: ['op:a', 'op:b'] }], seen);
+  const ops = client(({ path }) => (path.endsWith('/spec')
+    ? [200, { version: 3, digest: 'd3', spec: { name: 'Desk', toolIds: ['op:a', 'op:b'] } }]
+    : [200, { id: 'agt_1', version: 3, digest: 'd3', toolIds: ['op:a', 'op:b'] }]), seen);
   await ops.agents.grantTools('agt_1', ['op:b', 'op:c']);
-  // The save names the copy the grant was added to, so the service refuses it when that copy has moved on.
-  assert.deepEqual(seen.at(-1).body, { toolIds: ['op:a', 'op:b', 'op:c'], baseVersion: 3, baseDigest: 'd3' });
+  // Tools live in the spec, so the grant is a spec save naming the copy it was added to; the service refuses it when
+  // that copy has moved on, and a PATCH carrying toolIds answers use_spec.
+  const saved = seen.at(-1);
+  assert.equal(saved.method, 'PUT');
+  assert.deepEqual(saved.body, { spec: { name: 'Desk', toolIds: ['op:a', 'op:b', 'op:c'] }, baseVersion: 3, baseDigest: 'd3' });
 });
 
 test('a held write asks for the step-up and is retried once with its token', async () => {

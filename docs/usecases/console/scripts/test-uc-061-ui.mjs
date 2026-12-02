@@ -66,7 +66,7 @@ await withUiStack(
 
       for (const [i, op] of ASK.entries()) {
         await page.getByRole('textbox', { name: 'Message' }).fill(`call ${op} ${JSON.stringify({ accountId: 'CHQ-2219' })}`);
-        const sent = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/chat\/threads\/[^/]+\/messages$/.test(r.url()), { timeout: 120_000 }));
+        const sent = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 }));
         await page.getByRole('button', { name: 'Send', exact: true }).click();
         const res = await sent;
         await replyDone(res, 60_000);

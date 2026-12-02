@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from usecase_harness import ROOT, fake_openai, kb, models
+from usecase_harness import local_url, in_team, dev_user, ROOT, fake_openai, kb, models
 
 RERANK_RULES = ROOT / "services/kb-service/tests/fixtures/rerank-and-rewrite-fake-openai"
 
@@ -127,10 +127,10 @@ def _tools_stack(stack: ExitStack, names: list[str]) -> dict[str, dict[str, Any]
 
     auth = {
         "OPS_AUTH_MODE": "platform",
-        "OPS_PLATFORM_URL": f"http://127.0.0.1:{PLATFORM_PORT}",
+        "OPS_PLATFORM_URL": local_url(PLATFORM_PORT),
         "OPS_PLATFORM_INTERNAL_PORT": str(PLATFORM_INTERNAL_PORT),
     }
-    gateway = f"http://127.0.0.1:{TOOLS_PORT}"
+    gateway = local_url(TOOLS_PORT)
     sf = stack.enter_context(salesforce())
     api, _inner = stack.enter_context(platform())
     stack.enter_context(
@@ -138,7 +138,7 @@ def _tools_stack(stack: ExitStack, names: list[str]) -> dict[str, dict[str, Any]
             {
                 **sf["settings"],
                 **auth,
-                "OPS_AGENTS_URL": f"http://127.0.0.1:{AGENTS_PORT}",
+                "OPS_AGENTS_URL": local_url(AGENTS_PORT),
                 "OPS_CONSOLE_URL": "https://console.kestrel.test",
             }
         )
@@ -235,13 +235,13 @@ def _tools_stack(stack: ExitStack, names: list[str]) -> dict[str, dict[str, Any]
     stack.enter_context(_worker(auth, gateway))
     services = {
         "tools": gateway,
-        "agents": f"http://127.0.0.1:{AGENTS_PORT}",
-        "platform": f"http://127.0.0.1:{PLATFORM_PORT}",
+        "agents": local_url(AGENTS_PORT),
+        "platform": local_url(PLATFORM_PORT),
         "browser": stack.enter_context(_browser(sf)),
     }
     return {
         n: {
-            "baseUrl": f"http://127.0.0.1:{PLATFORM_PORT}",
+            "baseUrl": local_url(PLATFORM_PORT),
             "team": "team_ops",
             "services": services,
             "accessToken": s.get("token"),
@@ -272,20 +272,22 @@ def _bank_stack(stack: ExitStack, names: list[str]) -> dict[str, dict[str, Any]]
         "builder": ("j.richardson@harborpine.example", "team_ops"),
         "approver": ("m.okafor@harborpine.example", "team_ops"),
         "security": ("s.adeyemi@harborpine.example", "team_security"),
+        # Only a Security admin or an Admin of the team stores its secrets; Priya is the team's admin.
+        "priya": ("p.shah@harborpine.example", "team_ops"),
     }
     auth = {
         "OPS_AUTH_MODE": "platform",
-        "OPS_PLATFORM_URL": f"http://127.0.0.1:{PLATFORM_PORT}",
+        "OPS_PLATFORM_URL": local_url(PLATFORM_PORT),
         "OPS_PLATFORM_INTERNAL_PORT": str(PLATFORM_INTERNAL_PORT),
     }
     api, _inner = stack.enter_context(platform())
     bank = stack.enter_context(core_bank())
-    stack.enter_context(tools({**bank["settings"], **auth, "OPS_AGENTS_URL": f"http://127.0.0.1:{AGENTS_PORT}"}))
-    stack.enter_context(agents(gateway_url=f"http://127.0.0.1:{TOOLS_PORT}", env=auth))
+    stack.enter_context(tools({**bank["settings"], **auth, "OPS_AGENTS_URL": local_url(AGENTS_PORT)}))
+    stack.enter_context(agents(gateway_url=local_url(TOOLS_PORT), env=auth))
     services = {
-        "tools": f"http://127.0.0.1:{TOOLS_PORT}",
-        "agents": f"http://127.0.0.1:{AGENTS_PORT}",
-        "platform": f"http://127.0.0.1:{PLATFORM_PORT}",
+        "tools": local_url(TOOLS_PORT),
+        "agents": local_url(AGENTS_PORT),
+        "platform": local_url(PLATFORM_PORT),
     }
     # Team-wide policies are changed by a Security admin who is a member of the team: Priya invites Sam to team_ops.
     security_admin_on_ops(api)
@@ -294,7 +296,7 @@ def _bank_stack(stack: ExitStack, names: list[str]) -> dict[str, dict[str, Any]]
         email, team = people[name]
         session = signed_in(api, email)
         out[name] = {
-            "baseUrl": f"http://127.0.0.1:{PLATFORM_PORT}",
+            "baseUrl": local_url(PLATFORM_PORT),
             "team": team,
             "services": services,
             "accessToken": session.get("token"),
@@ -305,7 +307,33 @@ def _bank_stack(stack: ExitStack, names: list[str]) -> dict[str, dict[str, Any]]
     return out
 
 
-def _platform_stack(stack: ExitStack, names: list[str]) -> dict[str, dict[str, Any]]:
+def _agent_step_stack(stack: ExitStack, names: list[str]) -> dict[str, dict[str, Any]]:
+    """The stack of the agent-step pages (agent_step_stack.py): a published agent that holds a bank write needing
+    approval, a workflow worker, and the builder and the approver signed in to Operations."""
+    from agent_step_stack import agent_step_stack
+    from usecase_harness import AGENTS_PORT, PLATFORM_PORT, TOOLS_PORT, signed_in
+
+    s = stack.enter_context(agent_step_stack("page"))
+    people = {"builder": "j.richardson@harborpine.example", "approver": "m.okafor@harborpine.example"}
+    services = {
+        "platform": f"http://127.0.0.1:{PLATFORM_PORT}",
+        "tools": f"http://127.0.0.1:{TOOLS_PORT}",
+        "agents": f"http://127.0.0.1:{AGENTS_PORT}",
+    }
+    out: dict[str, dict[str, Any]] = {}
+    for name in (n for n in names if n in people):
+        session = signed_in(s.accounts, people[name])
+        out[name] = {
+            "baseUrl": f"http://127.0.0.1:{PLATFORM_PORT}",
+            "team": "team_ops",
+            "services": services,
+            "accessToken": session.get("token"),
+            "refreshToken": session.get("refreshToken"),
+        }
+    return out
+
+
+def _platform_stack(stack: ExitStack, names: list[str], worker: bool = False) -> dict[str, dict[str, Any]]:
     """The services the real stack runs, for a page whose row names no stack of its own: platform-service signing the
     page's people in, models-service, tools-service and agents-service (on the scripted model, gateway to that
     tools-service), each verifying platform tokens. A ui script gets the same from the harness
@@ -332,25 +360,28 @@ def _platform_stack(stack: ExitStack, names: list[str]) -> dict[str, dict[str, A
         raise SystemExit(f"page_stack: a profile on the page names nobody: {e}") from e
     auth = {
         "OPS_AUTH_MODE": "platform",
-        "OPS_PLATFORM_URL": f"http://127.0.0.1:{PLATFORM_PORT}",
+        "OPS_PLATFORM_URL": local_url(PLATFORM_PORT),
         "OPS_PLATFORM_INTERNAL_PORT": str(PLATFORM_INTERNAL_PORT),
     }
-    gateway = f"http://127.0.0.1:{TOOLS_PORT}"
+    gateway = local_url(TOOLS_PORT)
     api, _inner = stack.enter_context(platform())
     models_url = stack.enter_context(models(auth))
-    stack.enter_context(tools({**auth, "OPS_AGENTS_URL": f"http://127.0.0.1:{AGENTS_PORT}"}))
+    stack.enter_context(tools({**auth, "OPS_AGENTS_URL": local_url(AGENTS_PORT)}))
     stack.enter_context(agents(gateway_url=gateway, models_url=models_url, env=auth))
+    if worker:
+        # A run started with wait goes on only while a worker takes it from the queue.
+        stack.enter_context(_worker(auth, gateway))
     services = {
-        "platform": f"http://127.0.0.1:{PLATFORM_PORT}",
-        "models": f"http://127.0.0.1:{MODELS_PORT}",
+        "platform": local_url(PLATFORM_PORT),
+        "models": local_url(MODELS_PORT),
         "tools": gateway,
-        "agents": f"http://127.0.0.1:{AGENTS_PORT}",
+        "agents": local_url(AGENTS_PORT),
     }
     out: dict[str, dict[str, Any]] = {}
     for name, email in emails.items():
         session = signed_in(api, email)
         out[name] = {
-            "baseUrl": f"http://127.0.0.1:{PLATFORM_PORT}",
+            "baseUrl": local_url(PLATFORM_PORT),
             "team": team_of(session.get("principal") or {}) or "team_ops",
             "services": services,
             "accessToken": session.get("token"),
@@ -375,7 +406,7 @@ def main() -> None:
 
             k, gw, systems = stack.enter_context(document_stack(Path(tmp)))
             done = connect(
-                gw, systems, {"X-Team-Id": "team_ops"}, {"X-Dev-User": "Nadia Petrov", "X-Team-Id": "team_security"}
+                gw, systems, in_team("team_ops"), dev_user("Nadia Petrov", team="team_security")
             )
             if done["sharepoint"]["done"] != 200 or (done["confluence"]["health"] or {}).get("status") != "ok":
                 raise SystemExit(f"the apps did not connect: {done}")
@@ -400,6 +431,12 @@ def main() -> None:
             print("READY", flush=True)
             sys.stdin.read()
             return
+        if "agent step" in ns.services:
+            profiles = _agent_step_stack(stack, ns.profiles.split(","))
+            Path(ns.config).write_text(json.dumps({"profiles": profiles, "current": next(iter(profiles))}))
+            print("READY", flush=True)
+            sys.stdin.read()
+            return
         if "core-banking" in ns.services:
             profiles = _bank_stack(stack, ns.profiles.split(","))
             Path(ns.config).write_text(json.dumps({"profiles": profiles, "current": next(iter(profiles))}))
@@ -413,7 +450,7 @@ def main() -> None:
             sys.stdin.read()
             return
         if not services:
-            profiles = _platform_stack(stack, ns.profiles.split(","))
+            profiles = _platform_stack(stack, ns.profiles.split(","), "workflow worker" in ns.services)
             Path(ns.config).write_text(json.dumps({"profiles": profiles, "current": next(iter(profiles))}))
             print("READY", flush=True)
             sys.stdin.read()

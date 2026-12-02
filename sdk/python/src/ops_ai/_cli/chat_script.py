@@ -236,7 +236,7 @@ def kb_ids(ops: OpsAI, wanted: list[str] | None) -> list[str] | None:
     """Knowledge bases by id or name: ids differ on every install, so a script names a base."""
     if not wanted:
         return None
-    rows: list[dict[str, Any]] = every_page(ops.raw.kb.knowledge_bases_list_knowledge_bases)
+    rows: list[dict[str, Any]] = every_page(ops.raw.kb.knowledge_bases_list)
     by = {str(r["id"]): str(r["id"]) for r in rows} | {str(r["name"]).lower(): str(r["id"]) for r in rows}
     missing = [w for w in wanted if w not in by and w.lower() not in by]
     if missing:

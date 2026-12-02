@@ -18,6 +18,8 @@ from typing import Any
 
 import httpx
 from usecase_harness import (
+    in_team,
+    dev_user,
     AGENTS_DIR,
     AGENTS_PORT,
     LOG_DIR,
@@ -37,8 +39,8 @@ from usecase_harness import (
 
 # Operations: the team publish_bank_module puts the bank module in, so the workflow, its runs, the secret and Maya's
 # review all sit in the team that owns the tool.
-OPS = {"X-Team-Id": "team_ops"}
-MAYA = {**OPS, "X-Dev-User": "m.okafor@harborpine.example"}
+OPS = in_team("team_ops")
+MAYA = {**OPS, **dev_user("m.okafor@harborpine.example")}
 DEFINITION = """
 schemaVersion: 2
 id: uc081_refund_check

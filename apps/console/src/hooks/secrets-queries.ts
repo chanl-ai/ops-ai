@@ -11,7 +11,7 @@ type Tools = OpsAI['raw']['tools'];
 type Data<K extends keyof Tools> = Awaited<ReturnType<Tools[K]>>;
 
 /** One secret as tools-service lists it: never its value. Headers name it as `{{NAME}}`. */
-export type SecretMeta = Data<'secrets_list_secrets'>['data'][number];
+export type SecretMeta = Data<'secrets_list'>['data'][number];
 
 const KEY = ['secrets'] as const;
 
@@ -19,7 +19,7 @@ const KEY = ['secrets'] as const;
 export const useSecretsPage = (p: ListParams) =>
   usePagedQuery({
     queryKey: [...KEY, 'page', p.page, p.pageSize, p.search ?? '', p.sortBy ?? '', p.sortOrder ?? ''],
-    queryFn: () => sdk((ops) => ops.raw.tools.secrets_list_secrets({ query: { page: p.page, pageSize: p.pageSize, search: p.search, sortBy: p.sortBy, sortOrder: p.sortOrder } })),
+    queryFn: () => sdk((ops) => ops.raw.tools.secrets_list({ query: { page: p.page, pageSize: p.pageSize, search: p.search, sortBy: p.sortBy, sortOrder: p.sortOrder } })),
   });
 
 function useSecretMutation<I>(fn: (i: I) => Promise<unknown>) {
@@ -27,9 +27,9 @@ function useSecretMutation<I>(fn: (i: I) => Promise<unknown>) {
   return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: KEY }) });
 }
 
-export const useCreateSecret = () => useSecretMutation((i: { name: string; value: string }) => sdk((ops) => ops.raw.tools.secrets_create_secret({ body: i })));
+export const useCreateSecret = () => useSecretMutation((i: { name: string; value: string }) => sdk((ops) => ops.raw.tools.secrets_create({ body: i })));
 export const useRotateSecret = () =>
-  useSecretMutation((i: { name: string; value: string }) => sdk((ops) => ops.raw.tools.secrets_rotate_secret({ path: { name: i.name }, body: { value: i.value } })));
+  useSecretMutation((i: { name: string; value: string }) => sdk((ops) => ops.raw.tools.secrets_rotate({ path: { name: i.name }, body: { value: i.value } })));
 export const useRenameSecret = () =>
-  useSecretMutation((i: { name: string; to: string }) => sdk((ops) => ops.raw.tools.secrets_rename_secret({ path: { name: i.name }, body: { name: i.to } })));
-export const useDeleteSecret = () => useSecretMutation((name: string) => sdk((ops) => ops.raw.tools.secrets_delete_secret({ path: { name } })));
+  useSecretMutation((i: { name: string; to: string }) => sdk((ops) => ops.raw.tools.secrets_rename({ path: { name: i.name }, body: { name: i.to } })));
+export const useDeleteSecret = () => useSecretMutation((name: string) => sdk((ops) => ops.raw.tools.secrets_delete({ path: { name } })));

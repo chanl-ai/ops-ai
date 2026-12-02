@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import ops_contracts
-from ops_contracts.templates import ServiceShape
+from ops_contracts.chat import ServiceShape
 
 ROOT = Path(__file__).resolve().parents[2]
 # Each service's own package, which no other service may import.
@@ -42,6 +42,9 @@ KNOWN = {
     "services/agents-service/tests/gateway/conftest.py: ops_tools",
     "services/agents-service/tests/gateway/test_gateway_policy.py: ops_tools",
     "services/agents-service/experiments/e3_gateway_approval_token.py: ops_tools",
+    # A test helper only: models-service runs in process so a turn's budget and replay are the gateway's own
+    # (docs/design/agents-v2/model-gateway.md); the agents source still reaches it over HTTP.
+    "services/agents-service/tests/model_gateway.py: ops_models",
 }
 
 

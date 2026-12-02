@@ -18,6 +18,7 @@ from typing import Any
 
 import httpx
 from usecase_harness import (
+    in_team,
     AGENTS_DIR,
     KB_PORT,
     LOG_DIR,
@@ -38,7 +39,7 @@ AGENT = "ag_advisor"
 WORKFLOW = "customer_summary"
 ASK = "Run the customer summary workflow for Priya Natarajan."
 DIRECT = "Start the customer summary workflow directly for Priya Natarajan."
-OPS = {"X-Team-Id": "team_ops"}
+OPS = in_team("team_ops")
 
 
 @contextmanager

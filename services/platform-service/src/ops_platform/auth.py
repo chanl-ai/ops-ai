@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Required, TypedDict, cast
 
-from ops_access import ANY_TEAM, BUILTIN_ROLES
+from ops_access import ANY_TEAM, BUILTIN_ROLES, base_role
 from ops_policy import STEP_UP_TTL_S, Ed25519Signer, TokenError, mint, verify
 from ops_service_kit.errors import Forbidden, Unauthorized
 from ops_service_kit.http import Json
@@ -145,7 +145,7 @@ async def access_claims(
         access = {t: r for t, r in access.items() if t in (team, ANY_TEAM)}
     # The stored cells of every role the person holds, so an admin's edit of a role decides in every service, and of
     # every built-in role, so a refusal names who holds a cell in this workspace.
-    held = {r for roles in access.values() for r in roles}
+    held = {base_role(r) for roles in access.values() for r in roles}
     builtin = sorted({r.id for r in BUILTIN_ROLES} - held)
     grids = await store.grids(user.tenant_id, builtin, stored_only=True)
     grids |= await store.grids(user.tenant_id, sorted(held))

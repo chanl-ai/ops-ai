@@ -726,6 +726,20 @@ memory:
 opsai agents apply agent.yaml                 # prints the agent's id
 opsai agents test &lt;agent-id&gt; --message &quot;What documents open a business account?&quot;</code></pre></div>
 <p>The same agent opens under <strong>Build › Agents</strong> in the console, where its <strong>Test</strong> panel runs the same turn.</p>
+<h4 id="agents-or-start-from-a-description">Or start from a description</h4>
+<p>Describe the job and the platform drafts every part of the agent: instructions, the tools and knowledge bases that
+fit, guardrails and test cases. It names only what you may use yourself; anything else is left out with a note, and
+hooks, sandbox hosts and secrets, and the budget are never drafted. Nothing is saved until you apply the file.</p>
+<div class="cmd"><pre><code>opsai agents draft &quot;Answer loan servicing questions and prepare payoff quotes.&quot; -o agent.yaml
+opsai agents draft &quot;...&quot; --from agent.yaml --accept instructions --skip helpers --message &quot;Add a refusal for investment advice&quot; -o agent.yaml
+opsai agents try -f agent.yaml --say &quot;What is the payoff on loan 4471?&quot;   # one turn; a write stops where it would ask for approval
+opsai agents apply agent.yaml</code></pre></div>
+<p>A revise keeps every part you <code>--accept</code> exactly as in the file and leaves every part you <code>--skip</code> empty. Each person
+may draft 30 times an hour (<code>OPS_AGENTS_DRAFTS_PER_HOUR</code>); past that the command says when drafting returns. A draft
+that reaches its step or cost limit still prints what was drafted and says it is partial. On an agent page, <strong>Draft</strong>
+on the brief card uses the same drafter for the brief only. With no model for the builder configured
+(<code>OPS_AGENTS_BUILDER_ALIAS</code>, alias <code>builder</code>), drafting answers that it is unavailable. The builder&#39;s model needs to be gpt-5-mini
+or stronger; on a local stack, <code>ALIAS=builder MODEL=gpt-5-mini make demo-model</code> sets it. A draft takes about a minute.</p>
 <h3 id="agents-parts-of-an-agent">Parts of an agent</h3>
 <p>Rows marked planned are designed and not yet built.</p>
 <div class="table-wrap"><table>
@@ -771,13 +785,19 @@ exactly as it did.</p>
 <thead><tr><th>Step</th><th>Command</th><th>What it does</th></tr></thead>
 <tbody>
 <tr><td>Check</td><td><code>opsai agents validate agent.yaml</code></td><td>Checks the file and lists every problem</td></tr>
-<tr><td>Save a draft</td><td><code>opsai agents apply agent.yaml</code></td><td>Creates or updates the draft</td></tr>
+<tr><td>Save a draft</td><td><code>opsai agents apply agent.yaml</code></td><td>Creates the agent, saves a changed file as its draft, or prints <code>unchanged</code></td></tr>
+<tr><td>Compare</td><td><code>opsai agents diff &lt;id&gt; -f agent.yaml</code></td><td>Each field the file would change; <code>--against live</code> compares with the published version</td></tr>
+<tr><td>Change a field</td><td><code>opsai agents update &lt;id&gt; --instructions &quot;...&quot;</code></td><td>A rename alone saves on the agent; any other field (<code>--role</code>, <code>--set collections=&#39;[&quot;kb_1&quot;]&#39;</code>) is written over its spec and saved as <code>apply</code> saves a file, listing each rule a refused spec breaks</td></tr>
+<tr><td>Read back</td><td><code>opsai agents export &lt;id&gt;</code></td><td>The agent as a file, the same shape <code>apply</code> takes; <code>--format json</code> and <code>--version N</code></td></tr>
 <tr><td>Try the draft</td><td><code>opsai agents test &lt;id&gt; --message &quot;...&quot;</code></td><td>One test turn, as the Test panel runs it</td></tr>
 <tr><td>Publish</td><td><code>opsai agents publish &lt;id&gt; --note &quot;Ready&quot;</code></td><td>Requests the publish. A second person reviews it unless the team&#39;s publish policy says otherwise</td></tr>
 <tr><td>Chat</td><td><code>opsai agents chat &lt;id&gt; --message &quot;...&quot;</code></td><td>One message to the published agent</td></tr>
 <tr><td>Run</td><td><code>opsai agents run &lt;id&gt; --message &quot;...&quot; --mode wait</code></td><td>Starts the published agent and waits; <code>--mode stream</code> streams the answer, <code>--mode background</code> returns at once</td></tr>
 <tr><td>Look back</td><td><code>opsai agents trace &lt;id&gt;</code></td><td>The agent&#39;s recent runs</td></tr>
 </tbody></table></div>
+<p>Exit codes for <code>validate</code>, <code>apply</code> and <code>diff</code>: 1 the file fails a check, 2 the file is refused (each field&#39;s path is
+printed), 3 someone saved the agent after your file was read (export again and reapply), 4 a service the agent uses is
+down, 5 timed out. From the SDKs, that last-saved case raises <code>StaleBase</code>, which names the newer version.</p>
 <p>A published version does not change. Editing makes a new draft, and a conversation already under way keeps the version
 it started on.</p>
 <p>From Python:</p>
@@ -1109,7 +1129,7 @@ the keys that pay for each call.</figcaption></figure>
 <thead><tr><th>Service</th><th>What it keeps</th></tr></thead>
 <tbody>
 <tr><td>platform</td><td>Your organisation, teams, people, roles and team policies. Sessions and API keys. Sign-in providers, verified domains and password hashes. The audit log</td></tr>
-<tr><td>agents</td><td>Agents, workflows, skills, guardrails, widgets and their versions, and publish requests. Runs, steps and the work queue. Chat threads and saved run state. Reviews, decisions and timers. Cases, case types and task types. Mailboxes and channel ledgers. Budgets, agent memories and the model call record</td></tr>
+<tr><td>agents</td><td>Agents, workflows, skills, guardrails, widgets and their versions, and publish requests. Runs, steps and the work queue. Chat threads and saved run state. Reviews, decisions and timers. Cases, case types and task types. Mailboxes and channel ledgers. Agent memories</td></tr>
 <tr><td>tools</td><td>Tool modules, their operations and versions. Connections and their sign-in tokens. Credentials. The outbound allow-list. Mock answers for tests, rate windows and sending policies. The call log</td></tr>
 <tr><td>models</td><td>Provider connections, aliases and their versions, model keys with budgets and spend, and the call log (metadata only)</td></tr>
 <tr><td>kb</td><td>Knowledge bases, their sources, items and versions, searchable chunks and ingestion runs</td></tr>
@@ -1582,7 +1602,7 @@ cd ops-ai
 <div class="table-wrap"><table>
 <thead><tr><th>Flag</th><th>What it does</th></tr></thead>
 <tbody>
-<tr><td><code>--model-input-price</code>, <code>--model-output-price</code></td><td>The price per million tokens, which the cost log uses. Both default to 0</td></tr>
+<tr><td><code>--model-input-price</code>, <code>--model-output-price</code></td><td>The price per million tokens, which the cost log uses. Set both or neither; left unset, the model catalog's price is used, and a model the catalog does not list needs both</td></tr>
 <tr><td><code>--model-budget</code></td><td>The spending cap on each model key. Default 100</td></tr>
 <tr><td><code>--dba-timeout &lt;seconds&gt;</code></td><td>How long an unattended run waits for your DBA. Default 3600</td></tr>
 <tr><td><code>--env-file &lt;file&gt;</code></td><td>Where the settings file lives. Default <code>./ops-ai.env</code></td></tr>
@@ -1676,6 +1696,7 @@ your own database and a real model, and add <code>-f deploy/compose/dba.yaml</co
 <tr><td><code>tool_search</code></td><td>Agents with many tools search for the one they need</td></tr>
 <tr><td><code>plugin_updates</code></td><td>Each team keeps the plugin version it took and reviews an upgrade before its tools change</td></tr>
 <tr><td><code>area_tabs</code></td><td>The console shows one area at a time, picked from the top bar</td></tr>
+<tr><td><code>agents_v2</code></td><td>A workflow&#39;s agent step runs its agent&#39;s own loop, so a plan the agent&#39;s builder reviews pauses the step in Human Tasks. Off, every agent step runs as it did in 1.1.0</td></tr>
 </tbody></table></div>
 <p>If <code>OPS_FLAGS</code> contains a name that Ops AI does not recognise, every service stops at start and lists the flags it
 knows. A misspelt flag therefore shows up at once, instead of leaving you to think a feature is on when it is not.</p>
@@ -1977,7 +1998,8 @@ unreadable.</p>
 <div class="table-wrap"><table>
 <thead><tr><th>Key</th><th>Steps</th></tr></thead>
 <tbody>
-<tr><td>Approval key (<code>OPS_REVIEW_KEY</code>)</td><td>Set the new value for the agents and tools services and restart both. Approvals that are waiting must be given again</td></tr>
+<tr><td>Approval key (<code>OPS_REVIEW_KEY</code>)</td><td>Set the new value for the tools service and restart it. Approvals that are waiting must be given again</td></tr>
+<tr><td>Session-token key (<code>OPS_SESSION_TOKEN_KEY</code>)</td><td>Set the new value for the agents service and restart it and its worker. Open widget chats, step-ups and resume links are made again</td></tr>
 <tr><td>A service&#39;s signing key</td><td>Give the service a new key and key id. Add its public key to every other service&#39;s trusted list beside the old one, restart the other services, then restart the service itself. Finally remove the old key id and restart the others again</td></tr>
 <tr><td>Sign-in token key (<code>OPS_PLATFORM_SIGNING_KEY</code>)</td><td>Set a new key and key id and restart every service. People may need to sign in again</td></tr>
 <tr><td>Secrets key (<code>OPS_SECRETS_KEY</code>)</td><td>Avoid changing it for now. Changing it makes every stored credential unreadable, so each one must be entered again, and a rotation that re-encrypts them is planned</td></tr>

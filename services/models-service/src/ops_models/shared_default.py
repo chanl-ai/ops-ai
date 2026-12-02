@@ -38,7 +38,8 @@ log = get_logger(__name__)
 SHARED_CONNECTION = "prov_install_default"
 SHARED_CONNECTION_NAME = "install-default"
 SHARED_SCRIPTED = "prov_install_scripted"
-SHARED_ALIASES = ("default", "assistant")
+# `builder` is the chat builder's drafter (agents-service OPS_AGENTS_BUILDER_ALIAS); without it drafting answers 503.
+SHARED_ALIASES = ("default", "assistant", "builder")
 # Who start-up's audit entries name.
 STARTUP_ACTOR = "models-service start-up"
 # OpenAI's own endpoint, for OPENAI_API_TYPE=openai with no OPENAI_API_BASE.
@@ -125,7 +126,8 @@ def wanted(settings: Settings, connection: ModelConnectionSettings) -> SharedDef
         return None
     prices: dict[str, tuple[Decimal, Decimal]] = {}
     for name in SHARED_ALIASES:
-        entry = settings.prices.get(name)
+        # Every shared alias runs on the one shared model, so one priced only as `default` costs what default does.
+        entry = settings.prices.get(name) or settings.prices.get("default")
         if entry is not None:
             prices[name] = (Decimal(entry.get("input", "0")), Decimal(entry.get("output", "0")))
         elif dev and not settings.prices:

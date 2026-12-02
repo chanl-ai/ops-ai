@@ -2,62 +2,65 @@
 
 import * as React from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
-import { FlaskConical, Play, Plus, Trash2, Upload } from 'lucide-react';
+import { FlaskConical, Play, Plus, ShieldCheck, ShieldX, Trash2, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { DataTableColumnHeader } from '@/components/data-table-column-header';
 import { DataTableWithViews } from '@/components/data-table-with-views';
+import { EvalSteps } from '@/components/agents/eval-problems';
 import { EvalCaseDialog } from '@/components/evals/eval-case-dialog';
-import { CheckChips, SOURCE_LABEL } from '@/components/evals/eval-meta';
+import { CheckChips } from '@/components/evals/eval-meta';
 import { costLabel, EvalResultsTable, EvalRunSummary, triggerLabel, versionsLabel } from '@/components/evals/eval-results';
 import { ImportEvalCasesDialog } from '@/components/evals/import-eval-cases-dialog';
-import { SelectedList, toastBulk } from '@/components/shared/bulk';
+import { SelectedList } from '@/components/shared/bulk';
 import { ListCell } from '@/components/shared/table-cells';
 import { DeleteDialog } from '@/components/shared/delete-dialog';
 import { DetailSheet } from '@/components/shared/detail-sheet';
 import { EmptyState } from '@/components/shared/empty-state';
 import { StopRowClick } from '@/components/shared/form-field';
 import { LoadingButton } from '@/components/shared/loading-button';
+import { NewerCopyNotice } from '@/components/shared/newer-copy-notice';
 import { ListEmpty, QueryError } from '@/components/shared/query-states';
+import { SaveProblem } from '@/components/shared/save-problem';
 import { selectColumn } from '@/components/shared/select-column';
 import { serverPagination } from '@/components/shared/server-pagination';
 import { Row, Rows, Section } from '@/components/shared/surface';
-import { Badge } from '@/components/ui/badge';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { useAddEvalCases, useBulkDeleteEvalCases, useDeleteEvalCase, useEvalCases, useEvalRun, useEvalRuns, useLatestEvalRun, useRunEvals } from '@/hooks/eval-queries';
+import { useAgentSpec, useSaveSpecPart } from '@/hooks/agent-spec-queries';
+import { useEvalRun, useEvalRuns, useLatestEvalRun, useRunEvals } from '@/hooks/eval-queries';
 import { useCan } from '@/hooks/me-queries';
 import { useGrantableTools } from '@/hooks/queries';
 import { facetFilterFn, useListParams } from '@/hooks/use-list-params';
 import { useCreatedRows } from '@/hooks/use-created-rows';
 import { useSticky } from '@/hooks/use-sticky';
+import { ApiError } from '@/lib/api/contract';
+import { caseChecks, otherChecks, specCases, toSpecCase, withCases, type SpecCase } from '@/lib/agent-spec-evals';
 import { pct, relativeTime, shortId } from '@/lib/format';
+import { slugify } from '@/lib/validation/names';
 import type { Agent } from '@/lib/types/domain';
-import type { EvalCase, EvalCaseInput, EvalRunRow } from '@/lib/types/evals';
+import type { EvalCaseInput, EvalRunRow } from '@/lib/types/evals';
 
-type CaseRow = EvalCase & { rowTestId: string };
+type CaseRow = { id: string; index: number; case: SpecCase; rowTestId: string };
 type RunRow = EvalRunRow & { onRowClick: (r: EvalRunRow) => void; rowTestId: string };
 type RunFilters = { trigger?: string[] };
 
-function caseColumns(onDelete: ((c: EvalCase) => void) | null): ColumnDef<CaseRow>[] {
+/** A case row's test id, from its name: the spec names cases by name, not by id. */
+const caseTestId = (c: SpecCase) => `eval-case-${slugify(c.name)}`;
+
+function caseColumns(onDelete: ((r: CaseRow) => void) | null): ColumnDef<CaseRow>[] {
   return [
-    ...(onDelete ? [selectColumn<CaseRow>((c) => c.name)] : []),
+    ...(onDelete ? [selectColumn<CaseRow>((r) => r.case.name)] : []),
     {
       id: 'name',
-      accessorFn: (c) => `${c.name} ${c.input}`,
+      accessorFn: (r) => `${r.case.name} ${r.case.say}`,
       header: ({ column }) => <DataTableColumnHeader column={column} title="Case" />,
       cell: ({ row }) => (
         <div className="max-w-80 min-w-56">
-          <div className="flex items-center gap-1.5 font-medium">
-            <span className="truncate">{row.original.name}</span>
-            {row.original.status === 'draft' && (
-              <Badge variant="outline" className="font-normal">
-                Draft, not run
-              </Badge>
-            )}
-          </div>
-          <div className="truncate text-xs text-muted-foreground">{row.original.input}</div>
+          <div className="truncate font-medium">{row.original.case.name}</div>
+          <div className="truncate text-xs text-muted-foreground">{row.original.case.say}</div>
         </div>
       ),
       enableHiding: false,
@@ -65,27 +68,29 @@ function caseColumns(onDelete: ((c: EvalCase) => void) | null): ColumnDef<CaseRo
     {
       id: 'context',
       header: 'Knowledge',
-      cell: ({ row }) => <div className="text-xs text-muted-foreground"><ListCell values={row.original.collections} empty="The agent’s own" label="Collections" className="max-w-48" /></div>,
-    },
-    { id: 'checks', header: 'Checks', cell: ({ row }) => <CheckChips checks={row.original.checks} max={2} /> },
-    {
-      accessorKey: 'source',
-      header: ({ column }) => <DataTableColumnHeader column={column} title="Source" />,
-      cell: ({ row }) => <span className="text-xs text-muted-foreground">{SOURCE_LABEL[row.original.source] ?? row.original.source}</span>,
+      cell: ({ row }) => <div className="text-xs text-muted-foreground"><ListCell values={row.original.case.context?.collections ?? []} empty="The agent’s own" label="Collections" className="max-w-48" /></div>,
     },
     {
-      accessorKey: 'createdAt',
-      header: ({ column }) => <DataTableColumnHeader column={column} title="Added" />,
-      cell: ({ row }) => <span className="whitespace-nowrap text-xs text-muted-foreground">{relativeTime(row.original.createdAt)}</span>,
+      id: 'checks',
+      header: 'Checks',
+      cell: ({ row }) => {
+        const more = otherChecks(row.original.case);
+        return (
+          <div className="flex flex-wrap items-center gap-1">
+            <CheckChips checks={caseChecks(row.original.case)} max={2} />
+            {more > 0 && <span className="text-xs text-muted-foreground">+{more} in the file</span>}
+          </div>
+        );
+      },
     },
     ...(onDelete
       ? [
           {
             id: 'actions',
-            meta: { className: 'w-10' },
+            meta: { kind: 'actions' },
             cell: ({ row }) => (
               <StopRowClick>
-                <Button variant="ghost" size="icon" aria-label={`Delete ${row.original.name}`} onClick={() => onDelete(row.original)}>
+                <Button variant="ghost" size="icon" aria-label={`Delete ${row.original.case.name}`} onClick={() => onDelete(row.original)} data-testid={`${row.original.rowTestId}-delete`}>
                   <Trash2 className="size-4" />
                 </Button>
               </StopRowClick>
@@ -152,19 +157,19 @@ const runColumns: ColumnDef<RunRow>[] = [
 const RUN_SORT = { trigger: 'trigger', ranAt: 'ranAt' };
 
 /**
- * The agent's Evals tab: the saved cases and the kept runs as two views of one table, and the newest run above them.
- * A run happens when someone presses Run evals or runs `opsai agents eval`; it answers when it has finished.
+ * The agent's Evals tab: the spec's cases (`evals.cases`) and the kept runs as two views of one table, the newest run
+ * above them, and what the publish gate says after a run. A case added or deleted here saves the spec from the version
+ * this tab read, so a run scores what the file holds. A run happens when someone presses Run evals or runs
+ * `opsai agents eval`; it answers when it has finished.
  */
 export function EvalsTab({ agent }: { agent: Agent }) {
   const mayRun = useCan('evals', 'run') === true;
+  const spec = useAgentSpec(agent.id);
   const latest = useLatestEvalRun(agent.id);
-  const cases = useEvalCases(agent.id);
   const grantable = useGrantableTools();
   const runEvals = useRunEvals(agent.id);
-  const addCases = useAddEvalCases(agent.id);
+  const save = useSaveSpecPart(agent.id);
   const createdCases = useCreatedRows<CaseRow>();
-  const remove = useDeleteEvalCase(agent.id);
-  const bulkRemove = useBulkDeleteEvalCases(agent.id);
 
   const runList = useListParams<RunFilters>('id', 10, undefined, RUN_SORT);
   const runs = useEvalRuns(agent.id, runList.params);
@@ -176,27 +181,32 @@ export function EvalsTab({ agent }: { agent: Agent }) {
   const successChecks = agent.brief?.success ?? [];
   const openAdd = (from?: string) => (setSeed(from ? { name: from, checks: [{ type: 'judge', rubric: from }] } : undefined), setAddOpen(true));
   const [importOpen, setImportOpen] = React.useState(false);
-  const [deleting, setDeleting] = React.useState<EvalCase | null>(null);
-  const [bulkDeleting, setBulkDeleting] = React.useState<EvalCase[] | null>(null);
-  const shownBulk = useSticky(bulkDeleting);
+  const [deleting, setDeleting] = React.useState<CaseRow[] | null>(null);
+  const shownDeleting = useSticky(deleting);
   const [resetKey, setResetKey] = React.useState(0);
   const [openRunId, setOpenRunId] = React.useState<string | null>(null);
   const openRun = useEvalRun(openRunId);
 
-  // The agent's own tools, by the name a calls_tool check matches on.
+  const cases = React.useMemo(() => (spec.data ? specCases(spec.data.spec) : []), [spec.data]);
+  const mayEdit = !!spec.data?.canEdit && !save.isPending;
+  const stale = save.error instanceof ApiError && save.error.code === 'stale_base';
+  // The agent's own tools, by the name a calls check matches on.
   const toolNames = React.useMemo(() => (grantable.data ?? []).filter((t) => agent.toolIds.includes(t.id)).map((t) => t.name), [grantable.data, agent.toolIds]);
-  const caseRows: CaseRow[] = React.useMemo(() => (cases.data ?? []).map((c) => ({ ...c, rowTestId: `eval-case-${c.id}` })), [cases.data]);
-  const caseCols = React.useMemo(() => caseColumns(mayRun ? setDeleting : null), [mayRun]);
+  const caseRows: CaseRow[] = React.useMemo(() => cases.map((c, index) => ({ id: c.name, index, case: c, rowTestId: caseTestId(c) })), [cases]);
+  const caseCols = React.useMemo(() => caseColumns(spec.data?.canEdit ? (r) => setDeleting([r]) : null), [spec.data?.canEdit]);
   const runRows: RunRow[] = React.useMemo(() => (runs.data?.data ?? []).map((r) => ({ ...r, onRowClick: (x: EvalRunRow) => setOpenRunId(x.id), rowTestId: `eval-run-${r.id}` })), [runs.data]);
   const runIndex = runRows.findIndex((r) => r.id === openRunId);
   const runFacets = runs.data?.facets ?? {};
-  const hasCases = (cases.data?.length ?? 0) > 0;
+  const hasCases = cases.length > 0;
+  const gate = runEvals.data?.gate;
 
-  /** Adds cases and pins the ones the answer holds that were not there before, so they show whatever the table's search says. */
-  const save = async (input: EvalCaseInput[]) => {
-    const before = new Set((cases.data ?? []).map((c) => c.id));
-    const saved = await addCases.mutateAsync(input);
-    saved.filter((c) => !before.has(c.id)).forEach((c) => createdCases.show({ ...c, rowTestId: `eval-case-${c.id}` }));
+  /** Saves the spec with `next` as its cases, from the copy this tab read. A name already used is refused first. */
+  const writeCases = async (next: SpecCase[]) => {
+    if (!spec.data) return;
+    const names = next.map((c) => c.name);
+    const twice = names.find((n, i) => names.indexOf(n) !== i);
+    if (twice) throw new Error(`A case named “${twice}” is already in this agent’s file.`);
+    await save.mutateAsync({ base: spec.data, part: 'evals', value: withCases(spec.data.spec.evals, next) });
   };
 
   const start = () =>
@@ -205,38 +215,66 @@ export function EvalsTab({ agent }: { agent: Agent }) {
       onError: (e) => toast.error('Evals could not run', { description: e.message }),
     });
 
+  if (spec.isPending)
+    return (
+      <div className="flex flex-col gap-3" data-testid="agent-evals-loading">
+        <Skeleton className="h-40 w-full rounded-lg" />
+        <Skeleton className="h-24 w-full rounded-lg" />
+      </div>
+    );
+  if (spec.isError) return <QueryError what={`${agent.name}'s eval cases`} error={spec.error} onRetry={() => spec.refetch()} retrying={spec.isFetching} />;
+
   return (
     <div className="flex flex-col gap-6" data-testid="agent-evals-tab">
+      {stale ? (
+        <NewerCopyNotice
+          testId="agent-evals-newer-copy"
+          title="Someone else saved this agent"
+          copyOpen={false}
+          onToggleCopy={() => (save.reset(), void spec.refetch())}
+          openLabel="Use theirs"
+        >
+          {(save.error as ApiError).message} Nothing was saved over their version; add the case again on theirs.
+        </NewerCopyNotice>
+      ) : (
+        <SaveProblem error={save.error} />
+      )}
       <Section
         title="Latest run"
-        description="Runs the saved cases on the newest version, and on the live one when that is another. A run happens when someone presses Run evals or runs opsai agents eval."
+        description="Runs this agent's cases on the newest version, and on the live one when that is another. A run happens when someone presses Run evals or runs opsai agents eval."
         bodyClassName="flex flex-col gap-3 p-4"
         actions={
-          mayRun && (
+          (mayEdit || mayRun) && (
             <div className="flex flex-wrap gap-2">
-              <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>
-                <Upload className="size-3.5" /> Import CSV
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => openAdd()} data-testid="add-eval-case-button">
-                <Plus className="size-3.5" /> Add case
-              </Button>
-              <LoadingButton size="sm" isLoading={runEvals.isPending} loadingText="Running…" disabled={!hasCases} onClick={start} data-testid="run-evals-button">
-                <Play className="size-3.5" /> Run evals
-              </LoadingButton>
+              {mayEdit && (
+                <>
+                  <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>
+                    <Upload className="size-3.5" /> Import CSV
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={() => openAdd()} data-testid="add-eval-case-button">
+                    <Plus className="size-3.5" /> Add case
+                  </Button>
+                </>
+              )}
+              {mayRun && (
+                <LoadingButton size="sm" isLoading={runEvals.isPending} loadingText="Running…" disabled={!hasCases || save.isPending} onClick={start} data-testid="run-evals-button">
+                  <Play className="size-3.5" /> Run evals
+                </LoadingButton>
+              )}
             </div>
           )
         }
       >
-        {latest.isPending || cases.isPending ? (
+        {latest.isPending ? (
           <Skeleton className="h-40 w-full rounded-lg" />
         ) : latest.isError ? (
           <QueryError what="the latest eval run" onRetry={() => latest.refetch()} error={latest.error} retrying={latest.isFetching} />
         ) : !latest.data ? (
           <EmptyState
             icon={FlaskConical}
-            title={hasCases ? 'No eval runs yet' : 'No saved cases yet'}
-            description={hasCases ? 'Run evals to test this agent against its saved cases.' : 'Add the cases this agent must keep getting right, then run them.'}
-            action={mayRun ? (hasCases ? { label: 'Run evals', onClick: start } : { label: 'Add case', onClick: () => openAdd() }) : undefined}
+            title={hasCases ? 'No eval runs yet' : 'No cases yet'}
+            description={hasCases ? 'Run evals to test this agent against its cases.' : 'Add the cases this agent must keep getting right, then run them.'}
+            action={hasCases ? (mayRun ? { label: 'Run evals', onClick: start } : undefined) : mayEdit ? { label: 'Add case', onClick: () => openAdd() } : undefined}
           />
         ) : (
           <>
@@ -247,12 +285,21 @@ export function EvalsTab({ agent }: { agent: Agent }) {
               · {versionsLabel(latest.data)} · {triggerLabel(latest.data.trigger)} by {latest.data.startedBy} · {relativeTime(latest.data.ranAt)}
             </div>
             <EvalRunSummary run={latest.data} />
+            {gate && (
+              <Alert variant={gate.blocked ? 'destructive' : 'default'} data-testid="eval-gate" data-blocked={gate.blocked}>
+                {gate.blocked ? <ShieldX className="size-4" /> : <ShieldCheck className="size-4" />}
+                <AlertTitle>{gate.blocked ? 'Publishing is blocked until these steps pass' : 'This version passes the publish gate'}</AlertTitle>
+                <AlertDescription>
+                  <EvalSteps steps={gate.steps} />
+                </AlertDescription>
+              </Alert>
+            )}
             <EvalResultsTable results={latest.data.results} liveVersion={latest.data.liveVersion} />
           </>
         )}
       </Section>
 
-      {mayRun && successChecks.length > 0 && (
+      {mayEdit && successChecks.length > 0 && (
         <Section title="Success checks from the brief" description="Written on an earlier version of the brief. Make each a case so a run grades it." flush>
           <Rows testId="eval-success-checks">
             {successChecks.map((check) => (
@@ -273,7 +320,7 @@ export function EvalsTab({ agent }: { agent: Agent }) {
 
       {(hasCases || !!latest.data) && (
         <section className="flex flex-col gap-3">
-          <ToggleGroup type="single" variant="outline" size="sm" value={view} onValueChange={(v) => v && setView(v as 'cases' | 'runs')} className="self-start" aria-label="Saved cases or kept runs">
+          <ToggleGroup type="single" variant="outline" size="sm" value={view} onValueChange={(v) => v && setView(v as 'cases' | 'runs')} className="self-start" aria-label="Cases or kept runs">
             <ToggleGroupItem value="cases" data-testid="evals-view-cases">
               Cases
             </ToggleGroupItem>
@@ -282,23 +329,19 @@ export function EvalsTab({ agent }: { agent: Agent }) {
             </ToggleGroupItem>
           </ToggleGroup>
           {view === 'cases' ? (
-            cases.isError && !cases.data ? (
-              <QueryError what="eval cases" onRetry={() => cases.refetch()} error={cases.error} retrying={cases.isFetching} />
-            ) : (
-              <DataTableWithViews
-                key="cases"
-                columns={caseCols}
-                data={caseRows}
-                getRowId={(r) => r.id}
-                created={createdCases}
-                searchColumn="name"
-                searchPlaceholder="Search cases…"
-                selectionResetKey={resetKey}
-                bulkActions={mayRun ? [{ label: 'Delete', icon: Trash2, variant: 'destructive', onClick: (rows) => setBulkDeleting(rows) }] : undefined}
-                rowNoun="case"
-                emptyState={<ListEmpty icon={FlaskConical} noun="eval cases" filtered={false} description="Add the cases this agent must keep getting right." createLabel={mayRun ? 'Add case' : undefined} onCreate={mayRun ? () => openAdd() : undefined} />}
-              />
-            )
+            <DataTableWithViews
+              key="cases"
+              columns={caseCols}
+              data={caseRows}
+              getRowId={(r) => r.id}
+              created={createdCases}
+              searchColumn="name"
+              searchPlaceholder="Search cases…"
+              selectionResetKey={resetKey}
+              bulkActions={spec.data.canEdit ? [{ label: 'Delete', icon: Trash2, variant: 'destructive', onClick: (rows) => setDeleting(rows) }] : undefined}
+              rowNoun="case"
+              emptyState={<ListEmpty icon={FlaskConical} noun="eval cases" filtered={false} description="Add the cases this agent must keep getting right." createLabel={mayEdit ? 'Add case' : undefined} onCreate={mayEdit ? () => openAdd() : undefined} />}
+            />
           ) : runs.isPending ? (
             <Skeleton className="h-40 w-full" />
           ) : runs.isError && !runs.data ? (
@@ -360,9 +403,11 @@ export function EvalsTab({ agent }: { agent: Agent }) {
         tools={toolNames}
         collections={agent.collections}
         seed={seed}
-        isPending={addCases.isPending}
+        isPending={save.isPending}
         onSubmit={async (i) => {
-          await save([i]);
+          const added = toSpecCase(i);
+          await writeCases([...cases, added]);
+          createdCases.show({ id: added.name, index: cases.length, case: added, rowTestId: caseTestId(added) });
           toast.success(`Added ${i.name}`, { description: 'It runs the next time someone runs evals.' });
         }}
       />
@@ -371,9 +416,11 @@ export function EvalsTab({ agent }: { agent: Agent }) {
         onOpenChange={setImportOpen}
         collections={agent.collections}
         tools={toolNames}
-        isPending={addCases.isPending}
+        isPending={save.isPending}
         onImport={async (rows) => {
-          await save(rows);
+          const added = rows.map(toSpecCase);
+          await writeCases([...cases, ...added]);
+          added.forEach((c, i) => createdCases.show({ id: c.name, index: cases.length + i, case: c, rowTestId: caseTestId(c) }));
           toast.success(`Imported ${rows.length} ${rows.length === 1 ? 'case' : 'cases'}`);
         }}
       />
@@ -381,36 +428,24 @@ export function EvalsTab({ agent }: { agent: Agent }) {
         open={!!deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
         entityType="eval case"
-        entityName={deleting?.name}
-        description={`“${deleting?.name}” stops running. Past runs keep its results.`}
-        isLoading={remove.isPending}
+        entityName={shownDeleting?.length === 1 ? shownDeleting[0].case.name : undefined}
+        count={shownDeleting && shownDeleting.length > 1 ? shownDeleting.length : undefined}
+        description={shownDeleting?.length === 1 ? `“${shownDeleting[0].case.name}” stops running. Past runs keep its results.` : 'They stop running. Past runs keep their results.'}
+        isLoading={save.isPending}
         onConfirm={async () => {
-          if (!deleting) return;
+          // By name, which the spec keeps unique: a row pinned after an add carries the index it had then.
+          const gone = new Set((deleting ?? []).map((r) => r.case.name));
           try {
-            await remove.mutateAsync(deleting.id);
-            toast.success(`Deleted ${deleting.name}`);
+            await writeCases(cases.filter((c) => !gone.has(c.name)));
+            toast.success(gone.size === 1 ? `Deleted ${deleting?.[0].case.name}` : `Deleted ${gone.size} cases`);
             setDeleting(null);
+            setResetKey((k) => k + 1);
           } catch (e) {
-            toast.error('Couldn’t delete the case', { description: (e as Error).message });
+            toast.error('Couldn’t delete', { description: (e as Error).message });
           }
         }}
-      />
-      <DeleteDialog
-        open={!!bulkDeleting}
-        onOpenChange={(o) => !o && setBulkDeleting(null)}
-        entityType="eval case"
-        count={shownBulk?.length ?? 0}
-        description="They stop running. Past runs keep their results."
-        isLoading={bulkRemove.isPending}
-        onConfirm={async () => {
-          const rows = bulkDeleting ?? [];
-          const res = await bulkRemove.mutateAsync(rows.map((c) => c.id));
-          toastBulk(res, 'Deleted', 'eval case', (id) => rows.find((c) => c.id === id)?.name ?? id);
-          setBulkDeleting(null);
-          setResetKey((k) => k + 1);
-        }}
       >
-        <SelectedList names={(shownBulk ?? []).map((c) => c.name)} />
+        {shownDeleting && shownDeleting.length > 1 && <SelectedList names={shownDeleting.map((r) => r.case.name)} />}
       </DeleteDialog>
     </div>
   );

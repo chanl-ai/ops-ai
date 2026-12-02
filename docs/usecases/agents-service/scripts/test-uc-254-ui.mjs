@@ -19,9 +19,9 @@ await withUiStack(
   async (consoleUrl, stack) => {
     const james = (await signInAs(JAMES)).raw.agents;
     await stack.startWorker();
-    const seed = (await james.reviews_get_task_type({ path: { type_id: 'write_approval' } })).versions[0].record;
+    const seed = (await james.tasks_get_type({ path: { type_id: 'write_approval' } })).versions[0].record;
     // The SDK throws on any refusal, so a create that fails stops the script here as setup, not as a later FAIL.
-    const made = await james.reviews_create_task_type({
+    const made = await james.tasks_create_type({
       body: {
         id: TYPE,
         copyOf: { id: 'write_approval' },
@@ -30,12 +30,12 @@ await withUiStack(
         regions: [{ region: 'header', bind: { title: 'Change the bank account for {vendor} to {account}?' } }, ...seed.regions.slice(1)],
       },
     });
-    await james.reviews_publish_task_type({ path: { type_id: TYPE }, body: { version: 1 } });
-    const task = await james.reviews_create_task({ body: { type: TYPE, params: { vendor: 'Acme Supplies', account: '****4410', facts: FACTS } } });
-    const v2 = (await james.reviews_get_task_type({ path: { type_id: TYPE } })).versions[0].record;
-    await james.reviews_save_task_type({ path: { type_id: TYPE }, body: { ...v2, regions: [{ region: 'header', bind: { title: 'New bank details for {vendor}' } }, ...(v2.regions ?? []).slice(1)] } });
-    await james.reviews_publish_task_type({ path: { type_id: TYPE }, body: { version: 2 } });
-    const moved = (await james.reviews_get_task_type({ path: { type_id: TYPE } })).versions.some((v) => v.version === 2);
+    await james.tasks_publish_type({ path: { type_id: TYPE }, body: { version: 1 } });
+    const task = await james.tasks_create({ body: { type: TYPE, params: { vendor: 'Acme Supplies', account: '****4410', facts: FACTS } } });
+    const v2 = (await james.tasks_get_type({ path: { type_id: TYPE } })).versions[0].record;
+    await james.tasks_save_type({ path: { type_id: TYPE }, body: { ...v2, regions: [{ region: 'header', bind: { title: 'New bank details for {vendor}' } }, ...(v2.regions ?? []).slice(1)] } });
+    await james.tasks_publish_type({ path: { type_id: TYPE }, body: { version: 2 } });
+    const moved = (await james.tasks_get_type({ path: { type_id: TYPE } })).versions.some((v) => v.version === 2);
     check(
       '1 James copies and publishes the type, a task opens on v1, and the type moves on to v2',
       Boolean(made) && task.version === 1 && moved,
@@ -74,7 +74,7 @@ await withUiStack(
       await panel.getByTestId('decide').click();
       const status = await sent;
       const state = await until(async () => {
-        const r = await james.reviews_get_task({ path: { task_id: task.id } });
+        const r = await james.tasks_get({ path: { task_id: task.id } });
         return r.action ? r : undefined;
       }, 30);
       check(

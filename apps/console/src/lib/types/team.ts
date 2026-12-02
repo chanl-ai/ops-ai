@@ -14,7 +14,7 @@ export type TeamIcon = 'platform' | 'lending' | 'cards' | 'fraud' | 'onboarding'
  * a team sees records whose owner is one of its owner groups; a team with scope `all` sees everything.
  */
 /** `role` (the signed-in person's role in the team) is returned too; no screen reads it. */
-export type Team = Omit<Narrow<Reply<'teams_list_teams'>['data'][number], { scope: 'all' | 'owned' }>, 'role'> & {
+export type Team = Omit<Narrow<Reply<'teams_list'>['data'][number], { scope: 'all' | 'owned' }>, 'role'> & {
   /** Not returned by platform-service yet: the switcher derives it from the name. */
   icon: TeamIcon;
 };
@@ -28,11 +28,11 @@ export interface TeamInput {
 export type TeamRef = Pick<Team, 'id' | 'name'>;
 
 /** A team as a workspace admin sees it on Govern > Access > Teams; counts come from platform-service. */
-export type WorkspaceTeam = Narrow<Reply<'teams_list_workspace_teams'>['data'][number], { scope: 'all' | 'owned' }>;
+export type WorkspaceTeam = Narrow<Reply<'teams_list_workspace'>['data'][number], { scope: 'all' | 'owned' }>;
 
 export type WorkspaceTeamFilters = {
   status?: WorkspaceTeam['status'][];
 };
 
 /** A new team and the email of the person who becomes its first admin. */
-export type WorkspaceTeamInput = Body<'teams_create_team'>;
+export type WorkspaceTeamInput = Body<'teams_create'>;

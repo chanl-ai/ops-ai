@@ -127,7 +127,7 @@ async def test_major_reviews_a_security_change_and_publishes_a_minor_one(client:
     aid, v = await agent_at_v2(client)
     await set_mode(client, "agents", "major")
     minor = _data(await client.post(f"/v1/agents/{aid}/publish-requests", json={"version": v}, headers=BUILDER), 201)
-    assert (minor["status"], minor["agentPublish"]["majorChange"]) == ("approved", False), minor
+    assert (minor["status"], minor["agentPublish"]["majorChange"]) == ("approved", False), minor["agentPublish"]
     tools = _data(await save_agent(client, aid, {"toolIds": ["lookup_account"]}, headers=BUILDER))
     major = await client.post(f"/v1/agents/{aid}/publish-requests", json={"version": tools["version"]}, headers=BUILDER)
     body = _data(major, 201)
@@ -166,6 +166,19 @@ def test_first_publishes_guardrails_and_approval_fields_are_always_major(monkeyp
     assert not is_major("agents", {"name": "a", "role": "r"}, {"name": "b", "role": "r2"})
 
 
+def test_a_role_change_on_a_seeded_agent_is_minor_and_new_instructions_are_major() -> None:
+    # A seeded version carries its instructions split into fragments; a spec save writes the instructions alone.
+    seeded: dict[str, Any] = {
+        "name": "a",
+        "role": "r",
+        "instructions": "One.\n\nTwo.",
+        "fragments": [{"text": "One."}, {"text": "Two."}],
+    }
+    saved: dict[str, Any] = {"name": "a", "role": "r2", "instructions": "One.\n\nTwo."}
+    assert not is_major("agents", seeded, saved)
+    assert is_major("agents", seeded, {**saved, "instructions": "One."})
+
+
 async def test_dev_auto_approve_publishes_major_but_not_always(dev_client: AsyncClient) -> None:
     c = dev_client
     aid, v = await agent_at_v2(c, {"toolIds": ["lookup_account"]})
@@ -190,7 +203,7 @@ async def test_never_still_reviews_a_guardrail_and_an_agents_guardrail_change(cl
     assert sent["pendingRequestId"], sent
     decision = f"/v1/guardrails/{g['id']}/publish-requests/{sent['pendingRequestId']}/decision"
     _data(await client.post(decision, json={"decision": "approved"}, headers=ADMIN))
-    pins = {"guardrailPins": [{"guardrailId": g["id"], "version": 1}]}
+    pins = {"guardrails": [{"id": g["id"], "version": 1}]}
     aid, v = await agent_at_v2(client, pins)
     pinned = _data(await client.post(f"/v1/agents/{aid}/publish-requests", json={"version": v}, headers=BUILDER), 201)
     assert (pinned["status"], pinned["agentPublish"]["policy"]) == ("pending", "never"), pinned
@@ -247,14 +260,8 @@ async def test_moving_a_deployment_follows_the_agents_setting_as_a_minor_change(
 
 
 async def test_never_still_reviews_switching_pii_redaction_off(client: AsyncClient) -> None:
-    off: dict[str, Any] = {
-        "redactPii": False,
-        "maxToolCallsPerTurn": None,
-        "maxModelCallsPerTurn": 50,
-        "whenUnsure": "handoff",
-        "blockedTopics": [],
-    }
-    aid, v = await agent_at_v2(client, {"guardrails": off})
+    # Masking personal data switched off: the spec's privacy setting.
+    aid, v = await agent_at_v2(client, {"privacy": {"maskPersonalData": False}})
     review = _data(await client.post(f"/v1/agents/{aid}/publish-requests", json={"version": v}, headers=BUILDER), 201)
     assert (review["status"], review["agentPublish"]["policy"]) == ("pending", "never"), review
 

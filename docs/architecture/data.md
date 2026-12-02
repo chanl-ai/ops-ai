@@ -50,7 +50,6 @@ Every repository module, generated from the code; `make python-verify` fails whe
 | agents-service | `ops_agents.store.leases` | `Leases` | CAS, CLOCK, LOCK | `thread_leases` |
 | agents-service | `ops_agents.store.mailboxes` | `MailboxStore` | CAS | `mailboxes` |
 | agents-service | `ops_agents.store.memories` | `Memories` | TRANSACTION | `agent_memories`, `memory_audit`, `message_memory_use` |
-| agents-service | `ops_agents.store.model_calls` | `ModelCallLedger` | CAS | `model_call_records`, `model_call_records_unattributed` |
 | agents-service | `ops_agents.store.outbox` | none: no repository class | | `agents_outbox` |
 | agents-service | `ops_agents.store.pin_users` | `PinUsers` | none | none |
 | agents-service | `ops_agents.store.poll_cursors` | `PollCursors` | none | `poll_cursors` |
@@ -68,7 +67,6 @@ Every repository module, generated from the code; `make python-verify` fails whe
 | agents-service | `ops_agents.store.tool_copies` | `ToolCopies` | CAS, TRANSACTION | `tool_catalog`, `tool_catalog_operations`, `tool_team_state` |
 | agents-service | `ops_agents.store.trigger_events` | `TriggerEvents` | none | `trigger_events` |
 | agents-service | `ops_agents.store.typed_records` | `VersionedRecords` | CAS, TRANSACTION | none |
-| agents-service | `ops_agents.store.usage` | `UsageLedger` | TRANSACTION | `thread_budgets`, `thread_budgets_unattributed` |
 | agents-service | `ops_agents.store.widget_deployments` | `WidgetDeployments` | CAS | `widget_deployments` |
 | agents-service | `ops_agents.store.widget_keys` | none: no repository class | | `widget_mint_key_audit`, `widget_mint_keys` |
 | agents-service | `ops_agents.store.widget_picker` | `WidgetPicker` | none | none |
@@ -84,11 +82,13 @@ Every repository module, generated from the code; `make python-verify` fails whe
 | files-service | `ops_files.store.watches` | none: no repository class | | `file_watch_events`, `file_watches` |
 | kb-service | `ops_kb.store.knowledge` | `KnowledgeStore` | TRANSACTION | `kb_base_sources`, `kb_bases`, `kb_changes`, `kb_chunks`, `kb_item_versions`, `kb_items`, `kb_outbox`, `kb_retired_bases`, `kb_runs`, `kb_sources`, `kb_unit_vectors`, `kb_units` |
 | models-service | `ops_models.store.aliases` | `Aliases` | CAS, TRANSACTION | none |
+| models-service | `ops_models.store.budgets` | `Budgets` | CAS, TRANSACTION | none |
 | models-service | `ops_models.store.calls` | `KeySpend` | CAS, TRANSACTION | none |
 | models-service | `ops_models.store.keys` | `ModelKeys` | CAS, TRANSACTION | none |
 | models-service | `ops_models.store.provider_keys` | `ProviderKeyStore` | CAS, TRANSACTION | none |
 | models-service | `ops_models.store.providers` | `Providers` | CAS | none |
-| models-service | `ops_models.store.tables` | none: no repository class | | `model_aliases`, `model_call_log`, `model_calls_untenanted`, `model_key_spend`, `model_key_tenants`, `model_keys`, `models_outbox`, `provider_connections`, `provider_keys` |
+| models-service | `ops_models.store.replays` | `Replays` | TRANSACTION | none |
+| models-service | `ops_models.store.tables` | none: no repository class | | `model_aliases`, `model_budget_reservations`, `model_budgets`, `model_call_log`, `model_calls_untenanted`, `model_key_spend`, `model_key_tenants`, `model_keys`, `model_replays`, `models_outbox`, `provider_connections`, `provider_keys` |
 | platform-service | `ops_platform.store.audit` | `AuditLog` | RLS | none |
 | platform-service | `ops_platform.store.audit` | `TeamNameAudit` | RLS, TRANSACTION | none |
 | platform-service | `ops_platform.store.groups` | `GroupStore` | RLS, TRANSACTION | none |

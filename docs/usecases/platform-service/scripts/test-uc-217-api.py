@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import secrets
 
-from usecase_harness import bearer, check, data, finish, invited, people_stack, save_agent, signed_in
+from usecase_harness import bearer, check, data, finish, invited, people_stack, save_agent, signed_in, new_agent
 
 PRIYA = "p.shah@harborpine.example"
 
@@ -20,7 +20,7 @@ with people_stack(agents_env={"OPS_REGISTRY_AUTO_APPROVE": "false"}) as (api, ag
     me = invited(api, priya, f"builder.{secrets.token_hex(3)}@harborpine.example", "builder")
     h = bearer(me, "team_ops")
 
-    r = agents.post("/v1/agents", json={"name": f"Desk {secrets.token_hex(2)}", "role": "Answers"}, headers=h)
+    r = agents.post("/v1/agents", json=new_agent(f"Desk {secrets.token_hex(2)}", "Answers"), headers=h)
     agent = data(r) if r.status_code in (200, 201) else {}
     check("the builder creates an agent in the team", bool(agent.get("id")), r.text[:200])
     r = save_agent(agents, agent.get("id", "ag_x"), {"role": "Answers branch questions"}, headers=h)

@@ -50,6 +50,7 @@
       {"step": "Regenerate the OpenAPI documents and the SDKs", "twin": "make -s openapi && git diff --exit-code -- 'services/*/openapi.json' sdk"}
     ],
     "generated-commit": [
+      {"step": "The base revision's copy of the key action", "no_local_twin": "Takes the base revision's push-key action before the deploy key is used on GitHub."},
       {"step": "Commit the generated files to the branch", "no_local_twin": "Pushes the regenerated files to the pull request's branch; locally `make openapi` and a commit do the same."}
     ],
     "ready": [
@@ -57,6 +58,7 @@
       {"step": "Ready for the queue", "no_local_twin": "Reads the other jobs' results, CodeQL's check runs on GitHub; `python3 scripts/pr_flow.py --self-test` proves the decisions."}
     ],
     "staging-scan": [
+      {"step": "Require a staging host", "no_local_twin": "Guards a CI-only staging variable (STG_APP, set on the staging environment); no local equivalent."},
       {"step": "ZAP baseline scan of staging", "no_local_twin": "Scans the staging app after a release or hotfix branch's deploy; the same docker command runs against any origin."}
     ],
     "release-gate": [

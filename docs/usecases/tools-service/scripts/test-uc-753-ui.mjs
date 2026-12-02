@@ -4,7 +4,7 @@
 // bank on https, the scripted model.
 import { AGENTS_PORT, TOOLS_PORT, approveToolReview, check, chromium, consoleSignIn, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { JAMES, MAYA, PASSWORD, as, until, writeApprovalsOn } from '../../lib/workflow_ui.mjs';
-import { agentBase } from '../../lib/agent_save.mjs';
+import { specBody } from '../../lib/agent_save.mjs';
 
 const NADIA = 'n.petrov@harborpine.example';
 const SAM = 's.adeyemi@harborpine.example';
@@ -40,7 +40,7 @@ async function say(page, text) {
   const box = page.getByRole('textbox', { name: /Message|Ask/ }).first();
   await box.waitFor({ timeout: 60_000 });
   await box.fill(text);
-  const sent = page.waitForResponse((r) => r.request().method() === 'POST' && /\/chat\/threads\/[^/]+\/messages$/.test(r.url()), { timeout: 120_000 }).catch(() => undefined);
+  const sent = page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 }).catch(() => undefined);
   await page.locator('button[aria-label="Send"]').first().click();
   await sent;
   await page.getByRole('button', { name: 'Stop', exact: true }).waitFor({ state: 'hidden', timeout: 90_000 }).catch(() => undefined);
@@ -66,7 +66,7 @@ await withUiStack(
     // agents-service reads the tool directory through a 30-second cache; the grant names the tools once they are offered.
     await until(async () => ((await call('GET', `${agents}/v1/tools/options?search=${WRITE}`, J)).data?.data ?? []).some((o) => o.id === WRITE), 60);
     const agent = (await call('POST', `${agents}/v1/agents`, J, { name: `Desk ${RUN}`, role: 'Reads and freezes accounts' })).data;
-    const granted = (await call('PATCH', `${agents}/v1/agents/${agent.id}`, J, { toolIds: [READ, WRITE], ...(await agentBase(agents, J, agent.id)) })).data;
+    const granted = (await call('PUT', `${agents}/v1/agents/${agent.id}/spec`, J, await specBody(agents, J, agent.id, { toolIds: [READ, WRITE] }))).data;
     await call('POST', `${agents}/v1/agents/${agent.id}/publish-requests`, J, { version: granted.version, note: 'uc-753' });
     const ran = async (name) => ((await call('GET', `${tools}/v1/executions?tool=${name}`, J)).data?.data ?? []).filter((r) => r.status === 'ok');
 

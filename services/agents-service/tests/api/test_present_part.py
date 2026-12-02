@@ -24,7 +24,9 @@ async def test_a_presented_table_arrives_as_a_rows_part_with_no_tool_card(client
     events = sse_events(res.text)
     parts = [e["part"] for e in events if e.get("type") == "part"]
     assert len(parts) == 1 and parts[0]["shape"] == "rows" and parts[0]["data"] == ROWS
-    assert parts[0]["hint"] == {"title": "Compared"} and parts[0]["id"].startswith("wp_")
+    assert {k: v for k, v in parts[0]["hint"].items() if v is not None} == {"title": "Compared"} and parts[0][
+        "id"
+    ].startswith("wp_")
     assert not [e for e in events if e.get("type") in ("tool_start", "tool_end")], "no tool card for a built-in"
     # Kept on reload, as the part, with no tool call behind it.
     saved = (await client.get(f"/chat/threads/{tid}")).json()["data"]["messages"]

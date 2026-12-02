@@ -7,7 +7,7 @@ Status: passing. Id: `uc-049`. Service: `agents-service`. Layers: api, ui.
 | # | Story | Layer | Steps | Proved by |
 |---|---|---|---|---|
 | S1 | James's chat drafts a write whose policy needs two approvers, and it waits | ui | 2 | 2 |
-| S2 | Maya approves in Human Tasks; the write waits for a second person and nothing runs | ui | 3 | 3 |
+| S2 | The held write waits for the reviewer in Human Tasks; Maya approves it and the write waits for a second person with nothing run | ui | 3 | 3 |
 | S3 | Maya cannot approve it a second time | ui | 4 | 4 |
 | S4 | Priya approves as the second person, and the write runs once | ui | 5 | 5 |
 
@@ -24,8 +24,8 @@ Status: passing. Id: `uc-049`. Service: `agents-service`. Layers: api, ui.
 | # | Step | Expected |
 |---|---|---|
 | 1 | A draft module with one write on the fake bank; `PATCH` its operation to `approvers: 2`; Security approves the review | 200; `GET /v1/tools/{name}` answers `approval.approvers` 2 |
-| 2 | Grant the write to a new agent, publish it, and have the scripted model call it in chat | the turn stops on an approval card |
-| 3 | Maya approves | 200, state `awaiting_second`; the fake bank receives nothing |
+| 2 | Grant the write to a new agent, publish it, and have the scripted model call it in chat | the turn stops on an approval card; the reviewer's open queue lists the held write as waiting |
+| 3 | Maya opens the held write in Human Tasks, sees it waiting for her, and approves | 200, state `awaiting_second`; the fake bank receives nothing |
 | 4 | Maya approves again | refused; still nothing at the bank |
 | 5 | Priya approves | 200, state `approved`; the bank receives the POST once |
 | 6 | `GET /v1/executions?tool=` | one row, allowed and ok |

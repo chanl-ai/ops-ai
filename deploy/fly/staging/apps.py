@@ -365,11 +365,42 @@ def _database(db_file: Path, logins_file: Path) -> tuple[str, Callable[[str], st
     return superuser, login
 
 
+def kept_keys(keep: Path) -> dict[str, str]:
+    """The kept key set, with any key the generator now makes but the file lacks added and written back.
+
+    Existing keys are never rotated. ops_host refuses to start while a variable processes.toml names is unset, so a
+    file written before a key existed would otherwise stop the machine at its next deploy.
+    """
+    from generate_keys import generate  # noqa: PLC0415 - deploy/fly, on the path above
+
+    fresh = generate()
+    keys = _read_pairs(keep) if keep.exists() else {}
+    missing = [k for k in fresh if k not in keys]
+    if not missing:
+        return keys
+    if keys:
+        public = json.loads(keys.get("OPS_SERVICE_PUBLIC_KEYS") or "{}")
+        added = json.loads(fresh["OPS_SERVICE_PUBLIC_KEYS"])
+        for name in missing:
+            if name.startswith("OPS_SVC_KEY_"):
+                kid = f"svc-{name.removeprefix('OPS_SVC_KEY_').lower()}-1"
+                public[kid] = added[kid]
+        keys |= {k: fresh[k] for k in missing if k != "OPS_SERVICE_PUBLIC_KEYS"}
+        keys["OPS_SERVICE_PUBLIC_KEYS"] = json.dumps(public, separators=(",", ":"))
+    else:
+        keys = fresh
+    keep.touch(mode=0o600)
+    keep.chmod(0o600)
+    keep.write_text("".join(f"{k}={v}\n" for k, v in keys.items()))
+    print(f"{keep}: added {', '.join(sorted(missing))}")
+    return keys
+
+
 def one_secrets(db_file: Path, admin_file: Path, keep: Path, models_file: Path, logins_file: Path, *, app: str) -> None:
     """Every value the per-service apps hold, on one app; processes.toml's `withhold` keeps each with its process."""
     if not app.startswith(PREFIX):
         sys.exit(f"{app}: only {PREFIX}* apps")
-    keys = _read_pairs(keep)
+    keys = kept_keys(keep)
     superuser, login = _database(db_file, logins_file)
     values = dict(keys)
     values["OPS_DATABASE_URL"] = superuser
@@ -390,14 +421,7 @@ def one_secrets(db_file: Path, admin_file: Path, keep: Path, models_file: Path, 
 
 
 def secrets(db_file: Path, admin_file: Path, keep: Path, models_file: Path | None, logins_file: Path) -> None:
-    from generate_keys import generate  # noqa: PLC0415 - deploy/fly, on the path above
-
-    if keep.exists():
-        keys = _read_pairs(keep)
-    else:
-        keys = generate()
-        keep.touch(mode=0o600)
-        keep.write_text("".join(f"{k}={v}\n" for k, v in keys.items()))
+    keys = kept_keys(keep)
     # `fly postgres attach` prints postgres://...?sslmode=disable; asyncpg takes no sslmode and the cluster is reached
     # over the private network.
     superuser, login = _database(db_file, logins_file)

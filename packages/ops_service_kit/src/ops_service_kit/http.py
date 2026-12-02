@@ -6,15 +6,17 @@ against them; `ops_service_kit.contract` closes that gap in each service's tests
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
+from types import UnionType
 from typing import Any, Generic, Literal, NotRequired, TypedDict, cast
 
 from fastapi import FastAPI, Request
 from fastapi.dependencies.models import Dependant
 from fastapi.exceptions import RequestValidationError
+from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute, iter_route_contexts
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, TypeAdapter
 from pydantic import JsonValue as _Json
 from pydantic.alias_generators import to_camel
 from starlette.exceptions import HTTPException
@@ -123,12 +125,12 @@ def error_responses(overrides: Mapping[int, str] | None = None) -> dict[int | st
 
 
 def tag_name(tag: str) -> str:
-    """A tag as it starts an operation name: `Knowledge-bases` -> `knowledge_bases`."""
-    return tag.lower().replace("-", "_").replace(" ", "_")
+    """A tag as an operation name starts: `Knowledge-bases` -> `knowledge_bases`, `agents.evals` -> `agents_evals`."""
+    return tag.lower().replace("-", "_").replace(" ", "_").replace(".", "_")
 
 
 def operation_id(route: APIRoute) -> str:
-    """`<tag>_<handler>`, e.g. `files_delete_file`: every service's `generate_unique_id_function`. The name stays put
+    """`<tag>_<handler>`, e.g. `files_delete`: every service's `generate_unique_id_function`. The name stays put
     when a path changes, and it is the method name a generated SDK gives the operation."""
     return f"{tag_name(str(route.tags[0]))}_{route.name}" if route.tags else route.name
 
@@ -162,6 +164,61 @@ def mark_public(app: FastAPI, *, service_only: tuple[Callable[..., Any], ...] = 
                 op = doc["paths"].get(route.path_format, {}).get(method.lower())
                 if op is not None:
                     op.setdefault(PUBLIC_MARK, mark)
+        return doc
+
+    app.openapi = openapi
+
+
+def _doc_part(value: object) -> Json:
+    """A part of an OpenAPI document FastAPI built, which is JSON objects all the way down."""
+    return cast(Json, value)
+
+
+def declare_streams(app: FastAPI, streams: Mapping[str, UnionType]) -> None:
+    """Describes each streamed operation's events in `app`'s document: `streams` maps an operationId to the type of
+    one event (a union of models), whose schema becomes the operation's `text/event-stream` body and whose models join
+    the document's components, so a generated SDK types each frame. FastAPI describes a streamed body as a string."""
+    build = app.openapi
+
+    def openapi() -> Json:
+        doc = cast(Json, build())
+        components = _doc_part(_doc_part(doc.setdefault("components", {})).setdefault("schemas", {}))
+        for path in _doc_part(doc["paths"]).values():
+            for op in _doc_part(path).values():
+                kind = streams.get(str(_doc_part(op).get("operationId")))
+                if kind is None:
+                    continue
+                schema = cast(
+                    Json,
+                    TypeAdapter[object](kind).json_schema(  # pyright: ignore[reportArgumentType] - a union type
+                        mode="serialization", by_alias=True, ref_template="#/components/schemas/{model}"
+                    ),
+                )
+                components.update(_doc_part(schema.pop("$defs", {})))
+                ok = _doc_part(_doc_part(_doc_part(op)["responses"])["200"])
+                ok["content"] = {"text/event-stream": {"schema": schema}}
+        return doc
+
+    app.openapi = openapi
+
+
+def declare_documents(app: FastAPI, documents: Sequence[type[BaseModel]]) -> None:
+    """Adds each model's schema to `app`'s document components, for a document a route carries as plain JSON (so a
+    stored copy saved before a rule was added still reads) whose shape the generated SDKs still type. The model stays
+    the one source: the committed document, and the SDK layer generated from it, drift when it changes."""
+    build = app.openapi
+
+    async def _shape() -> None: ...
+
+    # FastAPI's own document writer, on one throwaway route per model, so each schema reads exactly as a route's
+    # reply model would (FastAPI drops a `default: null` that pydantic's own schema keeps).
+    shapes = [APIRoute(f"/{m.__name__}", _shape, response_model=m) for m in documents]
+
+    def openapi() -> Json:
+        doc = cast(Json, build())
+        components = _doc_part(_doc_part(doc.setdefault("components", {})).setdefault("schemas", {}))
+        made = cast(Json, get_openapi(title="documents", version="0", routes=shapes))
+        components.update(_doc_part(_doc_part(made.get("components", {})).get("schemas", {})))
         return doc
 
     app.openapi = openapi

@@ -10,7 +10,7 @@ import { join } from 'node:path';
 
 import { AGENTS_PORT, PLATFORM_PORT, ROOT, TOOLS_PORT, check, chromium, evidenceDir, finish, withUiStack, required } from '@ops-ai/usecase-runner/harness';
 
-import { agentBase } from '../../lib/agent_save.mjs';
+import { specBody } from '../../lib/agent_save.mjs';
 
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const tools = `http://127.0.0.1:${TOOLS_PORT}`;
@@ -135,7 +135,7 @@ try {
       const both = await call(tools, 'PUT', `/v1/apps/${BOTH_APP}/team`, priya, { enabled: true, signIn: 'team' });
       const agent = required(await call(agents, 'POST', '/v1/agents', priya, { name: 'Record desk', role: 'Reads records from the desks' }), 'create the agent');
       const toolIds = ['header_key_get_record', 'person_key_get_record'];
-      const patched = await call(agents, 'PATCH', `/v1/agents/${agent.id}`, priya, { toolIds, ...(await agentBase(agents, priya, agent.id)) });
+      const patched = await call(agents, 'PUT', `/v1/agents/${agent.id}/spec`, priya, await specBody(agents, priya, agent.id, { toolIds }));
       const asked = await call(agents, 'POST', `/v1/agents/${agent.id}/publish-requests`, priya, { version: patched.data?.version, note: 'uc-790' });
       const live = asked.data?.status === 'pending' ? await call(agents, 'POST', `/v1/publish-requests/${asked.data.id}/decision`, maya, { decision: 'approved' }) : asked;
       check('0 set-up: the team-login desk and the each-person desk are on, and Record desk holds a tool of each', team.status === 200 && own.status === 200 && both.status === 200 && patched.status === 200 && live.status < 300, { team: team.text, own: own.text, both: both.text, patched: patched.text, live: live.status });
@@ -206,7 +206,8 @@ try {
           const shown = await choice.waitFor({ timeout: 30_000 }).then(async () => ((await choice.innerText()) ?? '').replace(/\s+/g, ' '), () => '');
           const picked = await choice.locator('#who-shared').getAttribute('aria-checked').catch(() => null);
           const cutApp = await shoot(admin, 'app-who-signs-in');
-          await admin.goto(`${consoleUrl}/build/agents/${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+          // The agent's tools are a tab of their own.
+          await admin.goto(`${consoleUrl}/build/agents/${agent.id}/tools`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
           const tools_ = admin.locator('#agent-tools');
           await tools_.waitFor({ timeout: 90_000 });
           await tools_.getByText('Everyone uses the team’s login', { exact: false }).or(tools_.getByText("Everyone uses the team's login")).first().waitFor({ timeout: 60_000 });

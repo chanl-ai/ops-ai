@@ -28,11 +28,12 @@ from typing import Any
 import httpx
 from steps import required
 from usecase_harness import (
+    in_team,
     AGENTS_DIR,
     AGENTS_PORT,
     LOG_DIR,
     TOOLS_PORT,
-    _env,  # pyright: ignore[reportPrivateUsage]
+    _env,  # pyright: ignore[reportPrivateUsage],
     agents,
     check,
     every_page,
@@ -40,6 +41,7 @@ from usecase_harness import (
     finish,
     kb,
     models,
+    new_agent,
     pg_url,
     put_in_files,
     sse,
@@ -63,7 +65,7 @@ def _blank_scan() -> bytes:
 
 SCAN = _blank_scan()
 SEED = AGENTS_DIR / "seed" / "engine_workflows.json"
-OPS = {"X-Team-Id": "team_ops"}
+OPS = in_team("team_ops")
 RUN = uuid.uuid4().hex[:6]
 SETTLED = {"succeeded", "failed", "cancelled"}
 FILE_INPUT = {"type": "object", "required": ["fileId"], "properties": {"fileId": {"type": "string", "format": "file"}}}
@@ -355,7 +357,7 @@ def chat_reads_an_attached_pdf(api: httpx.Client, files: httpx.Client) -> None:
     notice = attach(files, f"notice-{RUN}.pdf", NOTICE + f"\n% uc-620 chat {RUN}\n".encode())
     # An agent of the team's own with no knowledge bases, so the answer can come only from the attachment.
     made = got(
-        api.post("/v1/agents", json={"name": f"Notice Desk {RUN}", "role": "Answers about notices"}, headers=OPS)
+        api.post("/v1/agents", json=new_agent(f"Notice Desk {RUN}", "Answers about notices"), headers=OPS)
     )
     aid, version = (made or {}).get("id"), (made or {}).get("version")
     api.post(f"/v1/agents/{aid}/publish-requests", json={"version": version, "note": "uc-620"}, headers=OPS)

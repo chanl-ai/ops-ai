@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { useDraftBrief } from '@/hooks/queries';
+import { ApiError } from '@/lib/api/contract';
 import type { AgentBrief } from '@/lib/types/domain';
 import type { BriefDraft } from '@/lib/types/references';
 
@@ -25,8 +26,9 @@ type Key = (typeof HEADINGS)[number]['key'];
 const asText = (v: string | string[]) => (Array.isArray(v) ? v.join('\n') : v);
 
 /**
- * Draft on the brief card: the builder describes the job, the agent's model proposes a text per heading, and each
- * heading shows as a change against the current brief to accept or skip. Accepting is an ordinary edit of the brief,
+ * Draft on the brief card: the builder describes the job, the chat builder drafts the spec's prompt (every other part
+ * is sent as accepted, so it comes back unchanged), and each heading shows as a change against the current brief to
+ * accept or skip. Accepting is an ordinary edit of the brief,
  * so it autosaves to the draft like typing; skipping or closing keeps the brief as it was.
  */
 export function DraftBriefDialog({ agentId, brief, onBrief, open, onOpenChange }: { agentId: string; brief: AgentBrief; onBrief: (next: AgentBrief) => void; open: boolean; onOpenChange: (open: boolean) => void }) {
@@ -91,7 +93,14 @@ export function DraftBriefDialog({ agentId, brief, onBrief, open, onOpenChange }
         <div className="flex flex-col gap-2">
           <Label htmlFor="draft-brief-description">What does this agent do?</Label>
           <Textarea id="draft-brief-description" rows={6} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Answers branch staff about where a loan application stands, and hands disputes to a lending officer." data-testid="draft-brief-description" />
-          {draft.isError && <QueryError what="the draft" error={draft.error} onRetry={() => draft.mutate(description.trim())} retrying={draft.isPending} />}
+          {draft.isError &&
+            (draft.error instanceof ApiError && draft.error.code === 'model_unavailable' ? (
+              <p className="text-sm text-muted-foreground" data-testid="draft-brief-unavailable">
+                Drafting is unavailable: no model answers for the builder. Write the brief on the card instead.
+              </p>
+            ) : (
+              <QueryError what="the draft" error={draft.error} onRetry={() => draft.mutate(description.trim())} retrying={draft.isPending} />
+            ))}
         </div>
       ) : !changes.length ? (
         <p className="text-sm text-muted-foreground" data-testid="draft-brief-same">The draft says what the brief already says. Nothing to change.</p>

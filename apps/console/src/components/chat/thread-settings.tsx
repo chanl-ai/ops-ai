@@ -143,8 +143,8 @@ function ThreadSettingsSheet({ threadId, open, onOpenChange }: { threadId: strin
             </FormField>
           )}
 
-          {limits.temperatureMin !== undefined && limits.temperatureMax !== undefined && limits.temperatureMin < limits.temperatureMax && (
-            <FormField id="ts-temperature" label={`Temperature ${draft.temperature !== undefined ? `· ${draft.temperature.toFixed(1)}` : '· agent default'}`} error={errorFor('temperature')} hint={`Lower is steadier, higher more varied; ${limits.temperatureMin} to ${limits.temperatureMax}.`}>
+          {limits.temperatureMin != null && limits.temperatureMax != null && limits.temperatureMin < limits.temperatureMax && (
+            <FormField id="ts-temperature" label={`Temperature ${draft.temperature != null ? `· ${draft.temperature.toFixed(1)}` : '· agent default'}`} error={errorFor('temperature')} hint={`Lower is steadier, higher more varied; ${limits.temperatureMin} to ${limits.temperatureMax}.`}>
               <Slider
                 id="ts-temperature"
                 min={limits.temperatureMin}

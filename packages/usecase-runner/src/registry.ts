@@ -8,7 +8,9 @@ export interface UseCase {
   title: string;
   layers: Layer[];
   status: string;
-  /** The Deployed column says `safe`: the api script may run against a deployed host. Unmarked is not safe. */
+  /** The layers the Deployed column allows on a deployed host: `safe` is every layer in the row, `safe: api, ui` only those. Unmarked is none. */
+  deployedLayers: Layer[];
+  /** The Deployed column marks at least one layer safe. */
   deployed: boolean;
 }
 
@@ -45,9 +47,17 @@ export function parseRegistry(markdown: string): UseCase[] {
     const unknown = layers.filter((l) => !(LAYERS as readonly string[]).includes(l));
     if (!layers.length || unknown.length) throw new RegistryError(`${id}: layers must be some of ${LAYERS.join(', ')}; got "${layerCell}"`);
     if (!service || !title) throw new RegistryError(`${id}: service and title are required`);
-    out.push({ id, service, title, layers: layers as Layer[], status: status ?? '', deployed: deployed?.toLowerCase() === 'safe' });
+    out.push({ id, service, title, layers: layers as Layer[], status: status ?? '', ...deployedOf(deployed, layers as Layer[]) });
   }
   return out;
+}
+
+/** `safe` allows every layer the row lists; `safe: api, ui` only those named and listed; anything else allows none. */
+export function deployedOf(cell: string | undefined, layers: Layer[]): { deployed: boolean; deployedLayers: Layer[] } {
+  const [head = '', named = ''] = (cell ?? '').toLowerCase().split(':', 2);
+  const only = named.split(',').map((l) => l.trim()).filter(Boolean);
+  const allowed = head.trim() === 'safe' ? layers.filter((l) => !only.length || only.includes(l)) : [];
+  return { deployed: allowed.length > 0, deployedLayers: allowed };
 }
 
 export function findUseCase(registry: UseCase[], id: string): UseCase {

@@ -118,10 +118,10 @@ type SourceViewOnly = {
   cursor?: string;
 };
 
-export type Source = Narrow<Reply<'sources_create_source'>, SourceNarrow> & SourceViewOnly;
+export type Source = Narrow<Reply<'sources_create'>, SourceNarrow> & SourceViewOnly;
 
 /** A source row as lists show it: knowledge base names and the running flag come joined from the API. */
-export type SourceRow = Narrow<Reply<'sources_list_sources'>['data'][number], SourceNarrow> & SourceViewOnly;
+export type SourceRow = Narrow<Reply<'sources_list'>['data'][number], SourceNarrow> & SourceViewOnly;
 
 /** `held`: missing metadata a reading knowledge base requires, so it is stored but not searchable. */
 export type ItemStatus = 'indexed' | 'pending' | 'processing' | 'failed' | 'partial' | 'excluded' | 'deleted' | 'held';
@@ -202,10 +202,10 @@ export interface ItemDetail {
 }
 
 /** What was read from an item's file, by section, each block with its places on the page (GET /v1/items/{id}/text). */
-export type ItemText = Reply<'items_get_item_text'>;
+export type ItemText = Reply<'items_get_text'>;
 export type ItemTextBlock = ItemText['sections'][number]['blocks'][number];
 
-export type ItemWithDetail = Narrow<Reply<'items_get_item'>, ItemNarrow & { sourceType: SourceType; detail: ItemDetail; reading?: ItemReading | null; settingsUsed?: ItemSettingsUsed | null }> & ItemViewOnly;
+export type ItemWithDetail = Narrow<Reply<'items_get'>, ItemNarrow & { sourceType: SourceType; detail: ItemDetail; reading?: ItemReading | null; settingsUsed?: ItemSettingsUsed | null }> & ItemViewOnly;
 
 /** One item or listing a run could not take in, with the step it failed at and why. */
 export interface RunError {
@@ -311,7 +311,7 @@ export interface BaseSourceDefaults {
 
 export type KbHealth = 'healthy' | 'indexing' | 'degraded' | 'failed' | 'never';
 
-export type KbSourceLink = Narrow<NonNullable<Reply<'knowledge_bases_create_knowledge_base'>['sources']>[number], { rules: Rule[] }>;
+export type KbSourceLink = Narrow<NonNullable<Reply<'knowledge_bases_create'>['sources']>[number], { rules: Rule[] }>;
 
 /**
  * When two returned chunks cover the same topic, the first matching rule decides which one is used. `class`
@@ -373,18 +373,18 @@ type KbNarrow = {
   jobs: IndexJob[];
 };
 
-export type KnowledgeBase = Narrow<Reply<'knowledge_bases_create_knowledge_base'>, KbNarrow>;
+export type KnowledgeBase = Narrow<Reply<'knowledge_bases_create'>, KbNarrow>;
 
 /** A knowledge base row: source names and the agents that cite it come joined from the API. */
-export type KnowledgeBaseRow = Narrow<Reply<'knowledge_bases_list_knowledge_bases'>['data'][number], KbNarrow>;
+export type KnowledgeBaseRow = Narrow<Reply<'knowledge_bases_list'>['data'][number], KbNarrow>;
 
 /** One attached source as the knowledge base page shows it; a sync or rebuild holds `running`, and the base's detail polls while any does. */
-export type KbSourceView = Narrow<NonNullable<Reply<'knowledge_bases_get_knowledge_base'>['attached']>[number], { rules: Rule[]; source: Source }>;
+export type KbSourceView = Narrow<NonNullable<Reply<'knowledge_bases_get'>['attached']>[number], { rules: Rule[]; source: Source }>;
 
 /** How many of a base's search units have a vector in the base's embedding model; null with no embedding model. */
-export type EmbeddingCoverage = NonNullable<Reply<'knowledge_bases_get_knowledge_base'>['embedding']>;
+export type EmbeddingCoverage = NonNullable<Reply<'knowledge_bases_get'>['embedding']>;
 
-export type KnowledgeBaseDetail = Narrow<Reply<'knowledge_bases_get_knowledge_base'>, KbNarrow & { attached: KbSourceView[] }>;
+export type KnowledgeBaseDetail = Narrow<Reply<'knowledge_bases_get'>, KbNarrow & { attached: KbSourceView[] }>;
 
 export interface Citation {
   n: number;
@@ -427,7 +427,7 @@ export interface StructuredValue {
 }
 
 /** What a search of a base answers, as `POST /v1/knowledge-bases/{id}/query` returns it, plus what only the mock fills in. */
-export type PlaygroundAnswer = Narrow<Reply<'knowledge_bases_query_knowledge_base'>, { shape: AnswerShape; citations: Citation[]; chunks: ScoredChunk[] }> & {
+export type PlaygroundAnswer = Narrow<Reply<'knowledge_bases_query'>, { shape: AnswerShape; citations: Citation[]; chunks: ScoredChunk[] }> & {
   structured?: StructuredValue[];
   /** Which document precedence chose, said in the answer. */
   followed?: string;
@@ -438,7 +438,7 @@ export type PlaygroundAnswer = Narrow<Reply<'knowledge_bases_query_knowledge_bas
   trace?: RetrievalTrace;
 };
 
-export type SearchPassage = NonNullable<Reply<'knowledge_bases_query_knowledge_base'>['passages']>[number];
+export type SearchPassage = NonNullable<Reply<'knowledge_bases_query'>['passages']>[number];
 
 /** What a new source's previewed items would look like to the knowledge bases chosen for attachment (spec 5.15.10). */
 export interface HeldPreviewInput extends Pick<SourceInput, 'type' | 'config' | 'metadataMapping'> {
@@ -453,7 +453,7 @@ export interface HeldPreview {
 
 /** A source read for its page: knowledge bases that read it, recent runs and error groups come joined. */
 export type SourceDetail = Narrow<
-  Reply<'sources_get_source'>,
+  Reply<'sources_get'>,
   SourceNarrow & {
     readers: Pick<KnowledgeBase, 'id' | 'name' | 'slug' | 'color' | 'health'>[];
     running?: SyncRun | null;
@@ -548,7 +548,7 @@ export interface SourceDefaults {
 
 /** A kind of source the team may add: Files, or a knowledge source of one of its apps. */
 export type SourceKindOption = Narrow<
-  Reply<'sources_source_kinds'>[number],
+  Reply<'sources_kinds'>[number],
   {
     type: 'file' | 'text' | 'push' | 'tool';
     kind: SourceKind;
@@ -559,7 +559,7 @@ export type SourceKindOption = Narrow<
 >;
 
 /** What a website or app source with these settings would take in, before anything is stored. */
-export type SourceKindPreview = Reply<'sources_preview_source'>;
+export type SourceKindPreview = Reply<'sources_preview'>;
 
 /** What the AI steps of a source would cost, from a split of up to 20 of its items with no model called. */
 export type AiEstimate = Reply<'sources_estimate_ai_steps'>;

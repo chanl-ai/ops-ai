@@ -38,7 +38,7 @@ async def test_the_panel_offers_only_what_the_agent_allows(stack: tuple[AsyncCli
     s = await settings(client, tid)
     assert [t["id"] for t in s["limits"]["switchableTools"]] == ["lookup_account", "place_wire_hold"]
     assert s["limits"]["mayAddInstructions"] is False and len(s["limits"]["allowedModels"]) == 1
-    assert s["effective"]["knowledgeBaseIds"] == ["kb_people", "kb_eng"] and "overrides" not in s
+    assert s["effective"]["knowledgeBaseIds"] == ["kb_people", "kb_eng"] and s["overrides"] is None
 
 
 async def test_a_value_outside_the_limits_is_refused_and_nothing_is_stored(stack: tuple[AsyncClient, Runtime]) -> None:  # noqa: F811
@@ -54,7 +54,7 @@ async def test_a_value_outside_the_limits_is_refused_and_nothing_is_stored(stack
     unknown = await client.patch(f"/chat/threads/{tid}/settings", json={"systemPrompt": "x"})
     assert unknown.status_code == 422
     assert unknown.json()["error"]["details"] == {"field": "overrides.thread.systemPrompt"}
-    assert "overrides" not in await settings(client, tid)
+    assert (await settings(client, tid))["overrides"] is None
     odd = await client.post(
         f"/chat/threads/{tid}/messages", json={"content": LOOKUP, "overrides": {"systemPrompt": "x"}}
     )
@@ -74,10 +74,12 @@ async def test_saving_some_fields_keeps_the_threads_other_overrides(stack: tuple
     # The panel sends its own fields only; a field it clears goes as null.
     saved = await client.patch(f"/chat/threads/{tid}/settings", json={"toolsOff": None, "instructions": None})
     assert saved.status_code == 200, saved.text
-    assert saved.json()["data"]["overrides"] == {"knowledgeBaseIds": ["kb_people"]}, "knowledge set elsewhere is kept"
+    kept = {k: v for k, v in saved.json()["data"]["overrides"].items() if v is not None}
+    assert kept == {"knowledgeBaseIds": ["kb_people"]}, "knowledge set elsewhere is kept"
     assert saved.json()["data"]["effective"]["knowledgeBaseIds"] == ["kb_people"]
     again = await client.patch(f"/chat/threads/{tid}/settings", json={"toolsOff": ["lookup_account"]})
-    assert again.json()["data"]["overrides"] == {"knowledgeBaseIds": ["kb_people"], "toolsOff": ["lookup_account"]}
+    kept = {k: v for k, v in again.json()["data"]["overrides"].items() if v is not None}
+    assert kept == {"knowledgeBaseIds": ["kb_people"], "toolsOff": ["lookup_account"]}
 
 
 async def test_a_tool_switched_off_for_the_thread_is_not_offered_and_the_turn_records_it(
