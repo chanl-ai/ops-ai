@@ -960,9 +960,26 @@ class KnowledgeService:
         return self._base(b, by_kb.get(kb_id, []), await self._counts(who.tenant_id))
 
     async def remove_base(self, who: Who, kb_id: str) -> None:
-        await self._changeable(who, kb_id, "delete")
+        """Deletes the base with the sources it made for itself (Add documents' and the written pages'), which hold
+        their files in Files until removed. One another base also reads stays. They go first: a source that is
+        syncing answers 409 and the base stays, so a retry finishes the job."""
+        b = await self._changeable(who, kb_id, "delete")
+        for source_id in await self._own_sources(who.tenant_id, b):
+            await self.remove_source(who, source_id)
         if not await self.store.remove_base(who.tenant_id, kb_id, by=who.email):
             raise NotFound("No knowledge base with that id.")
+
+    async def _own_sources(self, tenant: str, b: BaseRow) -> list[str]:
+        """The documents source and the pages source the base made (`add_documents`, `add_page`) that no other base
+        reads."""
+        by_kb, _ = await self._joined(tenant)
+        attached = await self.store.sources(tenant, by_kb.get(b.id, []))
+        own = [
+            s.id
+            for s in attached
+            if s.id == b.documents_source_id or (s.type == "text" and s.name == f"{b.name} pages")
+        ]
+        return [s for s in own if not any(s in srcs for k, srcs in by_kb.items() if k != b.id)]
 
     async def _base_split(self, tenant: str, kb_id: str) -> Json:
         """The splitting values a base's source defaults set apart from the defaults: what a new source copies."""
