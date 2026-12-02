@@ -1,0 +1,1 @@
+{"date": "2026-12-02", "title": "Reviewed agent steps keep earlier results private", "description": "A run waiting on a review no longer shows what systems answered to writes its agent step already sent.", "tag": "fix"}

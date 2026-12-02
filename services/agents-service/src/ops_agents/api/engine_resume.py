@@ -44,6 +44,9 @@ async def enqueue_resume(
 ) -> tuple[dict[str, Any], bool]:
     """The pause's one resume row, and whether this call wrote it (False: something resumed it first)."""
     held = waiting.get("payload")
+    # Only the run's own wait says which writes were sent: a `ran` in the caller's decision would answer a write
+    # nobody sent from a made-up record.
+    resume = {k: v for k, v in resume.items() if k != "ran"}
     ran = cast(Json, held).get("ran") if isinstance(held, dict) else None
     if ran and resume.get("decision") == "approved":
         # The writes an agent step sent before this pause travel back with the decision, so the rerun answers them

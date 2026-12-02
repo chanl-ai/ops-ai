@@ -8,6 +8,8 @@ import json
 from dataclasses import replace
 from typing import Any
 
+import pytest
+
 from ops_agent_kernel.contract import ModelEndpoint
 from ops_agent_kernel.events import CitationsReady, KernelEvent, TextDelta, ToolOutput, TurnFinished
 from ops_agent_kernel.kernel import run_turn
@@ -470,7 +472,10 @@ async def test_a_resume_in_a_fresh_kernel_repeats_no_model_call() -> None:
     assert any(m.get("role") == "tool" for m in after[0]), "the resume asked the model the paused step again"
 
 
-async def test_a_turn_run_again_after_its_review_answers_the_write_it_sent_before_the_pause() -> None:
+@pytest.mark.parametrize(
+    "same", ["key", "input"], ids=["matched by its key", "matched by its tool and input under another key"]
+)
+async def test_a_turn_run_again_after_its_review_answers_the_write_it_sent_before_the_pause(same: str) -> None:
     # The step's turn sends a write that needs no approval, then stops at a held one. Run again with the held write
     # approved and the model's replay gone (new call ids), the first write is answered from its record, not resent.
     note = replace(HOLD, name="note_case", description="Note the case", requires_approval=False)
@@ -492,7 +497,10 @@ async def test_a_turn_run_again_after_its_review_answers_the_write_it_sent_befor
     assert first.interrupt is not None
     gated = first.interrupt.pending_call
     sent = [r for r in first.tool_calls if r.tool == "note_case" and r.status == "ok"]
-    ran = [RanCall(r.key, r.tool, r.input_hash, r.output) for r in sent]
+    ran = [
+        RanCall(r.key if same == "key" else "other-key", r.tool, r.input_hash if same == "input" else "x", r.output)
+        for r in sent
+    ]
     again = replace(asked, approved_calls=[ApprovedCall(gated.key, gated.input_hash, "tok")], ran_calls=ran)
     _, done = await run(again, KernelPorts(model=model("b"), tools=tools, knowledge=FixedKnowledge([])))
     assert done.status == "completed", done

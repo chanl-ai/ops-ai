@@ -1709,6 +1709,11 @@ async def ended_view(rt: Runtime, r: StoredRun) -> RunView:
     return {**run_view(r), "outcomeText": (await run_story.outcome_texts(rt, [r.model_dump()])).get(r.id)}
 
 
+def _shown(payload: JsonValue) -> JsonValue:
+    """A wait's payload as a reader of the run sees it: without the outputs of writes sent before the review."""
+    return {k: v for k, v in payload.items() if k != "ran"} if isinstance(payload, dict) else payload
+
+
 def run_view(r: StoredRun) -> RunView:
     waiting = r.waiting
     return {
@@ -1723,7 +1728,13 @@ def run_view(r: StoredRun) -> RunView:
         "error": r.error,
         "input": r.input,
         "output": r.output,
-        "waiting": RunWaitingView(node=waiting["node"], iteration=waiting["iteration"], payload=waiting["payload"])
+        # The outputs of writes an agent step sent before its review stay with the run for its rerun; anyone who can
+        # read the run would otherwise see what those systems answered.
+        "waiting": RunWaitingView(
+            node=waiting["node"],
+            iteration=waiting["iteration"],
+            payload=_shown(waiting["payload"]),
+        )
         if waiting
         else None,
         "createdBy": r.created_by,
