@@ -136,7 +136,9 @@ def test_install_sh_refuses_one_price_on_a_re_run_before_preflight(tmp_path: Pat
     fake.write_text(f'#!/bin/sh\necho "$@" >> {docker_calls}\nexit 1\n')
     fake.chmod(0o755)
     env_file = tmp_path / "ops-ai.env"
-    env_file.write_text("OPS_INSTALL_PROJECT=ops\nOPS_PUBLIC_PORT=8080\nOPS_INSTALL_DATABASE=builtin\n")
+    env_file.write_text(
+        "OPS_INSTALL_PROJECT=ops\nOPS_PUBLIC_PORT=8080\nOPS_INSTALL_DATABASE=builtin\nOPS_IMAGE_TAG=v1\n"
+    )
     done = subprocess.run(
         ["bash", str(INSTALL), "--yes", "--env-file", str(env_file), price, "10"],
         capture_output=True,
