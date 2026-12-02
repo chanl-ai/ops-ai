@@ -7,11 +7,14 @@ import { Controller, useForm, type Control, type FieldPath } from 'react-hook-fo
 import { toast } from 'sonner';
 import { z } from 'zod';
 
+import { AlertTriangle } from 'lucide-react';
+
 import { EntityPicker } from '@/components/shared/entity-picker';
 import { FormField } from '@/components/shared/form-field';
 import { PageSaveActions } from '@/components/shared/page-save-actions';
 import { SettingsField, SettingsSection } from '@/components/shared/settings-section';
 import { TagInput } from '@/components/shared/tag-input';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Slider } from '@/components/ui/slider';
@@ -19,6 +22,7 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { useUpdateKb } from '@/hooks/knowledge-queries';
 import { peopleOptions } from '@/hooks/options-queries';
+import { embeddingRefusal } from '@/lib/embedding-refusal';
 import { count } from '@/lib/format';
 import type { KnowledgeBaseDetail, KnowledgeBasePatch, BaseSourceDefaults } from '@/lib/types/knowledge';
 
@@ -231,11 +235,18 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
         </SettingsSection>
 
         <SettingsSection title="Embedding" description="One embedding model for the whole installation, so every base can be searched together.">
+          {kb.embedding?.refusal && (
+            <Alert className="mb-4" data-testid="kb-settings-embedding-refusal">
+              <AlertTriangle className="size-4" />
+              <AlertTitle>Search uses keywords only</AlertTitle>
+              <AlertDescription>{embeddingRefusal(kb.embedding.refusal)}</AlertDescription>
+            </Alert>
+          )}
           {kb.embedding ? (
             <dl className="grid gap-4 sm:grid-cols-2" data-testid="kb-settings-embedding">
               <div>
                 <dt className="text-sm font-medium">Model</dt>
-                <dd className="text-sm">{kb.embedding.model} · {count(kb.embedding.width)} wide</dd>
+                <dd className="text-sm">{kb.embedding.model ? `${kb.embedding.model} · ${count(kb.embedding.width)} wide` : 'None has answered yet'}</dd>
               </div>
               <div>
                 <dt className="text-sm font-medium">Pieces embedded</dt>
