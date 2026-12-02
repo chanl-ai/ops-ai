@@ -1,1 +1,0 @@
-{"date": "2026-11-29", "title": "Sign-in checks need the tools view scope", "description": "A service token without the tools view scope can no longer ask whether an account is signed in.", "tag": "fix"}

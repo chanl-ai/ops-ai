@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Prints `true` when a pull request changes no file against its base, else `false` (also when git cannot say). That is
-the merge-back of a release that develop already holds. ci.yml's plan uses it to plan nothing; codeql.yml and
-leak-scan.yml skip their scan only when their `trivial` job succeeded and printed `true`. Any other diff, a version
-bump included, runs every check.
+"""Prints `true` when a pull request changes no file against its base, else `false` (also when git cannot say).
+ci.yml's plan uses it to plan nothing; codeql.yml and leak-scan.yml skip their scan only when their `trivial` job
+succeeded and printed `true`. Any other diff, a version bump included, runs every check.
 
   python3 scripts/ci_trivial.py <base> <head>
   python3 scripts/ci_trivial.py --self-test

@@ -463,6 +463,23 @@ export function createMockApi(): OpsApi {
     return r;
   };
   const agentOr404 = (aid: string) => agents.find((a) => a.id === aid) ?? notFound('Agent');
+  /** One app's tools, searched and filtered by grant, by label: the agent page picker's list and its Select all. */
+  const appToolRows = (aid: string, appId: string, p: { search?: string; granted?: boolean }) => {
+    const held = new Set(agentOr404(aid).toolIds);
+    const q = (p.search ?? '').trim().toLowerCase();
+    const offered = tools.filter((t) => t.enabled && !t.workflow);
+    const slug = (t: Tool) => `app:${t.system.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+    const own =
+      appId === 'other'
+        ? [...held].filter((id) => !offered.some((t) => t.id === id) && /^(agent|workflow):/.test(id)).map((id) => ({ id, label: id, description: '', access: 'unknown', requiresApproval: false, approval: null }))
+        : offered.filter((t) => slug(t) === appId).map((t) => ({ id: t.id, label: t.name, description: t.description, access: t.access as string, requiresApproval: t.access !== 'read' || !!t.requiresReview, approval: t.requiresReview ? 'Review before it runs' : null }));
+    if (!own.length) notFound('App');
+    const rows = own
+      .filter((t) => `${t.label} ${t.description}`.toLowerCase().includes(q) && (p.granted === undefined || held.has(t.id) === p.granted))
+      .sort((x, y) => x.label.toLowerCase().localeCompare(y.label.toLowerCase()) || x.id.localeCompare(y.id))
+      .map((t) => ({ ...t, granted: held.has(t.id) }));
+    return rows;
+  };
   const agentById = (aid: string) => agentRow(agentOr404(aid));
   const me = F.CURRENT_USER.name;
 
@@ -958,23 +975,12 @@ export function createMockApi(): OpsApi {
         }),
       toolAppTools: (aid, appId, p) =>
         respond(() => {
-          const held = new Set(agentOr404(aid).toolIds);
-          const q = (p.search ?? '').trim().toLowerCase();
-          const offered = tools.filter((t) => t.enabled && !t.workflow);
-          const slug = (t: Tool) => `app:${t.system.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
-          const own =
-            appId === 'other'
-              ? [...held].filter((id) => !offered.some((t) => t.id === id) && /^(agent|workflow):/.test(id)).map((id) => ({ id, label: id, description: '', access: 'unknown', requiresApproval: false, approval: null }))
-              : offered.filter((t) => slug(t) === appId).map((t) => ({ id: t.id, label: t.name, description: t.description, access: t.access as string, requiresApproval: t.access !== 'read' || !!t.requiresReview, approval: t.requiresReview ? 'Review before it runs' : null }));
-          if (!own.length) notFound('App');
-          const rows = own
-            .filter((t) => `${t.label} ${t.description}`.toLowerCase().includes(q) && (p.granted === undefined || held.has(t.id) === p.granted))
-            .sort((x, y) => x.label.toLowerCase().localeCompare(y.label.toLowerCase()) || x.id.localeCompare(y.id))
-            .map((t) => ({ ...t, granted: held.has(t.id) }));
+          const rows = appToolRows(aid, appId, p);
           const limit = p.limit ?? 25;
           const offset = Number(p.cursor ?? 0) || 0;
           return { data: rows.slice(offset, offset + limit), nextCursor: offset + limit < rows.length ? String(offset + limit) : null };
         }),
+      toolAppToolIds: (aid, appId, p) => respond(() => ({ ids: appToolRows(aid, appId, { search: p.search, granted: false }).map((t) => t.id) })),
       modelAliases: () => respond(() => F.MODEL_ALIASES.map((a) => ({ ...a }))),
       modelAliasKnobs: (name) => respond(() => mockKnobs(mockAliases.rows(), name)),
       test: (aid, message) => respond(() => ({ reply: `${agents.find((a) => a.id === aid)?.name ?? 'The agent'} would answer “${message}” here.`, tookMs: 0, citations: [], toolCalls: [] })),

@@ -39,10 +39,13 @@ class ConceptEmbedder:
     def __init__(self, model: str = "concept-embed", width: int = 64) -> None:
         self.model, self.width = model, width
         self.down: str | None = None
+        self.refused: dict[str, str] = {}
         self.texts = 0
 
     async def embed(self, texts: list[str], *, tenant: str) -> tuple[list[list[float]], int]:
         if self.down:
+            self.refused[tenant] = self.down
             raise EmbedFailed(self.down, "the embedding model did not answer")
+        self.refused.pop(tenant, None)
         self.texts += len(texts)
         return [concept_vector(t, self.width) for t in texts], sum(len(t.split()) for t in texts)
