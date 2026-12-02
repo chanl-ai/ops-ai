@@ -25,12 +25,20 @@ def load() -> Any:
     return module
 
 
-def run(monkeypatch: pytest.MonkeyPatch, *prices: str, alias_status: int = 201, alias_body: str = "") -> list[dict]:
+def run(
+    monkeypatch: pytest.MonkeyPatch,
+    *prices: str,
+    alias_status: int = 201,
+    alias_body: str = "",
+    seen: list | None = None,
+) -> list[dict]:
     """Runs main() against a faked platform and models-service; returns the bodies posted to /v1/models/aliases."""
     cm = load()
     posted: list[dict] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
+        if seen is not None:
+            seen.append(request.url.path)
         path = request.url.path
         if path == "/v1/models/providers":
             return httpx.Response(201, json={"data": {"id": "p1"}})
@@ -90,13 +98,26 @@ def test_both_prices_are_sent_when_given(monkeypatch: pytest.MonkeyPatch) -> Non
     assert (body["inputPerMillion"], body["outputPerMillion"]) == ("1", "2")
 
 
-def test_one_price_alone_is_refused_before_anything_is_sent(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_one_price_alone_is_refused_and_posts_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[str] = []
     with pytest.raises(SystemExit) as stopped:
-        run(monkeypatch, "--input-price", "1")
+        run(monkeypatch, "--input-price", "1", seen=seen)
     assert "both --input-price and --output-price" in str(stopped.value)
+    assert seen == []
+
+
+PRICE_REQUIRED = json.dumps({"success": False, "error": {"code": "price_required", "message": "m", "status": 422}})
 
 
 def test_price_required_tells_the_person_which_settings_to_set(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(SystemExit) as stopped:
-        run(monkeypatch, alias_status=422, alias_body='{"code": "price_required"}')
-    assert "MODEL_INPUT_PRICE and MODEL_OUTPUT_PRICE" in str(stopped.value)
+        run(monkeypatch, alias_status=422, alias_body=PRICE_REQUIRED)
+    message = str(stopped.value)
+    assert "no price was given" in message
+    assert "MODEL_INPUT_PRICE and MODEL_OUTPUT_PRICE" in message and "--input-price and --output-price" in message
+
+
+def test_price_required_after_a_zero_price_says_zero_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        run(monkeypatch, "--input-price", "0", "--output-price", "0", alias_status=422, alias_body=PRICE_REQUIRED)
+    assert "a zero price is refused" in str(stopped.value)

@@ -45,6 +45,13 @@ def _check(r: httpx.Response, *ok: int) -> dict[str, Any]:
     return r.json() if r.content else {}
 
 
+def _error_code(r: httpx.Response) -> str | None:
+    try:
+        return r.json()["error"]["code"]
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--models-url", default=os.environ.get("OPS_MODELS_URL", "http://127.0.0.1:8730"))
@@ -144,10 +151,17 @@ def main() -> None:
         alias = c.post("/v1/models/aliases", json={"name": a.alias, "kind": "chat", **version})
         if alias.status_code == 409:
             alias = c.post(f"/v1/models/aliases/{a.alias}/versions", json=version)
-        if alias.status_code == 422 and "price_required" in alias.text:
+        if alias.status_code == 422 and _error_code(alias) == "price_required":
+            given = (
+                f"a price of {a.input_price}/{a.output_price} was given, and a zero price is refused for a model "
+                "the catalog does not list as free (an old answers file may still hold 0/0)"
+                if a.input_price is not None
+                else "no price was given"
+            )
             sys.exit(
-                f"{a.model} has no price in the model catalog: set MODEL_INPUT_PRICE and MODEL_OUTPUT_PRICE "
-                "(install.sh: --model-input-price and --model-output-price, per million tokens) and run again"
+                f"{a.model} has no price in the model catalog and {given}: set MODEL_INPUT_PRICE and "
+                "MODEL_OUTPUT_PRICE (install.sh: --model-input-price and --model-output-price; this script: "
+                "--input-price and --output-price, per million tokens) and run again"
             )
         ref = _check(alias, 201)["data"]
         print(f"alias {ref['name']}: version {ref['version']} on {a.model}")
