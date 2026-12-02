@@ -23,6 +23,7 @@ from ops_agent_kernel.pii import masked
 from ops_contracts.errors import Detail, RunError, run_error
 from ops_documents_client import DocumentNotFound, DocumentsClient
 from ops_engine import default_registry
+from ops_engine.compiler import shown
 from ops_engine.definition import InvalidDefinitionError, WorkflowDefinition, advise, parse, validate
 from ops_engine.diff import diff as definition_diff
 from ops_engine.document_types import pinned, unpinned
@@ -1709,11 +1710,6 @@ async def ended_view(rt: Runtime, r: StoredRun) -> RunView:
     return {**run_view(r), "outcomeText": (await run_story.outcome_texts(rt, [r.model_dump()])).get(r.id)}
 
 
-def _shown(payload: JsonValue) -> JsonValue:
-    """A wait's payload as a reader of the run sees it: without the outputs of writes sent before the review."""
-    return {k: v for k, v in payload.items() if k != "ran"} if isinstance(payload, dict) else payload
-
-
 def run_view(r: StoredRun) -> RunView:
     waiting = r.waiting
     return {
@@ -1733,7 +1729,7 @@ def run_view(r: StoredRun) -> RunView:
         "waiting": RunWaitingView(
             node=waiting["node"],
             iteration=waiting["iteration"],
-            payload=_shown(waiting["payload"]),
+            payload=shown(waiting["payload"]),
         )
         if waiting
         else None,

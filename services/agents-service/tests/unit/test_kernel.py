@@ -505,3 +505,33 @@ async def test_a_turn_run_again_after_its_review_answers_the_write_it_sent_befor
     _, done = await run(again, KernelPorts(model=model("b"), tools=tools, knowledge=FixedKnowledge([])))
     assert done.status == "completed", done
     assert [c[0] for c in tools.calls] == ["note_case", "place_wire_hold"], "a write sent before the pause ran again"
+
+
+async def test_a_write_answered_from_its_record_is_not_refused_by_a_spent_tool_budget() -> None:
+    # On the rerun the agent reads first, spending its one call, then repeats the note it sent before the pause: the
+    # note reaches no system, so the spent budget must not refuse it.
+    note = replace(HOLD, name="note_case", description="Note the case", requires_approval=False)
+
+    def first(messages: list[Json], tools: list[Json]) -> Answer:
+        if not any(m.get("role") == "tool" for m in messages):
+            return Reply(tool_calls=[ToolCall("note_case", {"text": "Holding W-1"}, id="a-1")])
+        return Reply(tool_calls=[ToolCall("place_wire_hold", {"wireId": "W-1"}, id="a-2")])
+
+    def again(messages: list[Json], tools: list[Json]) -> Answer:
+        answered = sum(1 for m in messages if m.get("role") == "tool")
+        if answered == 0:
+            return Reply(tool_calls=[ToolCall("get_human_task", {}, id="b-1")])
+        if answered == 1:
+            return Reply(tool_calls=[ToolCall("note_case", {"text": "Holding W-1"}, id="b-2")])
+        return "Noted."
+
+    tools = RecordingTools()
+    asked = TurnRequest("run1:step:1", "th1", SETTINGS, [note, HOLD, TASK], user_turn="Hold wire W-1", loop=SINGLE)
+    _, paused = await run(asked, KernelPorts(model=model_on(first), tools=tools, knowledge=FixedKnowledge([])))
+    assert paused.interrupt is not None
+    ran = [RanCall(r.key, r.tool, r.input_hash, r.output) for r in paused.tool_calls if r.tool == "note_case"]
+    capped = replace(asked, settings=replace(SETTINGS, max_tool_calls=1), ran_calls=ran)
+    _, done = await run(capped, KernelPorts(model=model_on(again), tools=tools, knowledge=FixedKnowledge([])))
+    noted = [r.status for r in done.tool_calls if r.tool == "note_case"]
+    assert (done.status, noted) == ("completed", ["ok"]), (done.status, noted, done.text)
+    assert [c[0] for c in tools.calls] == ["note_case", "get_human_task"], "the note was sent again"
