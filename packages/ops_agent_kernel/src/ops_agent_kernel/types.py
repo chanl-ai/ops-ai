@@ -272,6 +272,14 @@ class BaseAnswer:
     def withholds(self) -> bool:
         return self.withhold_uncited and self.shape != "chunks"
 
+    def withheld(self, cited: list[int]) -> str | None:
+        """The message said instead of an answer citing passages `cited` (context.cited_numbers) when this base
+        withholds an uncited answer and the list is empty; None keeps the answer. kb-service's query route applies it;
+        the agent turn's `_base_withholds` adds the sources a turn has beyond passages."""
+        if not self.withholds or not self.no_answer_message or cited:
+            return None
+        return self.no_answer_message
+
     @classmethod
     def of(cls, a: Json) -> BaseAnswer:
         """A base's answer settings as kb-service serves them (camelCase)."""

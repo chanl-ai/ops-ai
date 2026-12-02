@@ -2461,6 +2461,8 @@ export interface components {
         PlaygroundAnswer: {
             /** Answer */
             answer: string;
+            /** Answerskipped */
+            answerSkipped?: string | null;
             /** Chunks */
             chunks: components["schemas"]["PlaygroundChunk"][];
             /** Citations */

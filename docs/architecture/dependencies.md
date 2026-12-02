@@ -468,7 +468,7 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 
 ### kb-service
 
-43 packages, 13 flagged.
+80 packages, 17 flagged.
 
 | Package | Version | Licence | Native code | Network calls on its own |
 |---|---|---|---|---|
@@ -478,23 +478,44 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 | annotated-types | 0.8.0 | MIT | no | No |
 | anyio | 4.15.1 | MIT | no | No |
 | asyncpg | 0.32.0 | Apache-2.0 | yes | Only when called: connects to the configured PostgreSQL |
+| attrs | 26.1.0 | MIT | no | No |
+| aws-bedrock-token-generator | 1.1.0 | Apache-2.0 | no | No |
 | beautifulsoup4 | 4.15.0 | MIT License | no | No |
+| boto3 | 1.43.103 | Apache-2.0 | no | Only when called: the configured S3-compatible object store |
+| botocore | 1.43.103 | Apache-2.0 | no | No |
 | certifi | 2026.10.19 | MPL-2.0 | no | No |
 | cffi | 2.1.1 | MIT-0 | yes | No |
 | charset-normalizer | 3.5.1 | MIT | yes | No |
 | click | 8.5.0 | BSD-3-Clause | no | No |
 | cryptography | 50.0.1 | Apache-2.0 OR BSD-3-Clause | yes | No |
+| docstring-parser | 0.18.0 | MIT | no | No |
 | et-xmlfile | 2.0.0 | MIT | no | No |
 | fastapi | 0.141.1 | MIT | no | No |
 | greenlet | 3.5.6 | MIT AND PSF-2.0 | yes | No |
 | h11 | 0.16.0 | MIT | no | No |
 | httpcore | 1.0.9 | BSD-3-Clause | no | Only when called |
+| httpcore2 | 2.13.1 | BSD-3-Clause | no | Only when called |
 | httpx | 0.28.1 | BSD-3-Clause | no | Only when called |
+| httpx2 | 2.13.1 | BSD-3-Clause | no | Only when called |
+| httpx2-jsfetch | 1.0 | BSD-3-Clause (PyPI; Pyodide only) | no | No |
 | idna | 3.20 | BSD-3-Clause | no | No |
+| jiter | 0.17.0 | MIT | yes | No |
+| jmespath | 1.1.0 | MIT | no | No |
+| jsonschema | 4.26.0 | MIT | no | No |
+| jsonschema-specifications | 2025.9.1 | MIT | no | No |
 | lxml | 6.1.3 | BSD-3-Clause | yes | No |
 | mako | 1.4.3 | MIT | no | No |
 | markupsafe | 3.0.3 | BSD-3-Clause | yes | No |
+| mcp | 2.2.0 | MIT | no | No |
+| mcp-types | 2.2.0 | MIT | no | No |
+| openai | 3.19.2 | Apache-2.0 | no | Only when called: HTTPS to models-service, or to api.openai.com for a provider model named directly |
 | openpyxl | 3.1.5 | MIT | no | No |
+| opentelemetry-api | 1.45.0 | Apache-2.0 | no | No. API only; no SDK or exporter is installed |
+| opentelemetry-instrumentation | 0.66b0 | Apache-2.0 | no | No |
+| opentelemetry-instrumentation-threading | 0.66b0 | Apache-2.0 | no | No |
+| opentelemetry-sdk | 1.45.0 | Apache-2.0 | no | No |
+| opentelemetry-semantic-conventions | 0.66b0 | Apache-2.0 | no | No |
+| packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | no | No |
 | pdfminer-six | 20260107 | MIT | no | No |
 | pdfplumber | 0.11.10 | MIT License | no | No |
 | pillow | 13.0.0 | MIT-CMU | yes | No |
@@ -502,18 +523,34 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 | pydantic | 2.13.5 | MIT | no | No |
 | pydantic-core | 2.46.5 | MIT | yes | No |
 | pydantic-settings | 2.15.0 | MIT | no | No |
+| pyjwt | 2.15.0 | MIT | no | No |
 | pyodbc | 5.3.0 | MIT | yes | No |
 | pypdfium2 | 5.13.0 | BSD-3-Clause, Apache-2.0, dependency licenses | yes | No |
+| python-dateutil | 2.9.0.post0 | Dual License | no | No |
 | python-docx | 1.2.0 | MIT | no | No |
 | python-dotenv | 1.2.3 | BSD-3-Clause | no | No. Reads a .env file only when one is configured; the Runtime configures none (the environment supplies the values) |
+| python-multipart | 0.0.32 | Apache-2.0 | no | No |
 | python-pptx | 1.0.2 | MIT | no | No |
+| pywin32 | 312 | PSF-2.0 (PyPI; Windows only) | no | No |
+| pyyaml | 6.0.3 | MIT | yes | No |
+| referencing | 0.37.0 | MIT | no | No |
+| rpds-py | 2026.6.3 | MIT | yes | No |
+| s3transfer | 0.19.2 | Apache License 2.0 | no | No |
+| six | 1.17.0 | MIT | no | No |
+| sniffio | 1.3.1 | MIT OR Apache-2.0 | no | No |
 | soupsieve | 2.10 | MIT | no | No |
 | sqlalchemy | 2.1.1 | MIT | yes | Only when called: connects to the configured PostgreSQL |
+| sse-starlette | 3.4.11 | BSD-3-Clause | no | No |
 | starlette | 1.7.0 | BSD-3-Clause | no | No |
+| strands-agents | 1.67.0 | Apache-2.0 | no | No. Its model calls go through the OpenAI client the kernel passes it |
 | structlog | 26.1.0 | MIT OR Apache-2.0 | no | No |
+| truststore | 0.10.4 | MIT | no | No. Reads the operating system's certificate store |
 | typing-extensions | 4.16.0 | PSF-2.0 | no | No |
 | typing-inspection | 0.4.4 | MIT | no | No |
+| urllib3 | 2.8.0 | MIT | no | No |
 | uvicorn | 0.54.0 | BSD-3-Clause | no | No outbound calls; serves the API |
+| watchdog | 6.0.0 | Apache-2.0 | no | No |
+| wrapt | 2.4.1 | BSD-2-Clause | yes | No |
 | xlsxwriter | 3.2.9 | BSD-2-Clause | no | No |
 
 ### models-service

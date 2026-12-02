@@ -1,6 +1,7 @@
-"""Two optional steps around a search, both off by default and both called through models-service on the base's
-chat-model alias with kb-service's own key (`ops_service_kit.model_calls`, step `kb:query`): rewriting the question
-with the base's instruction before the lanes run, and reranking the best fused pieces, each scored 0 to 10.
+"""The model steps around a search, each called through models-service on the base's chat-model alias with
+kb-service's own key (`ops_service_kit.model_calls`, step `kb:query`): rewriting the question with the base's
+instruction before the lanes run and reranking the best fused pieces, each scored 0 to 10, both off by default; and on
+the query route, writing a base's answer from the passages under the kernel's rules.
 
 A step that fails (no models-service, a refusal, an answer that cannot be read) leaves the search as it would have
 been and says why, so a search never fails because a model did."""
@@ -13,6 +14,8 @@ from typing import NotRequired, Protocol, TypedDict
 
 from pydantic import BaseModel, ValidationError
 
+from ops_agent_kernel.context import PLATFORM_RULES, knowledge_block
+from ops_agent_kernel.types import Passage
 from ops_service_kit.http import JsonValue
 from ops_service_kit.model_calls import ModelCallError, ModelCalls
 
@@ -35,6 +38,11 @@ REWRITE_SCHEMA: dict[str, JsonValue] = {
     "type": "object",
     "properties": {"question": {"type": "string"}},
     "required": ["question"],
+}
+ANSWER_SCHEMA: dict[str, JsonValue] = {
+    "type": "object",
+    "properties": {"answer": {"type": "string"}},
+    "required": ["answer"],
 }
 RERANK_SCHEMA: dict[str, JsonValue] = {
     "type": "object",
@@ -79,6 +87,10 @@ class _Scored(BaseModel):
     scores: list[JsonValue] = []
 
 
+class _Answered(BaseModel):
+    answer: str | None = None
+
+
 class _Score(BaseModel):
     n: int
     score: float
@@ -97,6 +109,10 @@ class QueryModel(Protocol):
 
     async def scores(self, question: str, pieces: list[str], *, alias: str, tenant: str) -> list[float]:
         """One score from 0 to 10 per piece, in the pieces' order."""
+        ...
+
+    async def answer(self, question: str, passages: list[Passage], *, alias: str, tenant: str) -> str:
+        """The answer written from the passages, citing them by number as [n]."""
         ...
 
 
@@ -144,6 +160,18 @@ class ModelsQuery:
             raise QueryStepFailed("unreadable_answer")
         # A piece the model left out scores 0, so it falls below every piece it scored.
         return [by_n.get(n, 0.0) for n in range(1, len(pieces) + 1)]
+
+    async def answer(self, question: str, passages: list[Passage], *, alias: str, tenant: str) -> str:
+        # The kernel's own rules and knowledge block, so the route answers as an agent's turn on the same base would.
+        user = f"{knowledge_block(passages)}\n\nQuestion: {question}"
+        answered = await self._ask(PLATFORM_RULES, user, ANSWER_SCHEMA, alias=alias, tenant=tenant)
+        try:
+            text = (_Answered.model_validate(answered).answer or "").strip()
+        except ValidationError:
+            text = ""
+        if not text:
+            raise QueryStepFailed("unreadable_answer")
+        return text
 
 
 @dataclass(frozen=True)
