@@ -229,10 +229,13 @@ async def test_the_test_panel_and_the_gateway_refuse_the_same_amount(
 
 
 async def test_old_windows_are_pruned_when_an_operation_is_counted(engine: AsyncEngine, tenant: str) -> None:
+    # Per-caller keys are one per person and operation, and a person who never calls again would leave their old
+    # windows behind, so counting any key sweeps the tenant's old windows, not only its own.
     t = operation_rate_windows
     stale = datetime.now(UTC) - timedelta(hours=2)
     async with engine.begin() as c:
-        await c.execute(t.insert().values(tenant_id=tenant, operation="op_old", window_start=stale, calls=9))
+        for op in ("op_old", "caller:gone"):
+            await c.execute(t.insert().values(tenant_id=tenant, operation=op, window_start=stale, calls=9))
     await RateWindows(engine).spend(tenant, "op_old", 5)
     async with engine.connect() as c:
         starts = (await c.execute(sa.select(t.c.window_start).where(t.c.tenant_id == tenant))).scalars().all()

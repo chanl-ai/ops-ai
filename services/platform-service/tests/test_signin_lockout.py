@@ -10,14 +10,19 @@ import asyncio
 import hashlib
 import re
 import secrets
+from dataclasses import replace
 
 import httpx
+import pytest
 import sqlalchemy as sa
 
-from ops_platform.signin_options import Limits
+from ops_platform.api.app import create_public_app
+from ops_platform.keys import dev_signer
+from ops_platform.signin_options import Limits, SignInOptions
 from ops_platform.store.roles import ensure_builtin_roles
 from ops_platform.store.tables import audit_entries, signin_email_failures, signin_lockouts, tenants
 from ops_service_kit.ids import new_id, now_iso
+from ops_service_kit.settings import Settings
 
 from .conftest import DEMO_PASSWORD, PUBLIC_URL, SignInRig, seed_tx
 
@@ -265,3 +270,57 @@ async def test_a_lock_writes_one_audit_entry_naming_the_person(signin: SignInRig
     tenant, team, actor, kind, detail = found[0]
     assert (tenant, team, actor, kind) == (signin.tenant, None, user, "user")
     assert sorted(detail) == ["failures", "until"] and detail["failures"] == 5, detail
+
+
+async def test_an_install_can_turn_the_address_count_off(signin: SignInRig) -> None:
+    # F12: an install whose proxy cannot pass the caller's address on sets the per-address limit to 0, and one
+    # address then guesses across emails like any other caller of a shared address: held per email only.
+    limits = SignInOptions.from_settings(Settings(signin_address_max_failures=0)).limits
+    app = create_public_app(
+        signin.store, dev_signer(), demo_password=DEMO_PASSWORD, audiences=["platform"],
+        signin=replace(signin.options, limits=limits),
+    )  # fmt: skip
+    here = _an_address()
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=PUBLIC_URL) as off:
+        codes = [
+            (
+                await off.post(
+                    "/v1/auth/sign-in",
+                    json={"email": f"off-{i // 4}@{signin.zone}", "password": WRONG},
+                    headers={"X-Forwarded-For": here},
+                )
+            ).status_code
+            for i in range(Limits().address_max_failures + 4)
+        ]
+    assert set(codes) == {401}, codes
+
+
+async def test_an_old_count_is_removed_once_its_window_and_lock_have_passed(signin: SignInRig) -> None:
+    # F13: counts kept per source address are never cleared by a right password, so ones past their window and
+    # lock are removed as later wrong passwords are counted, or the table only grows.
+    stale, lapsed = secrets.token_hex(32), secrets.token_hex(32)
+    old = "2000-01-01T00:00:00.000Z"
+    async with signin.engine.begin() as c:
+        await c.execute(
+            signin_email_failures.insert(),
+            [
+                {"email_hash": stale, "failures": 3, "first_failed_at": old, "locked_until": None},
+                {"email_hash": lapsed, "failures": 0, "first_failed_at": old, "locked_until": old},
+            ],
+        )
+    await _sign_in(signin, f"sweep@{signin.zone}", WRONG, address=_an_address())
+    async with signin.engine.connect() as c:
+        q = sa.select(sa.func.count()).where(signin_email_failures.c.email_hash.in_([stale, lapsed]))
+        left = (await c.execute(q)).scalar()
+    assert left == 0
+
+
+@pytest.mark.parametrize(("named", "dev"), [({"OPS_ENVIRONMENT": "dev"}, True), ({}, False)])
+def test_only_an_install_that_says_it_is_dev_leaves_local_callers_uncounted(
+    monkeypatch: pytest.MonkeyPatch, named: dict[str, str], dev: bool
+) -> None:
+    # F14: the environment defaults to dev, so an install that leaves it unset would skip counting a local caller.
+    monkeypatch.delenv("OPS_ENVIRONMENT", raising=False)
+    for k, v in named.items():
+        monkeypatch.setenv(k, v)
+    assert SignInOptions.from_settings(Settings()).dev is dev
