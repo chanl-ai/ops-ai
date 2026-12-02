@@ -4455,6 +4455,8 @@ def passage_out(p: Passage) -> PassageOut:
             "title": p.title,
             "section": p.section,
             **({"page": p.page} if p.page else {}),
+            "location": _location(p.section, p.page),
+            **({"chunkIndex": p.position} if p.position is not None else {}),
             "snippet": p.snippet,
             "text": p.text,
             "score": p.score,

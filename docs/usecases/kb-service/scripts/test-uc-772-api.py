@@ -39,6 +39,14 @@ def main() -> None:
         )
         missing = k.get("/v1/items/item_missing/chunks")
         check("3 a document that is not the team's has no pieces to read", missing.status_code == 404, missing.text)
+        searched = data(k.post("/v1/knowledge-bases/search", json={"kbIds": [base["id"]], "question": "hardship plans"}))
+        top = (searched or {}).get("passages", [{}])[0]
+        piece = next((c for c in whole["data"] if c["text"] == top.get("text")), {})
+        check(
+            "4 a search result names the place the pieces tab shows for that piece, so a citation opens there",
+            bool(piece) and (top.get("location"), top.get("chunkIndex")) == (piece["location"], piece["index"]),
+            {"passage": {k2: top.get(k2) for k2 in ("location", "chunkIndex", "page")}, "piece": piece.get("index")},
+        )
     finish()
 
 

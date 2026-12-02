@@ -4739,6 +4739,17 @@
       "PassageOut": {
         "additionalProperties": false,
         "properties": {
+          "chunkIndex": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chunkindex"
+          },
           "fileId": {
             "anyOf": [
               {
@@ -4764,6 +4775,11 @@
             },
             "title": "Lanes",
             "type": "object"
+          },
+          "location": {
+            "default": "",
+            "title": "Location",
+            "type": "string"
           },
           "matched": {
             "default": "self",
