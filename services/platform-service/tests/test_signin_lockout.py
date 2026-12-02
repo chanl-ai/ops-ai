@@ -19,7 +19,7 @@ from ops_platform.store.roles import ensure_builtin_roles
 from ops_platform.store.tables import audit_entries, signin_email_failures, signin_lockouts, tenants
 from ops_service_kit.ids import new_id, now_iso
 
-from .conftest import DEMO_PASSWORD, SignInRig, seed_tx
+from .conftest import DEMO_PASSWORD, PUBLIC_URL, SignInRig, seed_tx
 
 WRONG = "not the password at all"
 NEW = "a long new password 2"
@@ -150,6 +150,47 @@ async def test_one_address_trying_many_emails_is_locked_whatever_email_it_names(
     refused = await _sign_in(signin, other, DEMO_PASSWORD, address=here)
     assert refused.status_code == 429 and refused.json()["error"]["code"] == "signin_locked", refused.text
     assert (await _sign_in(signin, other, DEMO_PASSWORD, address=elsewhere)).status_code == 200
+
+
+def _direct(rig: SignInRig, peer: str) -> httpx.AsyncClient:
+    """A caller reaching the service directly from `peer`, not through a trusted proxy"""
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=rig.app, client=(peer, 40000)), base_url=PUBLIC_URL)
+
+
+async def test_a_direct_caller_naming_a_new_address_each_time_is_still_locked(signin: SignInRig) -> None:
+    # F10: a forwarded address is taken from the trusted proxy only; a caller that reaches the service directly is
+    # counted as the address it connects from, whatever forwarded header it writes.
+    limit = Limits().address_max_failures
+    async with _direct(signin, _an_address()) as direct:
+        codes = [
+            (
+                await direct.post(
+                    "/v1/auth/sign-in",
+                    json={"email": f"rotate-{i // 4}@{signin.zone}", "password": WRONG},
+                    headers={"X-Forwarded-For": _an_address()},
+                )
+            ).status_code
+            for i in range(limit)
+        ]
+    assert codes == [401] * (limit - 1) + [429], codes
+
+
+async def test_a_direct_caller_naming_someone_elses_address_does_not_lock_them(signin: SignInRig) -> None:
+    # F11: a direct caller writing another person's address as its forwarded one is counted as itself, so that
+    # person still signs in through the proxy from their own address.
+    victim = f"victim@{signin.zone}"
+    await signin.person(victim)
+    theirs = _an_address()
+    limit = Limits().address_max_failures
+    async with _direct(signin, _an_address()) as direct:
+        for i in range(limit):
+            await direct.post(
+                "/v1/auth/sign-in",
+                json={"email": f"aimed-{i // 4}@{signin.zone}", "password": WRONG},
+                headers={"X-Forwarded-For": theirs},
+            )
+    signed = await _sign_in(signin, victim, DEMO_PASSWORD, address=theirs)
+    assert signed.status_code == 200, signed.text
 
 
 async def test_the_table_keeps_no_address_and_no_plain_hash_of_one(signin: SignInRig) -> None:
