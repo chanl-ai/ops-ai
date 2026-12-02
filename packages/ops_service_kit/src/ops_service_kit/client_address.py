@@ -11,7 +11,9 @@ from starlette.requests import Request
 
 def client_address(request: Request, trusted: list[str]) -> str:
     """The right-most X-Forwarded-For entry outside the trusted proxies (CIDRs, `forms_trusted_proxies`), read from
-    the raw header; the peer only when there is no header. A left-hand entry a client wrote itself is never reached."""
+    the raw header, when the request came from one of those proxies; otherwise the peer itself, since a header the
+    caller wrote is its own word. A left-hand entry a client wrote itself is never reached. A service reading this
+    runs uvicorn without proxy headers, so the peer is the connection's own."""
     nets = [ipaddress.ip_network(n, strict=False) for n in trusted]
 
     def inside(raw: str) -> bool:
@@ -21,13 +23,23 @@ def client_address(request: Request, trusted: list[str]) -> str:
             return False
         return any(ip in n for n in nets)
 
+    peer = request.client.host if request.client else "unknown"
+    if not inside(peer):
+        return peer
     chain = [p.strip() for p in request.headers.get("x-forwarded-for", "").split(",") if p.strip()]
     for hop in reversed(chain):
         if not inside(hop):
             return hop
-    return chain[0] if chain else (request.client.host if request.client else "unknown")
+    return chain[0] if chain else peer
 
 
 def counted_address(request: Request, trusted: list[str], *, dev: bool) -> str | None:
-    """The address a limit counts the caller as."""
-    return client_address(request, trusted)
+    """The address a per-address limit counts, or None for a caller on this machine with no proxy in front in a dev
+    install: every local console, script and use-case run is that one address, and one run's wrong passwords would
+    lock the rest. An install that is not dev counts it like any other."""
+    address = client_address(request, trusted)
+    try:
+        local = ipaddress.ip_address(address).is_loopback
+    except ValueError:
+        local = False
+    return None if dev and local else address

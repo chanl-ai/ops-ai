@@ -25,7 +25,7 @@ from ops_identity.fastapi import Tx
 from ops_policy import STEP_UP_TTL_S, CredentialStore, Ed25519Signer, TokenError, verify
 from ops_service_kit import narrow
 from ops_service_kit.background import BackgroundHealthOut
-from ops_service_kit.client_address import client_address
+from ops_service_kit.client_address import client_address, counted_address
 from ops_service_kit.credentials import credential_store
 from ops_service_kit.errors import Conflict, Forbidden, NotFound, Unauthorized, ValidationFailed
 from ops_service_kit.http import (
@@ -379,7 +379,7 @@ def create_public_app(
     # transaction is open during the call. Every other route reads and writes in one request transaction.
     @app.post("/v1/auth/sign-in", tags=["auth"], response_model=Envelope[SessionOut], responses=ERRORS)
     async def sign_in(body: SignIn, request: Request) -> Any:  # pyright: ignore[reportUnusedFunction]
-        source = client_address(request, sign.trusted_proxies)
+        source = counted_address(request, sign.trusted_proxies, dev=sign.dev)
         return ok(_issued(await auth.sign_in(body.email, body.password, request_id=new_id("req"), source=source)))
 
     if demo_password is not None and dev_people is not None:
