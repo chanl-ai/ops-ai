@@ -15,7 +15,7 @@ from typing import ClassVar
 import sqlalchemy as sa
 
 from ops_store import Guarantee
-from ops_store.dialect import db_after, db_now, insert_ignore
+from ops_store.dialect import db_after, db_now, delete_unheld, insert_ignore
 from ops_store.schema import TENANT_SCOPED
 from ops_store.store import Store
 
@@ -61,6 +61,7 @@ class RateWindows(Store):
             if calls == 1:
                 # Every key of the tenant, not only this one: per-caller keys are one per person and operation, and a
                 # person who never calls again would leave their windows behind. Once per new window, not per call,
-                # since the filter reads every window the tenant has.
-                await c.execute(t.delete().where(t.c.tenant_id == tenant_id, t.c.window_start < db_after(-3600)))
+                # since the filter reads every window the tenant has. Rows another count holds are skipped: on SQL
+                # Server the scan would otherwise wait on another caller's current window while holding this one.
+                await c.execute(delete_unheld(c, t, t.c.tenant_id == tenant_id, t.c.window_start < db_after(-3600)))
         return Spent(allowed=calls <= limit, calls=calls, reset_at=(start + timedelta(minutes=1)).isoformat())
