@@ -6,6 +6,7 @@ not built being saved."""
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +14,7 @@ import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_agent_kernel.types import Passage
+from ops_contracts.knowledge_answer import BlockPassage
 from ops_kb.files import KnowledgeFiles
 from ops_kb.query_steps import QueryStepFailed
 from ops_service_kit.settings import Endpoint, Settings
@@ -46,7 +47,7 @@ class FakeQuery:
             raise QueryStepFailed("model_unavailable: provider_down")
         return [next((v for w, v in self.by_word.items() if w in p), 0.0) for p in pieces]
 
-    async def answer(self, question: str, passages: list[Passage], *, alias: str, tenant: str) -> str:
+    async def answer(self, question: str, passages: Sequence[BlockPassage], *, alias: str, tenant: str) -> str:
         self.asked.append(("answer", (question, len(passages), alias)))
         return f"{passages[0].text} [1]"
 

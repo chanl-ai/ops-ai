@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal, NotRequired, TypedDict
 
+from ops_contracts.knowledge_answer import withheld, withholds
 from ops_contracts.skill_run import SkillProgram, SkillRunState
 from ops_service_kit.http import Json
 
@@ -270,15 +271,13 @@ class BaseAnswer:
 
     @property
     def withholds(self) -> bool:
-        return self.withhold_uncited and self.shape != "chunks"
+        return withholds(self.shape, self.withhold_uncited)
 
-    def withheld(self, cited: list[int]) -> str | None:
-        """The message said instead of an answer citing passages `cited` (context.cited_numbers) when this base
-        withholds an uncited answer and the list is empty; None keeps the answer. kb-service's query route applies it;
-        the agent turn's `_base_withholds` adds the sources a turn has beyond passages."""
-        if not self.withholds or not self.no_answer_message or cited:
-            return None
-        return self.no_answer_message
+    def withheld(self, text: str) -> str | None:
+        """This base's no-answer message said instead of an uncited `text`, or None (ops_contracts.knowledge_answer)."""
+        return withheld(
+            text, shape=self.shape, withhold_uncited=self.withhold_uncited, no_answer_message=self.no_answer_message
+        )
 
     @classmethod
     def of(cls, a: Json) -> BaseAnswer:

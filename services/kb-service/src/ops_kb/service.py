@@ -23,8 +23,7 @@ from typing import Any, TypedDict, cast
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from ops_access import can, require_provisioner
-from ops_agent_kernel import types as kernel
-from ops_agent_kernel.context import cited_numbers
+from ops_contracts.knowledge_answer import withheld
 from ops_documents_client import DocumentsRefused
 from ops_identity import Principal, ServiceUnreachable
 from ops_ingest import InvalidIngestError, ParsedDocument, SplitResult, split, validate_settings
@@ -2487,15 +2486,21 @@ class KnowledgeService:
             return sources[item.source_id].name if item and item.source_id in sources else ""
 
         retrieval_ms = int((datetime.now(UTC) - started).total_seconds() * 1000)
-        rule = kernel.BaseAnswer.of(cast(Json, settings_of(b)["answer"]))
-        answer = passages[0].snippet if passages else rule.no_answer_message
+        rule = settings_of(b)["answer"]
+        answer = passages[0].snippet if passages else rule["noAnswerMessage"]
         shape, synthesis_ms, skipped = "chunks", 0, None
-        if passages and rule.shape == "answer_with_citations":
+        if passages and rule["shape"] == "answer_with_citations":
             alias = str(settings_of(b)["retrieval"].get("queryModel") or self.query_alias)
             synthesis = time.monotonic()
             try:
                 written = await self._written(who.tenant_id, question, passages, alias)
-                answer = rule.withheld(cited_numbers(written)) or written
+                held = withheld(
+                    written,
+                    shape=rule["shape"],
+                    withhold_uncited=bool(rule["withholdUncited"]),
+                    no_answer_message=rule["noAnswerMessage"],
+                )
+                answer = held or written
                 shape, synthesis_ms = "answer_with_citations", ms_since(synthesis)
             except QueryStepFailed as e:
                 skipped = e.reason
@@ -2544,12 +2549,9 @@ class KnowledgeService:
         Bounded by the search wait, so a slow model gives the passages back instead of holding the Playground."""
         if self.query_model is None:
             raise QueryStepFailed("no_query_model")
-        sent = [
-            kernel.Passage(p.item_id, p.title, p.section, f"v{p.version}", p.text, p.kb_id, p.page) for p in passages
-        ]
         try:
             async with asyncio.timeout(self.search_wait_s):
-                return await self.query_model.answer(question, sent, alias=alias, tenant=tenant)
+                return await self.query_model.answer(question, passages, alias=alias, tenant=tenant)
         except TimeoutError as e:
             raise QueryStepFailed("timeout") from e
 
