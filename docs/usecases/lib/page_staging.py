@@ -15,7 +15,7 @@ from typing import Any
 import usecase_harness as h
 from deployed_guard import host_refusal, use_case_refusal
 
-ROLES = {"admin", "builder", "approver", "viewer", "chat_user"}
+ROLES = set(h.role_accounts().ROLES)
 
 
 def _rows(res: Any) -> list[dict[str, Any]]:
@@ -36,7 +36,14 @@ def _listing(prefix: str, agents: Any, files: Any) -> tuple[list[dict[str, Any]]
 
 
 def sweep(prefix: str) -> None:
-    """Counts, deletes and counts again what the run made in the roles team: workflows, then files."""
+    """Counts, deletes and counts again what the run made in the roles team: workflows, then files. Only on the staging
+    host and only for a run's own prefix: an empty or other prefix would match, and delete, every row in the team."""
+    if not h.RUN_PREFIX.fullmatch(prefix):
+        raise SystemExit(f"FAIL the sweep refuses the prefix {prefix!r}; a run's prefix looks like uc1234abcd")
+    if reason := host_refusal(h.BASE_URL, h.os.environ.get(h.STAGING_HOST_VAR)) or (
+        None if h.OPS_ENV == "staging" else "OPS_ENV is not staging"
+    ):
+        raise SystemExit(f"FAIL refused by the deployed-host guard: {reason}")
     with h.client("agents", "builder") as agents, h.client("files", "builder") as files:
         flows, stored = _listing(prefix, agents, files)
         # The tabs run in other processes, so their model spend is read from what they made: each run of a workflow with an

@@ -4,6 +4,7 @@ a use case nobody marked safe was run. Each refusal is driven through the harnes
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import textwrap
@@ -12,7 +13,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "docs/usecases/lib"))
-from deployed_guard import deployed_use_cases
+from deployed_guard import deployed_use_cases, mark_layers
 
 ROOT = Path(__file__).resolve().parents[2]
 LIB = ROOT / "docs/usecases/lib"
@@ -193,3 +194,52 @@ def test_a_row_marked_safe_for_named_layers_refuses_the_others_with_the_one_mess
     assert code == 0 and f"base {STAGING}" in out, out
     code, out = _run(tmp_path, STAGING, "serve", layer="ui", mark="safe: api")
     assert code != 0 and "uc-901 is not marked safe for a deployed host" in out and "base " not in out, out
+
+
+def test_both_parsers_read_every_deployed_cell_the_same_way() -> None:
+    """The Python guard and the runner (registry.ts deployedOf) disagreed on `safe: xyz`; both tests read one table."""
+    cases = json.loads((ROOT / "packages/usecase-runner/tests/fixtures/deployed-cells.json").read_text())["cases"]
+    got = [mark_layers(c["cell"], c["layers"]) for c in cases]
+    assert got == [set(c["allowed"]) if c["allowed"] else None for c in cases]
+
+
+@pytest.mark.parametrize(
+    ("prefix", "env", "why"),
+    [
+        ("", {"OPS_USECASE_BASE_URL": STAGING, "OPS_USECASE_STAGING_HOST": "acme-web.fly.dev"}, "refuses the prefix"),
+        ("uc", {"OPS_USECASE_BASE_URL": STAGING, "OPS_USECASE_STAGING_HOST": "acme-web.fly.dev"}, "refuses the prefix"),
+        ("uc1234abcd", {"OPS_USECASE_BASE_URL": "https://acme-prod.fly.dev"}, "deployed-host guard"),
+    ],
+)
+def test_the_sweep_refuses_a_prefix_that_is_not_a_runs_and_any_host_but_staging(
+    prefix: str, env: dict[str, str], why: str
+) -> None:
+    """An empty prefix matched every workflow and file in the roles team, and the sweep never checked the host."""
+    done = subprocess.run(
+        [sys.executable, str(LIB / "ui_staging.py"), "sweep", prefix],
+        capture_output=True,
+        text=True,
+        env={"PATH": "", **env},
+        cwd=LIB,
+        check=False,
+    )
+    assert done.returncode != 0 and why in done.stdout + done.stderr, done.stdout + done.stderr
+    assert "SWEEP before" not in done.stdout
+
+
+def test_deployed_report_fails_on_a_row_marked_safe_that_is_not(tmp_path: Path) -> None:
+    """--deployed printed "marked safe but not safe" and exited 0, so no check could stop it."""
+    area = tmp_path / "docs/usecases/area/scripts"
+    area.mkdir(parents=True)
+    (tmp_path / "docs/usecases/README.md").write_text(
+        "| Id | Service | Title | Layers | Status | Deployed |\n|---|---|---|---|---|---|\n"
+        "| uc-901 | agents-service | t | api | passing | safe |\n"
+    )
+    (area / "test-uc-901-api.py").write_text("import httpx\nhttpx.get('http://127.0.0.1:8002/v1/agents')\n")
+    done = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/check_usecases.py"), "--root", str(tmp_path), "--deployed"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 1 and "marked safe but not safe: uc-901 api" in done.stdout, done.stdout + done.stderr

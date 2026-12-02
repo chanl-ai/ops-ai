@@ -36,6 +36,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "docs" / "usecases" / "lib"))
+from deployed_guard import mark_layers
+
 USECASES = "docs/usecases"
 BASELINE = "scripts/usecase-lint-baseline.txt"
 AREAS = {
@@ -461,11 +464,9 @@ def deployed_safe(text: str) -> tuple[str, str] | None:
 
 
 def marked_layers(row: dict[str, str]) -> list[str]:
-    """The layers a row's Deployed cell allows: `safe` is every layer it lists, `safe: api, ui` only those named."""
-    head, _, named = (row.get("deployed") or "").lower().partition(":")
-    listed = [x.strip() for x in row.get("layers", "").split(",") if x.strip()]
-    only = [x.strip() for x in named.split(",") if x.strip()]
-    return [x for x in listed if not only or x in only] if head.strip() == "safe" else []
+    """The layers a row's Deployed cell allows, in the row's order (deployed_guard.mark_layers decides)."""
+    allowed = mark_layers(row.get("deployed") or "", row.get("layers", "")) or set()
+    return [x.strip() for x in row.get("layers", "").split(",") if x.strip() in allowed]
 
 
 def page_text(root: Path, uc: str) -> str:
@@ -788,8 +789,9 @@ def main() -> int:
         return self_test()
     root = Path(args.root)
     if args.deployed:
-        print("\n".join(deployed_report(root, args.write)))
-        return 0
+        report = deployed_report(root, args.write)
+        print("\n".join(report))
+        return 1 if any(line.startswith("marked safe but not safe") for line in report) else 0
     errors, head = run(root, load_ledger(args.ledger))
     print(head)
     for e in errors:

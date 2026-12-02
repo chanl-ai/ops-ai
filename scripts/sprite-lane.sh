@@ -39,12 +39,19 @@ box_key() { "$(sprite_bin)" exec -o "$org" -s "$1" --no-port-forward -- bash -c 
 box_state() { box_json "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["status"])'; }
 
 BASE_TAG=box-base
+# The lines of box-setup.sh (on stdin) that decide what the base holds: pinned versions, the apt package list, Chromium.
+setup_lines() { grep -E '_VERSION=|apt-get install|for p in .*dpkg|playwright install'; }
 # The base holds what does not depend on the branch; it is stale when develop's lockfiles or the pinned side programs change.
 base_hash() {
   local repo; repo=$(cd "$(dirname "$0")/.." && pwd)
   git -C "$repo" fetch -q origin develop
   { git -C "$repo" rev-parse origin/develop:pnpm-lock.yaml origin/develop:uv.lock
-    git -C "$repo" show origin/develop:scripts/box-setup.sh | grep -E '_VERSION=|apt-get install|playwright install'; } | shasum | cut -c1-12
+    git -C "$repo" show origin/develop:scripts/box-setup.sh | setup_lines; } | shasum | cut -c1-12
+}
+# Puts the stand-ins' private address on the box (scripts/box-standin-address.sh); a checkpoint restore can drop it.
+standin_address() {
+  "$(sprite_bin)" exec -o "$org" -s "$1" --no-port-forward -- env BOX_STEP=standin-address bash -s \
+    <"$(dirname "$0")/box-standin-address.sh" || die "could not set the stand-in address in $1"
 }
 # The newest checkpoint of the box tagged as a base for this hash (any hash when none is given).
 base_id() {
@@ -82,6 +89,7 @@ case "${1:-}" in
     reset_flag=; [ "$verb" = reset ] && reset_flag=1
     "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- \
       env "BRANCH=$branch" "OPS_PUBLIC_ORIGIN=$origin" "BOX_RESET=$reset_flag" bash -s <"$(dirname "$0")/box-setup.sh"
+    standin_address "$sprite"
     ;;
   base)
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh base <name>}")
@@ -134,6 +142,7 @@ case "${1:-}" in
        if [ -d ~/uc/.git ] || [ -f ~/uc/.git ]; then git -C ~/uc checkout -q --detach "$(git -C ~/ops-ai rev-parse FETCH_HEAD)"; else git -C ~/ops-ai worktree add -q --detach ~/uc FETCH_HEAD; fi &&
        cd ~/uc && make -s install >/dev/null 2>&1 && echo "checked out $BRANCH@$(git rev-parse --short HEAD)"' \
       || die "could not check $branch out in $sprite"
+    standin_address "$sprite"
     out=".logs/usecases/box-$sprite-$(date +%Y%m%d-%H%M%S)"
     mkdir -p "$out"
     rc=0
@@ -143,6 +152,10 @@ case "${1:-}" in
       'cd ~/uc && tar -cz .logs/usecases 2>/dev/null' | tar -xz -C "$out" 2>/dev/null || true
     echo "logs: $out"
     exit "$rc"
+    ;;
+  setup-key)
+    # What base_hash takes from a box-setup.sh (the file given): a change here makes box-base rebuild.
+    setup_lines <"${2:?usage: sprite-lane.sh setup-key <box-setup.sh>}" | shasum | cut -c1-12
     ;;
   url)
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh url <name>}")
