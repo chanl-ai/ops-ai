@@ -146,7 +146,9 @@ def main() -> None:
         )
 
         def agent(name: str, collections: list[str]) -> str:
-            created = data(api.post("/v1/agents", json=new_agent(run.name(name), "Answers lending questions")))
+            res = api.post("/v1/agents", json=new_agent(run.name(name), "Answers lending questions"))
+            check(f"the agent {name} is made", res.status_code == 201, res.text[:300])
+            created = data(res)
             saved = data(save_agent(api, created["id"], {"collections": collections}))
             api.post(f"/v1/agents/{created['id']}/publish-requests", json={"version": saved["version"], "note": "uc-080"})
             return str(created["id"])
