@@ -9,6 +9,8 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+# The passages' numbering is shared with kb-service's query route (ops_contracts.knowledge_answer).
+from ops_contracts.knowledge_answer import escape, knowledge_block
 from ops_service_kit.http import Json
 
 from .types import ATTACHMENT_KB, AgentSettings, AttachedFile, Passage, ToolGrant, TranscriptMessage
@@ -49,35 +51,17 @@ def _fill(text: str, variables: dict[str, str]) -> str:
     return _PLACEHOLDER.sub(sub, text)
 
 
-# A tag naming any data block, opening or closing, in any letter case or spacing: text inside one block must neither end
-# it nor start another, or words from a file or a passage would read to the model as outside the data.
-_BLOCK_TAG = re.compile(r"<(?=\s*/?\s*(?:knowledge|attachments)\b)", re.IGNORECASE)
-
-
-def _escape(content: str) -> str:
-    """`content` for inside a data block, with every data block tag in it broken by a backslash after the `<`."""
-    return _BLOCK_TAG.sub("<\\\\", content)
-
-
-def knowledge_block(passages: list[Passage], *, first: int = 1) -> str:
-    rows = [
-        f"[{i}] {_escape(p.title)} — {_escape(p.section)} (version {p.version}): {_escape(p.text)}"
-        for i, p in enumerate(passages, first)
-    ]
-    return "<knowledge>\n" + "\n".join(rows) + "\n</knowledge>"
-
-
 def attachments_block(files: Sequence[AttachedFile], pages: Sequence[Passage] = ()) -> str:
     """Each attached file by name and id, then its text page by page, numbered like knowledge so a page is cited."""
     rows: list[str] = []
     for f in files:
         rows.append(
-            f"- {_escape(f.name)} ({f.file_id})" + (f": could not be read: {_escape(f.unread)}" if f.unread else "")
+            f"- {escape(f.name)} ({f.file_id})" + (f": could not be read: {escape(f.unread)}" if f.unread else "")
         )
         for n, p in enumerate(pages, 1):
             if p.document_id == f.file_id:
                 where = f"page {p.page}" if p.page else "text"
-                rows.append(f"[{n}] {where}: {_escape(p.text)}")
+                rows.append(f"[{n}] {where}: {escape(p.text)}")
     # The rule rides with the block, so a turn without attachments keeps the same system prompt.
     head = (
         "Files the person attached to this conversation, by name and file id, each followed by its text. Cite a page "
@@ -123,15 +107,3 @@ def assemble(
         "user_turn": _sha(user_turn),
     }
     return AssembledContext(system_prompt, history, user_prompt, digest)
-
-
-_MARKER = re.compile(r"\[(\d{1,2})\]")
-
-
-def cited_numbers(text: str) -> list[int]:
-    seen: list[int] = []
-    for m in _MARKER.finditer(text):
-        n = int(m.group(1))
-        if n not in seen:
-            seen.append(n)
-    return seen

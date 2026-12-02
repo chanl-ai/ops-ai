@@ -2418,6 +2418,8 @@ export interface components {
         };
         /** PassageOut */
         PassageOut: {
+            /** Chunkindex */
+            chunkIndex?: number | null;
             /** Fileid */
             fileId?: string | null;
             /** Itemid */
@@ -2428,6 +2430,11 @@ export interface components {
             lanes?: {
                 [key: string]: number;
             };
+            /**
+             * Location
+             * @default
+             */
+            location: string;
             /**
              * Matched
              * @default self
@@ -2461,6 +2468,8 @@ export interface components {
         PlaygroundAnswer: {
             /** Answer */
             answer: string;
+            /** Answerskipped */
+            answerSkipped?: string | null;
             /** Chunks */
             chunks: components["schemas"]["PlaygroundChunk"][];
             /** Citations */

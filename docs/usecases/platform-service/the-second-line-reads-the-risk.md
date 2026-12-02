@@ -1,6 +1,6 @@
 # The second line reads the risk portfolio, a project hub and a draft
 
-Status: passing. Id: `uc-966`. Service: `platform-service`. Layers: ui.
+Status: passing. Id: `uc-987`. Service: `platform-service`. Layers: ui.
 
 Short title: The second line reads the risk portfolio, a project hub and a draft
 
@@ -53,7 +53,7 @@ flag is off.
 
 | Layer | Script | State |
 |---|---|---|
-| ui | `platform-service/scripts/test-uc-966-ui.mjs` | passing, `make usecase-test UC=uc-966 LAYER=ui` (2026-12-02, 6 checks; screenshots at 1440 and 390, light and dark) |
+| ui | `platform-service/scripts/test-uc-987-ui.mjs` | passing, `make usecase-test UC=uc-987 LAYER=ui` (2026-12-02, 6 checks; screenshots at 1440 and 390, light and dark) |
 
 ## Non-vacuous check
 

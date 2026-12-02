@@ -346,10 +346,12 @@ class Pagination(TypedDict, closed=True):
 
 
 class PassageOut(TypedDict, closed=True):
+    chunkIndex: NotRequired[int | None]
     fileId: NotRequired[str | None]
     itemId: str
     kbId: str
     lanes: NotRequired[dict[str, float]]
+    location: NotRequired[str]
     matched: NotRequired[str]
     page: NotRequired[int | None]
     reranked: NotRequired[float | None]
@@ -1080,6 +1082,7 @@ class ListResultSyncRun(TypedDict, closed=True):
 
 class PlaygroundAnswer(TypedDict, closed=True):
     answer: str
+    answerSkipped: NotRequired[str | None]
     chunks: list[PlaygroundChunk]
     citations: list[PlaygroundCitation]
     cost: SearchCost
