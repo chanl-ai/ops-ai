@@ -81,6 +81,7 @@ class DuplicateCopy(TypedDict, closed=True):
 class EmbeddingCoverage(TypedDict, closed=True):
     embedded: int
     model: str
+    refusal: NotRequired[str | None]
     units: int
     width: int
 

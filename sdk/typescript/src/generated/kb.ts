@@ -1067,6 +1067,8 @@ export interface components {
             embedded: number;
             /** Model */
             model: string;
+            /** Refusal */
+            refusal?: string | null;
             /** Units */
             units: number;
             /** Width */
