@@ -182,7 +182,6 @@ class Passwords:
             locked |= await self.store.count_email_failure(
                 key, at=_iso(now), window_start=window_start, max_failures=most, lock_until=lock_until
             )
-        await self.store.sweep_email_failures(at=_iso(now), window_start=window_start)
         if locked:
             raise _locked(lock_until, now)
 

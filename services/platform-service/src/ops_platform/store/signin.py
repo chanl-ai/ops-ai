@@ -651,6 +651,15 @@ class SignInStore(TenantDb):
         async with self.install_tx(SIGNIN_LOCKOUT, tables=(signin_email_failures,)) as c:
             start: dict[str, str | int] = {"email_hash": email_hash, "failures": 0, "first_failed_at": at}
             failures = await _count_one(c, t, start, keys=["email_hash"], window_start=window_start)
+            if failures == 1:
+                # A count that starts a window removes the ones whose window and lock have both passed: a source
+                # address's count is never cleared by a right password, so the table would keep one row per address.
+                # Once per new window, not per wrong password, since the filter reads the whole table.
+                await c.execute(
+                    t.delete().where(
+                        t.c.first_failed_at < window_start, sa.or_(t.c.locked_until.is_(None), t.c.locked_until < at)
+                    )
+                )
             if failures < max_failures:
                 return False
             await c.execute(
@@ -659,18 +668,6 @@ class SignInStore(TenantDb):
                 .values(locked_until=lock_until, failures=0, first_failed_at=at)
             )
         return True
-
-    async def sweep_email_failures(self, *, at: str, window_start: str) -> None:
-        """Removes counts whose window and lock have both passed. A source address's count is never cleared by a
-        right password, so without this the table keeps one row per address that ever sent a wrong one. Its own
-        transaction, after the count, so the scan never holds the count's row lock."""
-        t = signin_email_failures
-        async with self.install_tx(SIGNIN_LOCKOUT, tables=(signin_email_failures,)) as c:
-            await c.execute(
-                t.delete().where(
-                    t.c.first_failed_at < window_start, sa.or_(t.c.locked_until.is_(None), t.c.locked_until < at)
-                )
-            )
 
     async def clear_email_failures(self, email_hash: str) -> None:
         async with self.install_tx(SIGNIN_LOCKOUT, tables=(signin_email_failures,)) as c:
