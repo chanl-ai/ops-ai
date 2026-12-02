@@ -104,3 +104,27 @@ def test_sleep_leaves_the_stack_running_and_stop_does_not(tmp_path: Path) -> Non
     stopped = run(tmp_path / "b", "stop", "ops-ai-box-1", box=("ops-ai-box-1", "cold"))
     assert stopped.returncode == 0, stopped.stderr
     assert "make -s down" in stopped.log
+
+
+def test_usecases_puts_the_stand_in_address_back_before_the_run(tmp_path: Path) -> None:
+    """A wake or restore drops the address on lo, so a use-case run on a woken box could not reach the fake bank."""
+    result = run(tmp_path, "usecases", "ops-ai-b-x", "develop", "uc-568", "api", box=("ops-ai-b-x", "warm"))
+    calls = result.log.splitlines()  # type: ignore[attr-defined]
+    standin = [i for i, c in enumerate(calls) if "BOX_STEP=standin-address" in c]
+    run_at = [i for i, c in enumerate(calls) if "usecase-test" in c]
+    assert standin and run_at and standin[0] < run_at[0], calls
+
+
+def test_the_base_key_moves_when_the_apt_list_changes(tmp_path: Path) -> None:
+    """The base hash read only `apt-get install` lines, so a package added to the dpkg list left an old base current."""
+    setup = (ROOT / "scripts" / "box-setup.sh").read_text()
+    line = next(x for x in setup.splitlines() if x.startswith("for p in ") and "dpkg" in x)
+    fewer = tmp_path / "fewer.sh"
+    fewer.write_text(setup.replace(line, line.replace(" tesseract-ocr-eng", "")))
+    whole = tmp_path / "whole.sh"
+    whole.write_text(setup)
+    keys = [
+        subprocess.run(["bash", str(SCRIPT), "setup-key", str(f)], capture_output=True, text=True, check=True).stdout
+        for f in (whole, fewer)
+    ]
+    assert keys[0].strip() and keys[0] != keys[1], keys

@@ -38,13 +38,15 @@ def host_refusal(base_url: str, allowed: str | None) -> str | None:
 
 def mark_layers(cell: str, row_layers: str) -> set[str] | None:
     """The layers a Deployed cell allows on a deployed host: `safe` is every layer the row lists, `safe: api, ui` only
-    those named (and listed); anything else is not safe (None)."""
+    those named (and listed); anything else, `safe: xyz` naming no listed layer included, is not safe (None). The
+    runner's copy is deployedOf in packages/usecase-runner/src/registry.ts and gives the same answers."""
     listed = {layer.strip() for layer in row_layers.split(",") if layer.strip()}
     head, _, named = cell.strip().lower().partition(":")
     if head.strip() != "safe":
         return None
     only = {layer.strip() for layer in named.split(",") if layer.strip()}
-    return listed & only if only else listed
+    allowed = listed & only if only else listed
+    return allowed or None
 
 
 def safe_layers(registry: str) -> dict[str, set[str]]:

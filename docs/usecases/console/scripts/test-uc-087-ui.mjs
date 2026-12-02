@@ -114,12 +114,18 @@ await withUiStack(
       const ROWS = '[data-testid="chat-list-column"] a[href^="/chat/th_"]';
       const rows = page.locator(ROWS);
       await rows.first().waitFor({ timeout: 60_000 });
-      await page.waitForFunction((sel) => document.querySelectorAll(sel).length > 0, ROWS);
+      // The page opens on the console's saved query cache (lib/query-cache.ts), which holds only the chat made in the
+      // browser, since the rest were made by API; the first page replaces it a moment later. Count once exactly one
+      // page and its more link are drawn: a count taken earlier sees the cached row, one taken later may include page 2.
+      await page.waitForFunction(([sel, n]) => document.querySelectorAll(sel).length === n && !!document.querySelector('[data-testid="chat-list-more"]'), [ROWS, RAIL_PAGE], { timeout: 60_000 }).catch(() => undefined);
       const first = await rows.count();
       const more = column.getByTestId('chat-list-more');
-      const offered = (await more.count()) > 0;
+      const offered = await more.waitFor({ timeout: 15_000 }).then(() => true, () => false);
+      const searched = armed(page.waitForResponse((r) => r.url().includes('/v1/threads?') && new URL(r.url()).searchParams.get('search') === 'saskatchewan', { timeout: 30_000 }));
       await column.getByRole('textbox', { name: 'Search chats' }).fill('saskatchewan');
-      await page.waitForFunction((sel) => document.querySelectorAll(sel).length === 1, ROWS, { timeout: 15_000 }).catch(() => undefined);
+      // The list keeps its rows on screen while the search is asked (keepPreviousData), so wait for the answer.
+      await searched.catch(() => undefined);
+      await page.waitForFunction(([sel, href]) => { const els = document.querySelectorAll(sel); return els.length === 1 && els[0].getAttribute('href') === href; }, [ROWS, `/chat/${oldest}`], { timeout: 15_000 }).catch(() => undefined);
       const found = await rows.evaluateAll((els) => els.map((e) => e.getAttribute('href')));
       const title = (await thread(oldest)).title;
       check('search runs on the server and finds a question its title does not show, past the first page', found.length === 1 && found[0] === `/chat/${oldest}` && !/saskatchewan/i.test(title) && searches.includes('saskatchewan'), { found, title, searches, first });
