@@ -24,7 +24,7 @@ from ops_service_kit.errors import Conflict
 from ops_service_kit.http import Out
 from ops_service_kit.ids import new_id
 from ops_service_kit.listing import ListParams
-from ops_store import Guarantee
+from ops_store import Guarantee, isolation
 from ops_store.audit import AUDIT_EVENT, AUDIT_ROUTE
 from ops_store.audit import record as record_audit
 from ops_store.database import open_database, reachable
@@ -58,6 +58,7 @@ ROLE = "ops_kb_tenant"
 SYSTEM_ROLE = "ops_kb_system"
 # The start-up move between file stores reads every tenant's sources before it knows a tenant.
 MOVE_TENANTS = "background process: the start-up move between file stores lists the tenants holding a source"
+READERS = "a base delete keeps a source it made that another team's base reads; no row is shown"
 
 kb_bases = sa.Table(
     "kb_bases",
@@ -1293,6 +1294,23 @@ class KnowledgeStore(Store):
                 kb_base_sources.c.tenant_id == tenant, team_visible(kb_base_sources)
             )
             return [(r.kb_id, r.source_id) for r in await c.execute(q)]
+
+    async def readers(self, tenant: str, source_ids: list[str]) -> dict[str, set[str]]:
+        """The bases reading each source, in every team: deleting a base's own source is refused when another team's
+        base reads it, and the caller does not see that team's links."""
+        if not source_ids:
+            return {}
+        found: dict[str, set[str]] = {}
+        with isolation.tenant_wide(READERS, tenant_id=tenant):
+            async with self.tx() as c:
+                q = sa.select(kb_base_sources.c.kb_id, kb_base_sources.c.source_id).where(
+                    kb_base_sources.c.tenant_id == tenant,
+                    kb_base_sources.c.source_id.in_(source_ids),
+                    any_team(kb_base_sources, READERS),
+                )
+                for r in await c.execute(q):
+                    found.setdefault(r.source_id, set()).add(r.kb_id)
+        return found
 
     async def create_base(self, row: NewBase, source_ids: list[str]) -> None:
         async with self.tx() as c:

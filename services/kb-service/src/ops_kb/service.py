@@ -971,8 +971,8 @@ class KnowledgeService:
             raise NotFound("No knowledge base with that id.")
 
     async def _own_sources(self, tenant: str, b: BaseRow) -> list[str]:
-        """The documents source and the pages source the base made (`add_documents`, `add_page`) that no other base
-        reads."""
+        """The documents source and the pages source the base made (`add_documents`, `add_page`) that no other base,
+        in any team, reads."""
         by_kb, _ = await self._joined(tenant)
         attached = await self.store.sources(tenant, by_kb.get(b.id, []))
         own = [
@@ -980,7 +980,9 @@ class KnowledgeService:
             for s in attached
             if s.id == b.documents_source_id or (s.type == "text" and s.name == f"{b.name} pages")
         ]
-        return [s for s in own if not any(s in srcs for k, srcs in by_kb.items() if k != b.id)]
+        # Read across every team: `_joined` shows only the caller's team's links.
+        read = await self.store.readers(tenant, own)
+        return [s for s in own if read.get(s, set()) <= {b.id}]
 
     async def _base_split(self, tenant: str, kb_id: str) -> Json:
         """The splitting values a base's source defaults set apart from the defaults: what a new source copies."""
