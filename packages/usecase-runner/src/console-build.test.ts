@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, w
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { claimLock, pruneOld } from './console-build.ts';
+import { spawn } from 'node:child_process';
+import { buildKey, claimLock, ensureConsoleBuild, pruneOld } from './console-build.ts';
 
 const DAY = 86_400_000;
 
@@ -56,14 +57,61 @@ test('a build lock left by a run that died is taken over; a live run keeps its l
   rmSync(dir, { recursive: true, force: true });
 });
 
-test('a lock with no owner yet is taken over only once it is older than a minute', () => {
+test('a lock with no owner yet, or an empty owner file, is taken over only once it is older than a minute', () => {
   const dir = mkdtempSync(join(tmpdir(), 'build-lock-'));
   const lock = join(dir, 'console-build-x.lock');
   mkdirSync(lock);
   const now = Date.now();
   // Between mkdir and writing its owner the holder is alive; a lock that old with no owner was left by an older runner.
   assert.equal(claimLock(lock, now), false);
+  // writeFileSync truncates before it writes, so a reader can meet an empty owner file mid-write.
+  writeFileSync(join(lock, 'owner'), '');
+  assert.equal(claimLock(lock, now), false);
   utimesSync(lock, (now - 120_000) / 1000, (now - 120_000) / 1000);
   assert.equal(claimLock(lock, now), true);
   rmSync(dir, { recursive: true, force: true });
+});
+
+const CLAIMER = `
+import { claimLock } from ${JSON.stringify(new URL('./console-build.ts', import.meta.url).href)};
+const at = Number(process.argv[2]);
+while (Date.now() < at) {}
+process.stdout.write(String(claimLock(process.argv[1])));
+setTimeout(() => {}, 1500);
+`;
+
+function claimer(lock: string, at: number): Promise<string> {
+  return new Promise((done) => {
+    const child = spawn(process.execPath, ['--input-type=module', '-e', CLAIMER, lock, String(at)], { stdio: ['ignore', 'pipe', 'inherit'] });
+    let out = '';
+    child.stdout.on('data', (b) => (out += b));
+    child.on('exit', () => done(out));
+  });
+}
+
+test('of two live runs racing for one dead lock, exactly one takes it', { timeout: 120_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'build-lock-'));
+  for (let i = 0; i < 10; i++) {
+    const lock = join(dir, `console-build-${i}.lock`);
+    mkdirSync(lock);
+    writeFileSync(join(lock, 'owner'), '2147483646\n');
+    const at = Date.now() + 700;
+    const won = await Promise.all([claimer(lock, at), claimer(lock, at)]);
+    assert.deepEqual(won.sort(), ['false', 'true'], `trial ${i}`);
+  }
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('a ui run takes over a dead build lock instead of waiting out 15 minutes', { timeout: 60_000 }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'build-root-'));
+  const appDir = join(root, 'apps/console');
+  mkdirSync(join(appDir, 'node_modules/.cache'), { recursive: true });
+  writeFileSync(join(appDir, 'tsconfig.json'), '{}');
+  const lock = join(appDir, `node_modules/.cache/console-build-${buildKey(appDir, {})}.lock`);
+  mkdirSync(lock);
+  writeFileSync(join(lock, 'owner'), '2147483646\n');
+  // The fake console has no next, so the build it now starts fails at once rather than the run waiting.
+  await assert.rejects(ensureConsoleBuild(root, {}, { PATH: process.env.PATH }, join(root, 'logs')));
+  assert.ok(!existsSync(lock), 'the run releases the lock it took over');
+  rmSync(root, { recursive: true, force: true });
 });

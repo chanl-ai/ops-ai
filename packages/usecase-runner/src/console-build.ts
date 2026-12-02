@@ -9,7 +9,7 @@
 // (tools-service, platform sign-in) changes what the code does, so they are part of the cache key.
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const MARKER = '.ops-build-complete';
@@ -92,48 +92,80 @@ export async function ensureConsoleBuild(root: string, publicEnv: Record<string,
       rmSync(dir, { recursive: true, force: true });
       throw e;
     } finally {
-      rmSync(lock, { recursive: true, force: true });
+      if (lockOwner(lock) === process.pid) rmSync(lock, { recursive: true, force: true });
     }
   }
   return { dist, placeholders };
 }
 
-/** How long a lock may have no owner file: the gap between its mkdir and the owner write is milliseconds. */
+/** How long a lock may have no readable owner: the gap between its mkdir and the owner write is milliseconds. */
 const OWNERLESS_LOCK_MS = 60_000;
 
+/** Whether a process exists; EPERM means it runs under another user. */
+export function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
 /**
- * Takes the build lock, a directory holding the owner's pid. A lock whose owner process is gone is taken over: a
- * dropped box connection kills the build mid-way, and its lock would otherwise make every later ui run wait 15 minutes
- * and fail.
+ * Takes the build lock, a directory holding its owner's pid. A dropped box connection kills a build mid-way, and its
+ * lock would otherwise make every later ui run wait 15 minutes and fail, so a lock whose owner is gone is taken over.
+ * The takeover is a mkdir of a marker named for the dead owner inside the lock: of several runs that saw the same dead
+ * owner, only one creates it, and a run that read the owner before the lock was released and made again finds no such
+ * lock to take.
  */
 export function claimLock(lock: string, now: number = Date.now()): boolean {
   try {
     mkdirSync(lock);
   } catch {
-    if (!lockIsStale(lock, now)) return false;
-  }
-  writeFileSync(join(lock, 'owner'), `${process.pid}\n`);
-  return true;
-}
-
-function lockIsStale(lock: string, now: number): boolean {
-  let owner: number;
-  try {
-    owner = Number(readFileSync(join(lock, 'owner'), 'utf8').trim());
-  } catch {
+    let seen;
     try {
-      return now - statSync(lock).mtimeMs > OWNERLESS_LOCK_MS;
+      seen = statSync(lock);
     } catch {
       return false; // released meanwhile: the next pass takes it with mkdir
     }
+    const owner = lockOwner(lock);
+    if (owner === 'gone') return false;
+    // Unread or half written: the holder may be between its mkdir and its owner write, so only age makes it stale.
+    if (owner === undefined ? now - seen.mtimeMs <= OWNERLESS_LOCK_MS : processAlive(owner)) return false;
+    const marker = join(lock, `takeover-${owner ?? 'ownerless'}`);
+    try {
+      mkdirSync(marker);
+    } catch {
+      return false;
+    }
+    // The lock read above may have been released and made again by a live run before the marker went in.
+    if (lockInode(lock) !== seen.ino || lockOwner(lock) !== owner) {
+      rmSync(marker, { recursive: true, force: true });
+      return false;
+    }
   }
-  if (!Number.isInteger(owner) || owner <= 0) return true;
+  // Written aside and renamed in, so a reader never sees an empty owner file.
+  const tmp = join(lock, `owner.${process.pid}`);
+  writeFileSync(tmp, `${process.pid}\n`);
+  renameSync(tmp, join(lock, 'owner'));
+  return true;
+}
+
+function lockInode(lock: string): number | undefined {
   try {
-    process.kill(owner, 0);
-    return false;
-  } catch (e) {
-    // EPERM: the process exists under another user, so the lock is held.
-    return (e as NodeJS.ErrnoException).code === 'ESRCH';
+    return statSync(lock).ino;
+  } catch {
+    return undefined;
+  }
+}
+
+function lockOwner(lock: string): number | undefined | 'gone' {
+  if (!existsSync(lock)) return 'gone';
+  try {
+    const text = readFileSync(join(lock, 'owner'), 'utf8').trim();
+    return /^\d+$/.test(text) && Number(text) > 0 ? Number(text) : undefined;
+  } catch {
+    return undefined;
   }
 }
 
