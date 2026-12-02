@@ -36,10 +36,18 @@ def client_address(request: Request, trusted: list[str]) -> str:
 def counted_address(request: Request, trusted: list[str], *, dev: bool) -> str | None:
     """The address a per-address limit counts, or None for a caller on this machine with no proxy in front in a dev
     install: every local console, script and use-case run is that one address, and one run's wrong passwords would
-    lock the rest. An install that is not dev counts it like any other."""
+    lock the rest. An install that is not dev counts it like any other. An IPv6 caller is counted by its /64, the
+    block one subscriber is handed, so changing the low bits does not make a new address; an IPv4 address written
+    in IPv6 form is counted as itself."""
     address = client_address(request, trusted)
     try:
-        local = ipaddress.ip_address(address).is_loopback
+        ip = ipaddress.ip_address(address)
     except ValueError:
-        local = False
-    return None if dev and local else address
+        return address
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    if dev and ip.is_loopback:
+        return None
+    if isinstance(ip, ipaddress.IPv6Address):
+        return str(ipaddress.ip_network(f"{ip}/64", strict=False))
+    return str(ip)

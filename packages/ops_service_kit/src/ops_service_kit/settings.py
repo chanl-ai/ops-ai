@@ -520,8 +520,10 @@ class Settings(BaseSettings):
     signin_lockout_seconds: int = Field(default=900, ge=1)
     # Wrong passwords one source address may send in the same window, whichever emails they name, before sign-in
     # from it is refused for the lockout time. Above the per-person limit, since an office behind one address
-    # shares it; a right password never clears it, or one account of the guesser's own would reset it.
-    signin_address_max_failures: int = Field(default=50, ge=1)
+    # shares it; a right password never clears it, or one account of the guesser's own would reset it. 0 turns the
+    # per-address count off, for an install whose proxy cannot pass the caller's address on (see
+    # forms_trusted_proxies): there every caller has the proxy's address, and one count would lock them all.
+    signin_address_max_failures: int = Field(default=50, ge=0)
     password_reset_max_per_window: int = Field(default=3, ge=1)
     password_reset_window_seconds: int = Field(default=3600, ge=1)
     # PBKDF2-SHA256 work factor for stored passwords; a hash made with fewer is replaced at the next sign-in.
