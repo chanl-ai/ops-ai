@@ -50,8 +50,8 @@ Options (install; each is also an answers-file key, shown in brackets):
   --model test|URL          [MODEL] the test model, or an OpenAI-compatible base URL ending in /v1
   --model-name ID           [MODEL_NAME] the provider's model id
   --model-key-file F        [MODEL_API_KEY] the provider key; stored in Secrets through the API, never in ops-ai.env
-  --model-input-price N     [MODEL_INPUT_PRICE] per million input tokens (default 0)
-  --model-output-price N    [MODEL_OUTPUT_PRICE] per million output tokens (default 0)
+  --model-input-price N     [MODEL_INPUT_PRICE] per million input tokens (default: the model catalog's price)
+  --model-output-price N    [MODEL_OUTPUT_PRICE] per million output tokens (default: the model catalog's price)
   --model-budget N          [MODEL_BUDGET] each model key's spending cap (default 100)
   --version V               [VERSION] image version (default: this checkout's tag, else deploy/release/version)
   --build                   build the images from this checkout instead of pulling them
@@ -521,7 +521,13 @@ connect_model() {
         OPS_INSTALL_SECRET_NAME=$SECRET_NAME OPS_INSTALL_SECRET_VALUE=$A_MODEL_API_KEY api secret
     fi
     ref=(--key-ref "$SECRET_NAME")
-    prices=(--input-price "${A_MODEL_INPUT_PRICE:-0}" --output-price "${A_MODEL_OUTPUT_PRICE:-0}" --budget "${A_MODEL_BUDGET:-100}")
+    # Unset prices are left out, so models-service uses the catalog's; set both for a model it does not list.
+    prices=(--budget "${A_MODEL_BUDGET:-100}")
+    if [ -n "$A_MODEL_INPUT_PRICE" ] || [ -n "$A_MODEL_OUTPUT_PRICE" ]; then
+      [ -n "$A_MODEL_INPUT_PRICE" ] && [ -n "$A_MODEL_OUTPUT_PRICE" ] ||
+        die "set both MODEL_INPUT_PRICE and MODEL_OUTPUT_PRICE (--model-input-price and --model-output-price), or neither"
+      prices+=(--input-price "$A_MODEL_INPUT_PRICE" --output-price "$A_MODEL_OUTPUT_PRICE")
+    fi
     say "model: $model at $base, its key the account's model provider key $SECRET_NAME"
   fi
   for kid in agents documents; do
