@@ -149,6 +149,41 @@
         "title": "AccessCheckOut",
         "type": "object"
       },
+      "ActivityItem": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "channel": {
+            "enum": [
+              "chat",
+              "email",
+              "ops_ai"
+            ],
+            "title": "Channel",
+            "type": "string"
+          },
+          "person": {
+            "title": "Person",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "person",
+          "text",
+          "at",
+          "channel"
+        ],
+        "title": "ActivityItem",
+        "type": "object"
+      },
       "ApiKeyCreated": {
         "additionalProperties": false,
         "properties": {
@@ -398,6 +433,91 @@
           "revision"
         ],
         "title": "ApiKeySummary",
+        "type": "object"
+      },
+      "AssessmentRow": {
+        "additionalProperties": false,
+        "properties": {
+          "answered": {
+            "title": "Answered",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "not_started",
+              "drafting",
+              "in_review",
+              "approved"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "status",
+          "answered",
+          "total"
+        ],
+        "title": "AssessmentRow",
+        "type": "object"
+      },
+      "Attention": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "mitigation_overdue",
+              "above_appetite_no_plan",
+              "exception_expiring",
+              "waiting_on_project"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "projectId": {
+            "title": "Projectid",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "title",
+          "projectId",
+          "detail",
+          "owner"
+        ],
+        "title": "Attention",
         "type": "object"
       },
       "AuditEntryOut": {
@@ -885,6 +1005,74 @@
         "title": "BulkOut",
         "type": "object"
       },
+      "BusinessLine": {
+        "additionalProperties": false,
+        "properties": {
+          "aboveAppetite": {
+            "title": "Aboveappetite",
+            "type": "integer"
+          },
+          "medianDaysToSignOff": {
+            "title": "Mediandaystosignoff",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "openRisks": {
+            "title": "Openrisks",
+            "type": "integer"
+          },
+          "projects": {
+            "title": "Projects",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "projects",
+          "openRisks",
+          "aboveAppetite",
+          "medianDaysToSignOff"
+        ],
+        "title": "BusinessLine",
+        "type": "object"
+      },
+      "CategoryMix": {
+        "additionalProperties": false,
+        "properties": {
+          "high": {
+            "title": "High",
+            "type": "integer"
+          },
+          "low": {
+            "title": "Low",
+            "type": "integer"
+          },
+          "medium": {
+            "title": "Medium",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "high",
+          "medium",
+          "low",
+          "total"
+        ],
+        "title": "CategoryMix",
+        "type": "object"
+      },
       "CellIn": {
         "additionalProperties": false,
         "properties": {
@@ -1159,6 +1347,30 @@
         "title": "DeleteIn",
         "type": "object"
       },
+      "DocumentGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "approved": {
+            "title": "Approved",
+            "type": "integer"
+          },
+          "required": {
+            "title": "Required",
+            "type": "integer"
+          },
+          "trigger": {
+            "title": "Trigger",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trigger",
+          "approved",
+          "required"
+        ],
+        "title": "DocumentGroup",
+        "type": "object"
+      },
       "DomainCheckOut": {
         "additionalProperties": false,
         "description": "A listed domain: routes sign-in only once `verified_at` is set, after `record` was seen in its DNS.",
@@ -1188,6 +1400,83 @@
           "record"
         ],
         "title": "DomainCheckOut",
+        "type": "object"
+      },
+      "DraftQuestion": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "not_started",
+              "drafting",
+              "in_review",
+              "approved"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status"
+        ],
+        "title": "DraftQuestion",
+        "type": "object"
+      },
+      "DraftRisk": {
+        "additionalProperties": false,
+        "properties": {
+          "cause": {
+            "title": "Cause",
+            "type": "string"
+          },
+          "citations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Citations",
+            "type": "array"
+          },
+          "consequence": {
+            "title": "Consequence",
+            "type": "string"
+          },
+          "evidence": {
+            "enum": [
+              "supported",
+              "conflict",
+              "none"
+            ],
+            "title": "Evidence",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "risk": {
+            "title": "Risk",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "risk",
+          "cause",
+          "consequence",
+          "citations",
+          "evidence"
+        ],
+        "title": "DraftRisk",
         "type": "object"
       },
       "EffectivePermission": {
@@ -1761,6 +2050,63 @@
           "data"
         ],
         "title": "Envelope[ReinviteBulkOut]",
+        "type": "object"
+      },
+      "Envelope_RiskAssessmentDraft_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RiskAssessmentDraft"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[RiskAssessmentDraft]",
+        "type": "object"
+      },
+      "Envelope_RiskPortfolio_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RiskPortfolio"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[RiskPortfolio]",
+        "type": "object"
+      },
+      "Envelope_RiskProjectHub_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RiskProjectHub"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[RiskProjectHub]",
         "type": "object"
       },
       "Envelope_RoleCreatedOut_": {
@@ -2403,6 +2749,30 @@
         "title": "ErrorEnvelope",
         "type": "object"
       },
+      "EvidencePassage": {
+        "additionalProperties": false,
+        "properties": {
+          "citation": {
+            "title": "Citation",
+            "type": "string"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "passage": {
+            "title": "Passage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "citation",
+          "passage",
+          "origin"
+        ],
+        "title": "EvidencePassage",
+        "type": "object"
+      },
       "FlagOut": {
         "additionalProperties": false,
         "description": "One feature flag of the install: on only when the install config names it in OPS_FLAGS.",
@@ -2417,7 +2787,8 @@
               "tool_search",
               "plugin_updates",
               "area_tabs",
-              "agents_v2"
+              "agents_v2",
+              "risk_area"
             ],
             "title": "Name",
             "type": "string"
@@ -3177,6 +3548,64 @@
           "id"
         ],
         "title": "KeyTargetIn",
+        "type": "object"
+      },
+      "KnowledgeSource": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "title": "Items",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "weight": {
+            "enum": [
+              "authoritative",
+              "regulation",
+              "reference"
+            ],
+            "title": "Weight",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "items",
+          "weight"
+        ],
+        "title": "KnowledgeSource",
+        "type": "object"
+      },
+      "LevelMix": {
+        "additionalProperties": false,
+        "properties": {
+          "high": {
+            "title": "High",
+            "type": "integer"
+          },
+          "low": {
+            "title": "Low",
+            "type": "integer"
+          },
+          "medium": {
+            "title": "Medium",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "high",
+          "medium",
+          "low",
+          "total"
+        ],
+        "title": "LevelMix",
         "type": "object"
       },
       "ListResult_ApiKeyOut_": {
@@ -3945,6 +4374,30 @@
         "title": "OptionsPage",
         "type": "object"
       },
+      "OriginMix": {
+        "additionalProperties": false,
+        "properties": {
+          "internal": {
+            "title": "Internal",
+            "type": "integer"
+          },
+          "thirdParty": {
+            "title": "Thirdparty",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "internal",
+          "thirdParty",
+          "total"
+        ],
+        "title": "OriginMix",
+        "type": "object"
+      },
       "Pagination": {
         "additionalProperties": false,
         "properties": {
@@ -4395,6 +4848,177 @@
         "title": "Principal",
         "type": "object"
       },
+      "ProjectCategory": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "residual": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Residual",
+            "type": "string"
+          },
+          "risks": {
+            "title": "Risks",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "risks",
+          "residual"
+        ],
+        "title": "ProjectCategory",
+        "type": "object"
+      },
+      "ProjectRow": {
+        "additionalProperties": false,
+        "description": "One project as the portfolio lists it and as its hub names it.",
+        "properties": {
+          "businessLine": {
+            "title": "Businessline",
+            "type": "string"
+          },
+          "documentsApproved": {
+            "title": "Documentsapproved",
+            "type": "integer"
+          },
+          "documentsRequired": {
+            "title": "Documentsrequired",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "internalRisks": {
+            "title": "Internalrisks",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "residual": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Residual",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "scoping",
+              "drafting",
+              "in_review",
+              "evidence_gaps",
+              "mitigation_overdue",
+              "approved"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "thirdPartyRisks": {
+            "title": "Thirdpartyrisks",
+            "type": "integer"
+          },
+          "usesAi": {
+            "title": "Usesai",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "businessLine",
+          "usesAi",
+          "status",
+          "residual",
+          "internalRisks",
+          "thirdPartyRisks",
+          "documentsApproved",
+          "documentsRequired"
+        ],
+        "title": "ProjectRow",
+        "type": "object"
+      },
+      "ProjectStats": {
+        "additionalProperties": false,
+        "properties": {
+          "aboveAppetite": {
+            "title": "Aboveappetite",
+            "type": "integer"
+          },
+          "documentsApproved": {
+            "title": "Documentsapproved",
+            "type": "integer"
+          },
+          "documentsDrafting": {
+            "title": "Documentsdrafting",
+            "type": "integer"
+          },
+          "documentsInReview": {
+            "title": "Documentsinreview",
+            "type": "integer"
+          },
+          "documentsRequired": {
+            "title": "Documentsrequired",
+            "type": "integer"
+          },
+          "internalRisks": {
+            "title": "Internalrisks",
+            "type": "integer"
+          },
+          "openQuestions": {
+            "title": "Openquestions",
+            "type": "integer"
+          },
+          "questionsWaitingOnProject": {
+            "title": "Questionswaitingonproject",
+            "type": "integer"
+          },
+          "residual": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Residual",
+            "type": "string"
+          },
+          "risks": {
+            "title": "Risks",
+            "type": "integer"
+          },
+          "thirdPartyRisks": {
+            "title": "Thirdpartyrisks",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "residual",
+          "aboveAppetite",
+          "risks",
+          "internalRisks",
+          "thirdPartyRisks",
+          "documentsApproved",
+          "documentsRequired",
+          "documentsInReview",
+          "documentsDrafting",
+          "openQuestions",
+          "questionsWaitingOnProject"
+        ],
+        "title": "ProjectStats",
+        "type": "object"
+      },
       "ProviderIn": {
         "additionalProperties": false,
         "properties": {
@@ -4664,6 +5288,334 @@
           "password"
         ],
         "title": "ResetIn",
+        "type": "object"
+      },
+      "RiskAssessmentDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "answered": {
+            "title": "Answered",
+            "type": "integer"
+          },
+          "currentQuestionId": {
+            "title": "Currentquestionid",
+            "type": "string"
+          },
+          "documentsRead": {
+            "title": "Documentsread",
+            "type": "integer"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/EvidencePassage"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "projectId": {
+            "title": "Projectid",
+            "type": "string"
+          },
+          "projectName": {
+            "title": "Projectname",
+            "type": "string"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/DraftQuestion"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "risks": {
+            "items": {
+              "$ref": "#/components/schemas/DraftRisk"
+            },
+            "title": "Risks",
+            "type": "array"
+          },
+          "source": {
+            "enum": [
+              "sample",
+              "stored"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "not_started",
+              "drafting",
+              "in_review",
+              "approved"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source",
+          "id",
+          "projectId",
+          "projectName",
+          "kind",
+          "title",
+          "status",
+          "answered",
+          "total",
+          "documentsRead",
+          "questions",
+          "currentQuestionId",
+          "risks",
+          "evidence"
+        ],
+        "title": "RiskAssessmentDraft",
+        "type": "object"
+      },
+      "RiskPortfolio": {
+        "additionalProperties": false,
+        "properties": {
+          "attention": {
+            "items": {
+              "$ref": "#/components/schemas/Attention"
+            },
+            "title": "Attention",
+            "type": "array"
+          },
+          "businessLines": {
+            "items": {
+              "$ref": "#/components/schemas/BusinessLine"
+            },
+            "title": "Businesslines",
+            "type": "array"
+          },
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryMix"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/OriginMix"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectRow"
+            },
+            "title": "Projects",
+            "type": "array"
+          },
+          "residualMix": {
+            "$ref": "#/components/schemas/LevelMix"
+          },
+          "source": {
+            "enum": [
+              "sample",
+              "stored"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/RiskSummary"
+          },
+          "weeks": {
+            "items": {
+              "$ref": "#/components/schemas/RiskWeek"
+            },
+            "title": "Weeks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "source",
+          "summary",
+          "residualMix",
+          "origin",
+          "weeks",
+          "businessLines",
+          "categories",
+          "attention",
+          "projects"
+        ],
+        "title": "RiskPortfolio",
+        "type": "object"
+      },
+      "RiskProjectHub": {
+        "additionalProperties": false,
+        "properties": {
+          "activity": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityItem"
+            },
+            "title": "Activity",
+            "type": "array"
+          },
+          "assessments": {
+            "items": {
+              "$ref": "#/components/schemas/AssessmentRow"
+            },
+            "title": "Assessments",
+            "type": "array"
+          },
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectCategory"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "documentGroups": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentGroup"
+            },
+            "title": "Documentgroups",
+            "type": "array"
+          },
+          "project": {
+            "$ref": "#/components/schemas/ProjectRow"
+          },
+          "source": {
+            "enum": [
+              "sample",
+              "stored"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/ProjectStats"
+          }
+        },
+        "required": [
+          "source",
+          "project",
+          "stats",
+          "categories",
+          "documentGroups",
+          "activity",
+          "assessments",
+          "sources"
+        ],
+        "title": "RiskProjectHub",
+        "type": "object"
+      },
+      "RiskSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "aboveAppetite": {
+            "title": "Aboveappetite",
+            "type": "integer"
+          },
+          "aboveAppetiteChange": {
+            "title": "Aboveappetitechange",
+            "type": "integer"
+          },
+          "medianDaysToSignOff": {
+            "title": "Mediandaystosignoff",
+            "type": "integer"
+          },
+          "mitigationsOverdue": {
+            "title": "Mitigationsoverdue",
+            "type": "integer"
+          },
+          "openQuestions": {
+            "title": "Openquestions",
+            "type": "integer"
+          },
+          "openRisks": {
+            "title": "Openrisks",
+            "type": "integer"
+          },
+          "openRisksChange": {
+            "title": "Openriskschange",
+            "type": "integer"
+          },
+          "previousMedianDaysToSignOff": {
+            "title": "Previousmediandaystosignoff",
+            "type": "integer"
+          },
+          "projectsInReview": {
+            "title": "Projectsinreview",
+            "type": "integer"
+          },
+          "projectsUsingAi": {
+            "title": "Projectsusingai",
+            "type": "integer"
+          },
+          "projectsWithOverdueMitigations": {
+            "title": "Projectswithoverduemitigations",
+            "type": "integer"
+          },
+          "questionsOlderThanAWeek": {
+            "title": "Questionsolderthanaweek",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "openRisks",
+          "openRisksChange",
+          "aboveAppetite",
+          "aboveAppetiteChange",
+          "projectsInReview",
+          "projectsUsingAi",
+          "medianDaysToSignOff",
+          "previousMedianDaysToSignOff",
+          "mitigationsOverdue",
+          "projectsWithOverdueMitigations",
+          "openQuestions",
+          "questionsOlderThanAWeek"
+        ],
+        "title": "RiskSummary",
+        "type": "object"
+      },
+      "RiskWeek": {
+        "additionalProperties": false,
+        "properties": {
+          "closed": {
+            "title": "Closed",
+            "type": "integer"
+          },
+          "opened": {
+            "title": "Opened",
+            "type": "integer"
+          },
+          "weekOf": {
+            "format": "date",
+            "title": "Weekof",
+            "type": "string"
+          }
+        },
+        "required": [
+          "weekOf",
+          "opened",
+          "closed"
+        ],
+        "title": "RiskWeek",
         "type": "object"
       },
       "RoleCellsIn": {
@@ -13666,6 +14618,471 @@
         "summary": "Set Policy",
         "tags": [
           "policies"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/risk/assessments/{assessment_id}/draft": {
+      "get": {
+        "description": "One assessment's draft: its questions, the drafted risks of the open question with their citations, and the\ncited passages. 404 when the team has no such assessment.",
+        "operationId": "risk_assessment_draft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assessment_id",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "title": "Assessment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RiskAssessmentDraft_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Assessment Draft",
+        "tags": [
+          "risk"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/risk/portfolio": {
+      "get": {
+        "description": "Every project the team's second line reviews: the headline numbers, the weekly trend, risk by business line\nand by category, what needs a decision, and the projects, highest residual risk first.",
+        "operationId": "risk_portfolio",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RiskPortfolio_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Portfolio",
+        "tags": [
+          "risk"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/risk/projects/{project_id}/hub": {
+      "get": {
+        "description": "One project's hub: its numbers, risk by category, documents by what triggers them, the latest activity, its\nassessments and the knowledge its drafts answer from. 404 when the team has no such project.",
+        "operationId": "risk_project_hub",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RiskProjectHub_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Project Hub",
+        "tags": [
+          "risk"
         ],
         "x-ops-public": "sdk"
       }
