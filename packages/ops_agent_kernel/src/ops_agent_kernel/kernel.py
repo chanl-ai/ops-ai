@@ -16,6 +16,7 @@ from typing import Any, Literal, cast
 
 from jsonschema import Draft202012Validator
 
+from ops_contracts.knowledge_answer import cited_numbers
 from ops_contracts.skill_run import SkillRunState, grant_token
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.ids import action_id, input_hash
@@ -41,7 +42,7 @@ from . import (
 from . import ask as asking
 from . import plan as planner
 from . import skills as skillset
-from .context import UnknownVariableError, assemble, cited_numbers
+from .context import UnknownVariableError, assemble
 from .events import (
     CitationsReady,
     Interrupted,
@@ -1279,11 +1280,12 @@ def _base_withholds(state: _TurnState, block: int, asked: bool) -> str | None:
     settings withhold an uncited answer has its message said instead. Runs after the end check, so a correction that
     adds citations keeps the answer, and whether or not the agent turns the end check on."""
     rule = next((a for a in state.kb_answers.values() if a.withholds and a.no_answer_message), None)
-    if rule is None or cited_numbers(state.text) or state.req.attached:
+    message = rule.withheld(state.text) if rule is not None else None
+    if message is None or state.req.attached:
         return None
     systems = _system_calls(state)
     from_knowledge = all(r.tool_call_id in state.passage_calls for r in systems) if systems else block > 0 or asked
-    return rule.no_answer_message if from_knowledge else None
+    return message if from_knowledge else None
 
 
 async def _end_check(

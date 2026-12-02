@@ -11,8 +11,7 @@ permissions:
 
 jobs:
   trivial:
-    # A pull request that changes no file (scripts/ci_trivial.py) has nothing to scan: the merge-back of a release that
-    # develop already holds.
+    # A pull request that changes no file (scripts/ci_trivial.py) has nothing to scan.
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:

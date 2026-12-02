@@ -1,6 +1,0 @@
-{
-  "date": "2026-11-28",
-  "title": "Evals show a case with no reply apart from failures",
-  "description": "A case that got no reply shows No reply with its error, is not counted as a regression, and a failed case shows its reply.",
-  "tag": "fix"
-}

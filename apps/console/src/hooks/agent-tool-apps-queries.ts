@@ -1,6 +1,6 @@
 'use client';
 
-import { keepPreviousData, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '@/lib/api';
 import { useTeamInfiniteQuery } from './team-query';
@@ -45,3 +45,8 @@ export function useRefreshAgentToolApps(agentId: string) {
   const qc = useQueryClient();
   return () => qc.invalidateQueries({ queryKey: KEY(agentId) });
 }
+
+/** Every one of an app's tools the search matches that the agent lacks, read when Select all is pressed, so tools on
+ * pages the picker has not drawn are ticked too. */
+export const useAgentToolAppToolIds = () =>
+  useMutation({ mutationFn: ({ agentId, appId, search }: { agentId: string; appId: string; search?: string }) => api.agents.toolAppToolIds(agentId, appId, { search: search?.trim() || undefined }) });

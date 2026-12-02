@@ -188,17 +188,21 @@ Knowledge search by meaning needs one embedding model for the whole install. Two
 |---|---|---|
 | `OPS_EMBEDDING_ALIAS` | `bank-embed` | The model alias of kind embedding that knowledge is embedded with |
 | `OPS_EMBEDDING_WIDTH` | `1536` | The vector width. Above 1,998 every service refuses to start, because no vector index holds more |
+| `OPS_PROVIDER_EMBEDDING_MODEL_ID` | `text-embedding-3-small` on OpenAI, none elsewhere | The model the embedding alias calls when start-up creates it |
 
 Three things must be true before search by meaning works.
 
-- An alias of kind embedding exists under that name and points at your provider's embedding model. The script's connect
-  step, and the console's **Aliases** page, create chat aliases only. An embedding alias is created through the models
-  service's API with `"kind": "embedding"`.
+- An alias of kind embedding exists under that name. When none does, the models service creates it at start-up on the
+  install's shared connection, with the model above, priced from its model catalogue (or from `OPS_PRICES` when that
+  names the alias). On Azure OpenAI or any other endpoint, set `OPS_PROVIDER_EMBEDDING_MODEL_ID` to your embedding
+  deployment's name, or nothing is created. An alias that already exists is never changed, so an admin's new version
+  under **Settings › Model aliases** stays.
 - The knowledge service has its own model key, `OPS_MODELS_KEY_KB`. The script issues keys for agents and documents
   only. Issue this one with `connect_model.py --key-id purpose:kb`, as in [Connect a model](https://github.com/chanl-ai/ops-ai/blob/main/docs/deploy/compose.md#connect-a-model).
 - Your PostgreSQL offers the `vector` extension (pgvector 0.5 or newer). The built-in database has it.
 
-Until they are true, search runs on keywords alone and says so in each result. Changing either setting later embeds the
+Until they are true, search runs on keywords alone and says why in each result and on the base's **Settings** tab
+(for example, `alias_not_found` when no embedding alias exists). Changing either setting later embeds the
 stored knowledge again, without reading any source again.
 
 ### Install from a company registry
