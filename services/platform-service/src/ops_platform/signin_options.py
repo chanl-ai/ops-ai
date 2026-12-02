@@ -15,9 +15,11 @@ from ops_signin.dns import TxtResolver
 
 @dataclass(frozen=True)
 class Limits:
-    """How many wrong passwords lock a person and for how long, and how many reset links one person is sent."""
+    """How many wrong passwords lock a person, or a source address, and for how long, and how many reset links one
+    person is sent."""
 
     max_failures: int = 5
+    address_max_failures: int = 50
     failure_window_s: int = 900
     lockout_s: int = 900
     resets_per_window: int = 3
@@ -71,6 +73,7 @@ class SignInOptions:
             fetch=None if settings.signin_fetch_local else PublicFetch(ranges=tuple(settings.signin_fetch_ranges)),
             limits=Limits(
                 max_failures=settings.signin_max_failures,
+                address_max_failures=settings.signin_address_max_failures,
                 failure_window_s=settings.signin_failure_window_seconds,
                 lockout_s=settings.signin_lockout_seconds,
                 resets_per_window=settings.password_reset_max_per_window,

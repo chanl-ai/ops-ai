@@ -518,6 +518,10 @@ class Settings(BaseSettings):
     signin_max_failures: int = Field(default=5, ge=1)
     signin_failure_window_seconds: int = Field(default=900, ge=1)
     signin_lockout_seconds: int = Field(default=900, ge=1)
+    # Wrong passwords one source address may send in the same window, whichever emails they name, before sign-in
+    # from it is refused for the lockout time. Above the per-person limit, since an office behind one address
+    # shares it; a right password never clears it, or one account of the guesser's own would reset it.
+    signin_address_max_failures: int = Field(default=50, ge=1)
     password_reset_max_per_window: int = Field(default=3, ge=1)
     password_reset_window_seconds: int = Field(default=3600, ge=1)
     # PBKDF2-SHA256 work factor for stored passwords; a hash made with fewer is replaced at the next sign-in.
@@ -680,6 +684,10 @@ class Settings(BaseSettings):
     # registrations and sign-in starts (platform-service). Set per deploy: the compose network, or Fly's private one.
     forms_trusted_proxies: list[str] = Field(default_factory=lambda: ["127.0.0.1/32"])
     gateway_sub: str = "runtime:local"
+    # Calls one person (or API key) may make to one tool operation in a minute, beside the operation's own limit for
+    # everyone, so one caller cannot spend a team's whole count. A run acting for nobody is held by the operation's
+    # limit alone: agents-service is the one caller of every such run in a tenant.
+    tools_rate_per_caller_per_min: int = Field(default=30, ge=1)
     opa_url: str = "http://127.0.0.1:8181"
     # make/env.mk's OPS_INFRA: "external" in the devcontainer, where PostgreSQL and OPA are compose side containers and
     # there is no docker to start a private OPA (opa_server.py).
