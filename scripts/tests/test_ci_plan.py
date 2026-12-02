@@ -341,7 +341,7 @@ def test_a_release_or_main_push_runs_every_job_even_when_told_it_was_tested(tmp_
 def test_a_pull_request_that_changes_scripts_or_a_workflow_runs_the_script_tests(tmp_path: Path) -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     step = next(s for s in jobs["checks"]["steps"] if s.get("name") == "Script tests")
-    for changed in ("scripts/pr_flow.py", ".github/workflows/ci.yml"):
+    for changed in ("scripts/pr_flow.py", ".github/workflows/ci.yml", "docs/usecases/lib/deployed_guard.py"):
         p = plan(tmp_path, changed, event="pull_request")
         assert ci_local.condition(step["if"], p) is True, (changed, p)
     assert ci_local.condition(step["if"], plan(tmp_path, "apps/console/src/x.ts", event="pull_request")) is False

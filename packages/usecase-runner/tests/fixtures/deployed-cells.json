@@ -1,0 +1,12 @@
+{
+  "_doc": "Deployed cells and what each allows, read by both parsers' tests (deployed_guard.mark_layers, registry.ts deployedOf) so the two cannot drift. allowed null means not safe.",
+  "cases": [
+    { "cell": "safe", "layers": "api, ui", "allowed": ["api", "ui"] },
+    { "cell": "safe: ui", "layers": "api, ui", "allowed": ["ui"] },
+    { "cell": "Safe: API, ui", "layers": "api, ui", "allowed": ["api", "ui"] },
+    { "cell": "safe: xyz", "layers": "api, ui", "allowed": null },
+    { "cell": "safe: sdk", "layers": "api, ui", "allowed": null },
+    { "cell": "", "layers": "api", "allowed": null },
+    { "cell": "unsafe", "layers": "api", "allowed": null }
+  ]
+}
