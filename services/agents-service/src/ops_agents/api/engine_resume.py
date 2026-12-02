@@ -33,7 +33,10 @@ _log = get_logger("ops_agents.engine_resume")
 
 
 def resume_key(run_id: str, waiting: Json) -> str:
-    return f"resume:{run_id}:{waiting['node']}:{waiting['iteration']}"
+    # An agent step that stops for a second review in one pass names which one, so its decision is a new row.
+    payload = waiting.get("payload")
+    pause = cast(Json, payload).get("pause") if isinstance(payload, dict) else None
+    return f"resume:{run_id}:{waiting['node']}:{waiting['iteration']}" + (f":{pause}" if pause else "")
 
 
 async def enqueue_resume(

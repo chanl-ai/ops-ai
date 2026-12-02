@@ -341,6 +341,16 @@ class Resume:
     approval_token: str | None = None
 
 
+@dataclass(frozen=True)
+class ApprovedCall:
+    """A write a person approved before this turn ran (a workflow agent step run again after its review): the call
+    with this key and input hash runs without stopping again, carrying `token`. Any other call is held as usual."""
+
+    key: str
+    input_hash: str
+    token: str
+
+
 # The knowledge id an attached file's passages carry: a citation of one names a Files file, not a knowledge item.
 ATTACHMENT_KB = "attachment"
 
@@ -383,6 +393,9 @@ class TurnRequest:
     knowledge_asked: bool | None = None
     variables: dict[str, str] = field(default_factory=dict[str, str])
     resume: Resume | None = None
+    # Writes a person approved before this turn ran (a workflow step's turn run again after its review), matched by
+    # key and input hash; a call that differs from them is held again.
+    approved_calls: list[ApprovedCall] = field(default_factory=list[ApprovedCall])
     # On-match skills an earlier turn of the conversation loaded ({skillId, version, name, matched}): this turn keeps
     # them loaded with their bodies in the system prompt, so a follow-up does not load them again.
     carried_skills: list[Json] = field(default_factory=list[Json])

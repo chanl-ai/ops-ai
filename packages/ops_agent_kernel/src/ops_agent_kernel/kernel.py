@@ -59,6 +59,7 @@ from .events import (
 from .ports import BudgetReachedError, KernelPorts, KnowledgeUnavailableError
 from .structured import BUDGET_CODES, refusal_code
 from .types import (
+    ApprovedCall,
     BaseAnswer,
     CitationRef,
     Guardrail,
@@ -928,10 +929,15 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
             started = time.monotonic()
             # A call a person approved carries the token: a gated write's, or one the gateway sent for review.
             approved = grant.gated or ctx.tool_call_approved
+            given = _given_token(state.req.approved_calls, rec.key, rec.input_hash)
+            if given is None and grant.gated and ctx.tool_call_approved and state.req.resume is None:
+                # Approved before the turn by its input only: a call under another key is not the one approved.
+                rec.status = "gated"
+                raise contract.LoopPause(None)
             outcome = await ports.tools.execute(
-                grant.name, arguments, key=rec.key, approval_token=token if approved else None
+                grant.name, arguments, key=rec.key, approval_token=given or (token if approved else None)
             )
-            if outcome.needs_review is not None and not ctx.tool_call_approved:
+            if outcome.needs_review is not None and not ctx.tool_call_approved and given is None:
                 # The gateway would not send it without a person: the turn pauses for approval with the reason.
                 rec.status = "gated"
                 raise contract.LoopPause(outcome.needs_review, outcome.nested)
@@ -991,7 +997,13 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
         gated=grant.gated,
         # A change refused for want of a plan is not asked about: its body says what to do first.
         barred=lambda: state.barred(grant.name) or state.plan_first(grant),
+        approved=lambda arguments: any(a.input_hash == input_hash(arguments) for a in state.req.approved_calls),
     )
+
+
+def _given_token(approved: list[ApprovedCall], key: str, digest: str) -> str | None:
+    """The token of the write approved before the turn under this key and input, if any."""
+    return next((a.token for a in approved if a.key == key and a.input_hash == digest), None)
 
 
 def _numbered(state: _TurnState, output: JsonValue) -> Any:

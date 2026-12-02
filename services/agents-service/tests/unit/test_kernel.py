@@ -15,6 +15,7 @@ from ops_agent_kernel.ports import KernelPorts, ToolOutcome
 from ops_agent_kernel.testing import Answer, Reply, ToolCall, tool_names
 from ops_agent_kernel.types import (
     AgentSettings,
+    ApprovedCall,
     LoopSettings,
     Passage,
     PromptFragment,
@@ -131,6 +132,22 @@ async def test_approved_resume_runs_stored_input_once_with_same_key() -> None:
         ("place_wire_hold", first.interrupt.pending_call.input, first.interrupt.pending_call.key, "tok")
     ]
     assert "hold is in place" in result.text
+
+
+async def test_a_turn_run_again_with_its_write_approved_sends_only_that_write_with_its_token() -> None:
+    # A workflow step has no stored history to resume: it runs the same turn again with the write a reviewer approved.
+    asked = TurnRequest("t1", "th1", SETTINGS, [HOLD], user_turn="Hold wire W-88213")
+    tools = RecordingTools()
+    _, first = await run(asked, ports(tools))
+    assert first.interrupt is not None
+    held = first.interrupt.pending_call
+    other = ApprovedCall(held.key, input_hash({"wireId": "W-1"}), "tok")
+    _, again = await run(replace(asked, approved_calls=[other]), ports(tools))
+    assert (again.status, tools.calls) == ("interrupted", []), "a write with another input ran on its approval"
+    approved = ApprovedCall(held.key, held.input_hash, "tok")
+    _, done = await run(replace(asked, approved_calls=[approved]), ports(tools))
+    assert done.status == "completed", done
+    assert tools.calls == [("place_wire_hold", held.input, held.key, "tok")]
 
 
 async def test_rejected_resume_tells_model_and_runs_nothing() -> None:
