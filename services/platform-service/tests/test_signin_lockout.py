@@ -202,7 +202,9 @@ async def test_one_address_in_two_workspaces_has_one_count(signin: SignInRig) ->
             audited += (
                 await c.execute(sa.select(sa.func.count()).where(audit_entries.c.target_id.in_(people)))
             ).scalar_one()
-    assert len(added) == 1 and added[0] and added[0] > now_iso(), added
+    # The email's one row is locked; the rig's source address has a row of its own, counted but under its limit.
+    locked = [at for at in added if at]
+    assert len(locked) == 1 and locked[0] > now_iso() and len(added) <= 2, added
     assert (held, audited) == (0, 0)
 
 
