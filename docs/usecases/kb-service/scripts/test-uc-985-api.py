@@ -23,8 +23,16 @@ def ask(k: Any, kb_id: str, question: str) -> dict[str, Any]:
 def main() -> None:
     with scratch() as run, client("kb", "builder", run) as k:
         base = data(k.post("/v1/knowledge-bases", json={"name": run.name("payments"), "owner": person("builder")}))
-        data(k.patch(f"/v1/knowledge-bases/{base['id']}", json={"answer": {"noAnswerMessage": NO_ANSWER}}))
-        src = data(k.post("/v1/sources", json={"type": "text", "name": run.name("payment-pages"), "kbIds": [base["id"]]}))
+        # The base names a chat alias that answers from the passages; the install's default query alias may be scripted.
+        data(
+            k.patch(
+                f"/v1/knowledge-bases/{base['id']}",
+                json={"answer": {"noAnswerMessage": NO_ANSWER}, "retrieval": {"queryModel": "default"}},
+            )
+        )
+        src = data(
+            k.post("/v1/sources", json={"type": "text", "name": run.name("payment-pages"), "kbIds": [base["id"]]})
+        )
         text = f"## International wires\n\n{LEAD}{FACT}"
         data(k.post(f"/v1/sources/{src['id']}/items", json={"name": "wire-fees", "title": "Wire fees", "text": text}))
 

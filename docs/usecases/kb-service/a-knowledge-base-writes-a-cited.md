@@ -34,7 +34,7 @@ OpenAI stands in for the provider.
 | Needs | How |
 |---|---|
 | PostgreSQL with pgvector | `make db-up` |
-| A target stack (a box or staging) whose models-service answers from the demo fake OpenAI | `make usecase-test UC=uc-985 LAYER=api` on the box; the knowledge rules are in `services/models-service/seed/demo-fake-openai/script.json` |
+| A target stack (a box or staging) whose `default` chat alias answers from the demo fake OpenAI; the base names it as its query model | `make usecase-test UC=uc-985 LAYER=api` on the box; the knowledge rules are in `services/models-service/seed/demo-fake-openai/script.json` |
 
 ## Steps and expected results
 
