@@ -6,6 +6,7 @@ import { AlertTriangle, BadgeCheck, MinusCircle } from 'lucide-react';
 import { DataTableWithViews } from '@/components/data-table-with-views';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
+import { refusalWhy } from '@/lib/embedding-refusal';
 import { count, ms } from '@/lib/format';
 import type { PlaygroundAnswer, RetrievalSettings, SearchPassage } from '@/lib/types/knowledge';
 
@@ -18,7 +19,7 @@ function skipReason(reason: string) {
   if (reason === 'no_embedding_model') return 'no embedding model is set for this installation';
   if (reason === 'no_vector_store') return 'this installation keeps no vectors';
   if (reason === 'no_vectors') return 'no piece of this base is embedded yet';
-  if (reason.startsWith('embedding_unavailable')) return `embedding the question failed (${reason.split(':').slice(1).join(':').trim() || 'unavailable'})`;
+  if (reason.startsWith('embedding_unavailable')) return refusalWhy(reason.split(':').slice(1).join(':').trim() || 'unavailable');
   return reason;
 }
 

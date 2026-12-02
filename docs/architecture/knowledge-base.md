@@ -276,6 +276,8 @@ Embedding settings, one model per environment:
 | `OPS_EMBEDDING_ALIAS` | `bank-embed` | Every unit embedded with it |
 | `OPS_EMBEDDING_WIDTH` | 1536 | Refused at start above 1,998 (`settings.py:39`, `:483-488`), the pgvector HNSW limit |
 
+models-service creates the alias at start-up when it is missing (`write_embedding_alias` in `shared_default.py`), on the shared connection with `OPS_PROVIDER_EMBEDDING_MODEL_ID`'s model, priced from the catalogue's `embeddings` section. Each refusal of the alias is kept per team on the embedder (`refused` in `embedding.py`) until a call answers; while nothing is embedded, search skips the meaning lane with `embedding_unavailable: <code>` rather than `no_vectors`, and the base's `embedding.refusal` carries the code for its Settings tab. A source's AI step and the query steps name `bank-standard`, which only development defines; both fall back to `default` on `alias_not_found` (`model_calls.py`).
+
 A model or width change embeds every unit again and reads no file again, in the background. Vectors record the model that served them (models-service names it in each embeddings reply), so a new version of the alias on another model (Settings, Model aliases) counts as a change too; the first search or embedding pass after the move gets a reply naming the new model, and the next `kb_embed` beat embeds every unit again. Vectors stored before replies named the model are keyed by the alias name and are embedded again at the first beat (or reseed). Units a sync could not embed are picked up
 by the `kb_embed` background process (`embed_all` in `embedding.py`).
 

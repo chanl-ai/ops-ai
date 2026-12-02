@@ -786,6 +786,17 @@
             "title": "Model",
             "type": "string"
           },
+          "refusal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refusal"
+          },
           "units": {
             "title": "Units",
             "type": "integer"

@@ -2563,7 +2563,8 @@ class KnowledgeService:
         width = self.embedder.width
         model = self.embedder.model or await self.vectors.stored_model(who.tenant_id, width=width)
         embedded, total = await self.vectors.coverage(who.tenant_id, [kb_id], model=model, width=width)
-        return {"model": model, "width": width, "embedded": embedded, "units": total}
+        refusal = self.embedder.refused.get(who.tenant_id)
+        return {"model": model, "width": width, "embedded": embedded, "units": total, "refusal": refusal}
 
     # ── Runs, source settings, refresh ───────────────────────────────────
 
@@ -3861,6 +3862,7 @@ class EmbeddingView(TypedDict):
     width: int
     embedded: int
     units: int
+    refusal: str | None
 
 
 class FileConfig(TypedDict):
