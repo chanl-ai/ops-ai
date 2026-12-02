@@ -1,6 +1,6 @@
 # Security
 
-Status: current. Each page is checked against the code of this release.
+Status: current.
 
 These pages are for a security or risk reviewer who is judging Ops AI for a regulated team. Each page states the
 behaviour, the default, how an admin changes it and the limits. Unless a page says otherwise, it applies to a self-hosted
