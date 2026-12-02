@@ -101,6 +101,7 @@ def main() -> None:
         sys.exit("name the provider's model with --model or the OPS_PROVIDER_MODEL_ID secret; on Azure, the deployment")
     if not a.base_url:
         sys.exit("name the endpoint with --base-url or OPENAI_API_BASE")
+    a.input_price, a.output_price = a.input_price or None, a.output_price or None  # "" is unset
     if (a.input_price is None) != (a.output_price is None):
         sys.exit("give both --input-price and --output-price, or neither (the model catalog's price is used)")
     prices = {} if a.input_price is None else {"inputPerMillion": a.input_price, "outputPerMillion": a.output_price}

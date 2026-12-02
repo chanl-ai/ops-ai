@@ -148,6 +148,10 @@ if [ -n "$ANSWERS" ]; then
   [ "$A_IMAGES" != offline ] || [ -n "$A_OFFLINE" ] || die "answers file: IMAGES=offline needs OFFLINE=<images.tar.gz>"
 fi
 
+# Checked once for every command and for a first run and a re-run alike, before anything starts.
+[ -n "$A_MODEL_INPUT_PRICE" ] && [ -n "$A_MODEL_OUTPUT_PRICE" ] || [ -z "$A_MODEL_INPUT_PRICE$A_MODEL_OUTPUT_PRICE" ] ||
+  die "set both MODEL_INPUT_PRICE and MODEL_OUTPUT_PRICE (--model-input-price and --model-output-price), or neither"
+
 # --- the settings file --------------------------------------------------------------------------------------------------
 
 getenv() { [ -f "$ENV_FILE" ] && sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1 || true; }
@@ -465,8 +469,6 @@ questions() {
     [ -n "$A_MODEL_NAME" ] || die "name the provider's model with --model-name"
     ask MODEL_API_KEY "The provider's API key (saved as the account's model provider key, not in ops-ai.env)" "" secret
     [ -n "$A_MODEL_API_KEY" ] || die "the provider key is required for $A_MODEL (--model-key-file)"
-    [ -n "$A_MODEL_INPUT_PRICE" ] && [ -n "$A_MODEL_OUTPUT_PRICE" ] || [ -z "$A_MODEL_INPUT_PRICE$A_MODEL_OUTPUT_PRICE" ] ||
-      die "set both MODEL_INPUT_PRICE and MODEL_OUTPUT_PRICE (--model-input-price and --model-output-price), or neither"
   fi
 }
 
@@ -525,7 +527,7 @@ connect_model() {
     ref=(--key-ref "$SECRET_NAME")
     # Unset prices are left out, so models-service uses the catalog's; set both for a model it does not list.
     prices=(--budget "${A_MODEL_BUDGET:-100}")
-    if [ -n "$A_MODEL_INPUT_PRICE" ]; then prices+=(--input-price "$A_MODEL_INPUT_PRICE" --output-price "$A_MODEL_OUTPUT_PRICE"); fi
+    if [ -n "$A_MODEL_INPUT_PRICE$A_MODEL_OUTPUT_PRICE" ]; then prices+=(--input-price "$A_MODEL_INPUT_PRICE" --output-price "$A_MODEL_OUTPUT_PRICE"); fi
     say "model: $model at $base, its key the account's model provider key $SECRET_NAME"
   fi
   for kid in agents documents; do
