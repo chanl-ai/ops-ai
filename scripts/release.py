@@ -13,6 +13,8 @@ There is no release branch: a candidate is a tag vX.Y.Z-rc.N on a develop commit
                  vX.Y.Z-rc.N, reusing an rc tag of X.Y.Z already on that commit, starts deploy-staging.yml for the tag,
                  moves rc/X.Y.Z to it (fast-forward only) and opens the pull request rc/X.Y.Z into main, or updates the
                  open one. An rc tag publishes nothing
+                 Refuses first, naming each step, while a step of the staging walk (WALK_LIST) has no use case whose
+                 Deployed cell is `safe`
   rc-head        exits 1 unless SHA, the head of the pull request from BRANCH (rc/X.Y.Z), is the commit of a
                  vX.Y.Z-rc.N tag and on origin/develop (release-gate)
   finish         what release-finish.yml does after the pull request merged: prints the tag to make for BRANCH at SHA
@@ -38,6 +40,8 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
+import check_usecases
 
 VERSION_FILE = "deploy/release/version"
 SDK_PY = "sdk/python/pyproject.toml"
@@ -341,6 +345,22 @@ def start(dry: bool, hotfix: bool) -> int:
     return 0
 
 
+def walk_gaps(sha: str) -> list[str]:
+    """The steps of the release's staging walk that no staging-safe use case proves. WALK_LIST names the walk list (the
+    journeys record: journeys[].steps[] with id, step and usecases); a use case is staging-safe when its row's
+    Deployed cell in docs/usecases/README.md at `sha` marks a layer `safe` (check_usecases.marked_layers)."""
+    path = os.environ.get("WALK_LIST", "").strip()
+    if not path or not Path(path).is_file():
+        raise Refusal("WALK_LIST does not name the walk list file; a candidate is not tagged without it")
+    steps = [s for j in json.loads(Path(path).read_text())["journeys"] for s in j["steps"]]
+    if not steps:
+        return []
+    readme = run("git", "show", f"{sha}:docs/usecases/README.md")
+    rows = check_usecases.registry_rows(readme)
+    safe = {uc for uc, row in rows.items() if check_usecases.marked_layers(row)}
+    return [f"{s['id']} {s.get('short') or s['step']}" for s in steps if not safe & set(s.get("usecases") or [])]
+
+
 def rc(dry: bool) -> int:
     v = version()
     run("git", "fetch", "--quiet", "--no-tags", "origin", "develop")
@@ -357,6 +377,10 @@ def rc(dry: bool) -> int:
     low = floor_problem(v, tags)
     if low:
         raise Refusal(low)
+    # Before any tag, push or dispatch: a step walked on staging needs a use case that may run there.
+    gaps = walk_gaps(sha)
+    if gaps:
+        raise Refusal("staging walk steps with no staging-safe use case (Deployed: safe):\n  " + "\n  ".join(gaps))
     state = ci_status(sha)
     if state != "success":
         raise Refusal(f"{sha[:8]} has no green ci.yml run ({state})")
