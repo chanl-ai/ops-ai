@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { pruneOld } from './console-build.ts';
+import { claimLock, pruneOld } from './console-build.ts';
 
 const DAY = 86_400_000;
 
@@ -38,5 +38,32 @@ test('a build being made (its lock beside it) is never pruned', () => {
   const dir = cache({ a: 1000 }, now);
   mkdirSync(join(dir, 'console-build-busy.lock'));
   assert.deepEqual(pruneOld(dir, 'x', now), []);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('a build lock left by a run that died is taken over; a live run keeps its lock', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'build-lock-'));
+  const dead = join(dir, 'console-build-dead.lock');
+  mkdirSync(dead);
+  // A pid no process holds: a dropped box connection kills the build and leaves its lock behind.
+  writeFileSync(join(dead, 'owner'), '2147483646\n');
+  assert.equal(claimLock(dead), true);
+  assert.equal(readFileSync(join(dead, 'owner'), 'utf8').trim(), String(process.pid));
+  const live = join(dir, 'console-build-live.lock');
+  mkdirSync(live);
+  writeFileSync(join(live, 'owner'), `${process.ppid}\n`);
+  assert.equal(claimLock(live), false);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('a lock with no owner yet is taken over only once it is older than a minute', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'build-lock-'));
+  const lock = join(dir, 'console-build-x.lock');
+  mkdirSync(lock);
+  const now = Date.now();
+  // Between mkdir and writing its owner the holder is alive; a lock that old with no owner was left by an older runner.
+  assert.equal(claimLock(lock, now), false);
+  utimesSync(lock, (now - 120_000) / 1000, (now - 120_000) / 1000);
+  assert.equal(claimLock(lock, now), true);
   rmSync(dir, { recursive: true, force: true });
 });

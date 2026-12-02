@@ -71,9 +71,7 @@ export async function ensureConsoleBuild(root: string, publicEnv: Record<string,
   mkdirSync(join(appDir, 'node_modules/.cache'), { recursive: true });
   // One run builds; a run that starts meanwhile waits for it rather than building the same thing twice.
   for (let waited = 0; !existsSync(join(dir, MARKER)); waited += 1) {
-    try {
-      mkdirSync(lock);
-    } catch {
+    if (!claimLock(lock)) {
       if (waited > 900) throw new Error(`console build ${key} did not finish in 15 minutes (lock ${lock})`);
       await new Promise((r) => setTimeout(r, 1000));
       continue;
@@ -98,6 +96,45 @@ export async function ensureConsoleBuild(root: string, publicEnv: Record<string,
     }
   }
   return { dist, placeholders };
+}
+
+/** How long a lock may have no owner file: the gap between its mkdir and the owner write is milliseconds. */
+const OWNERLESS_LOCK_MS = 60_000;
+
+/**
+ * Takes the build lock, a directory holding the owner's pid. A lock whose owner process is gone is taken over: a
+ * dropped box connection kills the build mid-way, and its lock would otherwise make every later ui run wait 15 minutes
+ * and fail.
+ */
+export function claimLock(lock: string, now: number = Date.now()): boolean {
+  try {
+    mkdirSync(lock);
+  } catch {
+    if (!lockIsStale(lock, now)) return false;
+  }
+  writeFileSync(join(lock, 'owner'), `${process.pid}\n`);
+  return true;
+}
+
+function lockIsStale(lock: string, now: number): boolean {
+  let owner: number;
+  try {
+    owner = Number(readFileSync(join(lock, 'owner'), 'utf8').trim());
+  } catch {
+    try {
+      return now - statSync(lock).mtimeMs > OWNERLESS_LOCK_MS;
+    } catch {
+      return false; // released meanwhile: the next pass takes it with mkdir
+    }
+  }
+  if (!Number.isInteger(owner) || owner <= 0) return true;
+  try {
+    process.kill(owner, 0);
+    return false;
+  } catch (e) {
+    // EPERM: the process exists under another user, so the lock is held.
+    return (e as NodeJS.ErrnoException).code === 'ESRCH';
+  }
 }
 
 /** Newest builds kept besides the current one: a build is some hundred MB and a new source hash makes another. */
