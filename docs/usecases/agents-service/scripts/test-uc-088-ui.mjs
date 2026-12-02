@@ -47,7 +47,7 @@ await withUiStack(async (consoleUrl) => {
     const runs = (await api(`/v1/agents/${created.id}/runs`)).data ?? [];
     // Recent runs sits on the Usage tab.
     await tab('usage', 'agent-usage');
-    await page.getByTestId('recent-runs-card').locator('li').first().waitFor({ timeout: 30_000 }).catch(() => undefined);
+    await page.waitForFunction((n) => document.querySelectorAll('[data-testid="recent-runs-card"] li').length === n, runs.length, { timeout: 30_000 }).catch(() => undefined);
     const rows = await page.getByTestId('recent-runs-card').locator('li').count();
     check('the Usage tab lists the agent\'s recent runs from the API', runs.length === 2 && rows === runs.length && chats.every((t) => runs.some((r) => r.threadId === t)), { rows, runs: runs.map((r) => r.threadId), chats });
     await tab('limits', 'agent-limits');
