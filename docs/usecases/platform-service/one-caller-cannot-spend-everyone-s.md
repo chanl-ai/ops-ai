@@ -20,7 +20,7 @@ so that one caller cannot use up a team's limit or guess passwords across many a
 
 ## In this example
 
-In this example a lending team's builder and approver read the same record through the records desk app, and someone
+In this example a lending team's builder and approver read the same customer from core banking, and someone
 at the office guesses passwords for three people. It assumes the install sets the per-person tool limit to two calls a
 minute and the per-address sign-in limit to six wrong passwords, so the run stays short; the shipped defaults are 30
 and 50 (`docs/architecture/roles-and-permissions.md`, "Install settings").
@@ -40,8 +40,8 @@ and 50 (`docs/architecture/roles-and-permissions.md`, "Install settings").
 | PostgreSQL and OPA | `make db-up` |
 | Free use-case ports | the runner picks free ports and its own database |
 
-Part 1 starts the Apps stack (platform-service with the dev seed's roles, tools-service with the test plugins and the
-fake records desk) with `OPS_TOOLS_RATE_PER_CALLER_PER_MIN=2`. Each call is a gateway call as agents-service makes it
+Part 1 starts platform-service and tools-service with platform sign-in and `OPS_TOOLS_RATE_PER_CALLER_PER_MIN=2`; the
+seeded core-banking read `get_customer_profile` answers from its stub, so no outside system is needed. Each call is a gateway call as agents-service makes it
 for a run a person started, with the acting-for token platform-service signs. Part 2 starts platform-service alone
 with `OPS_SIGNIN_ADDRESS_MAX_FAILURES=6`; loopback is its trusted proxy, so each sign-in names its address in
 `X-Forwarded-For` as the install's proxy does.
@@ -50,9 +50,9 @@ with `OPS_SIGNIN_ADDRESS_MAX_FAILURES=6`; loopback is its trusted proxy, so each
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | James's run reads record `rec-1042` twice | 200 both times |
+| 1 | James's run reads customer `CUS-118842` twice | 200 both times |
 | 2 | James's run reads it a third time in the minute | 429 `RATE_LIMITED`, `details.limit` 2 |
-| 3 | Maya's run reads the same record | 200 with the record: James's limit is his own |
+| 3 | Maya's run reads the same customer | 200: James's limit is his own |
 | 4 | From 203.0.113.24, wrong passwords for James, Maya and Ravi, two each | 401 five times, then 429: the address is locked though no email reached five |
 | 5 | Priya's right password from 203.0.113.24 | 429 `signin_locked` with a `Retry-After` |
 | 6 | Priya's right password from 198.51.100.7 | 200 with a token |

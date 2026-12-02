@@ -1,22 +1,40 @@
 """uc-967 one caller cannot spend everyone's limits, api layer:
 docs/usecases/platform-service/one-caller-cannot-spend-everyone-s.md.
 
-Part 1 runs the Apps stack (docs/usecases/lib/apps_walk.py) with the per-caller limit set to two calls a minute; every
-call is a gateway call as agents-service makes it for a run a person started, carrying the acting-for token
-platform-service signs for that person. Part 2 runs platform-service alone with the per-address limit set to six wrong
+Part 1 runs platform-service and tools-service (platform sign-in) with the per-caller limit set to two calls a minute;
+every call is a gateway call as agents-service makes it for a run a person started, carrying the acting-for token
+platform-service signs for that person, to the seeded core-banking read that answers from its stub. Part 2 runs platform-service alone with the per-address limit set to six wrong
 passwords; its trusted proxy is loopback, so each sign-in names its source address in X-Forwarded-For. No model call."""
 
 from __future__ import annotations
 
 from typing import Any
+from uuid import uuid4
 
-from apps_walk import apps_stack
-from usecase_harness import check, data, finish, platform
+import httpx
+from usecase_harness import (
+    PLATFORM_INTERNAL_PORT,
+    PLATFORM_PORT,
+    as_role,
+    check,
+    data,
+    finish,
+    in_team,
+    platform,
+    service_headers,
+    tools,
+)
+
+AUTH = {
+    "OPS_AUTH_MODE": "platform",
+    "OPS_PLATFORM_URL": f"http://127.0.0.1:{PLATFORM_PORT}",
+    "OPS_PLATFORM_INTERNAL_PORT": str(PLATFORM_INTERNAL_PORT),
+}
 
 JAMES, MAYA = "j.richardson@harborpine.example", "m.okafor@harborpine.example"
 PRIYA, RAVI = "p.shah@harborpine.example", "r.menon@harborpine.example"
 PER_CALLER, PER_ADDRESS = 2, 6
-TOOL, RECORD = "header_key_get_record", {"id": "rec-1042"}
+TOOL, RECORD = "get_customer_profile", {"customerId": "CUS-118842"}
 WRONG, RIGHT = "not the password at all", "northfield-demo"
 # Two documentation-range addresses: the clinic's office and a branch across town.
 OFFICE, BRANCH = "203.0.113.24", "198.51.100.7"
@@ -27,11 +45,29 @@ def refusal(r: Any) -> tuple[int, str]:
     return r.status_code, str((body.get("error") or {}).get("code") or "")
 
 
-with apps_stack(tools_env={"OPS_TOOLS_RATE_PER_CALLER_PER_MIN": str(PER_CALLER)}) as w:
-    w.turn_on("admin", "test.header-key", credentials={"key": w.m["secrets"]["key"]})
+def read_as(gw: httpx.Client, inner: httpx.Client, tenant: str, email: str) -> httpx.Response:
+    """A read as agents-service makes it for a run `email` started in Operations, with the acting-for token
+    platform-service signs for that person; the gateway never takes the person from the body."""
+    minted = inner.post(
+        "/v1/acting-for-tokens",
+        json={"email": email},
+        headers=service_headers("platform", tenant=tenant, service="agents", team="team_ops"),
+    )
+    headers = service_headers("tools", tenant=tenant, service="agents", team="team_ops") | in_team("team_ops")
+    headers["X-Acting-For"] = str((data(minted) or {}).get("token") or "")
+    body = {"tool": TOOL, "input": RECORD, "key": uuid4().hex, "runContext": {"environment": "live"}}
+    return gw.post("/v1/calls", json=body, headers=headers)
 
-    # 1. James's run reads a record twice, his limit for the minute.
-    james = [w.call(TOOL, args=RECORD, acting_for=JAMES) for _ in range(PER_CALLER)]
+
+with (
+    platform() as (api, inner),
+    tools({**AUTH, "OPS_TOOLS_RATE_PER_CALLER_PER_MIN": str(PER_CALLER)}) as gw,
+):
+    me = data(api.get("/v1/me", headers=as_role(api, "admin", "team_ops"))) or {}
+    tenant = str(me.get("tenantId") or (me.get("principal") or {}).get("tenantId") or "")
+
+    # 1. James's run reads a customer twice, his limit for the minute.
+    james = [read_as(gw, inner, tenant, JAMES) for _ in range(PER_CALLER)]
     check(
         "1 James's first two reads run (200)",
         [r.status_code for r in james] == [200] * PER_CALLER,
@@ -39,7 +75,7 @@ with apps_stack(tools_env={"OPS_TOOLS_RATE_PER_CALLER_PER_MIN": str(PER_CALLER)}
     )
 
     # 2. His third read in the minute is refused, naming his own limit.
-    over = w.call(TOOL, args=RECORD, acting_for=JAMES)
+    over = read_as(gw, inner, tenant, JAMES)
     details = ((over.json().get("error") or {}).get("details") or {}) if over.status_code == 429 else {}
     check(
         "2 James's third read is refused 429 RATE_LIMITED at his limit of two",
@@ -47,12 +83,11 @@ with apps_stack(tools_env={"OPS_TOOLS_RATE_PER_CALLER_PER_MIN": str(PER_CALLER)}
         over.text[:200],
     )
 
-    # 3. Maya, in the same team, reads the same record: James's limit is his alone.
-    maya = w.call(TOOL, args=RECORD, acting_for=MAYA)
-    output = (data(maya) or {}).get("output") or {}
+    # 3. Maya, in the same team, reads the same customer: James's limit is his alone.
+    maya = read_as(gw, inner, tenant, MAYA)
     check(
-        "3 Maya's read runs while James is held (200, the record comes back)",
-        maya.status_code == 200 and (output.get("record") or {}).get("id") == "rec-1042",
+        "3 Maya's read runs while James is held (200, the stub answers)",
+        maya.status_code == 200 and (data(maya) or {}).get("ok") is True,
         maya.text[:200],
     )
 
