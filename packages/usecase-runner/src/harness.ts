@@ -9,7 +9,7 @@ import { createConnection } from 'node:net';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { ensureConsoleBuild, materializeConsoleBuild } from './console-build.ts';
+import { ensureConsoleBuild, materializeConsoleBuild, processAlive } from './console-build.ts';
 import { caseDir } from './evidence.ts';
 import { BASE_URL_VAR, pgUrl } from './isolation.ts';
 import { commandFor } from './run.ts';
@@ -672,18 +672,10 @@ export interface EngineWorker {
 /** Removes the containers of runs whose process is gone, labelled as ops_service_kit.harness_containers labels them. */
 function reapHarnessContainers() {
   const listed = execFileSync('docker', ['ps', '--filter', 'label=ops.harness.owner', '--format', '{{.ID}} {{.Label "ops.harness.owner"}}'], { encoding: 'utf8' });
-  const alive = (pid: number) => {
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch (e) {
-      return (e as NodeJS.ErrnoException).code === 'EPERM';
-    }
-  };
   const orphans = listed
     .split('\n')
     .map((l) => l.split(' '))
-    .filter(([cid, pid]) => cid && /^\d+$/.test(pid ?? '') && !alive(Number(pid)))
+    .filter(([cid, pid]) => cid && /^\d+$/.test(pid ?? '') && !processAlive(Number(pid)))
     .map(([cid]) => cid!);
   if (orphans.length) execFileSync('docker', ['rm', '-f', ...orphans], { stdio: 'ignore' });
 }

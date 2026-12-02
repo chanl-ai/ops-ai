@@ -58,6 +58,7 @@
       {"step": "Ready for the queue", "no_local_twin": "Reads the other jobs' results, CodeQL's check runs on GitHub; `python3 scripts/pr_flow.py --self-test` proves the decisions."}
     ],
     "staging-scan": [
+      {"step": "Require a staging host", "no_local_twin": "Guards a CI-only staging variable (STG_APP, set on the staging environment); no local equivalent."},
       {"step": "ZAP baseline scan of staging", "no_local_twin": "Scans the staging app after a release or hotfix branch's deploy; the same docker command runs against any origin."}
     ],
     "release-gate": [
