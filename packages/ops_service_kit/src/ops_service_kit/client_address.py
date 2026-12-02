@@ -26,3 +26,8 @@ def client_address(request: Request, trusted: list[str]) -> str:
         if not inside(hop):
             return hop
     return chain[0] if chain else (request.client.host if request.client else "unknown")
+
+
+def counted_address(request: Request, trusted: list[str], *, dev: bool) -> str | None:
+    """The address a limit counts the caller as."""
+    return client_address(request, trusted)
