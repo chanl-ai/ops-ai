@@ -14,6 +14,7 @@ assessment with its sources, so that I know where to spend review time this week
 | Person | Role | Does what |
 |---|---|---|
 | Rhea Menon | viewer in Operations | Reads the portfolio, a project's hub and a draft in the console |
+| Priya Shah | admin in Operations | Reads the same three pages |
 
 ## In this example
 
@@ -26,6 +27,7 @@ drafts. It assumes the install turns `risk_area` on (`OPS_FLAGS`) and serves the
 | # | Story | Layer | Steps | Proved by |
 |---|---|---|---|---|
 | S1 | Rhea walks from the sidebar to a draft and follows a citation to its passage | ui | 1-4 | 4 |
+| S2 | Priya, an admin, reads the same pages | ui | 5 | 5 |
 
 ## Preconditions
 
@@ -42,6 +44,7 @@ drafts. It assumes the install turns `risk_area` on (`OPS_FLAGS`) and serves the
 | 2 | Read the portfolio | Its numbers and projects, highest residual first, marked Sample data |
 | 3 | Open the first project from the projects table | Its hub, with its assessments |
 | 4 | Open an assessment's draft and click a citation | Risks with citations; the citation scrolls to its passage |
+| 5 | Priya opens the same three pages | Each renders at 1440 and 390 without scrolling sideways |
 
 The flag and team rules have no use-case step: a use case's api layer runs on the shared stack or staging, whose
 flags it cannot switch. `services/platform-service/tests/test_risk.py` proves them instead: with `risk_area` off every
@@ -53,7 +56,7 @@ flag is off.
 
 | Layer | Script | State |
 |---|---|---|
-| ui | `platform-service/scripts/test-uc-987-ui.mjs` | passing, `make usecase-test UC=uc-987 LAYER=ui` (2026-12-02, 6 checks; screenshots at 1440 and 390, light and dark) |
+| ui | `platform-service/scripts/test-uc-987-ui.mjs` | passing, `make usecase-test UC=uc-987 LAYER=ui` (2026-12-02, 8 checks; viewer at 1440 and 390, light and dark; admin at 1440 and 390) |
 
 ## Non-vacuous check
 

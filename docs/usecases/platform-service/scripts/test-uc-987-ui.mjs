@@ -2,15 +2,16 @@
 // docs/usecases/platform-service/the-second-line-reads-the-risk.md. The stack with risk_area on. Rhea, a viewer, finds
 // AI Risk in the sidebar, reads the portfolio marked Sample data, opens the highest-risk project's hub from the projects
 // table, then one assessment's draft, and follows a citation to its passage. Each page is shot at 1440 and 390 wide,
-// light and dark, and must not scroll sideways at 390. Screenshots go to evidenceDir('966', 'uc').
+// light and dark, and must not scroll sideways at 390. Priya, an admin, then reads the same three pages at 1440 and 390. Screenshots go to evidenceDir('987', 'uc').
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 
 const VIEWER = 'r.menon@harborpine.example';
+const ADMIN = 'p.shah@harborpine.example';
 const PASSWORD = 'northfield-demo';
-const SHOTS = evidenceDir('966', 'uc');
+const SHOTS = evidenceDir('987', 'uc');
 process.env.OPS_FLAGS = JSON.stringify(['risk_area']);
 
 async function step(name, body, page) {
@@ -30,6 +31,7 @@ await withUiStack(
     try {
       const page = await consoleSignIn(browser, consoleUrl, VIEWER, PASSWORD, errors);
       const sideways = [];
+      const visited = [];
       const shot = async (name) => {
         for (const [w, scheme] of [[1440, 'light'], [1440, 'dark'], [390, 'light'], [390, 'dark']]) {
           await page.emulateMedia({ colorScheme: scheme });
@@ -40,6 +42,7 @@ await withUiStack(
         }
         await page.emulateMedia({ colorScheme: 'light' });
         await page.setViewportSize({ width: 1440, height: 1000 });
+        visited.push([name, page.url()]);
       };
 
       await step('1 the sidebar offers AI Risk and its portfolio', async () => {
@@ -79,8 +82,25 @@ await withUiStack(
         await shot('draft');
       }, page);
 
-      check('4 no page scrolls sideways at 390', sideways.length === 0, sideways);
-      check('4 no page error', errors.length === 0, errors.slice(0, 3));
+      await step('5 an admin reads the same pages', async () => {
+        const admin = await consoleSignIn(browser, consoleUrl, ADMIN, PASSWORD, errors);
+        const seen = [];
+        for (const [name, url] of visited) {
+          await admin.goto(url, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+          await admin.getByTestId(`risk-${name}`).waitFor({ timeout: 60_000 });
+          for (const w of [1440, 390]) {
+            await admin.setViewportSize({ width: w, height: w === 390 ? 844 : 1000 });
+            await admin.waitForTimeout(600);
+            await admin.screenshot({ path: join(SHOTS, `admin-${name}-${w}-light.png`), fullPage: true });
+            if (w === 390 && (await admin.evaluate(() => document.documentElement.scrollWidth > window.innerWidth))) sideways.push(`admin ${name} at 390`);
+          }
+          seen.push(name);
+        }
+        check('5 an admin reads the same pages', seen.length === 3, seen);
+      }, page);
+
+      check('6 no page scrolls sideways at 390', sideways.length === 0, sideways);
+      check('6 no page error', errors.length === 0, errors.slice(0, 3));
     } finally {
       await browser.close();
     }
