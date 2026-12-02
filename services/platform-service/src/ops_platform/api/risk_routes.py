@@ -28,8 +28,9 @@ ERRORS = error_responses()
 
 def install_risk_routes(app: FastAPI, acting: Callable[..., Awaitable[Actor]], settings: Settings) -> None:
     # Signed in first, so a caller with no credentials gets 401 as on every other route, never a 404 that
-    # tells them whether the area is on. FastAPI caches `acting`, so the route's own actor is the same one.
-    def area_on(_: Annotated[Actor, Depends(acting)]) -> None:
+    # tells them whether the area is on. Tx comes first so `acting` reads inside the request's one transaction;
+    # FastAPI caches both, so the route gets the same transaction and actor.
+    def area_on(_tx: Tx, _actor: Annotated[Actor, Depends(acting)]) -> None:
         if not settings.feature_flags.on("risk_area"):
             raise NotFound("Not found.")
 
