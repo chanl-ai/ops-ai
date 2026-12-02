@@ -5,7 +5,9 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 
 import { NotificationsBell } from '@/components/header/notifications-bell';
+import { useFlag } from '@/hooks/flag-queries';
 import { useMarkNotificationsRead, useNotifications } from '@/hooks/notification-queries';
+import { SAMPLE_SETTINGS } from '@/lib/settings-tree';
 import type { OpsNotification } from '@/lib/types/notifications';
 
 /** The bell, wired to the feed. A notification that arrives after the first load is also shown as a toast. */
@@ -13,6 +15,8 @@ export function HeaderNotifications() {
   const router = useRouter();
   const feed = useNotifications();
   const mark = useMarkNotificationsRead();
+  // The notification settings page still draws sample data; the bell links to it only with the install flag on.
+  const sampleSettings = useFlag(SAMPLE_SETTINGS);
   const seen = React.useRef<Set<string> | null>(null);
 
   React.useEffect(() => {
@@ -40,7 +44,7 @@ export function HeaderNotifications() {
       onOpen={open}
       onMarkRead={(id) => mark.mutate([id], { onError: fail })}
       onMarkAllRead={() => mark.mutate('all', { onError: fail })}
-      settingsHref="/settings/team/notifications"
+      settingsHref={sampleSettings ? '/settings/team/notifications' : undefined}
     />
   );
 }

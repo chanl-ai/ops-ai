@@ -15,6 +15,7 @@ import { teamOptions } from '@/hooks/options-queries';
 import { useTeam } from '@/hooks/use-team';
 import { AREA_LABEL, childrenOffered, itemOffered, NAV, SETTINGS_VIEW } from '@/lib/nav';
 import type { NavNeed } from '@/lib/nav';
+import { SAMPLE_SETTINGS } from '@/lib/settings-tree';
 import type { FlagName } from '@/lib/types/flags';
 import type { SearchHit } from '@/lib/types/search';
 
@@ -24,7 +25,7 @@ const TEAMS = teamOptions();
 const EXTRA_PAGES: (PalettePage & { flag?: FlagName; needs?: NavNeed })[] = [
   // Connecting an assistant is the MCP channel of Deployments, so the page entry opens that tab.
   { title: 'MCP links', href: '/build/channels/mcp', area: 'Build', section: 'Channels', icon: Link2, keywords: 'MCP URL Claude Cursor Copilot ChatGPT connect', flag: 'mcp_gateway', needs: { area: 'deployments', action: 'view' } },
-  { title: 'Gate policies', href: '/settings/policies/gates', area: 'Govern', section: 'Policies', icon: IconShieldCheck, needs: SETTINGS_VIEW },
+  { title: 'Gate policies', href: '/settings/policies/gates', area: 'Govern', section: 'Policies', icon: IconShieldCheck, flag: SAMPLE_SETTINGS, needs: SETTINGS_VIEW },
 ];
 
 /**

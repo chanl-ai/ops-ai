@@ -10,6 +10,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Kbd } from '@/components/ui/kbd';
 import { Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarInput, SidebarMenuItem, SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem, useSidebar } from '@/components/ui/sidebar';
 import { SidebarRowAction } from '@/components/shared/sidebar-row-action';
+import { useFlagOffers } from '@/hooks/flag-queries';
 import { useNavAllows } from '@/hooks/me-queries';
 import { offeredGroups, type SidebarTree } from '@/lib/settings-tree';
 
@@ -52,10 +53,12 @@ export function SettingsSidebar({ tree, ...props }: React.ComponentProps<typeof 
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, []);
-  // A page the person's roles do not open is not offered, in the tree or in Find (lib/settings-tree.ts `needs`).
+  // A page the person's roles do not open, or whose install flag is off, is not offered, in the tree or in Find
+  // (lib/settings-tree.ts `needs` and `flag`).
   const allows = useNavAllows();
-  const hits = tree.find(query).filter((h) => allows(h.needs) === true);
-  const groups = offeredGroups(tree, allows);
+  const flagOn = useFlagOffers();
+  const hits = tree.find(query).filter((h) => allows(h.needs) === true && flagOn(h.flag));
+  const groups = offeredGroups(tree, allows, flagOn);
   // The longest matching route is the current page, so /settings/team lights for General and not for Webhooks beneath it.
   // Matched against every page, offered or not: a row hidden while roles load, or from this reader, never hands its
   // light to the parent page above it.
@@ -174,7 +177,7 @@ export function SettingsSidebar({ tree, ...props }: React.ComponentProps<typeof 
             <SidebarGroupLabel>You</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
-                {tree.personal.map((s) => (
+                {tree.personal.filter((s) => flagOn(s.flag)).map((s) => (
                   <SidebarMenuItem key={s.id}>
                     <SidebarMenuButton asChild isActive={pathname === link(s.href)}>
                       <Link href={s.href}>

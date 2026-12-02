@@ -1,5 +1,6 @@
 'use client';
 
+import { FlagGate } from '@/components/shared/flag-gate';
 import * as React from 'react';
 import { Activity, ChartColumn, Coins, Hash, Wrench } from 'lucide-react';
 
@@ -14,10 +15,10 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useNavAllows } from '@/hooks/me-queries';
 import { useUsage } from '@/hooks/settings-queries';
 import { count } from '@/lib/format';
-import { USAGE } from '@/lib/settings-tree';
+import { SAMPLE_SETTINGS, USAGE } from '@/lib/settings-tree';
 import type { UsageDays } from '@/lib/types/settings';
 
-export default function UsagePage() {
+function UsagePage() {
   const [days, setDays] = React.useState<UsageDays>(30);
   const may = useNavAllows()(USAGE);
   const query = useUsage(days, may === true);
@@ -71,5 +72,14 @@ export default function UsagePage() {
         </div>
       ) : null}
     </SettingsPageLayout>
+  );
+}
+
+// Still drawn from sample data, so offered only while the install turns the sample_settings flag on.
+export default function UsagePageRoute() {
+  return (
+    <FlagGate flag={SAMPLE_SETTINGS}>
+      <UsagePage />
+    </FlagGate>
   );
 }

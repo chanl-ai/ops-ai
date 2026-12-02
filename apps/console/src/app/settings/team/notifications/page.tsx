@@ -1,5 +1,7 @@
 'use client';
 
+import { FlagGate } from '@/components/shared/flag-gate';
+import { SAMPLE_SETTINGS } from '@/lib/settings-tree';
 import * as React from 'react';
 import { AlertCircle, CheckCircle2, Info } from 'lucide-react';
 import { toast } from 'sonner';
@@ -25,7 +27,7 @@ type Draft = Record<NotificationEvent, string[]>;
 /** No service stores notification routing yet, so the page is sample data and nobody changes it here. */
 const READ_ONLY = true;
 
-export default function NotificationsPage() {
+function NotificationsPage() {
   const { team } = useTeam();
   const query = useNotificationSettings();
   const save = useSaveNotifications();
@@ -195,5 +197,14 @@ function NotificationsSkeleton() {
         ))}
       </Section>
     </div>
+  );
+}
+
+// Still drawn from sample data, so offered only while the install turns the sample_settings flag on.
+export default function NotificationsPageRoute() {
+  return (
+    <FlagGate flag={SAMPLE_SETTINGS}>
+      <NotificationsPage />
+    </FlagGate>
   );
 }

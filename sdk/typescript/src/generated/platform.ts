@@ -2727,7 +2727,7 @@ export interface components {
              * Name
              * @enum {string}
              */
-            name: "mcp_gateway" | "tool_search" | "plugin_updates" | "area_tabs" | "agents_v2";
+            name: "mcp_gateway" | "tool_search" | "plugin_updates" | "area_tabs" | "agents_v2" | "sample_settings";
             /** On */
             on: boolean;
         };

@@ -1,5 +1,7 @@
 'use client';
 
+import { FlagGate } from '@/components/shared/flag-gate';
+import { SAMPLE_SETTINGS } from '@/lib/settings-tree';
 import * as React from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { Clock, Pencil, Plus, ShieldCheck, ShieldQuestion, Trash2, Users } from 'lucide-react';
@@ -107,7 +109,7 @@ function columns(onEdit: (p: GatePolicy) => void, onDelete: (p: GatePolicy) => v
   ];
 }
 
-export default function GatePoliciesPage() {
+function GatePoliciesPage() {
   const list = useListParams<PolicyFilters>('name');
   // Everyone in the team reads the gates (reviews.view); whoever manages the team's reviews changes them.
   const mayRead = useCan('reviews', 'view');
@@ -266,5 +268,14 @@ export default function GatePoliciesPage() {
         }}
       />
     </SettingsPageLayout>
+  );
+}
+
+// Still drawn from sample data, so offered only while the install turns the sample_settings flag on.
+export default function GatePoliciesPageRoute() {
+  return (
+    <FlagGate flag={SAMPLE_SETTINGS}>
+      <GatePoliciesPage />
+    </FlagGate>
   );
 }

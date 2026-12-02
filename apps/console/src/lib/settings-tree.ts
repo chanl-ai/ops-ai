@@ -1,3 +1,4 @@
+import type { FlagName } from './types/flags';
 import type { NavNeed } from './nav';
 import { IconAdjustmentsHorizontal, IconBell, IconBrain, IconChartBar, IconCpu, IconGavel, IconGitPullRequest, IconKey, IconLock, IconLogin, IconServer, IconShieldCheck, IconTag, IconUserCircle, IconUserShield, IconWebhook, IconWorld, type Icon } from '@tabler/icons-react';
 
@@ -33,7 +34,15 @@ export interface SettingsEntry {
   section?: string;
   /** The roles-grid cell the page needs (lib/nav.ts); the sidebar and Find offer it only to who holds it. */
   needs?: NavNeed;
+  /** The install flag the page needs; off, the sidebar and Find leave it out and its route answers not found. */
+  flag?: FlagName;
 }
+
+/**
+ * The flag behind the settings pages that still draw sample data (Usage and cost, Notifications, Webhooks, Gate policies,
+ * My security): an install sees them only with it on, so no one acts on numbers no service holds.
+ */
+export const SAMPLE_SETTINGS: FlagName = 'sample_settings';
 
 export const SETTINGS_NAV: SettingsEntry[] = [
   { id: 'workspace-general', title: 'General', href: '/settings/workspace', icon: IconAdjustmentsHorizontal, description: 'The workspace’s name, address and logo', group: 'Workspace' },
@@ -41,15 +50,15 @@ export const SETTINGS_NAV: SettingsEntry[] = [
   { id: 'model-connections', title: 'Connections', href: '/settings/workspace/model-providers', icon: IconCpu, description: 'Model providers: where the workspace’s AI models are called, and the key each one signs in with', group: 'Workspace', section: 'Models', needs: MODELS_MANAGE },
   { id: 'model-aliases', title: 'Aliases', href: '/settings/workspace/model-aliases', icon: IconTag, description: 'The names builders pick on an agent, and the model each one calls', group: 'Workspace', section: 'Models', needs: MODELS_MANAGE },
   { id: 'agent-instructions', title: 'Agent instructions', href: '/settings/agent-instructions', icon: IconBrain, description: 'The sections an agent’s brief may hold, their order and their presets', group: 'Workspace' },
-  { id: 'usage', title: 'Usage and cost', href: '/settings/workspace/usage', icon: IconChartBar, description: 'Tokens, model cost and tool calls for chargeback', group: 'Workspace', needs: USAGE },
+  { id: 'usage', title: 'Usage and cost', href: '/settings/workspace/usage', icon: IconChartBar, description: 'Tokens, model cost and tool calls for chargeback', group: 'Workspace', needs: USAGE, flag: SAMPLE_SETTINGS },
   { id: 'team-general', title: 'General', href: '/settings/team', icon: IconAdjustmentsHorizontal, description: 'The team’s name, owner and the agent new chats start on', group: 'Team' },
-  { id: 'notifications', title: 'Notifications', href: '/settings/team/notifications', icon: IconBell, description: 'Where approvals, SLA warnings and alerts go', group: 'Team' },
-  { id: 'webhooks', title: 'Webhooks', href: '/settings/team/webhooks', icon: IconWebhook, description: 'Send events to the bank’s other systems', group: 'Team', needs: WEBHOOKS },
+  { id: 'notifications', title: 'Notifications', href: '/settings/team/notifications', icon: IconBell, description: 'Where approvals, SLA warnings and alerts go', group: 'Team', flag: SAMPLE_SETTINGS },
+  { id: 'webhooks', title: 'Webhooks', href: '/settings/team/webhooks', icon: IconWebhook, description: 'Send events to the bank’s other systems', group: 'Team', needs: WEBHOOKS, flag: SAMPLE_SETTINGS },
   { id: 'api-keys', title: 'API keys', href: '/settings/team/api-keys', icon: IconKey, description: 'Keys for systems that start runs or read logs', group: 'Team', needs: API_KEYS },
   { id: 'policies', title: 'Workspace policies', href: '/govern/policies', icon: IconShieldCheck, description: 'Who may decide what, and how long things may wait', group: 'Govern', section: 'Policies', needs: POLICIES_VIEW },
   { id: 'approvals', title: 'Approvals', href: '/settings/approvals', icon: IconShieldCheck, description: 'Whether agents ask before they change an app, and who answers', group: 'Govern', section: 'Policies', needs: POLICIES_VIEW },
   { id: 'publish-reviews', title: 'Publish reviews', href: '/settings/policies/publish-reviews', icon: IconGitPullRequest, description: 'Which publishes need a second person’s review', group: 'Govern', section: 'Policies', needs: POLICIES_VIEW },
-  { id: 'gates', title: 'Gate policies', href: '/settings/policies/gates', icon: IconGavel, description: 'Who reviews at each gate and how long they have', group: 'Govern', section: 'Policies', needs: GATES_VIEW },
+  { id: 'gates', title: 'Gate policies', href: '/settings/policies/gates', icon: IconGavel, description: 'Who reviews at each gate and how long they have', group: 'Govern', section: 'Policies', needs: GATES_VIEW, flag: SAMPLE_SETTINGS },
   { id: 'sign-in', title: 'Sign-in', href: '/settings/security/sign-in', icon: IconLogin, description: 'Sign-in methods, single sign-on, two-step verification and sessions', group: 'Govern', section: 'Security' },
   { id: 'egress', title: 'Egress', href: '/settings/security/egress', icon: IconWorld, description: 'Hosts and private ranges tool calls may reach', group: 'Govern', section: 'Security' },
 ];
@@ -60,9 +69,9 @@ export const SETTINGS_GROUPS: SettingsGroup[] = ['Workspace', 'Team', 'Govern'];
 const SECTION_ICON: Record<string, Icon> = { Policies: IconShieldCheck, Security: IconLock, Models: IconCpu };
 
 /** The person's own settings, kept at the bottom of the settings sidebar. */
-export const PERSONAL_SETTINGS = [
+export const PERSONAL_SETTINGS: { id: string; label: string; href: string; icon: Icon; flag?: FlagName }[] = [
   { id: 'my-account', label: 'My account', href: '/settings/account', icon: IconUserCircle },
-  { id: 'my-security', label: 'My security', href: '/settings/account/security', icon: IconUserShield },
+  { id: 'my-security', label: 'My security', href: '/settings/account/security', icon: IconUserShield, flag: SAMPLE_SETTINGS },
   { id: 'my-memory', label: 'My memory', href: '/settings/account/memory', icon: IconBrain },
 ];
 
@@ -76,6 +85,7 @@ export interface FoundSetting {
   where: string;
   href: string;
   needs?: NavNeed;
+  flag?: FlagName;
 }
 
 /** What the Find box searches on the live tree: every page by its name and what it holds. */
@@ -83,8 +93,8 @@ export function findInSettings(query: string): FoundSetting[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
   const all = [
-    ...SETTINGS_NAV.map((e) => ({ label: e.title, where: `${e.group} · ${e.description}`, href: e.href, needs: e.needs, hay: `${e.title} ${e.description} ${e.group}`.toLowerCase() })),
-    ...PERSONAL_SETTINGS.map((e) => ({ label: e.label, where: 'My account', href: e.href, hay: `${e.label} my account profile password`.toLowerCase() })),
+    ...SETTINGS_NAV.map((e) => ({ label: e.title, where: `${e.group} · ${e.description}`, href: e.href, needs: e.needs, flag: e.flag, hay: `${e.title} ${e.description} ${e.group}`.toLowerCase() })),
+    ...PERSONAL_SETTINGS.map((e) => ({ label: e.label, where: 'My account', href: e.href, flag: e.flag, hay: `${e.label} my account profile password`.toLowerCase() })),
   ];
   return all.filter((h) => q.split(/\s+/).every((w) => h.hay.includes(w))).slice(0, 12);
 }
@@ -96,13 +106,14 @@ export interface SidebarItem {
   href: string;
   icon: Icon;
   needs?: NavNeed;
-  children?: { id: string; label: string; href: string; icon: Icon; needs?: NavNeed }[];
+  flag?: FlagName;
+  children?: { id: string; label: string; href: string; icon: Icon; needs?: NavNeed; flag?: FlagName }[];
 }
 
 export interface SidebarTree {
   home: string;
   groups: { label: string; items: SidebarItem[] }[];
-  personal: { id: string; label: string; href: string; icon: Icon }[];
+  personal: { id: string; label: string; href: string; icon: Icon; flag?: FlagName }[];
   find: (query: string) => FoundSetting[];
 }
 
@@ -110,11 +121,11 @@ function itemsOf(group: SettingsGroup): SidebarItem[] {
   const out: SidebarItem[] = [];
   for (const e of SETTINGS_NAV.filter((x) => x.group === group)) {
     if (!e.section) {
-      out.push({ id: e.id, label: e.title, href: e.href, icon: e.icon, needs: e.needs });
+      out.push({ id: e.id, label: e.title, href: e.href, icon: e.icon, needs: e.needs, flag: e.flag });
       continue;
     }
     const parent = out.find((o) => o.id === `section-${e.section}`);
-    const child = { id: e.id, label: e.title, href: e.href, icon: e.icon, needs: e.needs };
+    const child = { id: e.id, label: e.title, href: e.href, icon: e.icon, needs: e.needs, flag: e.flag };
     if (parent) parent.children!.push(child);
     else out.push({ id: `section-${e.section}`, label: e.section, href: e.href, icon: SECTION_ICON[e.section] ?? e.icon, children: [child] });
   }
@@ -129,15 +140,20 @@ export const LIVE_TREE: SidebarTree = {
 };
 
 /**
- * The groups the sidebar draws for a person: each row and child whose `needs` they hold (lib/nav.ts `Allows`). A section
- * whose every page is hidden is left out, so no heading opens onto nothing.
+ * The groups the sidebar draws for a person: each row and child whose `needs` they hold (lib/nav.ts `Allows`) and whose
+ * `flag` the install turns on. A section whose every page is hidden is left out, so no heading opens onto nothing.
  */
-export function offeredGroups(tree: SidebarTree, allows: (needs?: NavNeed) => boolean | undefined): SidebarTree['groups'] {
+export function offeredGroups(
+  tree: SidebarTree,
+  allows: (needs?: NavNeed) => boolean | undefined,
+  flagOn: (flag?: FlagName) => boolean = () => true,
+): SidebarTree['groups'] {
+  const offer = (x: { needs?: NavNeed; flag?: FlagName }) => allows(x.needs) === true && flagOn(x.flag);
   return tree.groups.map((g) => ({
     ...g,
     items: g.items
-      .filter((i) => allows(i.needs) === true)
-      .map((i) => ({ ...i, children: i.children?.filter((c) => allows(c.needs) === true) }))
+      .filter(offer)
+      .map((i) => ({ ...i, children: i.children?.filter(offer) }))
       .filter((i) => !i.children || i.children.length > 0),
   }));
 }

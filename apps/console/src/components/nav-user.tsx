@@ -46,6 +46,8 @@ import { clearChatDrafts } from "@/components/chat/composer"
 import { noteChosenSignOut } from "@/components/shell/session-end"
 import { initials } from "@/lib/format"
 import { MY_APPS } from '@/lib/nav';
+import { useFlag } from '@/hooks/flag-queries';
+import { SAMPLE_SETTINGS } from '@/lib/settings-tree';
 
 export function NavUser({
   user: fallback,
@@ -64,6 +66,8 @@ export function NavUser({
   const { theme, setTheme } = useTheme()
   // Signing out drops every cached query, then the guard would send this page to /login anyway; going there directly avoids a flash.
   const signOut = useSignOut()
+  // Security and Notifications still draw sample data; they are offered only with the install flag on.
+  const sampleSettings = useFlag(SAMPLE_SETTINGS)
 
   return (
     <SidebarMenu>
@@ -116,24 +120,28 @@ export function NavUser({
                   Account
                 </Link>
               </DropdownMenuItem>
-              <DropdownMenuItem asChild>
-                <Link href="/settings/account/security" data-testid="nav-security">
-                  <IconShieldLock />
-                  Security
-                </Link>
-              </DropdownMenuItem>
+              {sampleSettings && (
+                <DropdownMenuItem asChild>
+                  <Link href="/settings/account/security" data-testid="nav-security">
+                    <IconShieldLock />
+                    Security
+                  </Link>
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem asChild>
                 <Link href="/work/apps" data-testid="nav-connections">
                   <IconPlug />
                   {MY_APPS}
                 </Link>
               </DropdownMenuItem>
-              <DropdownMenuItem asChild>
-                <Link href="/settings/team/notifications">
-                  <IconNotification />
-                  Notifications
-                </Link>
-              </DropdownMenuItem>
+              {sampleSettings && (
+                <DropdownMenuItem asChild>
+                  <Link href="/settings/team/notifications">
+                    <IconNotification />
+                    Notifications
+                  </Link>
+                </DropdownMenuItem>
+              )}
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger data-testid="nav-theme" className="gap-2 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-muted-foreground">
                   <IconSun />

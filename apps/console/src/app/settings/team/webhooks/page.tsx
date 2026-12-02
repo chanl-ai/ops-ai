@@ -1,5 +1,6 @@
 'use client';
 
+import { FlagGate } from '@/components/shared/flag-gate';
 import * as React from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { Pause, Play, Plus, Trash2, Webhook as WebhookIcon } from 'lucide-react';
@@ -20,7 +21,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useNavAllows } from '@/hooks/me-queries';
 import { useCreateWebhook, useDeleteWebhook, useSetWebhookStatus, useResendDelivery, useSettingsLookups, useWebhookDeliveries, useWebhooks } from '@/hooks/settings-queries';
-import { WEBHOOKS } from '@/lib/settings-tree';
+import { SAMPLE_SETTINGS, WEBHOOKS } from '@/lib/settings-tree';
 
 import { useCreatedRows } from '@/hooks/use-created-rows';
 import { useListParams } from '@/hooks/use-list-params';
@@ -78,7 +79,7 @@ function columns(showTeam: boolean): ColumnDef<Row>[] {
   ];
 }
 
-export default function WebhooksPage() {
+function WebhooksPage() {
   const { team } = useTeam();
   const showTeam = team?.scope === 'all';
   const list = useListParams('name');
@@ -245,5 +246,14 @@ export default function WebhooksPage() {
         }}
       />
     </SettingsPageLayout>
+  );
+}
+
+// Still drawn from sample data, so offered only while the install turns the sample_settings flag on.
+export default function WebhooksPageRoute() {
+  return (
+    <FlagGate flag={SAMPLE_SETTINGS}>
+      <WebhooksPage />
+    </FlagGate>
   );
 }

@@ -2417,7 +2417,8 @@
               "tool_search",
               "plugin_updates",
               "area_tabs",
-              "agents_v2"
+              "agents_v2",
+              "sample_settings"
             ],
             "title": "Name",
             "type": "string"
