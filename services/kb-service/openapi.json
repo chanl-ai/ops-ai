@@ -4853,6 +4853,17 @@
             "title": "Answer",
             "type": "string"
           },
+          "answerSkipped": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answerskipped"
+          },
           "chunks": {
             "items": {
               "$ref": "#/components/schemas/PlaygroundChunk"

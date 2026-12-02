@@ -323,14 +323,14 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
               </FormField>
             )}
             {(v.search.rerank || v.search.rewrite) && (
-              <FormField id="set-query-model" label="Model alias" hint="The models-service chat alias both steps call. Empty uses the installation’s default.">
+              <FormField id="set-query-model" label="Model alias" hint="The models-service chat alias the rewrite, the rerank and the query route’s written answer call. Empty uses the installation’s default.">
                 <Controller control={control} name="search.queryModel" render={({ field }) => <Input id="set-query-model" className="w-60 bg-background font-mono text-sm" placeholder="Installation default" {...field} />} />
               </FormField>
             )}
           </div>
         </SettingsSection>
 
-        <SettingsSection title="Answer" description="What a search of this base gives back. The agent’s own model, temperature and instructions write the words.">
+        <SettingsSection title="Answer" description="What a search of this base gives back. In a conversation the agent’s own model writes the words; the query route writes them with the query model.">
           <div className="flex flex-col gap-5">
             <FormField id="set-shape" label="Gives back" hint={v.answer.shape === 'chunks' ? 'Pieces only: no answer is withheld; the agent or workflow answers from the pieces.' : 'An answer that cites the pieces it uses.'}>
               <Controller control={control} name="answer.shape" render={({ field }) => (

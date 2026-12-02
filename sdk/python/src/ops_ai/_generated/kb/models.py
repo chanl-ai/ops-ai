@@ -1080,6 +1080,7 @@ class ListResultSyncRun(TypedDict, closed=True):
 
 class PlaygroundAnswer(TypedDict, closed=True):
     answer: str
+    answerSkipped: NotRequired[str | None]
     chunks: list[PlaygroundChunk]
     citations: list[PlaygroundCitation]
     cost: SearchCost

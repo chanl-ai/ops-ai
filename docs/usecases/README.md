@@ -432,3 +432,4 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-963 | agents-service | A builder brings an agent in from a file or a blank start | api, sdk, cli, ui | current |
 | uc-964 | agents-service | A workflow step waits for its plan to be approved | api, ui | current |
 | uc-965 | agents-service | Edit an agent's brief and skills | sdk, cli, ui | draft |
+| uc-985 | kb-service | A knowledge base writes a cited answer in its test | api | draft |

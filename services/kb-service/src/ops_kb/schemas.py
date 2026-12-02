@@ -929,6 +929,9 @@ class PlaygroundAnswer(Out):
     retrieval_ms: int
     synthesis_ms: int
     shape: str
+    # Why no answer was written for a base whose shape asks for one (no_query_model, timeout, model_unavailable: <code>,
+    # unreadable_answer); the passages are the answer then and shape is chunks.
+    answer_skipped: str | None = None
 
 
 class FaqDraft(Out):
