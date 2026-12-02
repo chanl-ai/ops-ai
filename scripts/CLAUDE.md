@@ -65,7 +65,6 @@ scripts are reached through a make target; run them that way so ports and env ma
 - `make sbom` was clean on a Mac and `sbom --check` red in CI => a wheel that is native on one platform only (watchdog's FSEvents extension) goes in `NATIVE_OVERRIDES` in `sbom.py`, set as the Linux images ship it
 - `make up OPS_PORT_OFFSET=N` refused its own converter's port => The converter's port is published by its relay container (`ops-converter-N-relay`), outside the `ops-runtime-N` compose project, so `check-offset` counts that container's ports through `container_ports` as well (`test_preview.py`)
 - A heavy run waited for hours with nothing running => `at-most.py` around a make target that itself takes the same slot (`make converter-up`) waited on its own parent; a nested call of the same kind now runs at once through `OPS_SLOT_HELD` (`test_at_most.py`)
-- A box use case answered 405 for a route its branch adds after `make box-up BRANCH=` => a service started from the box's earlier checkout kept its port and the new one died beside it; compare `ps -o lstart` of the service with the box-up, kill the old process, then `make restart SVC=<svc>` in the box
 
 ## Engineering standards
 
