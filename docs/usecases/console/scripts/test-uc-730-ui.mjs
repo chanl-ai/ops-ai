@@ -176,13 +176,16 @@ await withUiStack(async (consoleUrl, stack) => {
       check('5 self-approval is still on after a reload', (await own.getAttribute('aria-checked')) === 'true');
     });
 
-        await step('6 A member reads who can change a setting, with the right article', async () => {
+        await step('6 A member reads why a setting is locked, from the permission check', async () => {
       const member = await consoleSignIn(browser, consoleUrl, 'r.menon@harborpine.example', 'northfield-demo', errors);
       await member.goto(`${consoleUrl}/settings/approvals`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       const lock = member.getByTestId('setting-lock').first();
       await lock.waitFor();
       const text = ((await lock.textContent()) ?? '').replace(/\s+/g, ' ').trim();
-      check('6 the lock names an admin with "an", never "a Admin"', /Only an? (admin|Admin|team admin)/i.test(text) && !/\ba Admin\b/.test(text), text);
+      // The reason is the permission check's own (GET /v1/me/why for approvals.manage), so the page names no role itself.
+      const why = await json(await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/me/why?area=approvals&action=manage`, { headers: await as('r.menon@harborpine.example', 'team_ops') }));
+      const reason = why.refusedBy?.reason ?? '';
+      check('6 the lock gives the reason the permission check gives, and names no role of its own', reason.length > 0 && text.includes(reason) && !/^Only an? /i.test(text), { text, reason });
     });
 
     check('no page errors', errors.length === 0, errors);
