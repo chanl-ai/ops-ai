@@ -1,6 +1,6 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
-"""uc-967 a knowledge owner tests a base and reads the answer it writes, api layer:
+"""uc-985 a knowledge owner tests a base and reads the answer it writes, api layer:
 docs/usecases/kb-service/a-knowledge-base-writes-a-cited.md. The knowledge service on the target, whose models-service
 answers from the passages it is sent (the demo fake OpenAI's knowledge rules on a box or staging)."""
 

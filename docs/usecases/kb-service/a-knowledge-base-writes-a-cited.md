@@ -1,6 +1,6 @@
 # A knowledge base writes a cited answer in its test
 
-Status: draft. Id: `uc-967`. Service: `kb-service`. Layers: api.
+Status: draft. Id: `uc-985`. Service: `kb-service`. Layers: api.
 
 Short title: A knowledge base writes a cited answer in its test
 
@@ -34,7 +34,7 @@ OpenAI stands in for the provider.
 | Needs | How |
 |---|---|
 | PostgreSQL with pgvector | `make db-up` |
-| A target stack (a box or staging) whose models-service answers from the demo fake OpenAI | `make usecase-test UC=uc-967 LAYER=api` on the box; the knowledge rules are in `services/models-service/seed/demo-fake-openai/script.json` |
+| A target stack (a box or staging) whose models-service answers from the demo fake OpenAI | `make usecase-test UC=uc-985 LAYER=api` on the box; the knowledge rules are in `services/models-service/seed/demo-fake-openai/script.json` |
 
 ## Steps and expected results
 
@@ -48,7 +48,7 @@ OpenAI stands in for the provider.
 
 | Layer | Script | State |
 |---|---|---|
-| api | `kb-service/scripts/test-uc-967-api.py` | written, not yet run on a box |
+| api | `kb-service/scripts/test-uc-985-api.py` | written, not yet run on a box |
 
 ## Non-vacuous check
 
