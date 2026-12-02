@@ -42,7 +42,7 @@ import time  # noqa: E402
 from typing import Any  # noqa: E402
 
 from fake_bank_https import HOST, fake_bank  # noqa: E402
-from usecase_harness import local_url, in_team, dev_user, approve_tool_review, check, data, save_agent  # noqa: E402
+from usecase_harness import local_url, in_team, dev_user, approve_tool_review, check, data, save_agent, new_agent  # noqa: E402
 
 SECURITY = dev_user("Nadia Petrov", team="team_security")
 TEAM = in_team("team_ops")
@@ -104,7 +104,7 @@ def agent_with(api: Any, run: int, tools: list[str], headers: dict[str, str] | N
     `headers` act as a signed-in person (platform sign-in); the default is the dev team header."""
     as_who = headers or TEAM
     time.sleep(31)
-    agent = data(api.post("/v1/agents", json={"name": f"Account desk {run}", "role": "Reads and freezes accounts"}, headers=as_who))
+    agent = data(api.post("/v1/agents", json=new_agent(f"Account desk {run}", "Reads and freezes accounts"), headers=as_who))
     granted = data(save_agent(api, agent["id"], {"toolIds": tools}, headers=as_who))
     api.post(f"/v1/agents/{agent['id']}/publish-requests", json={"version": granted["version"], "note": "main chains"}, headers=as_who)
     return str(agent["id"])

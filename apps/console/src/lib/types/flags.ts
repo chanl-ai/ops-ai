@@ -4,7 +4,7 @@
  */
 import type { OpsAI } from '@chanl-ai/ops-ai';
 
-type MeAnswer = Awaited<ReturnType<OpsAI['raw']['platform']['me_me']>>;
+type MeAnswer = Awaited<ReturnType<OpsAI['raw']['platform']['me_get']>>;
 
 export type FeatureFlag = MeAnswer['flags'][number];
 export type FlagName = FeatureFlag['name'];

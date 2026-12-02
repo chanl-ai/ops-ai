@@ -22,10 +22,13 @@ from ops_service_kit import narrow
 from ops_service_kit.http import Envelope, Json, Out
 
 from ...store.pin_users import PinUsers
+from ...store.reviews import ReviewStore
 from ..account_names import account_uses_in
+from ..acting_for import thread_person
 from ..child_runs import team_workflows
 from ..deps import Runtime, runtime
 from ..envelope import ok
+from ..runs import graph_store
 from ..workflow_registry import registry as workflow_registry
 from .agents import used_in_all
 
@@ -35,6 +38,8 @@ document_type_router = APIRouter(prefix="/v1/document-type-uses")
 account_router = APIRouter(prefix="/v1/account-uses")
 # How many agents name each model alias, for models-service's alias list.
 model_alias_router = APIRouter(prefix="/v1/model-alias-uses")
+# Who approved one input of a held call, for tools-service before it mints the call's approval token.
+review_approvals_router = APIRouter(prefix="/v1/review-approvals")
 Rt: TypeAlias = Annotated[Runtime, Depends(runtime)]  # noqa: UP040 - FastAPI reads Annotated aliases
 MAX_TOOLS = 200
 
@@ -125,7 +130,9 @@ async def document_type_uses(rt: Runtime, types: list[str]) -> dict[str, list[di
     return out
 
 
-@document_type_router.get("", response_model=Envelope[dict[str, list[ToolUser]]])
+@document_type_router.get(
+    "", name="document_type_uses", tags=["workflows"], response_model=Envelope[dict[str, list[ToolUser]]]
+)
 async def list_document_type_uses(
     rt: Rt, caller: CurrentTenantCaller, _: Tx, types: Annotated[str, Query(min_length=1, max_length=8000)]
 ) -> JSONResponse:
@@ -175,7 +182,7 @@ async def model_alias_uses(rt: Runtime, team_id: str | None, aliases: list[str])
     return {a: len(ids) for a, ids in holders.items()}
 
 
-@model_alias_router.get("", response_model=Envelope[dict[str, int]])
+@model_alias_router.get("", name="model_alias_uses", tags=["agents"], response_model=Envelope[dict[str, int]])
 async def list_model_alias_uses(
     rt: Rt, caller: CurrentTenantCaller, _: Tx, aliases: Annotated[str, Query(min_length=1, max_length=8000)]
 ) -> JSONResponse:
@@ -185,3 +192,29 @@ async def list_model_alias_uses(
     can(caller, "agents", "view", team=team, what="how many agents name a model alias")
     names = [n for n in dict.fromkeys(a.strip() for a in aliases.split(",")) if n][:MAX_TOOLS]
     return ok(await model_alias_uses(rt, team, names))
+
+
+class ReviewApprovers(Out):
+    """The people whose recorded approval names this exact input of the call, and the person the thread acts for:
+    its owner, or the engine run's starter; null when no person started it."""
+
+    approvers: list[str]
+    asked_by: str | None
+
+
+@review_approvals_router.get("", response_model=Envelope[ReviewApprovers])
+async def list_review_approvals(
+    rt: Rt,
+    caller: CurrentTenantCaller,
+    _: Tx,
+    thread: Annotated[str, Query(min_length=1, max_length=80)],
+    step: Annotated[str, Query(min_length=1, max_length=200)],
+    input_hash: Annotated[str, Query(alias="inputHash", min_length=1, max_length=128)],
+) -> JSONResponse:
+    """The approvers recorded for input `inputHash` of the call `step` on thread or run `thread`, in the caller's
+    team, for tools-service (a service token holding `agents:view`). tools-service mints an approval only for the
+    approvers listed here, so a caller cannot name a reviewer who never decided."""
+    can(caller, "agents", "view", what="who approved a call")
+    rows = await ReviewStore(rt.db).approvals_of_input(thread, step, input_hash)
+    asked_by = await thread_person(graph_store(rt).engine, graph_store(rt), thread)
+    return ok(ReviewApprovers(approvers=sorted({a for a, _ in rows}), asked_by=asked_by).model_dump(by_alias=True))

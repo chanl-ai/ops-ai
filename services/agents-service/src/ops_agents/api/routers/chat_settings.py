@@ -31,7 +31,7 @@ from ops_store import isolation
 
 from ...store.graphs import StoredThread
 from .. import hitl_facade
-from ..auth import Principal, principal
+from ..auth import Principal, principal, require_chat_change
 from ..chat_budget import answer as answer_budget
 from ..chat_threads import chat_row, messages_of, thread_view
 from ..deps import Runtime, runtime
@@ -105,6 +105,7 @@ async def patch_settings(rt: Rt, me: Me, thread_id: str, body: Annotated[dict[st
     """Off the request transaction: the reply names the bases from kb-service. The body stays a JSON object, not a
     model: a field sent as null clears it and one left out is kept, and the resolver names an unknown field (422)."""
     row, agent, limits = await _thread(rt, me, thread_id)
+    require_chat_change(me, owner=str(row.meta_object().get("ownerEmail") or ""), team_id=row.team_id, action="edit")
     merged = parse(merge(cast(Json | None, row.overrides), body), "thread")
     resolve(
         limits, agent.default_kb_ids, thread=merged, widgets_per_turn=agent.widgets_per_turn
@@ -122,7 +123,7 @@ async def budget(rt: Rt, me: Me, thread_id: str, body: BudgetAnswer) -> JSONResp
     await answer_budget(rt, me, thread_id, body)
     row = await chat_row(rt, thread_id, None)
     assert row is not None
-    messages = (await messages_of(rt, [thread_id], reader=person_of(me)))[thread_id]
+    messages = (await messages_of(rt, [thread_id], reader=person_of(me), me=me))[thread_id]
     # An approval card's values as its task shows them to this reader, as the conversation read shows them.
     shown = [hitl_facade.message_as_seen_by(me, m, row.team_id) for m in messages]
     return ok(thread_view(rt, row, shown).wire())

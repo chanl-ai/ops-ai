@@ -1071,17 +1071,67 @@ def data(res: httpx.Response) -> Any:
     return body.get("data") if isinstance(body, dict) else None
 
 
+# The brief editor's headings, in the order the prompt reads them, as the spec's section kinds and headings.
+_BRIEF_HEADINGS = (
+    ("purpose", "purpose", "Purpose"),
+    ("goal", "goal", "Goal"),
+    ("howToAnswer", "how_to_answer", "How to answer"),
+    ("handOff", "hand_off", "Hand off"),
+    ("examples", "examples", "Examples"),
+    ("never", "never", "Never"),
+    ("success", "success", "Success checks"),
+)
+
+
+def _with_prompt(spec: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
+    """`spec` with `fields` written in, where the prompt keys take the agent page's draft shape: a `brief` of the
+    editor's headings becomes the spec's sections and replaces plain instructions, and `instructions` replaces a
+    brief (apps/console/src/lib/agent-spec-fields.ts does the same for the page)."""
+    out = {**spec, **{k: v for k, v in fields.items() if k not in ("brief", "instructions")}}
+    if "instructions" in fields:
+        out["instructions"] = fields["instructions"]
+        out.pop("brief", None)
+        if out.get("promptMode") == "brief":
+            out.pop("promptMode")
+    if (brief := fields.get("brief")) is not None:
+        sections: list[dict[str, str]] = []
+        for field, kind, heading in _BRIEF_HEADINGS:
+            value = brief.get(field)
+            text = "\n".join(str(v) for v in value) if isinstance(value, list) else str(value or "")
+            if text.strip():
+                sections.append({"kind": kind, "heading": heading, "text": text})
+        for added in brief.get("sections") or []:
+            kind = str(added.get("kind") or "custom")
+            sections.append({"kind": kind, "heading": str(added.get("name") or kind), "text": str(added.get("text") or "")})
+        out["brief"] = {"sections": sections}
+        out.pop("instructions", None)
+        out["promptMode"] = fields.get("promptMode", "brief")
+    return out
+def new_agent(name: str, role: str, **more: Any) -> dict[str, Any]:
+    """The `POST /v1/agents` body for the smallest spec with `name` and `role`; `more` adds spec keys such as model."""
+    return {"spec": {"apiVersion": "ops.ai/v2", "name": name, "role": role, **more}}
+
+
 def save_agent(
     client: httpx.Client, agent_id: Any, fields: dict[str, Any], *, headers: Any = None, read_headers: Any = None
 ) -> httpx.Response:
-    """PATCH an agent as `headers`, naming the copy it just read (baseVersion, baseDigest) as the API requires.
-
-    The copy is read as `read_headers` (default `headers`), so a caller who may not read the agent can still reach
-    the refusal under test; returns the PATCH response."""
-    path = f"/v1/agents/{agent_id}"
+    """Save spec keys on an agent as `headers`, the way every agent tab does: the spec is read as `read_headers`
+    (default `headers`), each key of `fields` replaces its part (a `brief` in the editor's shape, see `_with_prompt`),
+    and the document goes back by PUT naming the copy it read (baseVersion, baseDigest). A caller who may not read the
+    agent still reaches the refusal under test. A `note` goes with the save. A refused PUT is returned as it came; a
+    saved one is followed by a read of the agent, returned in its place, as the console's save does."""
+    path = f"/v1/agents/{agent_id}/spec"
     seen: dict[str, Any] = data(client.get(path, headers=read_headers if read_headers is not None else headers)) or {}
-    body = {**fields, "baseVersion": seen.get("version"), "baseDigest": seen.get("digest")}
-    return client.patch(path, json=body, headers=headers)
+    rest = {k: v for k, v in fields.items() if k != "note"}
+    body: dict[str, Any] = {
+        "spec": _with_prompt(seen.get("spec") or {}, rest), "baseVersion": seen.get("version"), "baseDigest": seen.get("digest"),
+    }  # fmt: skip
+    if "note" in fields:
+        body["note"] = fields["note"]
+    saved = client.put(path, json=body, headers=headers)
+    if saved.status_code != 200:
+        return saved
+    return client.get(f"/v1/agents/{agent_id}", headers=headers)
 
 
 def every_page(client: httpx.Client, path: str, *, headers: Any = None, **params: Any) -> list[dict[str, Any]]:

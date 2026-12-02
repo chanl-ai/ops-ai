@@ -11,7 +11,8 @@
       "tests/store/test_skill_step_tools_migration.py",
       "tests/store/test_stale_saves.py",
       "tests/store/test_schedule_teams_migration.py",
-      "tests/store/test_workflow_schedules.py"
+      "tests/store/test_workflow_schedules.py",
+      "tests/store/test_skill_pins_migration.py"
     ],
     "models-service": [
       "tests/test_call_log_isolation_migration.py",
@@ -21,7 +22,8 @@
       "tests/test_alias_current_index.py",
       "tests/test_spend_caps.py",
       "tests/test_key_spend_race.py",
-      "tests/test_spend_retention.py"
+      "tests/test_spend_retention.py",
+      "tests/test_budgets_and_replays.py"
     ],
     "documents-service": [
       "tests/test_isolation.py",

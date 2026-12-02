@@ -1,3 +1,4 @@
+import type { GateStep } from './assurance';
 import type { Risk } from './domain';
 
 /**
@@ -92,6 +93,8 @@ export interface EvalRun {
   unpriced: boolean;
   startedBy: string;
   ranAt: string;
+  /** Only on the answer to a run: whether the publish gate now stops this version, with each of its steps. */
+  gate?: { blocked: boolean; steps: GateStep[] };
 }
 
 /** A row of the runs list: a kept run without its case results, which the single read carries. */

@@ -16,7 +16,7 @@ from PIL import Image
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import Flowable, PageBreak, Paragraph, SimpleDocTemplate
-from usecase_harness import check, client, data, every_page, finish, person, save_agent, scratch, until
+from usecase_harness import check, client, data, every_page, finish, new_agent, person, save_agent, scratch, until
 
 QUESTION = "How many mortgage payments can a borrower who lost their job defer?"
 
@@ -146,7 +146,7 @@ def main() -> None:
         )
 
         def agent(name: str, collections: list[str]) -> str:
-            created = data(api.post("/v1/agents", json={"name": run.name(name), "role": "Answers lending questions"}))
+            created = data(api.post("/v1/agents", json=new_agent(run.name(name), "Answers lending questions")))
             saved = data(save_agent(api, created["id"], {"collections": collections}))
             api.post(f"/v1/agents/{created['id']}/publish-requests", json={"version": saved["version"], "note": "uc-080"})
             return str(created["id"])

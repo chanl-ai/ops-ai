@@ -231,7 +231,8 @@ async def test_tool_ids_come_from_the_catalogue_listing(client: AsyncClient) -> 
     tools = {t["id"]: t for t in listed.json()["data"]["data"]}
     assert tools["place_wire_hold"]["access"] == "write" and tools["place_wire_hold"]["approval"]
     r = await save_agent(client, FRAUD, {"toolIds": ["tl_1"]})
-    assert r.status_code == 400 and r.json()["error"]["code"] == "unknown_tool"
+    problems = r.json()["error"].get("details", {}).get("problems", [])
+    assert r.status_code == 422 and [p["code"] for p in problems] == ["unknown_tool"], r.text
     r = await save_agent(client, FRAUD, {"toolIds": ["lookup_account"]})
     assert r.status_code == 200 and r.json()["data"]["toolIds"] == ["lookup_account"]
 
@@ -272,10 +273,10 @@ async def test_an_agents_model_alias_is_checked_at_publish_and_used_by_its_turns
         assert turn["model"] == settings.model_alias, "an agent that names no alias runs on the runtime's"
 
         named = await _create(c, "Named Alias")
-        await save_agent(c, named["id"], {"model": "bank-embed"})
-        # Edits rewrite the one draft, so it stays v1 until a version is published or put to review.
-        refused = await _publish(c, named["id"], 1)
-        assert refused.status_code == 422 and refused.json()["error"]["code"] == "unknown_model_alias", refused.text
+        # An embedding alias is no chat model: the spec save refuses it, so no draft can name it at publish.
+        refused = await save_agent(c, named["id"], {"model": "bank-embed"})
+        problems = refused.json()["error"].get("details", {}).get("problems", [])
+        assert refused.status_code == 422 and [p["path"] for p in problems] == ["/model"], refused.text
 
         await save_agent(c, named["id"], {"model": "bank-standard"})
         assert (await _publish(c, named["id"], 1)).status_code == 201
@@ -307,10 +308,11 @@ async def test_the_alias_picker_lists_exactly_what_publish_accepts(client: Async
     ):
         offered = [a["name"] for a in _ok(await c.get("/v1/model-aliases"))]
         assert offered == ["bank-standard"], "chat aliases only; bank-embed is an embedding alias"
-        for name, published in (("bank-standard", 201), ("bank-embed", 422)):
+        # What the picker leaves out the spec save refuses, so publish never meets it.
+        for name, saved in (("bank-standard", 200), ("bank-embed", 422)):
             agent = await _create(c, f"Picker {name}")
-            await save_agent(c, agent["id"], {"model": name})
-            assert (await _publish(c, agent["id"], 1)).status_code == published
+            assert (await save_agent(c, agent["id"], {"model": name})).status_code == saved, name
+        assert (await _publish(c, agent["id"], 1)).status_code == 201
 
 
 async def test_models_service_aliases_are_its_chat_aliases_and_an_outage_is_503() -> None:

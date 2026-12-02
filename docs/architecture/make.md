@@ -130,7 +130,7 @@ shell or secrets manager to `OPS_*`.
 | `OPS_TEST_DATABASE_URL` | `…/ops_test_r<make pid>_<hex>`, one per make run so two runs never share one; `test_db.py` drops finished runs' databases first; a caller's explicit `OPS_DATABASE_URL` wins | `env.mk` | `make test`, every service `test` target and `python-verify`, through `scripts/test_db.py`, which creates and migrates it. The store conformance suites run beside it on `<that database>_conformance` (`packages/ops_store` `backends()`), created on first use, so a session that sets its own test database also gets its own conformance database |
 | `OPS_OPA_URL` | `http://127.0.0.1:8181` | settings default; `env.mk` from `OPS_OPA_PORT` | tools |
 | `OPS_CORS_ORIGINS` | console ports 3016, 3017 | settings default; `env.mk` from the console ports | agents |
-| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | unset | your secrets manager | agents (chat); unset by `verify` and by `experiment` |
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | unset; in a worktree, `OPENAI_API_KEY` from the main checkout's `.env` | your secrets manager | agents (chat); unset by `verify` and by `experiment`; `make/env.mk` reads only that one key from the main checkout's `.env` |
 | `NEXT_PUBLIC_OPS_CHAT_API_URL` | agents URL | `stack.sh`, console `run` | console |
 | `KEEP_DB`, `RESET`, `CONFIRM`, `FOLLOW`, `NAME`, `UC`, `LAYER`, `E`, `ARGS`, `APPROVED_REAL_CALLS`, `BRANCH`, `PKG`, `T` | unset | you | `down`, `up`, `reset-db`, `logs`, `migration`, `usecase-test`, `experiment`, `review`, `test`; `KEEP_DATA` is accepted and changes nothing |
 | `REVIEW_DIR` | `<main checkout>-review` | `git.mk` | `make review` |

@@ -15,7 +15,7 @@ async function ask(page, consoleUrl, agentId, question) {
   const box = page.getByRole('textbox', { name: /Message|Ask/ }).first();
   await box.waitFor({ timeout: 60_000 });
   await box.fill(question);
-  const sent = page.waitForResponse((r) => r.request().method() === 'POST' && /\/chat\/threads\/[^/]+\/messages$/.test(r.url()), { timeout: 120_000 }).catch(() => undefined);
+  const sent = page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 }).catch(() => undefined);
   await page.locator('button[aria-label="Send"]').first().click();
   const res = await sent;
   await replyDone(res, 60_000);
@@ -48,7 +48,7 @@ await withUiStack(
 
       // Redact personal data off on the agent's page: the edit saves into the draft, and Publish puts it live.
       await page.goto(`${consoleUrl}/agents/${made.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      const saved = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith(`/v1/agents/${made.id}`) && (r.request().postData() ?? '').includes('"redactPii":false'), { timeout: 60_000 }).catch(() => undefined);
+      const saved = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith(`/v1/agents/${made.id}/spec`) && (r.request().postData() ?? '').includes('"redactPii":false'), { timeout: 60_000 }).catch(() => undefined);
       await page.locator('#g-pii').click({ timeout: 60_000 });
       const patch = await saved;
       await page.getByTestId('request-agent-publish').click({ timeout: 60_000 });

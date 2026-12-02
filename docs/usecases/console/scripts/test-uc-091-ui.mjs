@@ -5,7 +5,7 @@
 import { fileURLToPath } from 'node:url';
 
 import { AGENTS_PORT, check, chromium, finish, withUiStack, replyDone } from '@ops-ai/usecase-runner/harness';
-import { agentBase } from '../../lib/agent_save.mjs';
+import { specBody } from '../../lib/agent_save.mjs';
 
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const TEAM = { 'X-Team-Id': 'team_ops' };
@@ -15,14 +15,14 @@ const PDF = fileURLToPath(new URL('../../../../services/kb-service/seed/pdfs/fee
 const ADDED = 'Answer in two sentences.';
 const raw = (path, init = {}) => fetch(`${agents}${path}`, { ...init, headers: { ...TEAM, 'Content-Type': 'application/json', ...(init.headers ?? {}) } });
 const api = async (path, init = {}) => (await raw(path, init)).json();
-const MESSAGES = /\/chat\/threads\/[^/]+\/messages$/;
+const MESSAGES = /\/v1\/threads\/[^/]+\/runs\/stream$/;
 
 await withUiStack(async (consoleUrl) => {
   // A published agent whose limits allow a temperature range, added instructions and switching lookup_account off.
   const created = (await api('/v1/agents', { method: 'POST', body: JSON.stringify({ name: NAME, role: 'Answers account questions' }) })).data;
   const model = (await api(`/v1/agents/${created.id}`)).data.model ?? '';
   const limits = { allowedModels: [model], defaultModel: model, temperature: { min: 0, max: 1, default: 0.3 }, callersMayAddInstructions: true, switchableToolIds: ['lookup_account'], allowedKnowledgeBaseIds: [] };
-  const saved = await raw(`/v1/agents/${created.id}`, { method: 'PATCH', body: JSON.stringify({ toolIds: ['lookup_account'], limits, note: 'limits', ...(await agentBase(agents, TEAM, created.id)) }) });
+  const saved = await raw(`/v1/agents/${created.id}/spec`, { method: 'PUT', body: JSON.stringify(await specBody(agents, TEAM, created.id, { toolIds: ['lookup_account'], limits, note: 'limits' })) });
   if (!saved.ok) throw new Error(`setup: limits answered ${saved.status}: ${await saved.text()}`);
   const published = await raw(`/v1/agents/${created.id}/publish-requests`, { method: 'POST', body: JSON.stringify({ version: (await saved.json()).data.version, note: 'first' }) });
   if (!published.ok) throw new Error(`setup: publish answered ${published.status}: ${await published.text()}`);

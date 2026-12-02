@@ -48,6 +48,7 @@ from .ports import (
     AS_TEAM_ACCOUNT,
     STEP_ACCOUNTS,
     AgentRequest,
+    AgentResult,
     CaseNotFoundError,
     CaseTypeNotFoundError,
     DocumentsPort,
@@ -770,7 +771,57 @@ async def kernel_turn(call: NodeCall) -> Outcome:
         model_alias=cast(str | None, call.params.get("model")) or None,
         max_tool_calls=cast(int | None, call.params.get("maxToolCalls")),
     )
-    result = await call.ports.agents.turn(request)
+    woke = woken_with()
+    if woke is None:
+        result = await call.ports.agents.turn(request)
+        if result.code != PLAN_REVIEW:
+            return _agent_outcome(request, result)
+        woke = await _plan_review(call, result)
+    decided = cast(Json, woke) if isinstance(woke, dict) else {"decision": woke}
+    if decided.get("decision") != "approved":
+        # Rejected: the step's error port with the reviewer's reason; the agent is not asked again.
+        why = str(decided.get("reason") or "The plan was rejected.")
+        return Outcome("error", {"error": why, "code": "plan_rejected", "by": decided.get("by")})
+    # Approved: the same turn again with the plan kept, so the agent goes on with it instead of planning again. A
+    # second pause on this leg (a write waiting for approval) takes the error port: the step asks a person once.
+    result = await call.ports.agents.turn(replace(request, carried_plan=cast(Json | None, decided.get("plan"))))
+    if result.code == PLAN_REVIEW:
+        return Outcome("error", {"error": result.error, "code": result.code})
+    return _agent_outcome(request, result)
+
+
+# AgentResult.code for a turn stopped at a plan a person reviews first: the step waits in Human Tasks.
+PLAN_REVIEW = "plan_review"
+
+
+async def _plan_review(call: NodeCall, result: AgentResult) -> Any:
+    """Pauses the run with the agent's plan as a review in Human Tasks, as a human step does; returns the decision.
+    The payload holds the plan only (title and steps, as the kernel cleaned them): the worker hands it back with the
+    decision, so the run stores no model transcript."""
+    step_id = f"{call.run_id}:{call.node.id}:{call.iteration}"
+    payload: Json = {
+        "kind": "review",
+        "node": call.node.id,
+        "review_id": step_id,
+        "step_id": step_id,
+        "iteration": call.iteration,
+        "title": f"Approve the plan for {call.node.name or call.node.id}",
+        "draft": plan_text(result.plan or {}),
+        "plan": result.plan,
+        "openedAt": datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+        "onTimeout": "wait",
+    }
+    payload["review_id"] = await call.ports.reviews.open(call.run_id, call.node.id, call.iteration, payload)
+    return interrupt(payload)
+
+
+def plan_text(plan: Json) -> str:
+    """The plan as the review shows it: its title, then one numbered line per step."""
+    steps = [str(cast(Json, s).get("title") or "") for s in cast(list[Any], plan.get("steps") or [])]
+    return "\n".join([str(plan.get("title") or "Plan"), *(f"{i}. {t}" for i, t in enumerate(steps, 1))])
+
+
+def _agent_outcome(request: AgentRequest, result: AgentResult) -> Outcome:
     if result.ok and request.output_schema is not None and result.output is None:
         # The step asked for structured output and got none: its error port, whatever the port called the turn.
         why = result.text or "The agent gave no answer matching the step's output schema."
@@ -1547,9 +1598,25 @@ class Wrapper:
             # A step that paused (Run workflow waiting for its children) resumes in the same attempt: its
             # writes are keyed by step and item, so running it again starts nothing twice.
             try:
-                return await self.record(last, await executor(call(last)))
+                outcome = await executor(call(last))
             except GraphInterrupt:
                 raise
+            except Exception as e:
+                # The pass after a person's decision runs once, outside the retry loop: a failure ends the step on its
+                # row, as a review that cannot open does, so the run shows which step failed and why.
+                detail = technical(e)
+                await self.journal.finish(last, status="error", port=None, output=None, error=detail)
+                await self.ports.hooks.after_step(run_id, nid, "error")
+                raise NodeFailedError(
+                    plain_failure(self.node.name or nid, e, 1),
+                    detail,
+                    code=failure_code(e),
+                    step=nid,
+                    step_name=self.node.name,
+                    attempt=last.attempt,
+                    of=1,
+                ) from e
+            return await self.record(last, outcome)
         effects = await self.effects(params)
         # The dangling attempt's own effects decide, not the operation's class now: a write reclassified as a read
         # after a crash is still a write that may have happened.

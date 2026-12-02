@@ -25,7 +25,7 @@ from tests.engine.test_lifecycle_rights import (
     person,
     stack,  # noqa: F401  # pyright: ignore[reportUnusedImport] - a fixture
 )
-from tests.saves import save_agent
+from tests.saves import brief_fields, save_agent
 
 Stack = tuple[AsyncClient, AsyncEngine]
 ROUTE = "/v1/agent-instruction-sections"
@@ -73,7 +73,7 @@ async def saved_agent(c: AsyncClient, name: str, sections: list[dict[str, str]])
     made = await c.post("/v1/agents", json={"name": name, "role": "Disputes"}, headers=BUILDER)
     assert made.status_code in (200, 201), made.text
     aid = made.json()["data"]["id"]
-    return aid, await save_agent(c, aid, {"brief": {**BRIEF, "sections": sections}}, headers=BUILDER)
+    return aid, await save_agent(c, aid, brief_fields({**BRIEF, "sections": sections}), headers=BUILDER)
 
 
 async def shown(c: AsyncClient, aid: str) -> str:
@@ -136,7 +136,7 @@ async def test_a_section_an_admin_adds_is_written_where_the_list_places_it_and_a
     with_it = [{"kind": added["id"], "text": "Say the call is recorded."}, *tone_and_place]
     aid, saved = await saved_agent(c, "Compliance desk", with_it)
     assert saved.status_code == 200, saved.text
-    replied = saved.json()["data"]["brief"]["sections"][0]
+    replied = (await c.get(f"/v1/agents/{aid}", headers=BUILDER)).json()["data"]["brief"]["sections"][0]
     assert replied == {"kind": added["id"], "name": "Compliance notes", "text": "Say the call is recorded."}
     prompt = await shown(c, aid)
     assert headings(prompt) == [
@@ -153,7 +153,7 @@ async def test_a_section_an_admin_adds_is_written_where_the_list_places_it_and_a
     reset = await c.delete(ROUTE, headers=ADMIN)
     assert reset.status_code == 200, reset.text
     assert await listed(c, ADMIN) == default
-    again = await save_agent(c, first_id, {"brief": {**BRIEF, "sections": tone_and_place}}, headers=BUILDER)
+    again = await save_agent(c, first_id, brief_fields({**BRIEF, "sections": tone_and_place}), headers=BUILDER)
     assert again.status_code == 200, again.text
     assert await shown(c, first_id) == written_by_default
 

@@ -60,8 +60,11 @@ async def chat_aliases(aliases: ModelAliases) -> set[str]:
 
 
 class StaticModelAliases:
-    def __init__(self, names: set[str]) -> None:
+    """A fixed set of aliases; each takes the knobs in `knobs` (none unless given), as a catalogued model's would."""
+
+    def __init__(self, names: set[str], knobs: Json | None = None) -> None:
         self.names = names
+        self.knob_schema = knobs
 
     async def chat_models(self) -> list[Json]:
         return [{"name": n, "kind": "chat"} for n in sorted(self.names)]
@@ -69,6 +72,8 @@ class StaticModelAliases:
     async def knobs(self, alias: str) -> Json:
         if alias not in self.names:
             raise _unknown(alias, self.names)
+        if self.knob_schema is not None:
+            return {"alias": alias, "version": 1, "modelId": alias, "catalogued": True, "knobs": self.knob_schema}
         return {"alias": alias, "version": 1, "modelId": alias, "catalogued": False, "knobs": NO_KNOBS}
 
 

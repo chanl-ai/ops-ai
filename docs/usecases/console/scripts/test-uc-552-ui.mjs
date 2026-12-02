@@ -182,15 +182,15 @@ await withUiStack(
         const wanted = list.find((a) => a.id !== defaultId)?.id;
         let release;
         const held = new Promise((r) => (release = r));
-        await page.route((u) => u.pathname.endsWith('/chat/agents'), async (route) => (await held, route.continue()));
-        const created = page.waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname.endsWith('/chat/threads'), { timeout: 60_000 });
+        await page.route((u) => u.pathname.endsWith('/v1/chat-targets'), async (route) => (await held, route.continue()));
+        const created = page.waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname.endsWith('/v1/threads'), { timeout: 60_000 });
         await page.goto(`${consoleUrl}/chat?agent=${wanted}`, { waitUntil: 'domcontentloaded' });
         const box = page.getByRole('textbox', { name: 'Message' }).first();
         await box.fill('Which branch holds my card?');
         await box.press('Enter');
         await page.waitForTimeout(1500);
         release();
-        await page.unroute((u) => u.pathname.endsWith('/chat/agents'));
+        await page.unroute((u) => u.pathname.endsWith('/v1/chat-targets'));
         // Held until the list arrives, the message is still in the box: she sends it again, now on the agent she opened.
         if (new URL(page.url()).pathname === '/chat') {
           await page.getByTestId('home-agent').filter({ hasText: list.find((a) => a.id === wanted)?.name ?? '' }).waitFor({ timeout: 30_000 }).catch(() => undefined);

@@ -179,8 +179,8 @@ export type KindNode =
       html?: string;
       attachments?: { name: string; fileId?: string; type?: string; size?: number }[];
     }
-  | { type: 'quote'; passage: string; source: string; page?: number; confidence?: number; fileId?: string }
-  | { type: 'plan'; title: string; description?: string; steps: { label: string; state: StepStateKind; detail?: string }[]; action?: KindAction }
+  | { type: 'quote'; passage: string; source: string; page?: number; confidence?: number | null; fileId?: string }
+  | { type: 'plan'; title: string; description?: string; steps: { label: string; state: StepStateKind; detail?: string; /** Replaces the state's word when the step ended another way (skipped, stopped). */ word?: string }[]; action?: KindAction }
   | { type: 'reasoning'; title?: string; steps: { label: string; detail?: string; state: 'done' | 'active' | 'pending'; results?: string[] }[] }
   | { type: 'slots'; title: string; timezone?: string; reply: string; days: { day: string; slots: { label: string; available: boolean }[] }[] }
   | {
@@ -190,9 +190,9 @@ export type KindNode =
       date?: string;
       party?: string;
       currency: string;
-      lines: { label: string; quantity?: number; unitPrice?: number; amount: number }[];
-      subtotal?: number;
-      tax?: number;
+      lines: { label: string; quantity?: number | null; unitPrice?: number | null; amount: number }[];
+      subtotal?: number | null;
+      tax?: number | null;
       total: number;
       status?: KindStatus;
     }

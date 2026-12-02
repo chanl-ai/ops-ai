@@ -195,15 +195,15 @@ Expected: the base is offered to the agent, not yet held; after the grant the ag
 
 ```python tab="Python" tab-group="language"
 # Retiring a base removes it from every list, so nothing a team retired is still answered from.
-ops.raw.kb.knowledge_bases_remove_knowledge_base(branch["id"])
+ops.raw.kb.knowledge_bases_remove(branch["id"])
 with pytest.raises(NotFound):
-    ops.raw.kb.knowledge_bases_get_knowledge_base(branch["id"])
+    ops.raw.kb.knowledge_bases_get(branch["id"])
 ```
 
 ```ts tab="TypeScript"
 // Retiring a base removes it from every list, so nothing a team retired is still answered from.
-await ops.raw.kb.knowledge_bases_remove_knowledge_base({ path: { kb_id: branch.id } });
-await assert.rejects(ops.raw.kb.knowledge_bases_get_knowledge_base({ path: { kb_id: branch.id } }));
+await ops.raw.kb.knowledge_bases_remove({ path: { kb_id: branch.id } });
+await assert.rejects(ops.raw.kb.knowledge_bases_get({ path: { kb_id: branch.id } }));
 ```
 
 ```bash tab="CLI"

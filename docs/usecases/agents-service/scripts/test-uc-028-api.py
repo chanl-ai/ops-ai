@@ -8,7 +8,7 @@ from __future__ import annotations
 import secrets
 
 import httpx
-from usecase_harness import TEAM, agents, check, data, every_page, finish, models, new_thread, run, service_headers
+from usecase_harness import TEAM, agents, check, data, every_page, finish, models, new_thread, run, service_headers, new_agent
 
 SERVICE = service_headers("models")
 # Two turns spend the key's minute; the third is over its limit.
@@ -30,7 +30,7 @@ with models() as models_url, httpx.Client(base_url=models_url, timeout=30) as ad
     with agents(models_url=models_url, models_key=secret, model_alias="bank-standard") as api:
         name = f"Reasoning Desk {secrets.token_hex(2)}"
         agent = data(
-            api.post("/v1/agents", json={"name": name, "role": "Answers", "model": "bank-reasoning"}, headers=TEAM)
+            api.post("/v1/agents", json=new_agent(name, "Answers", model="bank-reasoning"), headers=TEAM)
         )
         aid = agent["id"]
         published = api.post(f"/v1/agents/{aid}/publish-requests", json={"version": 1, "note": "go"}, headers=TEAM)
@@ -56,12 +56,13 @@ with models() as models_url, httpx.Client(base_url=models_url, timeout=30) as ad
         recorded = [e["data"] for e in events if e.get("event") == "model_call"]
         logged = calls(threadId=tid)
         check(
-            "the run's record and the call log agree on alias, request hash and tokens",
+            "the run's record and the gateway's one row for the thread agree on alias and tokens",
             code == 200
             and len(recorded) == 1
             and len(logged) == 1
             and recorded[0]["alias"] == logged[0]["alias"] == "bank-reasoning"
-            and recorded[0]["requestHash"] == logged[0]["requestHash"]
+            # The gateway keeps the only call record (agents keeps no ledger of its own); the thread ties it to this run.
+            and logged[0]["threadId"] == tid
             # The tokens the run meters are the ones models-service charged, so budgets on both sides agree.
             and (recorded[0]["inputTokens"], recorded[0]["outputTokens"])
             == (logged[0]["inputTokens"], logged[0]["outputTokens"])

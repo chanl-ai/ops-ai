@@ -9,7 +9,7 @@ team-admin, builder, approver, viewer and chat_user are the role accounts in sta
 password is printed or cached.
 
     uv run python scripts/api_as.py api GET /v1/me --as viewer [--env staging] [--team t] [--service tools]
-    uv run python scripts/api_as.py sdk "ops.raw.platform.me_me()" --as builder
+    uv run python scripts/api_as.py sdk "ops.raw.platform.me_get()" --as builder
 """
 
 from __future__ import annotations

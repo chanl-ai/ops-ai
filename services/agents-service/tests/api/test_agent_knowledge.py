@@ -22,7 +22,9 @@ async def test_a_name_is_refused_and_an_id_saves(tmp_path: Path) -> None:
     async with _app(tmp_path) as (c, _):
         named = await save_agent(c, AGENT, {"collections": ["Retail banking"]})
         assert named.status_code == 422, named.text
-        assert named.json()["error"]["code"] == "unknown_knowledge_base" and "Retail banking" in named.text
+        # The spec's schema refuses it before the save: a knowledge base is named by its kb_ id.
+        problems = named.json()["error"]["details"]["problems"]
+        assert named.json()["error"]["code"] == "spec_invalid" and problems[0]["path"] == "/collections/0", named.text
         saved = _data(await save_agent(c, AGENT, {"collections": ["kb_people"]}))
         assert saved["collections"] == ["kb_people"]
 

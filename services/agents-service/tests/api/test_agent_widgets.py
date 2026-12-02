@@ -46,7 +46,7 @@ async def test_the_library_lists_each_published_widget_with_its_schema_and_sampl
 
 async def test_a_pin_to_a_widget_that_does_not_exist_is_refused_naming_it(tmp_path: Path) -> None:
     async with _app(tmp_path) as (c, _):
-        r = await save_agent(c, FRAUD, {"widgetPins": [{"widgetId": "fake-approval"}]})
+        r = await save_agent(c, FRAUD, {"widgets": {"pins": [{"id": "fake-approval"}]}})
         assert r.status_code == 422 and "fake-approval" in r.text, r.text
 
 
@@ -54,14 +54,13 @@ async def test_pinned_widgets_go_live_through_a_publish_and_draw_in_chat(tmp_pat
     async with _app(tmp_path) as (c, app):
         rt: Runtime = app.state.runtime
         saved = _data(
-            await save_agent(
-                c, FRAUD, {"widgetPins": [{"widgetId": "hold-review"}], "widgets": {"compose": True, "perTurn": 2}}
-            )
+            await save_agent(c, FRAUD, {"widgets": {"pins": [{"id": "hold-review"}], "compose": True, "perTurn": 2}})
         )
-        assert saved["widgetPins"] == [
+        agent = _data(await c.get(f"/v1/agents/{FRAUD}"))
+        assert agent["widgetPins"] == [
             {"widgetId": "hold-review", "version": 1, "name": "Hold review", "requiresTools": ["lookup_account"]}
         ]
-        assert saved["widgets"] == {"compose": True, "perTurn": 2}
+        assert agent["widgets"] == {"compose": True, "perTurn": 2}
         live = rt.catalog.agent(FRAUD)
         assert live is not None and live.widgets == [], "a draft's widgets are not what chat serves"
         changes = _data(await c.get(f"/v1/agents/{FRAUD}/versions"))[0]["changes"]
@@ -74,9 +73,10 @@ async def test_pinned_widgets_go_live_through_a_publish_and_draw_in_chat(tmp_pat
         tid = _data(await c.post("/chat/threads", json={"agentId": FRAUD, "kbIds": []}), 201)["id"]
         (filled,) = await _ask(c, tid, {"widget": "hold-review", "data": HOLD})
         assert filled["template"] == {"id": "hold-review", "version": 1, "name": "Hold review"}
-        assert filled["layout"]["title"] == "Acme Supplies Ltd" and "shape" not in filled
+        assert filled["layout"]["title"] == "Acme Supplies Ltd" and filled.get("shape") is None
         (composed,) = await _ask(c, tid, {"layout": {"type": "text", "text": "Two holds are open."}})
-        assert composed["layout"] == {"type": "text", "text": "Two holds are open."} and "template" not in composed
+        layout = {k: v for k, v in composed["layout"].items() if v is not None}
+        assert layout == {"type": "text", "text": "Two holds are open."} and composed.get("template") is None
 
         kept: list[dict[str, Any]] = _data(await c.get(f"/chat/threads/{tid}"))["messages"]
         parts = [p for m in kept for p in cast(list[dict[str, Any]], m.get("parts") or [])]
@@ -88,10 +88,10 @@ async def test_a_widget_whose_button_needs_a_tool_the_agent_lacks_cannot_be_pinn
     """Case summary's button asks for request_document, which Wire Fraud Sentinel does not hold: the pin is refused
     naming the tool. Taking away a tool a pinned widget's button needs is refused the same way."""
     async with _app(tmp_path) as (c, _):
-        r = await save_agent(c, FRAUD, {"widgetPins": [{"widgetId": "case-summary"}]})
+        r = await save_agent(c, FRAUD, {"widgets": {"pins": [{"id": "case-summary"}]}})
         assert r.status_code == 422 and r.json()["error"]["code"] == "widget_needs_tool", r.text
         assert "request_document" in r.json()["error"]["message"]
-        _data(await save_agent(c, FRAUD, {"widgetPins": [{"widgetId": "hold-review"}]}))
+        _data(await save_agent(c, FRAUD, {"widgets": {"pins": [{"id": "hold-review"}]}}))
         dropped = await save_agent(c, FRAUD, {"toolIds": ["place_wire_hold"]})
         assert dropped.status_code == 422 and "lookup_account" in dropped.text, dropped.text
 
@@ -99,7 +99,7 @@ async def test_a_widget_whose_button_needs_a_tool_the_agent_lacks_cannot_be_pinn
 async def test_a_click_on_a_granted_action_calls_that_tool_once(tmp_path: Path) -> None:
     """The button's reply names its action; the agent's turn calls that granted tool once, through its normal path."""
     async with _app(tmp_path) as (c, _):
-        saved = _data(await save_agent(c, FRAUD, {"widgetPins": [{"widgetId": "hold-review"}]}))
+        saved = _data(await save_agent(c, FRAUD, {"widgets": {"pins": [{"id": "hold-review"}]}}))
         _data(await c.post(f"/v1/agents/{FRAUD}/publish-requests", json={"version": saved["version"]}), 201)
         tid = _data(await c.post("/chat/threads", json={"agentId": FRAUD, "kbIds": []}), 201)["id"]
         res = await c.post(

@@ -136,7 +136,11 @@ _MEMBER: list[Grant] = [
     # Anyone in the team reads a file into fields and keeps the team's document types and samples.
     *_all("documents", "edit", "run"),
     ("chat", "run", "all"),
+    # One's own conversations: read them, and rename, pin, rate, set and hide them. The change cells are their own so a
+    # team can untick hiding for a role; every change route reads under chat.view first, so the owner-only cap holds.
     ("chat", "view", "own"),
+    ("chat", "edit", "own"),
+    ("chat", "delete", "own"),
     ("memory", "edit", "own"),
     ("mcp", "view", "own"),
     ("skills", "delete", "own"),
@@ -238,7 +242,15 @@ CHAT_USER = BuiltinRole(
     "chat_user",
     "Chat user",
     "Chats with the agents published to the team and sees only their own threads; nothing else.",
-    _merge([("chat", "view", "own"), ("chat", "run", "all"), ("memory", "edit", "own")]),
+    _merge(
+        [
+            ("chat", "view", "own"),
+            ("chat", "edit", "own"),
+            ("chat", "delete", "own"),
+            ("chat", "run", "all"),
+            ("memory", "edit", "own"),
+        ]
+    ),
 )
 # The workspace's one owner, assigned in every team (`ANY_TEAM`) to its first admin
 # and moved only by a transfer. It holds the workspace cell and nothing else; the owner is an account admin as well.

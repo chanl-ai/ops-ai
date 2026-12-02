@@ -14,7 +14,9 @@ import pytest
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from pydantic import JsonValue as PydanticJsonValue
 
+from ops_contracts.wire import ServiceShape
 from ops_service_kit import contract, openapi
 from ops_service_kit.contract import boundaries
 from ops_service_kit.http import (
@@ -63,7 +65,7 @@ def app() -> FastAPI:
     async def replace(id: str, body: Loose) -> dict[str, Any]:
         return {}
 
-    @router.get("/{id}", response_model=Envelope[Loose])
+    @router.get("/{id}", response_model=Envelope[LooseDetail])
     async def read(id: str) -> dict[str, Any]:
         return {}
 
@@ -191,3 +193,26 @@ async def test_a_reply_field_holding_any_json_value_is_typed_and_checked() -> No
         event_hooks={"response": [contract.response_checker(api)]},
     ) as client:
         assert (await client.get("/run")).json()["data"]["output"]["nested"] == {"deep": []}
+
+
+class SharedDetail(ServiceShape):
+    detail: dict[str, PydanticJsonValue]
+
+
+class LooseDetail(ServiceShape):
+    detail: dict[str, Any]
+
+
+def test_a_shared_shape_naming_pydantics_json_value_is_typed_and_any_is_not() -> None:
+    # ops_contracts sits below the kit and names pydantic's JsonValue, the type the kit's alias names.
+    api = FastAPI(generate_unique_id_function=operation_id)
+
+    @api.get("/shared", response_model=Envelope[SharedDetail])
+    async def shared_read() -> JSONResponse:
+        return ok({"detail": {}})
+
+    @api.get("/loose", response_model=Envelope[LooseDetail])
+    async def loose_read() -> JSONResponse:
+        return ok({"detail": {}})
+
+    assert boundaries(api) == [("reply", "loose_read")]

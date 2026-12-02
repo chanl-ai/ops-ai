@@ -127,13 +127,13 @@ Expected: one call; two documents indexed.
 
 ```python tab="Python" tab-group="language"
 # The base keeps a documents source, so the files are kept current and listed where the team looks for them.
-source = ops.raw.kb.sources_get_source(added["sourceId"])
+source = ops.raw.kb.sources_get(added["sourceId"])
 assert source["status"] == "active" and source["itemsIndexed"] == 2 and source["itemCount"] == 2
 ```
 
 ```ts tab="TypeScript"
 // The base keeps a documents source, so the files are kept current and listed where the team looks for them.
-const source = (await ops.raw.kb.sources_get_source({ path: { source_id: added.sourceId } })) as any;
+const source = (await ops.raw.kb.sources_get({ path: { source_id: added.sourceId } })) as any;
 assert.ok(source.status === 'active' && source.itemsIndexed === 2 && source.itemCount === 2);
 ```
 
@@ -150,14 +150,14 @@ Expected: an active source counting two items, not their pieces.
 ```python tab="Python" tab-group="language"
 # Files lists the source as a reference, so nobody deletes a file from under the base by mistake.
 for file_id in (sheet_id, manual_id):
-    refs = ops.raw.files.files_get_file(file_id).get("references", [])
+    refs = ops.raw.files.files_get(file_id).get("references", [])
     assert any(r["type"] == "source" and r["id"] == added["sourceId"] for r in refs)
 ```
 
 ```ts tab="TypeScript"
 // Files lists the source as a reference, so nobody deletes a file from under the base by mistake.
 for (const fileId of [sheetId, manualId]) {
-  const file = (await ops.raw.files.files_get_file({ path: { file_id: fileId } })) as any;
+  const file = (await ops.raw.files.files_get({ path: { file_id: fileId } })) as any;
   assert.ok((file.references ?? []).some((r: any) => r.type === 'source' && r.id === added.sourceId));
 }
 ```

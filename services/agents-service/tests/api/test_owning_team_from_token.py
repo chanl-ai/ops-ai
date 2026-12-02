@@ -17,8 +17,10 @@ async def test_an_agent_is_owned_by_the_callers_team_and_a_body_cannot_name_anot
     assert named.status_code == 400, named.text
     made = (await client.post("/v1/agents", json={"name": "Carded", "role": "r"}, headers=CARDS)).json()["data"]
     assert made["teamId"] == "team_cards" and "owner" not in made, made
+    # The owning team is no part of the agent spec, so a spec save naming one is refused before anything is saved.
     moved = await save_agent(client, made["id"], {"owner": "Operations"}, headers=CARDS)
-    assert moved.status_code == 400, moved.text
+    assert (moved.status_code, moved.json()["error"]["code"]) == (422, "spec_invalid"), moved.text
+    assert moved.json()["error"]["details"]["problems"][0]["path"] == "/owner", moved.text
 
 
 async def test_a_workflow_is_owned_by_the_callers_team_and_a_body_cannot_name_another(client: AsyncClient) -> None:

@@ -18,8 +18,8 @@ type Tools = OpsAI['raw']['tools'];
 export type TryTargets = Awaited<ReturnType<Agents['agents_try_targets']>>;
 export type TryPath = TryTargets['paths'][number];
 export type TryStep = TryPath['steps'][number];
-export type TryResult = Awaited<ReturnType<Tools['tool_modules_try_one_tool']>>;
-export type TryInput = NonNullable<Parameters<Tools['tool_modules_try_one_tool']>[0]>['body'];
+export type TryResult = Awaited<ReturnType<Tools['tool_modules_try_one']>>;
+export type TryInput = NonNullable<Parameters<Tools['tool_modules_try_one']>[0]>['body'];
 
 export type TryTarget = { kind: 'skill'; skillId: string } | { kind: 'workflow_step'; workflowId: string; step: string };
 
@@ -35,4 +35,4 @@ export const useTryTargets = (target: TryTarget, enabled = true) =>
   });
 
 /** One tool tried: a read runs, a write is planned; with `planId` the planned write is sent. Nothing is cached. */
-export const useTryTool = () => useMutation({ mutationFn: (body: TryInput) => sdk((ops) => ops.raw.tools.tool_modules_try_one_tool({ body })) });
+export const useTryTool = () => useMutation({ mutationFn: (body: TryInput) => sdk((ops) => ops.raw.tools.tool_modules_try_one({ body })) });

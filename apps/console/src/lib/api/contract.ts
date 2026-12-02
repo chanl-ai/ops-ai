@@ -114,7 +114,8 @@ export interface OpsApi {
     get(id: string): Promise<Agent>;
     create(input: AgentInput): Promise<Agent>;
     /** Saves a new draft version. Workflows keep pinning the published one until it is published and they republish. */
-    /** 409 `stale_base` when the base is not the newest copy; the details name who saved it and when. */
+    /** 409 `stale_base` when the base is not the newest copy; the details name who saved it and when. Saved through
+     * PUT /agents/{id}/spec: the agent's PATCH takes only its name and settings outside the spec. */
     update(id: string, patch: AgentPatch & SaveBase): Promise<Agent>;
     remove(id: string): Promise<void>;
     versions(id: string): Promise<AgentVersion[]>;

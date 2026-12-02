@@ -91,20 +91,20 @@ def make_team(
     """A team made the way a workspace admin makes one: `admin` creates it with `first_admin` (a seeded person's
     email), who invites each (email, role) in `members`; each accepts with a name and INVITED_PASSWORD. Returns the
     team and a client per member, acting in the team. Raises on any refusal."""
-    team = admin.raw.platform.teams_create_team({"name": name, "admin": first_admin})
+    team = admin.raw.platform.teams_create({"name": name, "admin": first_admin})
     if made:
         # The platform deletes a team only 30 days after it is archived, so archived is as clean as a run can leave it.
-        made.add(f"team {name}", lambda: admin.raw.platform.teams_archive_team(team["id"]))
+        made.add(f"team {name}", lambda: admin.raw.platform.teams_archive(team["id"]))
     # The workspace admin is not a member of the team it makes; the team's first admin invites the others.
     in_team = sign_in_as(first_admin, team=team["id"])
     people: dict[str, OpsAI] = {}
     for email, role in members or []:
-        sent = in_team.raw.platform.members_invite_members({"emails": [email], "role": role})
+        sent = in_team.raw.platform.members_invite({"emails": [email], "role": role})
         invites = sent.get("invites") or []
         if not invites or not invites[0].get("token"):
             raise RuntimeError(f"inviting {email} as {role} returned no invitation")
         person = email.split("@", maxsplit=1)[0].replace(".", " ").title()
-        session = in_team.raw.platform.invites_accept_invite(
+        session = in_team.raw.platform.invites_accept(
             invites[0]["token"], {"name": person, "password": INVITED_PASSWORD}
         )
         people[email] = OpsAI(
@@ -121,12 +121,12 @@ def add_knowledge_base(
 ) -> tuple[str, str]:
     """A knowledge base with one push source holding `items` (each indexed before this returns, as the push route
     does). `owner` is the email of the person who answers for it. Returns (knowledge base id, source id)."""
-    base = ops.raw.kb.knowledge_bases_create_knowledge_base({"name": name, "owner": owner})
+    base = ops.raw.kb.knowledge_bases_create({"name": name, "owner": owner})
     if made:
-        made.add(f"knowledge base {name}", lambda: ops.raw.kb.knowledge_bases_remove_knowledge_base(base["id"]))
-    source = ops.raw.kb.sources_create_source({"type": "push", "name": f"{name} feed", "kbIds": [base["id"]]})
+        made.add(f"knowledge base {name}", lambda: ops.raw.kb.knowledge_bases_remove(base["id"]))
+    source = ops.raw.kb.sources_create({"type": "push", "name": f"{name} feed", "kbIds": [base["id"]]})
     if made:
-        made.add(f"source of {name}", lambda: ops.raw.kb.sources_remove_source(source["id"]))
+        made.add(f"source of {name}", lambda: ops.raw.kb.sources_remove(source["id"]))
     for item in items:
         ops.raw.kb.sources_put_item(source["id"], item)
     return base["id"], source["id"]
@@ -151,7 +151,7 @@ def publish_agent(
         raise RuntimeError("the stack offers no model alias to give the agent")
     agent = ops.agents.create({"name": name, "role": role, "model": alias, "instructions": instructions})
     if made:
-        made.add(f"agent {name}", lambda: ops.raw.agents.agents_delete_agent(agent["id"]))
+        made.add(f"agent {name}", lambda: ops.raw.agents.agents_delete(agent["id"]))
     version = agent.get("draftVersion") or agent.get("version") or 1
     if tool_ids:
         version = ops.agents.apply({"id": agent["id"], "toolIds": tool_ids}).get("version") or version
@@ -174,7 +174,7 @@ def run_workflow(
 
 def list_skills(ops: OpsAI) -> list[dict[str, Any]]:
     """The team's skills. The route answers a page ({data, total, ...}); a bare list is accepted too."""
-    page = ops.raw.agents.agents_list_skills()
+    page = ops.raw.agents.skills_list()
     rows = page if isinstance(page, list) else (page or {}).get("data")
     if not isinstance(rows, list):
         raise RuntimeError(f"the skills list answered neither a list nor a page: {str(page)[:200]}")

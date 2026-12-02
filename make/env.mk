@@ -48,6 +48,17 @@ endif
 # certificate, the database heads) live in the main checkout, which every worktree of the repository shares, so moving
 # the stack between checkouts restarts what runs from the other one instead of starting a second stack beside it.
 STACK_HOME := $(or $(shell cd '$(ROOT)' && git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p'),$(ROOT))
+# A worktree has no .env of its own, so its stack's models-service would hold no key (provider_key_missing on every real
+# model turn). The key is read from the main checkout's .env, where the default stack reads it; only the key, as the
+# rest of that file names the default stack's ports and services. A key the caller or this checkout's .env gives wins.
+ifeq ($(strip $(OPENAI_API_KEY)),)
+  ifneq ($(abspath $(STACK_HOME)),$(ROOT))
+    OPENAI_API_KEY := $(shell sed -n 's/^OPENAI_API_KEY=//p' '$(STACK_HOME)/.env' 2>/dev/null | tail -1 | sed 's/^["'\'']//;s/["'\'']$$//')
+    ifneq ($(strip $(OPENAI_API_KEY)),)
+      export OPENAI_API_KEY
+    endif
+  endif
+endif
 # OPS_PORT_OFFSET adds a number to every default port, for a machine whose default ports are held by something this
 # stack did not start. The compose project and the state folder follow it, so the offset stack never binds to or
 # recreates the default stack's containers.

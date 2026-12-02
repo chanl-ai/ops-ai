@@ -234,13 +234,14 @@ await withUiStack(
         const agent = (await (await fetch(`${agents}/v1/agents`, { method: 'POST', headers: J, body: JSON.stringify({ name: `Picker desk ${TAG}`, role: 'Answers from many bases' }) })).json()).data;
         const asked = [];
         page.on('request', (r) => /\/options\?/.test(r.url()) && asked.push(r.url()));
-        await page.goto(`${consoleUrl}/agents/${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        // Knowledge is a tab of its own, at its own address.
+        await page.goto(`${consoleUrl}/build/agents/${agent.id}/knowledge`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await page.getByTestId('agent-knowledge-picker').getByRole('button', { name: 'Add', exact: true }).click({ timeout: 120_000 });
         await page.getByPlaceholder('Search knowledge bases…').fill(pick(117));
         const offered = page.getByRole('option', { name: new RegExp(pick(117)) });
         await offered.waitFor({ timeout: 30_000 }).catch(() => undefined);
         const searched = (await offered.count()) === 1 && asked.some((u) => u.startsWith(kb) && u.includes('knowledge-bases/options') && new URL(u).searchParams.get('search') === pick(117));
-        const saved = armed(page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(`/v1/agents/${agent.id}`), { timeout: 60_000 }));
+        const saved = armed(page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().includes(`/v1/agents/${agent.id}/spec`), { timeout: 60_000 }));
         await offered.click();
         await page.keyboard.press('Escape');
         await saved;

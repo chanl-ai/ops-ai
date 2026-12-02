@@ -68,7 +68,7 @@ def _channels(rt: Runtime) -> ChannelStore:
     return rt.channels
 
 
-@deployments_router.post("", response_model=Envelope[DeploymentView], status_code=201)
+@deployments_router.post("", name="put", tags=["deployments"], response_model=Envelope[DeploymentView], status_code=201)
 async def put_deployment(rt: Rt, me: Me, body: DeploymentInput, _: Tx) -> JSONResponse:
     """Creates the deployment in the team acting, or changes one the caller's team owns; it keeps its owning team."""
     held = await _channels(rt).deployment(body.id)
@@ -91,7 +91,9 @@ async def put_deployment(rt: Rt, me: Me, body: DeploymentInput, _: Tx) -> JSONRe
     return ok(body.model_dump(mode="json", by_alias=True, exclude_none=True), status=201)
 
 
-@deployments_router.patch("/{deployment_id}", response_model=Envelope[DeploymentPaused])
+@deployments_router.patch(
+    "/{deployment_id}", name="pause", tags=["deployments"], response_model=Envelope[DeploymentPaused]
+)
 async def pause_deployment(rt: Rt, me: Me, deployment_id: str, body: PauseInput, _: Tx) -> JSONResponse:
     held = await _channels(rt).deployment(deployment_id)
     if held is None:

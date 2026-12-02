@@ -20,6 +20,8 @@ from ops_agent_kernel.types import (
     Access,
     AgentSettings,
     Guardrail,
+    LoopKind,
+    LoopSettings,
     PromptFragment,
     Skill,
     SkillInput,
@@ -87,7 +89,7 @@ class SkillPinRule(_Model):
     # The tools the skill names, so a turn can say which app it needs and that app's state.
     tool_ids: list[str] = Field(default_factory=list[str], alias="toolIds")
     # The skill's named parts ({slug, name, useWhen, instructions, budget?}); each is offered as its own entry.
-    parts: list[dict[str, Any]] = []
+    parts: JsonList = []
     # The skill's steps and what it ends with (SkillProgram, as stored); absent on a pin saved before steps, which
     # then loads as text as it always has.
     not_when: str = Field(default="", alias="notWhen")
@@ -179,12 +181,32 @@ class WidgetPinRule(_Model):
     version: int
     name: str
     use_when: str = Field(alias="useWhen")
-    tree: dict[str, Any]
-    data_schema: dict[str, Any] = Field(alias="dataSchema")
-    sample: dict[str, Any] | None = None
+    tree: Json
+    data_schema: Json = Field(alias="dataSchema")
+    sample: Json | None = None
 
     def template(self) -> WidgetTemplate:
         return WidgetTemplate(self.widget_id, self.version, self.name, self.use_when, self.tree, self.data_schema)
+
+
+class SpecLoop(_Model):
+    """The spec's `loop` as the version stored it (camelCase keys): the settings a turn's loop reads. The spec was
+    validated when it was saved (agent_spec.Loop), so each kind's own keys are read here as optional."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True, populate_by_name=True)
+    kind: LoopKind | None = None
+    max_steps: int | None = Field(default=None, alias="maxSteps")
+    max_tool_calls: int | None = Field(default=None, alias="maxToolCalls")
+    parallel_reads: bool | None = Field(default=None, alias="parallelReads")
+    replans: int | None = None
+    show_plan: bool | None = Field(default=None, alias="showPlan")
+    review_plan: bool | None = Field(default=None, alias="reviewPlan")
+    max_handoffs: int | None = Field(default=None, alias="maxHandoffs")
+    workflow: str | None = None
+    input: dict[str, str] | None = None
+    rubric: str | None = None
+    judge: str | None = None
+    max_rounds: int | None = Field(default=None, alias="maxRounds")
 
 
 class AgentDefinition(_Model):
@@ -237,6 +259,31 @@ class AgentDefinition(_Model):
     parallel_reads: bool = True
     # The version's model settings by knob name (agent_registry.model_settings_of).
     model_settings: dict[str, float | int | str] = {}
+    # The spec's `loop`, and whether the spec has a workspace.
+    loop: SpecLoop = SpecLoop()
+    sandbox: bool = False
+    # The agents a swarm turn may hand the conversation to: the spec's `agents` with `use: handoff`.
+    handoffs: list[str] = []
+
+    def loop_settings(self) -> LoopSettings:
+        """The turn's loop: the spec's kind and its own settings, defaults where the spec leaves one out."""
+        lp, d = self.loop, LoopSettings()
+        return LoopSettings(
+            kind=lp.kind or d.kind,
+            max_steps=lp.max_steps,
+            max_tool_calls=lp.max_tool_calls,
+            parallel_reads=lp.parallel_reads,
+            replans=d.replans if lp.replans is None else lp.replans,
+            show_plan=d.show_plan if lp.show_plan is None else lp.show_plan,
+            review_plan=d.review_plan if lp.review_plan is None else lp.review_plan,
+            max_handoffs=d.max_handoffs if lp.max_handoffs is None else lp.max_handoffs,
+            workflow=lp.workflow,
+            workflow_input=dict(lp.input or {}),
+            rubric=lp.rubric,
+            judge_alias=lp.judge or d.judge_alias,
+            max_rounds=d.max_rounds if lp.max_rounds is None else lp.max_rounds,
+            sandbox=self.sandbox,
+        )
 
 
 class ApprovalTemplate(_Model):
@@ -258,7 +305,7 @@ class ToolDefinition(_Model):
     server: str
     description: str
     access: Access
-    input_schema: dict[str, Any]
+    input_schema: Json
     kind: Literal["lookup", "draft"]
     dataset: str | None = None
     match_fields: list[str] = []

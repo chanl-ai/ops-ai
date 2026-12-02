@@ -24,7 +24,7 @@ test-only branch.
 | 1 | James opens Chat with no chats and opens the folded chats column (Show chats) | The column says "No chats yet. Ask something to start one." |
 | 2 | He types a first message on the chat home and sends it | A thread starts with that message and is answered |
 | 3 | Regenerate | The answer is replaced: still one answer, with a new id |
-| 4 | Send while the request is held | Stop and "Thinking…" show; Stop hands the composer back and nothing is stored |
+| 4 | Send while the request is held | Stop and "Thinking…" show; Stop cancels the run once it starts; the question is stored with a stopped reply and Send comes back |
 | 5 | Send while the server refuses with 503 | "Your message wasn't sent" with the reason; Retry sends it |
 | 6 | 33 more chats; search "saskatchewan" | Only the oldest chat, past the first page, is found by its question; its title does not hold the word |
 | 7 | Clear the search, scroll to the end of the column | 30 chats, then the next page as the end comes into view, all of them, none twice |

@@ -23,6 +23,12 @@ const PAGE = `# Push knowledge
 |---|---|---|
 | The owner | Builder | the \`builder\` profile |
 
+## The file
+
+${fence}yaml title="source.yaml"
+name: handbook
+${fence}
+
 ## Before you start
 
 ${fence}python tab="Python" tab-group="language"
@@ -119,6 +125,8 @@ test('a page parses into its setup, numbered steps with page lines, profiles and
   assert.deepEqual(page.setup.map((b) => b.tab), ['Python', 'TypeScript', 'CLI']);
   assert.deepEqual(page.profiles, ['builder']);
   assert.equal(page.gaps.length, 1);
+  // A titled block with no tab is a file the run writes before the tabs start, never a step's code.
+  assert.deepEqual(page.files, [{ name: 'source.yaml', text: 'name: handbook\n' }]);
 });
 
 // Each tab's program: step 1 passes, step 2 fails at its assert's page line, step 3 never runs.

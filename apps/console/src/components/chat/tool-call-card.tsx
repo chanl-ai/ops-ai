@@ -12,7 +12,7 @@ const SPECIALIST_PREFIX = 'agent__';
 // (search, memory), which run inside the agent.
 const INTERNAL_SERVERS = new Set(['workflows', 'Workflows', 'ops', 'kernel']);
 
-const stateOf = (call: ToolCall): ChatToolState => (call.status === 'running' ? 'running' : call.status === 'failed' ? 'failed' : call.gated ? 'gated' : 'success');
+const stateOf = (call: ToolCall): ChatToolState => (call.status === 'running' ? 'running' : call.status === 'failed' ? 'failed' : call.status === 'waiting' ? 'gated' : 'success');
 
 /** A v2 workflow tool answers with the run it started; v1 answers with a thread and has no run page. */
 const runIdOf = (call: ToolCall): string | null => {
@@ -38,7 +38,7 @@ export function ToolCallCard({ call }: { call: ToolCall }) {
     <>
       {app}
       {call.status === 'success' && `${app ? ' · ' : ''}${ms(call.durationMs)}`}
-      {call.gated && ` · Drafted for approval at ${call.gated.gate}. Nothing changes in ${app ?? 'the app'} until ${call.gated.reviewers} approve it.`}
+      {call.status === 'waiting' && call.gated && ` · Waiting for ${call.gated.reviewers} to approve it at ${call.gated.gate}. Nothing changes in ${app ?? 'the app'} until then.`}
       {runId && (
         <>
           {' · '}

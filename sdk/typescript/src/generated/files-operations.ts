@@ -42,7 +42,7 @@ export const filesOperations = {
     "query": [],
     "stream": false
   },
-  "files_delete_file": {
+  "files_delete": {
     "body": null,
     "headers": [],
     "method": "DELETE",
@@ -77,18 +77,15 @@ export const filesOperations = {
     "query": [],
     "stream": false
   },
-  "files_file_options": {
+  "files_get": {
     "body": null,
     "headers": [],
     "method": "GET",
-    "path": "/v1/files/options",
-    "pathParams": [],
-    "query": [
-      "search",
-      "cursor",
-      "limit",
-      "ids"
+    "path": "/v1/files/{file_id}",
+    "pathParams": [
+      "file_id"
     ],
+    "query": [],
     "stream": false
   },
   "files_get_content": {
@@ -104,17 +101,6 @@ export const filesOperations = {
     ],
     "stream": false
   },
-  "files_get_file": {
-    "body": null,
-    "headers": [],
-    "method": "GET",
-    "path": "/v1/files/{file_id}",
-    "pathParams": [
-      "file_id"
-    ],
-    "query": [],
-    "stream": false
-  },
   "files_get_read_request": {
     "body": null,
     "headers": [],
@@ -127,7 +113,7 @@ export const filesOperations = {
     "query": [],
     "stream": false
   },
-  "files_list_files": {
+  "files_list": {
     "body": null,
     "headers": [],
     "method": "GET",
@@ -150,6 +136,20 @@ export const filesOperations = {
       "search",
       "sortBy",
       "sortOrder",
+      "ids"
+    ],
+    "stream": false
+  },
+  "files_options": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/files/options",
+    "pathParams": [],
+    "query": [
+      "search",
+      "cursor",
+      "limit",
       "ids"
     ],
     "stream": false
@@ -180,7 +180,7 @@ export const filesOperations = {
     "query": [],
     "stream": false
   },
-  "files_set_file_data": {
+  "files_set_data": {
     "body": "json",
     "headers": [],
     "method": "PUT",
@@ -209,7 +209,7 @@ export const filesOperations = {
     "query": [],
     "stream": false
   },
-  "files_write_file": {
+  "files_write": {
     "body": null,
     "headers": [
       "content-type",
@@ -227,20 +227,20 @@ export const filesOperations = {
     ],
     "stream": false
   },
-  "health_health": {
-    "body": null,
-    "headers": [],
-    "method": "GET",
-    "path": "/health",
-    "pathParams": [],
-    "query": [],
-    "stream": false
-  },
-  "health_health_background": {
+  "health_background": {
     "body": null,
     "headers": [],
     "method": "GET",
     "path": "/health/background",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
+  "health_get": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/health",
     "pathParams": [],
     "query": [],
     "stream": false
@@ -256,7 +256,7 @@ export const filesOperations = {
     "query": [],
     "stream": false
   },
-  "settings_get_settings": {
+  "settings_get": {
     "body": null,
     "headers": [],
     "method": "GET",
@@ -274,7 +274,7 @@ export const filesOperations = {
     "query": [],
     "stream": false
   },
-  "settings_save_settings": {
+  "settings_save": {
     "body": "json",
     "headers": [],
     "method": "PUT",
@@ -356,7 +356,7 @@ export const filesOperations = {
     "query": [],
     "stream": false
   },
-  "watches_list_watches": {
+  "watches_list": {
     "body": null,
     "headers": [],
     "method": "GET",
