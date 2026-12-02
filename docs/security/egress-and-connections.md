@@ -24,11 +24,11 @@ A Security admin allows one host, then a builder connects an app that uses it.
 
 When a builder connects an app that names an address nobody has allowed, the default is to hold the request and create a human task for the Security team. Approving the task adds the host to the list and the builder's screen retries what it was doing.
 
-## A blocked call and an allowed one
+## Blocked and allowed calls
 
 A tool call to the listed host succeeds and appears in the activity record. A call to any other host fails, and the message names the host that was refused, so a builder knows what to ask Security for. The agent sees the refusal as a tool error and can explain it to the person.
 
-## If you leave the list open
+## An open allow-list
 
 With the "Any public address" choice, tools may call any public host without anyone listing it. The gateway still blocks private, loopback, link-local and cloud metadata addresses, but a tool that a builder points at a host outside your control can send data there. Teams in regulated settings usually keep the default, where a Security admin approves each new host.
 

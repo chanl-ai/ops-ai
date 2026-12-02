@@ -20,7 +20,7 @@ You can check a new provider before you rely on it. The API offers a test sign-i
 
 A person types their work email on the sign-in page, lands on your provider's page, signs in with whatever your provider requires, and arrives in the console. Their first sign-in creates their account and, if you set group rules, places them in the right teams. If anything fails, the person sees one message, "sign-in refused", whatever the cause, and the reason goes to the log.
 
-## If you stay on passwords
+## Without a provider
 
 Without a provider, people sign in with a password stored in Ops AI, and a leaver has to be removed by hand in two places. Your provider's multi-factor rules do not apply to those passwords.
 
@@ -38,7 +38,7 @@ Without a provider, people sign in with a password stored in Ops AI, and a leave
 5. **Platform → Console**: Starts a session of up to 8 hours
    - The one-time code the browser carries becomes a session only in the browser that started the sign-in.
 
-## Who gets an account, and which role
+## Accounts and roles
 
 - A person's first sign-in through the provider creates their account.
 - A provider's email address never opens an account that already exists. A person who already has an account adds the provider from their own signed-in session, or signs in from their invitation. Otherwise the sign-in ends with a "link required" message.

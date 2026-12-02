@@ -6,7 +6,7 @@ A risk reviewer usually asks the same two questions about an AI agent: who could
 
 Out of the box, an agent's change to a connected app runs as soon as the agent decides to make it. Reading data never waits. Turning approvals on is a team setting, and it takes about a minute.
 
-## Make an agent's changes wait for a person
+## Make changes wait for approval
 
 This walkthrough turns approvals on for one team and follows a single change through to the record.
 
@@ -23,7 +23,7 @@ If the input changes after someone approves, the approval no longer matches it a
 
 For any change, the activity record names the agent or workflow, the tool, the person it acted for, the decision and the reasons for it, the approvers, and the outcome. It also holds a fingerprint of the input rather than the input itself, so the record shows that the approved input is the one that was sent.
 
-If you leave approvals off, the same record shows the call and who asked for it, but nobody decided it. Teams that handle customer money or account changes usually want a named approver on every one of those calls, which is the reason to turn this on before the first pilot rather than after the first review.
+If you leave approvals off, the same record shows the call and who asked for it, but nobody decided it. Teams that handle customer money or account changes usually want a named approver on every one of those calls, so turn approvals on before your first pilot starts.
 
 ## Whether a change waits
 
@@ -53,7 +53,7 @@ A person holds one or more roles in each team they belong to. A role is a grid o
 
 You can edit Builder, Reviewer, Viewer and Chat user, and you can create your own roles in **Govern › Access › Roles**, either from scratch or as a copy of another role. A custom role cannot hold the cells that belong to the Security team or the owner. Admin, Security admin and Owner stay as shipped.
 
-## How approvals are bound to what was approved
+## What an approval covers
 
 - An approval covers one tool, one step of one run and a hash of the exact input the approver saw.
 - An approval token lives 15 minutes. When a run resumes later, Ops AI renews the token from the recorded decision for up to 24 hours, so the approver is not asked again. Past 24 hours the call needs a fresh review.

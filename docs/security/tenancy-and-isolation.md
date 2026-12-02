@@ -4,9 +4,9 @@ Status: current.
 
 A bank runs many teams on one Ops AI: card disputes, lending, branch operations. Each team's agents, workflows, knowledge, files, chats and cases belong to that team alone. If your installation holds more than one organisation, one organisation's data must also stay out of reach of another's. A security reviewer will ask where those walls are, who can see across them, and what still stands if one layer has a bug.
 
-This page shows you how to check the wall yourself, and then lists each layer that holds it.
+This page shows you how to confirm that one team cannot open another team's records. It then lists each layer that keeps teams apart.
 
-## Check the wall from the other side
+## Check team isolation
 
 Sign in as a member of one team and open a record that belongs to another team, by pasting its link.
 
@@ -21,11 +21,11 @@ The server answers "not found" and never "forbidden". A person outside the team 
 
 Lending sees only lending records in every list, count and search. A person who belongs to both teams sees one team at a time, because every request acts in the team they have selected, and switching team changes everything on the screen. Nothing is shared between teams except what you install as a separate copy from the catalogue, which belongs to the team that installed it from then on.
 
-## If teams share one space
+## Database checks
 
-With only a filter in the application code, one missed filter in one new screen shows another team's cases. Ops AI repeats the check in the database, so a bug in a service still cannot return rows the caller is not entitled to.
+If the application code were the only place that filtered by team, one missed filter on a new screen could show one team another team's cases. Ops AI repeats the check in the database, so a bug in a service still cannot return rows the caller is not entitled to.
 
-## How a request is kept inside its team
+## Request flow
 
 <!-- site: sequence caption="One request from the console to the database, and where the organisation and the team come from" -->
 1. **Person → Console**: Opens a page in the team they have selected

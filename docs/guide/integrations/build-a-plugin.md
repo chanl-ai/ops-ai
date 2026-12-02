@@ -14,7 +14,7 @@ A plugin is one package that says how a team signs in, which tools agents may ca
   - **Who can use it**: Every team, once its admin turns the app on
   - **Made of**: One manifest, usually with no code
 
-## Manifest to working app
+## Build and install
 
 <!-- site: steps -->
 1. **Write the manifest.** It names the sign-in, the settings, the hosts the plugin may reach and the tools.
@@ -96,7 +96,7 @@ plugin = Plugin.beside(__file__)
 
 `tests/test_tools.py` calls each tool against a fake of the system. Copy the worked test for this plugin from [Building a plugin](../plugins.md), because `test` has nothing to run without it.
 
-## Check, test and install
+## Run the plugin commands
 
 The plugin commands come from the plugin kit, a separate package installed beside the command line with `ops-ai[plugin]`.
 From a checkout of Ops AI, run them with `uv run`, as below. Without the kit, `opsai plugin` stops with an install hint.
@@ -133,7 +133,7 @@ You need Python only where a manifest cannot say what a tool does, such as sever
 
 ## Not supported yet
 
-- Python tools run inside the tools service, not in a separate process.
+- Python tools cannot run in a separate process yet. They run inside the tools service.
 - A plugin cannot declare inbound webhooks yet. This is planned.
 - The console has no page for an install's plugins or its locked settings, because they are set in the install config.
 

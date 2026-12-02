@@ -6,12 +6,12 @@ Your agents work on real customer data: card numbers, account numbers, national 
 
 This page shows you how to see the masking working, what it covers, where your data is stored and how long it is kept.
 
-## See the masking on a real chat
+## See masking in a chat
 
 <!-- site: steps -->
 1. Open a chat with one of your team's agents and type a message that contains a card number and an email address, for example "Card 4111 1111 1111 1111, contact m.rossi@example.com".
 2. Read the agent's answer, its tool calls and any passages it cites. The card number and the email address appear masked.
-3. Open a tool call the agent made. It acted on the real values, because masking changes what people see and not what the work receives.
+3. Open a tool call the agent made. The agent acted on the real values. Masking changes only what people read, so the agent and its tools still receive the real data.
 
 If your agent echoes the number back, the echo is masked too. A number split across two streamed chunks is masked as one number.
 
@@ -26,7 +26,7 @@ If your agent echoes the number back, the echo is masked too. A number split acr
   - Cited passages from your knowledge bases
   - Output of workflow AI steps and document type examples
 
-Masking applies to email addresses, national ID numbers (SSNs), card numbers, phone numbers and account numbers. It also masks a value by the name of its field, so a last-four or a lettered account id under a field named account, card, iban, tax or ssn is masked even though no pattern matches it. A field that only mentions one of those words, such as an account name or a card limit, stays readable. Service logs go through the same masking.
+Masking applies to email addresses, national ID numbers (SSNs), card numbers, phone numbers and account numbers. It also masks a value by the name of its field, so the last four digits of a card, or an account id that contains letters, under a field named account, card, iban, tax or ssn is masked even though no pattern matches it. A field that only mentions one of those words, such as an account name or a card limit, stays readable. Service logs go through the same masking.
 
 These settings control masking and the features that send data to a model.
 
@@ -39,7 +39,7 @@ These settings control masking and the features that send data to a model.
 
 Which model may receive the real values is decided per model alias, as [Model calls](model-calls.md) explains.
 
-## If you leave masking off
+## Masking turned off
 
 With agent masking off, a supervisor reading a transcript sees every customer's full card and ID numbers, and so does anyone who gets a copy of the transcript. The setting is on by default for that reason, and turning it off is reviewed before it goes live.
 
