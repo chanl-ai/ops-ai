@@ -36,11 +36,11 @@ for (const script of WALKS) {
   });
 }
 
-// The runner and the Python guard disagreed on `safe: xyz`; both read packages/usecase-runner/src/deployed-cells.json.
+// The runner and the Python guard disagreed on `safe: xyz`; both read packages/usecase-runner/tests/fixtures/deployed-cells.json.
 test('deployedOf reads every Deployed cell as the Python guard does', async () => {
   const { readFileSync } = await import('node:fs');
   const { deployedOf } = await import('./registry.ts');
-  const { cases } = JSON.parse(readFileSync(join(ROOT, 'packages/usecase-runner/src/deployed-cells.json'), 'utf8')) as { cases: { cell: string; layers: string; allowed: string[] | null }[] };
+  const { cases } = JSON.parse(readFileSync(join(ROOT, 'packages/usecase-runner/tests/fixtures/deployed-cells.json'), 'utf8')) as { cases: { cell: string; layers: string; allowed: string[] | null }[] };
   for (const c of cases) {
     const layers = c.layers.split(',').map((l) => l.trim()) as Parameters<typeof deployedOf>[1];
     const got = deployedOf(c.cell, layers);

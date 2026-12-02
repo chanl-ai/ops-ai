@@ -198,7 +198,7 @@ def test_a_row_marked_safe_for_named_layers_refuses_the_others_with_the_one_mess
 
 def test_both_parsers_read_every_deployed_cell_the_same_way() -> None:
     """The Python guard and the runner (registry.ts deployedOf) disagreed on `safe: xyz`; both tests read one table."""
-    cases = json.loads((ROOT / "packages/usecase-runner/src/deployed-cells.json").read_text())["cases"]
+    cases = json.loads((ROOT / "packages/usecase-runner/tests/fixtures/deployed-cells.json").read_text())["cases"]
     got = [mark_layers(c["cell"], c["layers"]) for c in cases]
     assert got == [set(c["allowed"]) if c["allowed"] else None for c in cases]
 

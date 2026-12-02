@@ -31,7 +31,7 @@ CHECKS = \
   ratchet-history lint-imports sdk-drift api-changelog api-changes-gap changelog-entries console-standards known-traps \
   downgrades owner-fills migration-heads token-lifetime cross-service standards service-standards service-standards-self-test list-routes gateway-routes \
   release-doctor ci-trivial-self-test ci-steps ci-steps-self-test ci-local-self-test new-migration-self-test builder-watch-self-test usecase-outputs usecase-lint usecase-lint-self-test usecase-deployed \
-  staging-hold-tests quarantine quarantine-self-test ci-usecases-self-test pr-flow-self-test lane-self-test md-images md-images-self-test
+  staging-hold-tests quarantine quarantine-self-test ci-usecases-self-test pr-flow-self-test lane-self-test md-images md-images-self-test usecase-runner
 
 # Access decided outside can(), the exceptions each lane may still hold, and the trailer a new line needs.
 CHECK_ACCESS_PATHS = ^(services|packages)/[^/]+/src/.*\.py$$|^apps/(console|embed)/src/|^access-exceptions-allowlist\.txt$$|^docs/architecture/roles-and-permissions\.md$$|^scripts/(check_access_exceptions\.py|access-baselines/)
@@ -94,6 +94,10 @@ check-run.k8s-base = $(PY) deploy/k8s/generate.py --check
 check-paths.k8s-base = ^deploy/compose/app\.yaml$$|^deploy/k8s/|^(services|packages)/[^/]+/src/[^/]+/settings\.py$$
 check-run.sdk-drift = $(PY) sdk/generate.py --check
 check-paths.sdk-drift = ^sdk/|^services/[^/]+/openapi\.json$$
+# The use-case runner's type check and tests, the TypeScript half of the Deployed parity table among them; the console
+# job's pnpm verify does not reach this package.
+check-run.usecase-runner = pnpm --filter @ops-ai/usecase-runner verify
+check-paths.usecase-runner = ^packages/usecase-runner/|^docs/usecases/lib/|^docs/usecases/README\.md$$
 # The SDK's next-major changelog lists every breaking row of the API changes page, and the page names every changed route.
 check-run.api-changelog = $(PY) sdk/changelog_from_api_changes.py --check
 check-paths.api-changelog = ^docs/architecture/migration/api-changes\.md$$|^docs/sdk/changelog-next-major\.md$$|^sdk/changelog_from_api_changes\.py$$
