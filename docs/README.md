@@ -723,3 +723,4 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/agents-service/a-workflow-step-waits-for-its.md` | uc-964: A workflow step waits for its plan to be approved |
 | `usecases/agents/edit-an-agents-brief-and-skills.md` | uc-965: A builder rewrites an agent's brief and the saved agent keeps its skill, tool and model |
 | `usecases/workflows/an-agent-step-holds-a-write-for-approval.md` | uc-966: An agent step holds a write for approval |
+| `usecases/kb-service/a-knowledge-base-writes-a-cited.md` | uc-967: A knowledge base writes a cited answer in its test |
