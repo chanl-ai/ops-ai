@@ -742,11 +742,17 @@ jobs:
     if: ${{ !cancelled() && needs.plan.outputs.release == 'true' && needs.staging.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    # STG_APP is a variable of the staging environment, not of the repository; without this line it expands empty.
+    environment: staging
     env:
       ORIGIN: https://${{ vars.STG_APP }}.fly.dev
       # By digest, so a moved tag cannot change what runs here.
       ZAP_IMAGE: ghcr.io/zaproxy/zaproxy:2.16.1@sha256:7840969c7c9fead565bf9734b12f49f6886db90b1d35b1f74d79710bbd081dab
     steps:
+      - name: Require a staging host
+        run: |
+          host="${ORIGIN#https://}"; host="${host%.fly.dev}"
+          [ -n "$host" ] || { echo "::error::STG_APP is empty: set it as a variable of the staging environment (ORIGIN=$ORIGIN)"; exit 1; }
       - name: ZAP baseline scan of staging
         run: |
           mkdir -p zap && chmod 777 zap
