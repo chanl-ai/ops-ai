@@ -378,8 +378,9 @@ def create_public_app(
     # call an identity provider, DNS, the credential store, mail or agents-service take none either, so no
     # transaction is open during the call. Every other route reads and writes in one request transaction.
     @app.post("/v1/auth/sign-in", tags=["auth"], response_model=Envelope[SessionOut], responses=ERRORS)
-    async def sign_in(body: SignIn) -> Any:  # pyright: ignore[reportUnusedFunction]
-        return ok(_issued(await auth.sign_in(body.email, body.password, request_id=new_id("req"))))
+    async def sign_in(body: SignIn, request: Request) -> Any:  # pyright: ignore[reportUnusedFunction]
+        source = client_address(request, sign.trusted_proxies)
+        return ok(_issued(await auth.sign_in(body.email, body.password, request_id=new_id("req"), source=source)))
 
     if demo_password is not None and dev_people is not None:
         _dev_sign_in(app, auth, store, demo_password, _seeded_people(dev_people), sample_teams=sample_teams)
