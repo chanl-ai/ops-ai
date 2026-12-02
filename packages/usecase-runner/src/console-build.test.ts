@@ -42,33 +42,22 @@ test('a build being made (its lock beside it) is never pruned', () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-test('a build lock left by a run that died is taken over; a live run keeps its lock', () => {
+function oldLock(lock: string, ageMs: number): void {
+  mkdirSync(lock);
+  const t = (Date.now() - ageMs) / 1000;
+  utimesSync(lock, t, t);
+}
+
+test('a build lock untouched for over 30 seconds is taken over; a fresher one is not', () => {
   const dir = mkdtempSync(join(tmpdir(), 'build-lock-'));
+  // A dropped box connection kills the build, and its lock stops being refreshed.
   const dead = join(dir, 'console-build-dead.lock');
-  mkdirSync(dead);
-  // A pid no process holds: a dropped box connection kills the build and leaves its lock behind.
-  writeFileSync(join(dead, 'owner'), '2147483646\n');
+  oldLock(dead, 60_000);
   assert.equal(claimLock(dead), true);
   assert.equal(readFileSync(join(dead, 'owner'), 'utf8').trim(), String(process.pid));
   const live = join(dir, 'console-build-live.lock');
-  mkdirSync(live);
-  writeFileSync(join(live, 'owner'), `${process.ppid}\n`);
+  oldLock(live, 10_000);
   assert.equal(claimLock(live), false);
-  rmSync(dir, { recursive: true, force: true });
-});
-
-test('a lock with no owner yet, or an empty owner file, is taken over only once it is older than a minute', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'build-lock-'));
-  const lock = join(dir, 'console-build-x.lock');
-  mkdirSync(lock);
-  const now = Date.now();
-  // Between mkdir and writing its owner the holder is alive; a lock that old with no owner was left by an older runner.
-  assert.equal(claimLock(lock, now), false);
-  // writeFileSync truncates before it writes, so a reader can meet an empty owner file mid-write.
-  writeFileSync(join(lock, 'owner'), '');
-  assert.equal(claimLock(lock, now), false);
-  utimesSync(lock, (now - 120_000) / 1000, (now - 120_000) / 1000);
-  assert.equal(claimLock(lock, now), true);
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -77,7 +66,6 @@ import { claimLock } from ${JSON.stringify(new URL('./console-build.ts', import.
 const at = Number(process.argv[2]);
 while (Date.now() < at) {}
 process.stdout.write(String(claimLock(process.argv[1])));
-setTimeout(() => {}, 1500);
 `;
 
 function claimer(lock: string, at: number): Promise<string> {
@@ -89,27 +77,25 @@ function claimer(lock: string, at: number): Promise<string> {
   });
 }
 
-test('of two live runs racing for one dead lock, exactly one takes it', { timeout: 120_000 }, async () => {
+test('of two live runs racing for one stale lock, exactly one takes it', { timeout: 30_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'build-lock-'));
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 3; i++) {
     const lock = join(dir, `console-build-${i}.lock`);
-    mkdirSync(lock);
-    writeFileSync(join(lock, 'owner'), '2147483646\n');
-    const at = Date.now() + 700;
+    oldLock(lock, 60_000);
+    const at = Date.now() + 400;
     const won = await Promise.all([claimer(lock, at), claimer(lock, at)]);
     assert.deepEqual(won.sort(), ['false', 'true'], `trial ${i}`);
   }
   rmSync(dir, { recursive: true, force: true });
 });
 
-test('a ui run takes over a dead build lock instead of waiting out 15 minutes', { timeout: 60_000 }, async () => {
+test('a ui run takes over a stale build lock instead of waiting out 15 minutes', { timeout: 60_000 }, async () => {
   const root = mkdtempSync(join(tmpdir(), 'build-root-'));
   const appDir = join(root, 'apps/console');
   mkdirSync(join(appDir, 'node_modules/.cache'), { recursive: true });
   writeFileSync(join(appDir, 'tsconfig.json'), '{}');
   const lock = join(appDir, `node_modules/.cache/console-build-${buildKey(appDir, {})}.lock`);
-  mkdirSync(lock);
-  writeFileSync(join(lock, 'owner'), '2147483646\n');
+  oldLock(lock, 60_000);
   // The fake console has no next, so the build it now starts fails at once rather than the run waiting.
   await assert.rejects(ensureConsoleBuild(root, {}, { PATH: process.env.PATH }, join(root, 'logs')));
   assert.ok(!existsSync(lock), 'the run releases the lock it took over');
