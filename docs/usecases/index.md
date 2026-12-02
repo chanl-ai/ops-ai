@@ -342,4 +342,4 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-963 | agents-service | A builder brings an agent in from a file or a blank start | api, sdk, cli, ui | `agents-service/a-builder-brings-an-agent-in.md` |
 | uc-964 | agents-service | A workflow step waits for its plan to be approved | api, ui | `agents-service/a-workflow-step-waits-for-its.md` |
 | uc-965 | agents-service | Edit an agent's brief and skills | ui | `agents/edit-an-agents-brief-and-skills.md` |
-| uc-967 | platform-service | One caller cannot spend everyone's limits | api | `platform-service/one-caller-cannot-spend-everyone-s.md` |
+| uc-967 | platform-service | One caller cannot spend everyone's limits | none | `platform-service/one-caller-cannot-spend-everyone-s.md` |

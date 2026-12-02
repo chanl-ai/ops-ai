@@ -1,6 +1,6 @@
 # One caller cannot spend everyone's limits
 
-Status: draft. Id: `uc-967`. Service: `platform-service`. Layers: api.
+Status: retired 2026-12-02: a use case reaches its target only as a signed-in person (`client(service, role, run)`), and no person can call the tools gateway directly or choose the address a sign-in comes from; run on a shared target, the steps would also spend a role account's limit and lock the runner's own address. The same steps run through the real routes in tools-service `tests/test_call_limits.py` (a person's own limit, another person going on, a service acting for nobody) and platform-service `tests/test_signin_lockout.py` (an address locked across emails, the same person signing in from another address). Kept as the record of the behaviour. Id: `uc-967`. Service: `platform-service`. Layers: api.
 
 Short title: One caller cannot spend everyone's limits
 
@@ -64,7 +64,7 @@ and a person removed from a team loses their own sign-ins on its apps (uc-618 st
 
 | Layer | Script | State |
 |---|---|---|
-| api | `platform-service/scripts/test-uc-967-api.py` | passing |
+| api | removed 2026-12-02, see Status | retired |
 
 A person's own SDK or CLI cannot send another person's acting-for token or choose its source address, so this use
 case has the api layer only.
