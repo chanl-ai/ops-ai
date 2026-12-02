@@ -207,7 +207,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `deploy/fly-staging.md` | Staging on one Fly machine: what runs, the facts that shape the image, the commands that create the app, first-run steps, deploy and roll back, and a local run |
 | `deploy/demo-mailbox.md` | A demo mailbox on Fly: the Stalwart mail server, its DNS records, secrets, sending a test, rotating the password and the cost |
 | `deploy/docs-site.md` | The docs site (`apps/docs`) on Vercel: project settings, the static build under `/docs`, and serving it at a path of another host |
-| `deploy/release.md` | Releasing with gitflow: `release/X.Y.Z` cut from develop, tested on staging, merged into main with a merge commit, tagged and merged back; hotfixes; what each push or tag starts; the checks after; the branch protection to set |
+| `deploy/release.md` | Releasing: a version pull request into develop, a candidate tag `vX.Y.Z-rc.N` on a develop commit deployed to staging, the pull request from `rc/X.Y.Z` into main, tagged, no merge-back; hotfixes; what each push or tag starts; the checks after; the branch protection to set |
 | `deploy/converter.md` | The converter worker that draws Word files and decks as PDF pages: what it is, why it has no network access, turning it on in Compose and in the dev stack, the limits and the licence |
 | `deploy/release-package.md` | The release package a client team installs from: `make release-package`, what it holds, the proof from the tarball alone, the facts that shape it and what pushing the images would need |
 | `deploy/security-scanning.md` | Every security scan (CodeQL, Scorecard, the dependency check, the release image scan), the SBOM, signatures and build provenance on each release, the settings the owner switches on, and how to verify a release |
@@ -726,3 +726,4 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/workflows/an-agent-step-holds-a-write-for-approval.md` | uc-966: An agent step holds a write for approval |
 | `usecases/platform-service/the-second-line-reads-the-risk.md` | uc-987: The second line reads the risk portfolio, a project hub and a draft |
 | `usecases/kb-service/a-knowledge-base-writes-a-cited.md` | uc-985: A knowledge base writes a cited answer in its test |
+| `usecases/kb-service/delete-one-document-from-a-knowledge.md` | uc-986: Delete one document from a knowledge base |

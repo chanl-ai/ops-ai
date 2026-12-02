@@ -530,6 +530,9 @@ class EmbeddingCoverage(Out):
     width: int
     embedded: int
     units: int
+    # Why the model refused the team's last embedding call (alias_not_found, budget_exceeded, ...); None once one has
+    # answered. While it is set, search runs on keywords alone.
+    refusal: str | None = None
 
 
 class KnowledgeBaseDetail(KnowledgeBaseRow):

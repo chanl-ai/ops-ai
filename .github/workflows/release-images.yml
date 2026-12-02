@@ -17,7 +17,7 @@ on:
   push:
     # Version tags only (v0.1.0), the same tag release-finish.yml makes.
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
-  # release-security.yml calls it in proof mode on every push to a release or hotfix branch.
+  # release-security.yml calls it in proof mode on every push to an rc or hotfix branch.
   workflow_call:
     inputs:
       version:

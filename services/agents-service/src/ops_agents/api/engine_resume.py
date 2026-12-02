@@ -33,13 +33,22 @@ _log = get_logger("ops_agents.engine_resume")
 
 
 def resume_key(run_id: str, waiting: Json) -> str:
-    return f"resume:{run_id}:{waiting['node']}:{waiting['iteration']}"
+    # An agent step that stops for a second review in one pass names which one, so its decision is a new row.
+    payload = waiting.get("payload")
+    pause = cast(Json, payload).get("pause") if isinstance(payload, dict) else None
+    return f"resume:{run_id}:{waiting['node']}:{waiting['iteration']}" + (f":{pause}" if pause else "")
 
 
 async def enqueue_resume(
     db: AsyncEngine, run_id: str, waiting: dict[str, Any], resume: dict[str, Any]
 ) -> tuple[dict[str, Any], bool]:
     """The pause's one resume row, and whether this call wrote it (False: something resumed it first)."""
+    held = waiting.get("payload")
+    ran = cast(Json, held).get("ran") if isinstance(held, dict) else None
+    if ran and resume.get("decision") == "approved":
+        # The writes an agent step sent before this pause travel back with the decision, so the rerun answers them
+        # from their records instead of sending them again; every decision route resumes through here.
+        resume = {**resume, "ran": ran}
     payload = {
         "resume": resume,
         "payload": waiting.get("payload"),

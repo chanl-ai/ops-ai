@@ -9,7 +9,7 @@
 #   bash deploy/release/install_proof.sh [<git source> [<ref>]]   source default: this repo; ref default: HEAD
 #   PORT (19890), DBA_PORT (19891), PG_PORT (15611), FAKE_PORT (18757), REG_PORT (15612), KEEP=1 leaves everything running
 # The registry is ghcr.io/chanl-ai/ops-ai, which holds a version only once its vX.Y.Z tag ran release-images.yml.
-# BUILD=1 is for a release or hotfix branch before that tag: images.sh builds the clone's commit at its version and
+# BUILD=1 is for a release candidate or hotfix branch before that tag: images.sh builds the clone's commit at its version and
 # pushes it to a registry container on 127.0.0.1:REG_PORT, and install.sh pulls from there through OPS_IMAGE_REGISTRY
 # (the company-mirror setting), so the install still pulls the release's own images, anonymously, from a clean clone.
 set -euo pipefail
