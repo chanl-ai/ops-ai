@@ -96,8 +96,9 @@ check-run.sdk-drift = $(PY) sdk/generate.py --check
 check-paths.sdk-drift = ^sdk/|^services/[^/]+/openapi\.json$$
 # The use-case runner's type check and tests, the TypeScript half of the Deployed parity table among them; the console
 # job's pnpm verify does not reach this package.
-check-run.usecase-runner = pnpm --filter @ops-ai/usecase-runner verify
-check-paths.usecase-runner = ^packages/usecase-runner/|^docs/usecases/lib/|^docs/usecases/README\.md$$
+# It type-checks against the TypeScript SDK's dist, built first when its sources are newer.
+check-run.usecase-runner = bash scripts/ensure-sdk-ts-built.sh && pnpm --filter @ops-ai/usecase-runner verify
+check-paths.usecase-runner = ^packages/usecase-runner/|^docs/usecases/lib/
 # The SDK's next-major changelog lists every breaking row of the API changes page, and the page names every changed route.
 check-run.api-changelog = $(PY) sdk/changelog_from_api_changes.py --check
 check-paths.api-changelog = ^docs/architecture/migration/api-changes\.md$$|^docs/sdk/changelog-next-major\.md$$|^sdk/changelog_from_api_changes\.py$$

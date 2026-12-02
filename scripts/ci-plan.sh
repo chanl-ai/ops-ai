@@ -96,8 +96,9 @@ if [ "$full" = true ]; then echo "console=true"; echo "docs=true"; else
   echo "console=$(flag '^(apps/|sdk/|packages/usecase-runner/)')"
   echo "docs=$(flag '(\.md$|^docs/)')"
 fi
-# The script tests read ci.yml (test_ci_plan.py), so a workflow change runs them too.
-echo "scripts=$(flag '^(scripts/|\.github/workflows/)')"
+# The script tests read ci.yml (test_ci_plan.py), so a workflow change runs them too; they also hold the parity and
+# guard tests of docs/usecases/lib (test_usecase_deployed_guard.py).
+echo "scripts=$(flag '^(scripts/|\.github/workflows/|docs/usecases/lib/)')"
 # code=false for a change of documents only (markdown or docs/): the checks job then has nothing to check, and the
 # leak scan and docs job still run. A use-case script or the harness under docs/usecases is code: the checks job lints
 # it and runs make checks' usecase-outputs rule, which the docs job does not.
