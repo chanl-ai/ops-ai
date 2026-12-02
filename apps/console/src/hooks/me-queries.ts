@@ -3,7 +3,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '@/lib/api';
-import type { NavNeed } from '@/lib/nav';
+import type { NavGate } from '@/lib/nav';
 import type { ListParams } from '@/lib/types/query';
 import type { MemberRole, RoleCell, RoleInput } from '@/lib/types/settings';
 
@@ -165,9 +165,18 @@ export function useCanInTeam(area: string, action: string): boolean | undefined 
  * Whether the person may open a nav page with these needs (lib/nav.ts): true for a page that needs nothing, undefined
  * while permissions load. The sidebar, the title switcher and search all read it, so none offers a page that refuses.
  */
-export function useNavAllows(): (needs?: NavNeed) => boolean | undefined {
+export function useNavAllows(): (needs?: NavGate) => boolean | undefined {
   const can = useCanCheck();
-  return (needs) => (needs ? can(needs.area, needs.action, needs.everyTeam) : true);
+  const me = useMe();
+  return (needs) => {
+    if (!needs) return true;
+    if ('flag' in needs) {
+      // As useFlagState reads it: no /v1/me (off platform sign-in) or a failed read is off; undefined while it loads.
+      if (!me.isEnabled || me.isError) return false;
+      return me.data ? !!me.data.flags?.find((f) => f.name === needs.flag)?.on : undefined;
+    }
+    return can(needs.area, needs.action, needs.everyTeam);
+  };
 }
 
 /**
