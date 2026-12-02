@@ -824,6 +824,10 @@ class PassageOut(Out):
     title: str
     section: str
     page: int | None = None
+    # Where the piece sits, as the document's pieces tab shows it: the page and section ("p. 3, Fees"), and its index in
+    # reading order, which opens the document at that paragraph.
+    location: str = ""
+    chunk_index: int | None = None
     snippet: str
     text: str
     score: float
