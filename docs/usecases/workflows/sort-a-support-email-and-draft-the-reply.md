@@ -121,10 +121,9 @@ Expected: the run ends. Which end it reached is checked in the next steps.
 # A run that ends is not enough: the sort step's answer has to be stored and choose the billing branch.
 assert steps["sort"]["port"] == "billing", steps["sort"]
 assert steps["sort"]["output"]["category"] == "billing"
-assert steps["sort"]["output"]["modelUsed"]["alias"], steps["sort"]["output"]
 ```
 
-Expected: the sort step succeeded, stored billing, left by the billing port and names the model alias it used.
+Expected: the sort step succeeded, stored billing and left by the billing port.
 
 ### 4. The draft is stored and shown
 

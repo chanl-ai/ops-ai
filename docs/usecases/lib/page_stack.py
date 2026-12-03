@@ -342,7 +342,8 @@ def _agent_step_stack(stack: ExitStack, names: list[str]) -> dict[str, dict[str,
 
 def _extract_alias(api: Any, models_url: str, signed_in: Any, admin: str) -> None:
     """The install's `extract` alias on the scripted model: extraction asks for it and falls back to `default`, which
-    a scripted stack without the fake OpenAI does not have. The security admin adds it, as on Settings, Models."""
+    a scripted stack without the fake OpenAI does not have. Install aliases are the install owner's (the platform
+    role), as on Settings, Models."""
     token = signed_in(api, admin).get("token")
     body = {
         "name": "extract",
@@ -406,7 +407,7 @@ def _platform_stack(
     }
     stored: dict[str, str] = {}
     if files_dir is not None:
-        _extract_alias(api, models_url, signed_in, email_for("security"))
+        _extract_alias(api, models_url, signed_in, email_for("platform"))
         kept = stack.enter_context(files(files_dir, scanning="eicar", agents_url=local_url(AGENTS_PORT)))
         files_url = str(kept.base_url).rstrip("/")
         read = stack.enter_context(
