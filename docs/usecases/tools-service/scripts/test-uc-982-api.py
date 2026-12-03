@@ -12,17 +12,17 @@ from typing import Any
 from on_staging import rows
 from usecase_harness import check, client, data, finish, scratch
 
-SEARCH_FIELDS = {"query", "q", "search", "text"}
 
 
-def a_read_tool(directory: Any, app_id: str) -> dict[str, Any] | None:
-    """One published read tool of the app that searches by text, so a try answers without a real record id."""
+def a_read_tool(directory: Any, app: dict[str, Any]) -> dict[str, Any] | None:
+    """One published read tool of the app that takes a single field, so a try needs no record the app must hold. The
+    directory names a tool's app by its module (`module:<id>`), the Apps list by the app's own id: both are matched."""
+    modules = {f"module:{m}" for m in app.get("moduleIds") or []}
     for tool in rows(directory.get("/v1/tools", params={"pageSize": 200})):
-        schema = tool.get("inputSchema") or {}
-        required = schema.get("required") or []
-        if (tool.get("app") or {}).get("id") == app_id and tool.get("access") == "read" and len(required) == 1:
-            if required[0] in SEARCH_FIELDS:
-                return tool
+        owner = (tool.get("app") or {}).get("id")
+        required = (tool.get("inputSchema") or {}).get("required") or []
+        if owner in modules | {app["id"]} and tool.get("access") == "read" and len(required) == 1:
+            return tool
     return None
 
 
@@ -37,34 +37,42 @@ with (
     compared = 0
     for app in apps:
         name = app.get("name")
-        tested = tools.post(f"/v1/apps/{app['id']}/accounts/{app['id']}/test", json={})
-        if tested.status_code == 200:
+        state = app.get("appState")
+        # An app's accounts have their own ids (a plugin's is `ca_...`), read from the app, never the app's id.
+        accounts = rows(tools.get(f"/v1/apps/{app['id']}/accounts")) if app.get("accountsCount") else []
+        for account in accounts:
+            tested = tools.post(f"/v1/apps/{app['id']}/accounts/{account['id']}/test", json={})
+            check(
+                f"{name}: the test call answers (200)",
+                tested.status_code == 200,
+                f"{tested.status_code} {tested.text[:200]}",
+            )
+            if tested.status_code != 200:
+                continue
             # The answer is the account's detail: its `status` is the stored state (draft, healthy, error, ...) and
             # what the test call said is `health.status` ("ok" or "failed").
             result = (data(tested) or {}).get("health") or {}
             # The state the list shows after the test, which is what the test call just wrote.
             after = rows(tools.get("/v1/apps", params={"pageSize": 100}))
-            shown = next((a for a in after if a.get("id") == app["id"]), {})
-            state = shown.get("appState")
+            state = next((a for a in after if a.get("id") == app["id"]), {}).get("appState")
             compared += 1
             check(
                 f"{name}: shown as '{state}' agrees with its test call ({result.get('status')})",
                 (result.get("status") == "ok") == (state == "connected"),
                 result.get("message") or result.get("status"),
             )
-        else:
-            state = app.get("appState")
         if state != "needs_sign_in":
             continue
-        tool = a_read_tool(directory, app["id"])
+        tool = a_read_tool(directory, app)
         if tool is None:
             continue
         field = tool["inputSchema"]["required"][0]
         tried = data(builder.post("/v1/tool-modules/tries", json={"tool": tool["name"], "input": {field: "a"}})) or {}
+        notes = [str(line.get("message")) for line in tried.get("log", [])]
         check(
-            f"{name}: shown as needing sign-in, so its tool {tool['name']} does not answer through it",
-            not tried.get("ok"),
-            [line.get("message") for line in tried.get("log", [])][-2:],
+            f"{name}: shown as needing sign-in, so its tool {tool['name']} does not sign in through an account",
+            not any(n.startswith("Signed in through") for n in notes),
+            notes[-2:],
         )
     check("at least one app's shown state was compared with its test call", compared > 0, f"{compared} of {len(apps)}")
 

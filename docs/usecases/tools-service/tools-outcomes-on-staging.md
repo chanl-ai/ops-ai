@@ -28,8 +28,22 @@ staging today; each red is the outcome check, after sign-in and setup passed.
 
 `OPS_USECASE_BASE_URL=https://<host> OPS_USECASE_STAGING_HOST=<host> make usecase-test UC=uc-980 LAYER=api`
 
-The scripts write nothing except one discovery record (uc-981) and the test-call results the app keeps (uc-982).
-uc-983 leaves one pending Security request for its reserved host, reused on each run, and removes the app if the add ever succeeds.
+uc-980 only reads. uc-981 sends an import for operations the module already holds, which appends nothing, and each
+discovery it reads is kept by the app for 24 hours. uc-982 runs each account's test call, which writes the app's
+health and state as the Test button does, and changes no app. uc-983 is not marked safe for a deployed host: it
+needs a Security account to read and reject the request, the staging role accounts have none (`ROLES` in
+`deploy/fly/role_accounts.py` is admin, builder, approver, viewer, chat_user), and Security sits outside the roles
+team. It runs on a local stack, where `client("agents", "security", run)` signs in the dev Security admin, and
+rejects the request it made in a `finally`.
+
+## Expected reds on staging (product, not script)
+
+| Case | Step | Where | Evidence |
+|---|---|---|---|
+| uc-980 | the three sentence searches find no tool | `services/agents-service/src/ops_agents/api/routers/tool_catalog.py:279` matches the whole search text as one substring of title, name, app and description | `GET /v1/tools?search=balance` lists get_account; `search=how much money is in an account` answers `total: 0` |
+| uc-981 | each operation says new, changed or unchanged | a discovery's operations carry only `added` (`services/tools-service/src/ops_tools/modules/routes.py:171`); no `change` is produced | every row's `change` reads `None` |
+| uc-981 | importing operations the module holds is not refused | `services/tools-service/src/ops_tools/modules/service.py:3285` raises Conflict (409) when every chosen operation is already in the module | the import answers 409, not 200 |
+| uc-982 | the test bank is not shown as needing sign-in while its tool answers | `services/tools-service/src/ops_tools/apps.py:1423` shows needs_sign_in from the card's state while `executor.py:398` signs in through the team account | the try's log reads `Signed in through the account con_...` |
 
 ## Gaps
 

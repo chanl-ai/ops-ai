@@ -37,18 +37,20 @@ with scratch() as run, client("tools", "builder", run) as tools:
             all(s in STATES for s in states.values()),
             dict(list(states.items())[:4]),
         )
-        # Only operations the module already holds as they are: the shared test bank module is read by other use cases,
-        # so an import that could change it is never sent.
-        same = [o for o in ops if o.get("change") == "unchanged"][:2]
-        check("the document holds an operation the module already has unchanged", bool(same), states)
-        imported = tools.post(
-            f"/v1/tool-modules/{bank['id']}/operations/import",
-            json={"source": source, "operations": [{k: v for k, v in o.items() if k != "added"} for o in same]},
-        )
-        check(
-            "importing the unchanged operations updates nothing and is not refused (200)",
-            imported.status_code == 200,
-            f"{imported.status_code} {imported.text[:200]}",
-        )
+        # Only operations the module already holds (`added`): an import appends by name only the ones it lacks, so
+        # these cannot change the shared test bank module, which other use cases read. The operations' own `change`
+        # state is the check above; it is not trusted here to pick what is safe to send.
+        same = [o for o in ops if o.get("added")][:2]
+        check("the document lists operations the module already holds", bool(same), len(ops))
+        if same:
+            imported = tools.post(
+                f"/v1/tool-modules/{bank['id']}/operations/import",
+                json={"source": source, "operations": [{k: v for k, v in o.items() if k != "added"} for o in same]},
+            )
+            check(
+                "importing the unchanged operations updates nothing and is not refused (200)",
+                imported.status_code == 200,
+                f"{imported.status_code} {imported.text[:200]}",
+            )
 
 finish()
