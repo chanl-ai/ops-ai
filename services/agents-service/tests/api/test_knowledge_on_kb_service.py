@@ -31,6 +31,8 @@ PASSAGE = {
     "title": "Wire Transfer Policy",
     "section": "3 Limits > Personal accounts",
     "page": 3,
+    "chunkIndex": 3,
+    "pieceNumber": 4,
     "snippet": "The daily wire limit for a personal account is $10,000.",
     "text": "The daily wire limit for a personal account is $10,000.",
     "score": 0.8,
@@ -108,6 +110,10 @@ async def test_a_reply_cites_kb_services_passage_with_page_and_section(kb_app: t
         "3 Limits > Personal accounts",
         "v2",
     )
+    # The piece a person finds on the document's pieces tab, kept on the stored message a reload reads.
+    assert citations[0]["pieceNumber"] == 4, citations[0]  # chunkIndex 3, counted from 1
+    stored = (await client.get(f"/chat/threads/{created.json()['data']['id']}")).json()["data"]["messages"][-1]
+    assert [c.get("pieceNumber") for c in stored["citations"]] == [4], stored
     assert kb.searched == [["kb_people"]]
 
 

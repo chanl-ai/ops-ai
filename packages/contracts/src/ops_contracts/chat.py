@@ -21,6 +21,8 @@ class Citation(ReplyShape):
     title: str
     section: str
     page: int | None = None
+    # The piece's number as the document's pieces tab shows it; absent for an attached file and older messages.
+    piece_number: int | None = None
     version: str
     snippet: str
     # Set when the passage is from a file attached in the conversation: the citation opens it in Files.

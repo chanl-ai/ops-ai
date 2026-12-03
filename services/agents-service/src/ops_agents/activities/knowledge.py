@@ -81,6 +81,7 @@ class KbService:
                 text=str(p["text"]),
                 kb_id=str(p["kbId"]),
                 page=cast(int | None, p.get("page")),
+                piece_number=cast(int | None, p.get("pieceNumber")),
             )
             for p in cast(list[Json], found["passages"])
         ]

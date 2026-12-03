@@ -39,7 +39,14 @@ class FakeKb:
         body = json.loads(request.content)
         self.asked.append({"team": team, **body})
         owned = {b["id"] for b in BASES.get(team, [])}
-        found = {"itemId": "doc_1", "title": "Chargeback rules", "section": "4.2", "version": "3", "page": 2}
+        found = {
+            "itemId": "doc_1",
+            "title": "Chargeback rules",
+            "section": "4.2",
+            "version": "v3",
+            "page": 2,
+            "pieceNumber": 4,
+        }
         passages = [{**found, "text": "File within 120 days.", "kbId": k} for k in body["kbIds"] if k in owned]
         return httpx.Response(200, json={"success": True, "data": {"passages": passages}})
 
@@ -63,6 +70,8 @@ async def test_a_search_reads_only_the_calling_teams_knowledge_bases() -> None:
     out = await kb.tool().run(asked, tenant=TENANT, team=OPS)
     assert out.ok, out.output
     assert [p["text"] for p in out.output["passages"]] == ["File within 120 days."]
+    # A citation names the piece and its version as kb-service found them.
+    assert [(p["pieceNumber"], p["version"]) for p in out.output["passages"]] == [(4, "v3")]
     assert kb.asked == [{"team": OPS, "kbIds": ["kb_policies"], "question": "How long to file a chargeback?"}]
 
 

@@ -1662,6 +1662,8 @@ export interface components {
             };
             /** Page */
             page?: number | null;
+            /** Piecenumber */
+            pieceNumber: number;
             /** Text */
             text: string;
             /** Tokens */
@@ -2449,6 +2451,8 @@ export interface components {
             matched: string;
             /** Page */
             page?: number | null;
+            /** Piecenumber */
+            pieceNumber?: number | null;
             /** Reranked */
             reranked?: number | null;
             /** Score */
@@ -2541,6 +2545,8 @@ export interface components {
             n: number;
             /** Page */
             page?: number | null;
+            /** Piecenumber */
+            pieceNumber?: number | null;
             /** Section */
             section: string;
             /** Snippet */

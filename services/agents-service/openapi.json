@@ -8232,6 +8232,18 @@
             "default": null,
             "title": "Page"
           },
+          "pieceNumber": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Piecenumber"
+          },
           "precedenceNote": {
             "anyOf": [
               {
@@ -8303,6 +8315,7 @@
           "title",
           "section",
           "page",
+          "pieceNumber",
           "version",
           "snippet",
           "fileId",
@@ -8351,6 +8364,17 @@
               }
             ],
             "title": "Page"
+          },
+          "pieceNumber": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Piecenumber"
           },
           "quote": {
             "anyOf": [

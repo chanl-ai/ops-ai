@@ -906,6 +906,7 @@
                 "sensitivity": "internal"
               },
               "page": 1,
+              "pieceNumber": 1,
               "text": "A borrower who lost their job may defer up to three mortgage payments in a year.",
               "tokens": 27,
               "units": [
@@ -925,6 +926,7 @@
                 "sensitivity": "internal"
               },
               "page": 2,
+              "pieceNumber": 2,
               "text": "Deferred interest is capitalised into the loan balance at the end of the deferral.",
               "tokens": 25,
               "units": [
@@ -2214,6 +2216,7 @@
             "documentId": "<itm>",
             "n": 1,
             "page": 1,
+            "pieceNumber": 1,
             "section": "1 Eligibility",
             "snippet": "A borrower who lost their job may defer up to three mortgage payments in a year.",
             "title": "Mortgage Hardship Policy",
@@ -2252,6 +2255,7 @@
             "location": "p. 1, 1 Eligibility",
             "matched": "self",
             "page": 1,
+            "pieceNumber": 1,
             "score": 0.01639,
             "section": "1 Eligibility",
             "snippet": "A borrower who lost their job may defer up to three mortgage payments in a year.",
@@ -2442,6 +2446,7 @@
             "location": "p. 1, 1 Fixed rates",
             "matched": "self",
             "page": 1,
+            "pieceNumber": 1,
             "score": 0.01639,
             "section": "1 Fixed rates",
             "snippet": "The five-year fixed mortgage rate is now 5.19 percent.",
@@ -2496,6 +2501,7 @@
             "location": "p. 1, 1 Fixed rates",
             "matched": "self",
             "page": 1,
+            "pieceNumber": 1,
             "score": 0.01639,
             "section": "1 Fixed rates",
             "snippet": "The five-year fixed mortgage rate is now 5.19 percent.",
