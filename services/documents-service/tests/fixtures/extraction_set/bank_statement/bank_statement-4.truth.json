@@ -1,0 +1,42 @@
+{
+  "fax": false,
+  "fields": [
+    {
+      "field": "account_holder",
+      "page": 1,
+      "value": "Bramwell Ashgrove"
+    },
+    {
+      "field": "account_last4",
+      "page": 1,
+      "value": "4271"
+    },
+    {
+      "field": "period_start",
+      "page": 1,
+      "value": "10/01/2026"
+    },
+    {
+      "field": "period_end",
+      "page": 1,
+      "value": "10/31/2026"
+    },
+    {
+      "field": "opening_balance",
+      "page": 1,
+      "value": "$7,038.65"
+    },
+    {
+      "field": "closing_balance",
+      "page": 1,
+      "value": "$12,062.57"
+    }
+  ],
+  "format": "png",
+  "id": "bank_statement-4",
+  "layout": "cells",
+  "pages": 1,
+  "scan": false,
+  "seed": 2026120314,
+  "type": "bank_statement"
+}

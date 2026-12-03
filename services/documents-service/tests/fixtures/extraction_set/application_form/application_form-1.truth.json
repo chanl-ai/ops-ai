@@ -1,0 +1,48 @@
+{
+  "fax": false,
+  "fields": [
+    {
+      "field": "applicant_name",
+      "page": 1,
+      "value": "Tobiah Oyelaran-Pike"
+    },
+    {
+      "field": "date_of_birth",
+      "page": 1,
+      "value": "12/19/1998"
+    },
+    {
+      "field": "address",
+      "page": 1,
+      "value": "5482 Marrowbone Street, Port Calder, OR 97399"
+    },
+    {
+      "field": "phone",
+      "page": 1,
+      "value": "(503) 555-0163"
+    },
+    {
+      "field": "requested_amount",
+      "page": 2,
+      "value": "$87,500.00"
+    },
+    {
+      "field": "employment_status",
+      "page": 2,
+      "value": "Employed part time"
+    },
+    {
+      "field": "signed_date",
+      "handwritten": true,
+      "page": 3,
+      "value": "08/12/2026"
+    }
+  ],
+  "format": "pdf",
+  "id": "application_form-1",
+  "layout": "lines",
+  "pages": 3,
+  "scan": false,
+  "seed": 2026120341,
+  "type": "application_form"
+}

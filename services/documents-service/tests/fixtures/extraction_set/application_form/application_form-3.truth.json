@@ -1,0 +1,48 @@
+{
+  "fax": true,
+  "fields": [
+    {
+      "field": "applicant_name",
+      "page": 1,
+      "value": "Ilse Oyelaran-Pike"
+    },
+    {
+      "field": "date_of_birth",
+      "page": 1,
+      "value": "06/28/1974"
+    },
+    {
+      "field": "address",
+      "page": 1,
+      "value": "5777 Marrowbone Street, Fenwick Falls, WA 98999"
+    },
+    {
+      "field": "phone",
+      "page": 1,
+      "value": "(503) 555-0153"
+    },
+    {
+      "field": "requested_amount",
+      "page": 2,
+      "value": "$55,250.00"
+    },
+    {
+      "field": "employment_status",
+      "page": 2,
+      "value": "Employed full time"
+    },
+    {
+      "field": "signed_date",
+      "handwritten": true,
+      "page": 4,
+      "value": "09/18/2026"
+    }
+  ],
+  "format": "pdf",
+  "id": "application_form-3",
+  "layout": "lines",
+  "pages": 4,
+  "scan": true,
+  "seed": 2026120343,
+  "type": "application_form"
+}

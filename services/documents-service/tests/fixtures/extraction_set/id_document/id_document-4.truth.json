@@ -1,0 +1,42 @@
+{
+  "fax": false,
+  "fields": [
+    {
+      "field": "document_number",
+      "page": 1,
+      "value": "ZZ28109322"
+    },
+    {
+      "field": "full_name",
+      "page": 1,
+      "value": "Caspian Castellane"
+    },
+    {
+      "field": "date_of_birth",
+      "page": 1,
+      "value": "21 APR 1962"
+    },
+    {
+      "field": "issue_date",
+      "page": 1,
+      "value": "19 SEP 2021"
+    },
+    {
+      "field": "expiry_date",
+      "page": 1,
+      "value": "19 SEP 2031"
+    },
+    {
+      "field": "issuing_authority",
+      "page": 1,
+      "value": "Passport Office of the Republic of Arventa"
+    }
+  ],
+  "format": "png",
+  "id": "id_document-4",
+  "layout": "cells",
+  "pages": 1,
+  "scan": false,
+  "seed": 2026120334,
+  "type": "id_document"
+}

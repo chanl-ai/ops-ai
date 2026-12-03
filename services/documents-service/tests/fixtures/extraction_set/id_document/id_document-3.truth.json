@@ -1,0 +1,42 @@
+{
+  "fax": true,
+  "fields": [
+    {
+      "field": "issuing_authority",
+      "page": 1,
+      "value": "Calder State Department of Licensing"
+    },
+    {
+      "field": "document_number",
+      "page": 1,
+      "value": "ZZ1668672"
+    },
+    {
+      "field": "full_name",
+      "page": 1,
+      "value": "Marguerite Vantreight"
+    },
+    {
+      "field": "date_of_birth",
+      "page": 1,
+      "value": "11/24/1990"
+    },
+    {
+      "field": "issue_date",
+      "page": 1,
+      "value": "01/23/2022"
+    },
+    {
+      "field": "expiry_date",
+      "page": 1,
+      "value": "01/23/2030"
+    }
+  ],
+  "format": "pdf",
+  "id": "id_document-3",
+  "layout": "lines",
+  "pages": 3,
+  "scan": true,
+  "seed": 2026120333,
+  "type": "id_document"
+}
