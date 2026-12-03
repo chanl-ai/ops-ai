@@ -843,6 +843,12 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
           it.owner = owner;
           return it;
         }),
+      remove: (iid) =>
+        run(() => {
+          itemOr404(iid);
+          items = items.filter((x) => x.id !== iid);
+          regovern();
+        }),
       addTag: (ids, tag) =>
         run(() =>
           bulk(ids, (iid) => {

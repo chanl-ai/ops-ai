@@ -1,6 +1,0 @@
-{
-  "date": "2026-11-29",
-  "title": "Saving an app again applies who signs in",
-  "description": "Choosing each person signs in and saving the app again now changes its account, so people are asked to connect their own login.",
-  "tag": "fix"
-}

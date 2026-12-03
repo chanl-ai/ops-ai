@@ -1,6 +1,0 @@
-{
-  "date": "2026-11-28",
-  "title": "Clearer help for schedules and sent replies",
-  "description": "The schedule step says its run gets only the due time, and the send step points to a review step for approval.",
-  "tag": "improved"
-}

@@ -10,6 +10,7 @@ import { AskAnAdmin } from '@/components/connections/ask-an-admin';
 import { ConnectSystemDialog, type ConnectTarget } from '@/components/connections/connect-system-dialog';
 import { AppLogo } from '@/components/shared/app-logo';
 import { DialogShell } from '@/components/shared/dialog-shell';
+import { LoadingButton } from '@/components/shared/loading-button';
 import { QueryError } from '@/components/shared/query-states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -17,7 +18,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useAgentToolAppTools, useAgentToolApps, useRefreshAgentToolApps } from '@/hooks/agent-tool-apps-queries';
+import { useAgentToolAppToolIds, useAgentToolAppTools, useAgentToolApps, useRefreshAgentToolApps } from '@/hooks/agent-tool-apps-queries';
 import { useCan } from '@/hooks/me-queries';
 import { useSystemCard, type AppState } from '@/hooks/systems-queries';
 import { appPageHref } from '@/lib/app-links';
@@ -202,7 +203,8 @@ function ToolRow({ tool, picked, onToggle }: { tool: AppTool; picked: boolean; o
   );
 }
 
-function ToolsStep({ app, search, tools, picked, setPicked }: { app: AgentToolApp; search: string; tools: ToolsQuery; picked: Set<string>; setPicked: (s: Set<string>) => void }) {
+function ToolsStep({ agentId, app, search, tools, picked, setPicked }: { agentId: string; app: AgentToolApp; search: string; tools: ToolsQuery; picked: Set<string>; setPicked: (s: Set<string>) => void }) {
+  const ids = useAgentToolAppToolIds();
   const rows = (tools.data?.pages ?? []).flatMap((p) => p.data);
   if (tools.isPending)
     return (
@@ -224,8 +226,25 @@ function ToolsStep({ app, search, tools, picked, setPicked }: { app: AgentToolAp
     if (!next.delete(id)) next.add(id);
     setPicked(next);
   };
+  // The server names every matching tool the agent lacks, so Select all also ticks tools on pages not drawn yet.
+  const selectAll = async () => {
+    const all = await ids.mutateAsync({ agentId, appId: app.id, search });
+    setPicked(new Set([...picked, ...all.ids]));
+  };
   return (
     <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="flex-1 text-sm tabular-nums text-muted-foreground" data-testid="tools-app-selected">
+          {picked.size} selected
+        </span>
+        <LoadingButton type="button" variant="ghost" size="sm" isLoading={ids.isPending} loadingText="Selecting…" onClick={() => void selectAll()} data-testid="tools-app-select-all">
+          {search.trim() ? 'Select all matching' : 'Select all'}
+        </LoadingButton>
+        <Button type="button" variant="ghost" size="sm" onClick={() => setPicked(new Set())} disabled={!picked.size} data-testid="tools-app-clear">
+          Clear
+        </Button>
+      </div>
+      {ids.isError && <QueryError what={`${app.name} tools to select`} error={ids.error} onRetry={() => void selectAll()} retrying={ids.isPending} testId="tools-app-select-error" />}
       <ul className="divide-y rounded-lg border bg-card" data-testid="tools-app-list">
         {rows.map((t) => (
           <ToolRow key={t.id} tool={t} picked={picked.has(t.id)} onToggle={() => toggle(t.id)} />
@@ -301,7 +320,7 @@ function PickerDialog({ agentId, agentName, onGrant, onClose }: { agentId: strin
         <div className="flex flex-col gap-3">
           <ConnectStrip agentId={agentId} app={app} onConnected={() => setApp({ ...app, connected: true })} />
           <NotAddedLine app={app} />
-          <ToolsStep app={app} search={search} tools={tools} picked={picked} setPicked={setPicked} />
+          <ToolsStep agentId={agentId} app={app} search={search} tools={tools} picked={picked} setPicked={setPicked} />
         </div>
       ) : (
         <AppsStep
