@@ -4,10 +4,11 @@ import * as React from 'react';
 import { GitCompare } from 'lucide-react';
 import { toast } from 'sonner';
 
+import type { OpenDocument } from '@/components/chat/citation-popover';
 import { Composer } from '@/components/chat/composer';
 import { ThreadMessages, visibleMessages } from '@/components/chat/thread-messages';
 import { useThreadActions } from '@/components/chat/use-thread-actions';
-import { DocumentPanel } from '@/components/knowledge/document-panel';
+import { DocumentPanel, useOpenDocument } from '@/components/knowledge/document-panel';
 import { RetrievalTraceView } from '@/components/knowledge/retrieval-trace';
 import { DetailSheet } from '@/components/shared/detail-sheet';
 import { EmptyState } from '@/components/shared/empty-state';
@@ -19,7 +20,7 @@ import type { RetrievalTrace } from '@/lib/types/knowledge-retrieval';
 
 /** The panel's own document viewer and trace sheet, so a compare's citations open where Test's do. */
 interface Openers {
-  onOpenDocument: (id: string, page?: number) => void;
+  onOpenDocument: OpenDocument;
   onOpenTrace: (trace: RetrievalTrace) => void;
 }
 
@@ -133,13 +134,12 @@ export function TestCompare({ agentId, agentName, newest, versions, open }: { ag
 
 /** The full-width Compare page: the compare with its own document viewer and trace sheet. */
 export function AgentCompareView({ agentId, agentName, newest, versions }: { agentId: string; agentName: string; newest: number; versions: AgentVersion[] }) {
-  const [docId, setDocId] = React.useState<string | null>(null);
-  const [docPage, setDocPage] = React.useState<number | undefined>();
+  const doc = useOpenDocument();
   const [trace, setTrace] = React.useState<RetrievalTrace | null>(null);
   return (
     <div className="flex min-h-[32rem] flex-col" data-testid="agent-compare">
-      <TestCompare agentId={agentId} agentName={agentName} newest={newest} versions={versions} open={{ onOpenDocument: (id, page) => (setDocId(id), setDocPage(page)), onOpenTrace: setTrace }} />
-      <DocumentPanel itemId={docId} page={docPage} onClose={() => setDocId(null)} onOpenItem={(id) => (setDocId(id), setDocPage(undefined))} />
+      <TestCompare agentId={agentId} agentName={agentName} newest={newest} versions={versions} open={{ onOpenDocument: doc.open, onOpenTrace: setTrace }} />
+      <DocumentPanel {...doc.panel} />
       <DetailSheet open={!!trace} onOpenChange={(o) => !o && setTrace(null)} title="How this answer was found" description={trace ? `“${trace.question}”` : undefined} widthClass="sm:max-w-3xl" testId="compare-trace-sheet">
         {trace && <RetrievalTraceView trace={trace} />}
       </DetailSheet>

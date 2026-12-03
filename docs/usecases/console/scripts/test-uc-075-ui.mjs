@@ -2,7 +2,7 @@
 // docs/usecases/console/knowledge-from-uploaded-pdfs.md. The ui harness's kb-service and the scripted model; signed in
 // through platform-service as James. He creates a knowledge base, adds a Files source with the branch manual PDF in
 // three steps, creates and syncs it and watches it index, finds it by search, asks an agent granted only that base and opens the
-// citation's page and document; a second version of the PDF shows on Changes.
+// citation's piece in the document; a second version of the PDF shows on Changes, and the old citation then opens on its page.
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -119,17 +119,18 @@ await withUiStack(
       await page.getByRole('button', { name: /^Citation 1: / }).last().click({ timeout: 15_000 }).catch(() => undefined);
       const popover = await page.getByRole('dialog').innerText().catch(() => '');
       const citedPage = popover.match(/p\.\s?(\d+)/)?.[1];
-      await page.getByRole('button', { name: /^Open (document|at p\.\d+)$/ }).click().catch(() => undefined);
-      // The document opens on the cited page: its first passage there is marked and scrolled into view.
-      const landed = page.getByTestId('cited-page-chunk').first();
+      const citedPiece = popover.match(/piece (\d+)/)?.[1];
+      await page.getByRole('button', { name: /^Open (document|at p\.\d+|at piece \d+)$/ }).click().catch(() => undefined);
+      // The document opens on the cited piece, numbered as the citation names it, marked and scrolled into view.
+      const landed = page.getByTestId('cited-piece').first();
       const shown = await landed.waitFor({ timeout: 30_000 }).then(() => true, () => false);
       const where = shown ? await landed.innerText() : '';
       const inView = shown && (await landed.evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; }));
       const panel = await page.getByRole('dialog').last().innerText().catch(() => '');
       check(
-        'the citation shows the PDF passage with page, section and version and opens the document on the cited page',
-        /Branch Operations Manual/.test(popover) && !!citedPage && /·\s*v\d+/.test(popover) && /branch-operations-manual\.pdf/.test(panel) && new RegExp(`p\\. ${citedPage}\\b`).test(where) && /Cited page/.test(where) && inView,
-        { popover: popover.slice(0, 240), citedPage, where: where.slice(0, 160), inView },
+        'the citation shows the PDF passage with page, piece, section and version and opens the document on that piece',
+        /Branch Operations Manual/.test(popover) && !!citedPage && !!citedPiece && /·\s*v\d+/.test(popover) && /branch-operations-manual\.pdf/.test(panel) && where.startsWith(`#${citedPiece}\n`) && /Cited piece/.test(where) && inView,
+        { popover: popover.slice(0, 240), citedPage, citedPiece, where: where.slice(0, 160), inView },
       );
 
       // A second version under the same file name, put in Files and added to the source by id, as the demo seed does.
@@ -156,6 +157,17 @@ await withUiStack(
       }
       if (!listed) await page.screenshot({ path: join(EVIDENCE, 'uc-075-changes.png'), fullPage: true });
       check('a second version of the file shows on the Changes page', v2.status === 200 && synced.ok && listed, { upload: v2.status, sync: synced.status, listed });
+
+      // The answer cited v1; its piece number may name other text in v2, so the citation now opens on the cited page.
+      await page.goto(`${consoleUrl}/chat/${thread.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await page.getByRole('button', { name: /^Citation 1: / }).last().click({ timeout: 60_000 }).catch(() => undefined);
+      await page.getByRole('button', { name: /^Open at piece \d+$/ }).click({ timeout: 15_000 }).catch(() => undefined);
+      const sheet = page.getByRole('dialog').last();
+      const pieces = await sheet.getByTestId('item-pieces').waitFor({ timeout: 30_000 }).then(() => true, () => false);
+      await page.waitForTimeout(1_000);
+      const oldPiece = await sheet.getByTestId('cited-piece').count();
+      const version = await sheet.innerText().then((t) => t.match(/\bv\d+\b/)?.[0]).catch(() => undefined);
+      check('after v2 replaces it, the v1 citation opens the document without marking a piece', pieces && oldPiece === 0 && version === 'v2', { pieces, oldPiece, version });
 
       check('no knowledge call answered 404', unserved.length === 0, unserved);
       check('no page errors', errors.length === 0, errors);

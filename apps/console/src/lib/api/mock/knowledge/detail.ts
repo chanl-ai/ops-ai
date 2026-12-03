@@ -31,6 +31,7 @@ export function itemDetail(item: Item, snap?: IndexSnapshot): Omit<ItemDetail, "
     const res = splitDocument(doc, snap.ingest, snap.parsing, {}, snap.aiAllowed)
     chunks = res.chunks.map((c) => ({
       index: c.index,
+      pieceNumber: c.index + 1,
       tokens: c.tokens,
       location: c.sectionPath.join(" › "),
       kind: c.kind === "row" ? "row" : "content",
@@ -50,6 +51,7 @@ export function itemDetail(item: Item, snap?: IndexSnapshot): Omit<ItemDetail, "
         : `${GENERIC_PARAGRAPHS[i % GENERIC_PARAGRAPHS.length]} ${GENERIC_PARAGRAPHS[(i + 3) % GENERIC_PARAGRAPHS.length]}`
       chunks.push({
         index: i,
+        pieceNumber: i + 1,
         tokens: Math.floor(180 + rnd() * 330),
         location: isTable ? `Sheet 1 · row ${i + 2}` : item.pageCount ? `p.${1 + Math.floor((i / n) * item.pageCount)} · ${h}` : `${h} · lines ${i * 14 + 1}–${i * 14 + 13}`,
         kind: isTable ? "row" : "content",

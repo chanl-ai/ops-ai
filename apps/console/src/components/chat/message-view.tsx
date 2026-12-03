@@ -23,7 +23,7 @@ import { teamLoginLines } from '@/lib/login-words';
 import type { ChatMessage, MessageFeedback, ToolCall, WidgetAction } from '@/lib/types/chat';
 import { isLayoutPart, type MessagePart } from '@/lib/types/widgets';
 
-import { CitationPopover, SourcesList } from './citation-popover';
+import { CitationPopover, SourcesList, type OpenDocument } from './citation-popover';
 import { OpsCallCards, opsCards } from './ops-call-cards';
 import { ToolCallCard } from './tool-call-card';
 import { AccountChoiceCard, AppOffCard, ConnectionRequiredCard, accountChoice, appOffForTeam, connectionRequired } from './connection-required-card';
@@ -140,7 +140,7 @@ export function AssistantMessage({
   streaming?: boolean;
   readOnly?: boolean;
   noAnswerHint?: React.ReactNode;
-  onOpenDocument: (documentId: string, page?: number) => void;
+  onOpenDocument: OpenDocument;
   onCopy: (text: string) => void;
   onRegenerate?: () => void;
   onFeedback?: (feedback: MessageFeedback | null) => void;

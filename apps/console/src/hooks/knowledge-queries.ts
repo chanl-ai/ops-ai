@@ -69,12 +69,17 @@ export const useSourceRuns = (id: string, p: ListParams<RunFilters>) =>
   usePagedQuery({ queryKey: kk.runs(id, p), queryFn: () => api.knowledge.sources.runs(id, p), refetchInterval: (q) => pollWhile(!!q.state.data?.data.some((r) => r.status === 'running')) });
 export const useSyncRun = (id: string | null) =>
   useTeamQuery({ queryKey: kk.run(id ?? ''), queryFn: () => api.knowledge.sources.run(id!), enabled: !!id, refetchInterval: (q) => pollWhile(q.state.data?.status === 'running') });
-/** A document's pieces matching `search`, a page at a time from GET /v1/items/{id}/chunks: a long document is never loaded whole to search it. */
-export const useItemPieces = (id: string | undefined, search: string, enabled: boolean) =>
+const PIECES_PAGE = 50;
+/**
+ * A document's pieces matching `search`, a page at a time from GET /v1/items/{id}/chunks: a long document is never
+ * loaded whole to search it. With `atPiece` and no search, the list opens on the page holding that piece; the route
+ * lists pieces in order, so piece n is on page ceil(n / page size).
+ */
+export const useItemPieces = (id: string | undefined, search: string, enabled: boolean, atPiece?: number) =>
   useServerList(
     ['item-pieces', id],
     (ask) => sdk((ops) => ops.raw.kb.items_list_chunks({ path: { item_id: id ?? '' }, query: ask })),
-    { search, enabled: enabled && !!id, pageSize: 50 },
+    { search, enabled: enabled && !!id, pageSize: PIECES_PAGE, firstPage: atPiece && !search.trim() ? Math.ceil(atPiece / PIECES_PAGE) : 1 },
   );
 export const useItem = (id: string | null) =>
   useTeamQuery({ queryKey: kk.item(id ?? ''), queryFn: () => api.knowledge.items.get(id!), enabled: !!id, refetchInterval: (q) => pollWhile(q.state.data?.status === 'processing') });

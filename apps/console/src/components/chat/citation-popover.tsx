@@ -6,7 +6,7 @@ import { ExternalLink, FileText, ListTree } from 'lucide-react';
 import { CitationFlags } from '@/components/knowledge/citation-flags';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import type { Citation } from '@/lib/types/chat';
+import type { Citation, CitedPiece } from '@/lib/types/chat';
 import { cn } from '@/lib/utils';
 
 /** A passage from a file attached in the conversation opens that file in Files; a knowledge passage opens its item. */
@@ -14,9 +14,14 @@ const fileHref = (c: Citation) => (c.fileId ? `/data/files/${encodeURIComponent(
 
 const flagWords = (c: Citation) => [c.stale && 'stale', c.connectionRevoked && 'connection revoked'].filter(Boolean).join(', ');
 
-/** `onOpenDocument` gets the cited page too, so the document opens where the passage is. */
-export function CitationPopover({ citation, onOpenDocument, onOpenTrace }: { citation: Citation; onOpenDocument: (documentId: string, page?: number) => void; onOpenTrace?: () => void }) {
-  const location = [citation.section, citation.page ? `p.${citation.page}` : undefined, citation.version].filter(Boolean).join(' · ');
+/** Where a citation's document opens: the cited piece when the citation names one, else the cited page. */
+export type OpenDocument = (documentId: string, page?: number, piece?: CitedPiece) => void;
+
+const citedPiece = (c: Citation): CitedPiece | undefined => (c.pieceNumber ? { number: c.pieceNumber, version: c.version } : undefined);
+
+/** `onOpenDocument` gets the cited page and piece too, so the document opens where the passage is. */
+export function CitationPopover({ citation, onOpenDocument, onOpenTrace }: { citation: Citation; onOpenDocument: OpenDocument; onOpenTrace?: () => void }) {
+  const location = [citation.section, citation.page ? `p.${citation.page}` : undefined, citation.pieceNumber ? `piece ${citation.pieceNumber}` : undefined, citation.version].filter(Boolean).join(' · ');
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -48,8 +53,8 @@ export function CitationPopover({ citation, onOpenDocument, onOpenTrace }: { cit
               <Link href={fileHref(citation)!}>Open in Files</Link>
             </Button>
           ) : (
-            <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => onOpenDocument(citation.documentId, citation.page)}>
-              {citation.page ? `Open at p.${citation.page}` : 'Open document'}
+            <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => onOpenDocument(citation.documentId, citation.page, citedPiece(citation))}>
+              {citation.pieceNumber ? `Open at piece ${citation.pieceNumber}` : citation.page ? `Open at p.${citation.page}` : 'Open document'}
             </Button>
           )}
           {onOpenTrace && (
@@ -71,7 +76,7 @@ export function CitationPopover({ citation, onOpenDocument, onOpenTrace }: { cit
 }
 
 /** The documents an answer cites, listed under it so they can be opened without hunting for the markers. */
-export function SourcesList({ citations, onOpenDocument }: { citations: Citation[]; onOpenDocument: (documentId: string, page?: number) => void }) {
+export function SourcesList({ citations, onOpenDocument }: { citations: Citation[]; onOpenDocument: OpenDocument }) {
   const seen = new Set<string>();
   const docs = citations.filter((c) => (seen.has(c.documentId) ? false : (seen.add(c.documentId), true)));
   return (
@@ -94,7 +99,7 @@ export function SourcesList({ citations, onOpenDocument }: { citations: Citation
             </Link>
           </Button>
         ) : (
-          <Button key={c.documentId} variant="outline" size="sm" className="h-6 max-w-80 gap-1 rounded-full px-2 text-xs font-normal" aria-label={label} onClick={() => onOpenDocument(c.documentId, c.page)}>
+          <Button key={c.documentId} variant="outline" size="sm" className="h-6 max-w-80 gap-1 rounded-full px-2 text-xs font-normal" aria-label={label} onClick={() => onOpenDocument(c.documentId, c.page, citedPiece(c))}>
             {chip}
           </Button>
         );
