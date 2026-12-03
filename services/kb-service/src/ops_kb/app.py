@@ -628,6 +628,13 @@ def create_kb_app(
     async def verify_item(item_id: str, body: VerifyIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.verify_item(who, item_id, verified=body.verified))
 
+    @items.delete("/{item_id}", name="delete", status_code=204, response_class=Response)
+    async def delete_item(item_id: str, who: Caller) -> Response:  # pyright: ignore[reportUnusedFunction]
+        """Takes the document out of every base its source feeds. A file leaves the source; a page or record a tool
+        source lists is tombstoned, so a sync skips it until the tombstone is lifted."""
+        await service.delete_item(who, item_id)
+        return Response(status_code=204)
+
     @items.put("/{item_id}/owner", name="set_owner", response_model=Envelope[Item])
     async def set_item_owner(item_id: str, body: OwnerIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.set_item_owner(who, item_id, body.owner))

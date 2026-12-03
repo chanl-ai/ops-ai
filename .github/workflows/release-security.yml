@@ -1,15 +1,18 @@
-# The security scans a release or hotfix branch gets on top of the full ci.yml run, on every push to it:
+# The security scans a release candidate (rc/X.Y.Z, which make release-rc moves to the candidate's tag) or a hotfix
+# branch gets on top of the full ci.yml run, on every push to it:
 #   dependencies  known vulnerabilities and copyleft licences in both lockfiles (scripts/deps_audit.py)
 #   sbom          the committed SBOM matches the lockfiles (scripts/sbom.py --check)
 #   images        every image built, scanned for critical vulnerabilities, given an SBOM and signed, in a registry inside
 #                 the runner (release-images.yml in proof mode; nothing reaches ghcr.io before the tag)
-# The web scan of staging is ci.yml's job staging-scan, because it has to follow that branch's staging deploy. CodeQL with the security-extended queries runs on the same pushes from codeql.yml.
+# The web scan of staging is ci.yml's job staging-scan, because it has to follow the candidate's staging deploy. CodeQL
+# with the security-extended queries runs from codeql.yml on develop, where the candidate commit was pushed, and on
+# hotfix pushes.
 # A pull request that changes this file runs the two quick jobs, so the workflow is seen working before a release needs it.
 name: release-security
 
 on:
   push:
-    branches: ["release/[0-9]*", "hotfix/**"]
+    branches: ["rc/[0-9]*", "hotfix/**"]
   pull_request:
     paths:
       - .github/workflows/release-security.yml

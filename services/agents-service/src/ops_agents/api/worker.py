@@ -133,6 +133,9 @@ async def serve(settings: Settings, stop: asyncio.Event) -> None:
             on_takeover=ToolsFence(gateway, GraphStore(db)) if gateway else None,
         )
         minter = ApprovalMinter(db, gateway) if gateway is not None else None
+        if agents is not None:
+            # An agent step's approved write is sent with a token minted the same way as an approval step's.
+            agents.minter = minter
         # One kernel for agent steps and AI steps: an AI step's call is the agent port's prompt.
         ports = EnginePorts(tools=GatewayTools(gateway, minter), reviews=RunReviews(), agents=agents, prompts=agents)
         if kb_http is not None:

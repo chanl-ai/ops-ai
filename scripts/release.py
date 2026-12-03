@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
 """The release commands behind `make release-start`, `hotfix-start`, `release-rc` and the finish workflow
 (docs/deploy/release.md). V=X.Y.Z names the version; DRY=1 (the default) prints what would happen and changes nothing.
+There is no release branch: a candidate is a tag vX.Y.Z-rc.N on a develop commit, and rc/X.Y.Z points at it.
 
-  start          release/X.Y.Z from origin/develop's tip with one commit that sets deploy/release/version and both SDK
-                 versions (and folds the changelog fragments into changelog/releases/X.Y.Z.json), pushed, with a pull
-                 request into main titled `release: X.Y.Z`. Refuses while another release or hotfix branch exists, when
-                 vX.Y.Z exists or is not above the newest tag, or when develop's tip has no green ci.yml run
-  hotfix-start   the same from the newest vX.Y.Z tag, as hotfix/<NAME> (NAME=<what the fix changes>), `hotfix: X.Y.Z`
-  rc             tags the release (or hotfix) branch's tip vX.Y.Z-rc.N, N the next free number, once the push run's
-                 staging deploy and click walk succeeded; prints the staging URL. An rc tag publishes nothing
+  start          a pull request into develop from chore/release-X-Y-Z: one commit on origin/develop's tip that sets
+                 deploy/release/version and both SDK versions and folds the changelog fragments into
+                 changelog/releases/X.Y.Z.json. Refuses while an rc or hotfix branch exists, when vX.Y.Z exists or is
+                 not above the newest tag, when develop's tip has no green ci.yml run, or when that pull request is open
+  hotfix-start   hotfix/<NAME> from the newest vX.Y.Z tag (NAME=<what the fix changes>) with the version commit and a
+                 pull request into main titled `hotfix: X.Y.Z`; the fix merges into develop the same day
+  rc             tags AT (default origin/develop's tip; it must be on develop and its version file must say X.Y.Z)
+                 vX.Y.Z-rc.N, reusing an rc tag of X.Y.Z already on that commit, starts deploy-staging.yml for the tag,
+                 moves rc/X.Y.Z to it (fast-forward only) and opens the pull request rc/X.Y.Z into main, or updates the
+                 open one. An rc tag publishes nothing
+  rc-head        exits 1 unless SHA, the head of the pull request from BRANCH (rc/X.Y.Z), is the commit of a
+                 vX.Y.Z-rc.N tag and on origin/develop (release-gate)
   finish         what release-finish.yml does after the pull request merged: prints the tag to make for BRANCH at SHA
                  (version from deploy/release/version there), refusing when the file and the branch name disagree
   latest         prints the newest vX.Y.Z tag reachable from origin/main (release candidates are not releases): the
@@ -16,7 +22,7 @@
   proof          reads the jobs of a push run (the Actions API's jobs list) on stdin and exits 1 unless its
                  `release-proof` job and its staging deploy (`staging / ...`) succeeded; a skipped or
                  missing one fails too (release-gate)
-  check-version  exits 1 when BRANCH (default: the checked-out branch) is release/X.Y.Z and HEAD's
+  check-version  exits 1 when BRANCH (default: the checked-out branch) is rc/X.Y.Z and HEAD's
                  deploy/release/version is not X.Y.Z, or a release or hotfix version is not above the newest
                  vX.Y.Z tag (ci.yml, job release-proof)
 """
@@ -33,14 +39,13 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-# deploy/fly/stg_deploy.sh prints this line when the walk ran.
-WALK = re.compile(r"click walk \((\d+) OK, (\d+) FAIL\)")
 VERSION_FILE = "deploy/release/version"
 SDK_PY = "sdk/python/pyproject.toml"
 SDK_PY_INIT = "sdk/python/src/ops_ai/__init__.py"
 SDK_TS = "sdk/typescript/package.json"
 UV_LOCK = "uv.lock"
 SEMVER = re.compile(r"\d+\.\d+\.\d+")
+RC_BRANCH = re.compile(r"rc/(\d+\.\d+\.\d+)")
 
 
 class Refusal(Exception):
@@ -93,17 +98,17 @@ def start_refusals(v: str, branches: list[str], tags: list[str], tip: str) -> li
 
 
 def finish_tag(branch: str, have: str, tags: list[str], existing: bool = False) -> str:
-    """The tag a merged release or hotfix branch gets, from the version file on main at its merge commit. With
+    """The tag a merged rc or hotfix branch gets, from the version file on main at its merge commit. With
     `existing` the tag is already on that commit (a rerun): it is checked the same way and kept."""
     if existing:
         tags = [t for t in tags if t != f"v{have}"]
     if not SEMVER.fullmatch(have):
         raise Refusal(f"{VERSION_FILE} on main says '{have}', not X.Y.Z")
-    named = re.fullmatch(r"release/(\d+\.\d+\.\d+)", branch)
+    named = RC_BRANCH.fullmatch(branch)
     if named and named.group(1) != have:
         raise Refusal(f"{branch} merged, but {VERSION_FILE} on main says {have}, not {named.group(1)}")
     if not named and not branch.startswith("hotfix/"):
-        raise Refusal(f"{branch} is not a release or hotfix branch")
+        raise Refusal(f"{branch} is not a release candidate or hotfix branch")
     if f"v{have}" in tags:
         raise Refusal(f"v{have} exists already")
     low = floor_problem(have, tags)
@@ -152,8 +157,8 @@ def latest_release(tags: list[str], on_main: Callable[[str], bool]) -> str | Non
 
 
 def proof_problem(jobs: list[dict[str, Any]]) -> str | None:
-    """Why the push run of a release branch is no proof, or None when its `release-proof` job and its staging deploy
-    (the jobs of the called workflow are named `staging / ...`) all succeeded."""
+    """Why the push run of an rc or hotfix branch is no proof, or None when its `release-proof` job and its staging
+    deploy (jobs named `staging / ...`: the called workflow's, or release-gate's relabelled dispatch) all succeeded."""
     for label, found in (
         ("release-proof", [j for j in jobs if j.get("name") == "release-proof"]),
         ("the staging deploy", [j for j in jobs if str(j.get("name", "")).startswith("staging /")]),
@@ -170,8 +175,24 @@ def proof_problem(jobs: list[dict[str, Any]]) -> str | None:
     return None
 
 
+def rc_head_problem(branch: str, sha: str, tag_commits: dict[str, str], on_develop: bool) -> str | None:
+    """Why the pull request from rc/X.Y.Z, whose head is sha, does not carry a release candidate: its head must be the
+    commit of a vX.Y.Z-rc.N tag (tag_commits maps tag names to commits) and on develop (on_develop), since nothing
+    merges main back. None for a hotfix branch, which has no tag."""
+    named = RC_BRANCH.fullmatch(branch)
+    if not named:
+        return None if branch.startswith("hotfix/") else f"{branch} is not an rc/X.Y.Z or hotfix branch"
+    v = named.group(1)
+    held = sorted(t for t, c in tag_commits.items() if c == sha and re.fullmatch(rf"v{re.escape(v)}-rc\.\d+", t))
+    if not held:
+        return f"{branch} is at {sha[:8]}, which no v{v}-rc.N tag names; run make release-rc V={v} to move it"
+    if not on_develop:
+        return f"{branch} is at {sha[:8]}, which is not on origin/develop; a candidate is a develop commit"
+    return None
+
+
 def remote_branches() -> list[str]:
-    out = run("git", "ls-remote", "--heads", "origin", "refs/heads/release/[0-9]*", "refs/heads/hotfix/*")
+    out = run("git", "ls-remote", "--heads", "origin", "refs/heads/rc/[0-9]*", "refs/heads/hotfix/*")
     return [ln.split("refs/heads/", 1)[1] for ln in out.splitlines() if "refs/heads/" in ln]
 
 
@@ -191,9 +212,9 @@ def file_version(ref: str) -> str:
 
 
 def version_problem(branch: str, ref: str, tags: list[str]) -> str | None:
-    """A release branch's version file names its branch; a release or hotfix version is above the newest tag."""
+    """An rc branch's version file names its branch; a release or hotfix version is above the newest tag."""
     have = file_version(ref)
-    named = re.fullmatch(r"release/(\d+\.\d+\.\d+)", branch)
+    named = RC_BRANCH.fullmatch(branch)
     if named and have != named.group(1):
         return f"{VERSION_FILE} on {branch} says {have}, not {named.group(1)}"
     if named or branch.startswith("hotfix/"):
@@ -248,30 +269,19 @@ def ci_status(sha: str) -> str:
     return runs[0].get("conclusion") or runs[0].get("status") or "unknown"
 
 
-def staging_problem(sha: str) -> str | None:
-    """Why the staging deploy of sha does not count, or None when it succeeded with a clean click walk. The deploy is
-    the `staging / deploy` job of the ci.yml run the push to the branch started."""
-    deploys: list[dict[str, Any]] = []
-    for found in runs_for("ci.yml", sha):
-        jobs = gh_json("run", "view", str(found["databaseId"]), "--json", "jobs")["jobs"]
-        deploys += [j for j in jobs if j.get("name") == "staging / deploy"]
-    if not deploys:
-        return f"no staging deploy of {sha[:8]} yet (job 'staging / deploy' of the push run)"
-    done = [j for j in deploys if j.get("conclusion") == "success"]
-    if not done:
-        return f"the staging deploy of {sha[:8]} is {deploys[0].get('conclusion') or 'not finished'}, not success"
-    log = run("gh", "api", f"repos/{{owner}}/{{repo}}/actions/jobs/{done[0]['databaseId']}/logs")
-    walk = WALK.search(log)
-    if "click walk skipped" in log or not walk:
-        return f"the staging deploy of {sha[:8]} did not run the click walk"
-    if walk.group(2) != "0" or walk.group(1) == "0":
-        return f"the click walk on staging for {sha[:8]} was {walk.group(1)} OK, {walk.group(2)} FAIL"
-    return None
+def tag_commits() -> dict[str, str]:
+    """Every v* tag on origin and the commit it names (peeled), from the fetched tags."""
+    out = run("git", "for-each-ref", "--format=%(refname:short) %(objectname) %(*objectname)", "refs/tags/v[0-9]*")
+    found: dict[str, str] = {}
+    for line in out.splitlines():
+        name, obj, *peeled = line.split()
+        found[name] = peeled[0] if peeled else obj
+    return found
 
 
-def release_body(v: str, kind: str, base: str, commit: str) -> str:
+def release_body(v: str, kind: str, base: str, commit: str, tag: str = "") -> str:
     """The pull request text: the changelog entries of the release, or the commits a hotfix holds."""
-    lines = [f"{kind.capitalize()} {v} from {base[:8]}.", ""]
+    lines = [f"{kind.capitalize()} {v} from {base[:8]}{f' (tag {tag})' if tag else ''}.", ""]
     folded = show(commit, f"changelog/releases/{v}.json")
     entries = json.loads(folded)["entries"] if folded else []
     if entries:
@@ -280,9 +290,18 @@ def release_body(v: str, kind: str, base: str, commit: str) -> str:
         lines += ["No changelog entries; the version commit is the only change."]
     lines += [
         "",
-        "Merging tags the merge commit, publishes the SDKs and images, and opens the merge-back into develop.",
+        {
+            "version": "Merging sets the version on develop; make release-rc tags the candidate after it.",
+            "release": "Merging tags the merge commit and publishes the SDKs and images. There is no merge-back.",
+            "hotfix": "Merging tags the merge commit and publishes; merge the fix into develop the same day.",
+        }[kind],
     ]
     return "\n".join(lines)
+
+
+def open_pr(head: str, base: str) -> dict[str, Any] | None:
+    found = gh_json("pr", "list", "--head", head, "--base", base, "--state", "open", "--json", "number,url")
+    return found[0] if found else None
 
 
 def start(dry: bool, hotfix: bool) -> int:
@@ -295,50 +314,87 @@ def start(dry: bool, hotfix: bool) -> int:
         released = release_tags(tags)
         if not released:
             raise Refusal("no vX.Y.Z tag to cut the hotfix from")
-        branch, kind = f"hotfix/{name}", "hotfix"
+        branch, kind, into = f"hotfix/{name}", "hotfix", "main"
         base = run("git", "rev-list", "-n", "1", f"refs/tags/v{released[-1]}").strip()
         tip = "success"  # a tag was released from a green main
     else:
         run("git", "fetch", "--quiet", "--no-tags", "origin", "develop")
-        branch, kind = f"release/{v}", "release"
+        branch, kind, into = f"chore/release-{v.replace('.', '-')}", "version", "develop"
         base = run("git", "rev-parse", "origin/develop").strip()
         tip = ci_status(base)
     problems = start_refusals(v, remote_branches(), tags, tip)
+    if not hotfix and (pr := open_pr(branch, into)):
+        problems.append(f"the version pull request is open already: {pr['url']}")
     if problems:
         raise Refusal("; ".join(problems))
     commit = with_version(base, v)
-    title, text = f"{kind}: {v}", release_body(v, kind, base, commit)
+    title = f"hotfix: {v}" if hotfix else f"chore(release): set the version to {v}"
+    text = release_body(v, kind, base, commit)
     print(f"release: {branch} from {base[:8]} with one commit that sets {VERSION_FILE} and both SDK versions to {v}")
     if dry:
         print(f"\n{title}\n\n{text}\n\nrelease: dry run, nothing pushed or opened (DRY=0 does it)")
         return 0
     run("git", "push", "origin", f"{commit}:refs/heads/{branch}")
-    print(run("gh", "pr", "create", "--base", "main", "--head", branch, "--title", title, "--body", text).strip())
-    print(f"release: pushed {branch}; its push run tests the candidate. Next: make release-rc")
+    print(run("gh", "pr", "create", "--base", into, "--head", branch, "--title", title, "--body", text).strip())
+    nxt = "its push runs every job and deploys staging" if hotfix else "once it merges, run make release-rc V=" + v
+    print(f"release: pushed {branch}; {nxt}")
     return 0
 
 
 def rc(dry: bool) -> int:
-    branches = remote_branches()
-    if len(branches) != 1:
-        raise Refusal(f"expected one release or hotfix branch on origin, found {len(branches)}: {' '.join(branches)}")
-    branch = branches[0]
-    run("git", "fetch", "--quiet", "--no-tags", "origin", branch)
-    sha = run("git", "rev-parse", f"origin/{branch}").strip()
-    problem = version_problem(branch, sha, tag_names()) or staging_problem(sha)
-    if problem:
-        raise Refusal(problem)
-    name = next_rc(tag_names(), file_version(sha))
-    print(f"release: {name} on {branch} at {sha[:8]}")
+    v = version()
+    run("git", "fetch", "--quiet", "--no-tags", "origin", "develop")
+    at = os.environ.get("AT", "").strip() or "origin/develop"
+    sha = run("git", "rev-parse", "--verify", f"{at}^{{commit}}").strip()
+    if subprocess.run(["git", "merge-base", "--is-ancestor", sha, "origin/develop"], check=False).returncode != 0:
+        raise Refusal(f"{at} ({sha[:8]}) is not on origin/develop")
+    have = file_version(sha)
+    if have != v:
+        raise Refusal(f"{VERSION_FILE} at {sha[:8]} says {have}, not {v}; merge the version pull request first")
+    tags = tag_names()
+    if f"v{v}" in tags:
+        raise Refusal(f"v{v} is released already")
+    low = floor_problem(v, tags)
+    if low:
+        raise Refusal(low)
+    state = ci_status(sha)
+    if state != "success":
+        raise Refusal(f"{sha[:8]} has no green ci.yml run ({state})")
+    branch = f"rc/{v}"
+    # rc/X.Y.Z only fast-forwards, so an older commit is refused here, before anything is tagged or deployed.
+    pointed = run("git", "ls-remote", "origin", f"refs/heads/{branch}").split()
+    if pointed and pointed[0] != sha:
+        run("git", "fetch", "--quiet", "--no-tags", "origin", branch)
+        if subprocess.run(["git", "merge-base", "--is-ancestor", pointed[0], sha], check=False).returncode != 0:
+            raise Refusal(f"{branch} is at {pointed[0][:8]}, which {sha[:8]} does not follow; name a newer commit")
+    # A rerun on the same commit reuses its candidate tag, so rc.N counts commits tried, not attempts.
+    held = [t for t, c in tag_commits().items() if c == sha and re.fullmatch(rf"v{re.escape(v)}-rc\.\d+", t)]
+    name = max(held, key=lambda t: int(t.rsplit(".", 1)[1])) if held else next_rc(tags, v)
+    print(f"release: {name} on {sha[:8]}; staging deploys it and {branch} points at it")
     if dry:
-        print("release: dry run, nothing tagged (DRY=0 does it)")
+        print("release: dry run, nothing tagged, deployed or opened (DRY=0 does it)")
         return 0
-    run("git", "tag", name, sha)
-    run("git", "push", "origin", f"refs/tags/{name}")
+    if not held:
+        run("git", "tag", name, sha)
+        run("git", "push", "origin", f"refs/tags/{name}")
+    # The pointer goes first: it freezes staging, so a develop merge cannot queue a deploy that replaces this one.
+    # A plain push only fast-forwards: rc/X.Y.Z never moves back to an older candidate.
+    run("git", "push", "origin", f"{sha}:refs/heads/{branch}")
+    pointed = run("git", "ls-remote", "origin", f"refs/heads/{branch}").split()
+    if not pointed or pointed[0] != sha:
+        raise Refusal(f"{branch} on origin is not at {name} ({sha[:8]}) after the push")
+    run("gh", "workflow", "run", "deploy-staging.yml", "--ref", name, "-f", f"ref={name}", "-f", f"reason={name}")
+    title, text = f"release: {v}", release_body(v, "release", sha, sha, name)
+    pr = open_pr(branch, "main")
+    if pr:
+        run("gh", "pr", "edit", str(pr["number"]), "--body", text)
+        print(f"release: updated {pr['url']} to {name}")
+    else:
+        print(run("gh", "pr", "create", "--base", "main", "--head", branch, "--title", title, "--body", text).strip())
     app = os.environ.get("STG_APP")
     print(
-        f"release: pushed {name}; it publishes nothing. Staging runs it: "
-        f"{f'https://{app}.fly.dev' if app else 'make stg-health'}"
+        f"release: pushed {name}; it publishes nothing. Staging deploys it: "
+        f"{f'https://{app}.fly.dev' if app else 'gh run list --workflow deploy-staging.yml'}"
     )
     return 0
 
@@ -390,7 +446,17 @@ def main() -> int:
             return start(dry, hotfix=command == "hotfix-start")
         if command == "rc":
             return rc(dry)
-        raise Refusal("usage: release.py start | hotfix-start | rc | finish | latest | proof | check-version")
+        if command == "rc-head":
+            run("git", "fetch", "--quiet", "--tags", "origin", "+refs/heads/develop:refs/remotes/origin/develop")
+            sha = os.environ.get("SHA", "")
+            ancestor = ["git", "merge-base", "--is-ancestor", sha, "origin/develop"]
+            on_develop = subprocess.run(ancestor, check=False, capture_output=True).returncode == 0
+            why = rc_head_problem(os.environ.get("BRANCH", ""), sha, tag_commits(), on_develop)
+            if why:
+                raise Refusal(why)
+            print("release: the pull request carries the candidate's tagged commit")
+            return 0
+        raise Refusal("usage: release.py start | hotfix-start | rc | rc-head | finish | latest | proof | check-version")
     except Refusal as why:
         print(f"release: refused: {why}", file=sys.stderr)
         return 1

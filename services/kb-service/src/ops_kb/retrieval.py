@@ -54,6 +54,8 @@ class Passage:
     verified: bool = False
     # The reranker's score from 0 to 10 when a rerank ran (query_steps.py).
     reranked: float | None = None
+    # The piece's place in the document's reading order (its pieces tab's index); None for a passage made elsewhere.
+    position: int | None = None
 
 
 @dataclass(frozen=True)
@@ -187,6 +189,7 @@ def fuse(lanes: Mapping[str, Sequence[KeywordHit] | Sequence[MeaningHit]], how: 
                 title=r["title"],
                 section=r["section"],
                 page=r["page"],
+                position=r["position"],
                 text=r["text"],
                 snippet=snippet(r["text"]),
                 score=round(scores[piece], 5),
