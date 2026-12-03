@@ -1,6 +1,6 @@
 # The second line reads the risk portfolio, a project hub and a draft
 
-Status: passing on the box (2026-12-02, 15 checks, steps 1 to 13). Id: `uc-987`. Service: `platform-service`. Layers: ui.
+Status: steps 1 to 12 and 14 passing on the box (2026-12-02); step 13 written. Id: `uc-987`. Service: `platform-service`. Layers: ui.
 
 Short title: The second line reads the risk portfolio, a project hub and a draft
 
@@ -27,7 +27,7 @@ drafts. It assumes the install turns `risk_area` on (`OPS_FLAGS`) and serves the
 | # | Story | Layer | Steps | Proved by |
 |---|---|---|---|---|
 | S1 | Rhea walks from the sidebar to a draft and follows a citation to its passage | ui | 1-4 | 4 |
-| S2 | Priya, an admin, reads the same pages without sideways scroll or page errors | ui | 6, 13 | 13 |
+| S2 | Priya, an admin, reads the same pages without sideways scroll or page errors | ui | 6, 14 | 14 |
 | S3 | Rhea, who only reads, sees the draft's actions locked | ui | 5 | 5 |
 | S4 | Priya reads the overview over its range and switches what the heat map counts | ui | 7 | 7 |
 | S5 | Priya asks the hub's risk knowledge and gets an answer that cites its passages | ui | 8 | 8 |
@@ -35,6 +35,7 @@ drafts. It assumes the install turns `risk_area` on (`OPS_FLAGS`) and serves the
 | S7 | A risk with no evidence goes to the business as a question and cannot be accepted | ui | 10 | 10 |
 | S8 | A script with an API key cannot write to the risk area | ui | 11 | 11 |
 | S9 | Nobody reads a project while acting in a team they are not in | ui | 12 | 12 |
+| S10 | Maya, a reviewer, asks and accepts but cannot rewrite or regenerate | ui | 13 | 13 |
 
 ## Preconditions
 
@@ -59,7 +60,8 @@ drafts. It assumes the install turns `risk_area` on (`OPS_FLAGS`) and serves the
 | 10 | Priya opens the Atlas CRA draft and looks at r4, which has no evidence | No Accept; Send question fills the question box with "Is there evidence…" |
 | 11 | A script posts an accept with an API key, as X-Api-Key and as a bearer | 401 `person_required` both times |
 | 12 | An admin's session asks for the hub acting in a team she is not in | 403 `team_forbidden` |
-| 13 | Every page above, at 390 and in the browser console | No page scrolls sideways and none logs an error |
+| 13 | Maya, a reviewer, opens the Atlas CRA draft, accepts r1, asks, and her session posts a rewrite | Rewrite and Regenerate locked; the accept and the answer show; the rewrite gets 403 |
+| 14 | Every page above, at 390 and in the browser console | No page scrolls sideways and none logs an error |
 
 The flag and team rules have no use-case step: a use case's api layer runs on the shared stack or staging, whose
 flags it cannot switch. `services/platform-service/tests/test_risk.py` proves them instead: with `risk_area` off every

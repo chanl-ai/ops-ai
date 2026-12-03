@@ -13,6 +13,7 @@ import { asRole, check, chromium, consoleSignIn, evidenceDir, finish, PLATFORM_P
 
 const VIEWER = 'r.menon@harborpine.example';
 const ADMIN = 'p.shah@harborpine.example';
+const REVIEWER = 'm.okafor@harborpine.example';
 const PASSWORD = 'northfield-demo';
 const SHOTS = evidenceDir('987', 'uc');
 const PLATFORM = `http://127.0.0.1:${PLATFORM_PORT}`;
@@ -214,8 +215,30 @@ await withUiStack(
         check("12 another team's project is refused", r.status === 403 && code === 'team_forbidden', { hub, status: r.status, code });
       }, admin);
 
-      check('13 no page scrolls sideways at 390', sideways.length === 0, sideways);
-      check('13 no page error', errors.length === 0, errors.slice(0, 3));
+      // Failure mode: a Reviewer (view, run and decide, no edit) is offered Rewrite, or the service lets the rewrite through.
+      await step('13 a reviewer asks and accepts, and cannot rewrite', async () => {
+        const reviewer = await consoleSignIn(browser, consoleUrl, REVIEWER, PASSWORD, errors);
+        await reviewer.goto(`${consoleUrl}/risk/assessments/${NO_EVIDENCE.assessment}/draft`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+        await reviewer.getByTestId('risk-draft-risk-r1').waitFor({ timeout: 60_000 });
+        const editLocked = await reviewer.getByTestId('locked-risk-edit').first().isVisible();
+        const rewriteOffered = await reviewer.getByTestId('risk-rewrite-r1').count();
+        await reviewer.getByTestId('risk-accept-r1').click();
+        await reviewer.getByTestId('risk-accepted-r1').waitFor({ timeout: 30_000 });
+        await reviewer.getByTestId('risk-draft-ask-input').fill('Which sources say the vendor can change its model?');
+        await reviewer.getByTestId('risk-draft-ask-submit').click();
+        await reviewer.getByTestId('risk-draft-ask-answer').waitFor({ timeout: 60_000 });
+        const r = await fetch(`${PLATFORM}/v1/risk/assessments/${NO_EVIDENCE.assessment}/risks/r1/rewrite`, {
+          method: 'POST',
+          headers: await asRole('approver'),
+          body: JSON.stringify({ instruction: 'Name the vendor' }),
+        });
+        const code = (await r.json()).error?.code;
+        check('13 a reviewer asks and accepts, and cannot rewrite', editLocked && rewriteOffered === 0 && r.status === 200, { editLocked, rewriteOffered, status: r.status, code });
+        await reviewer.context().close();
+      }, admin);
+
+      check('14 no page scrolls sideways at 390', sideways.length === 0, sideways);
+      check('14 no page error', errors.length === 0, errors.slice(0, 3));
     } finally {
       await browser.close();
     }
