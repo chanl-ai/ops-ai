@@ -11,12 +11,14 @@ import json
 import time
 
 from usecase_harness import (
+    in_team,
     TOOLS_PORT,
     agents,
     bearer,
     check,
     data,
     finish,
+    new_agent,
     platform,
     save_agent,
     service_headers,
@@ -25,7 +27,7 @@ from usecase_harness import (
     tools,
 )
 
-TEAM = {"X-Team-Id": "team_ops"}
+TEAM = in_team("team_ops")
 RUN = int(time.time())
 WRITE = "send_reply"
 
@@ -53,7 +55,7 @@ with (
     check("5 the gateway answers that the maker's ask-first write does not wait", said.get("requiresApproval") is False and said.get("answer") == "none", said)
 
     # Step 5: an agent with the write calls it in chat, and it runs with no approval card.
-    agent = data(api.post("/v1/agents", json={"name": f"Replier {RUN}", "role": "Replies to customers"}, headers=TEAM))
+    agent = data(api.post("/v1/agents", json=new_agent(f"Replier {RUN}", "Replies to customers"), headers=TEAM))
     granted = data(save_agent(api, agent["id"], {"toolIds": [WRITE]}, headers=TEAM))
     api.post(f"/v1/agents/{agent['id']}/publish-requests", json={"version": granted["version"], "note": "uc-949"}, headers=TEAM)  # fmt: skip
     thread = data(api.post("/chat/threads", json={"agentId": agent["id"], "kbIds": []}, headers=TEAM))["id"]

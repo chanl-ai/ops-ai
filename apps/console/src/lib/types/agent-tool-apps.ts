@@ -9,6 +9,8 @@ export type AgentToolAppMatch = AgentToolApp['matches'][number];
 /** One page of one app's tools for the agent, each saying whether the agent holds it. */
 export type AppToolsPage = Awaited<ReturnType<Agents['agents_app_tools']>>;
 export type AppTool = AppToolsPage['data'][number];
+/** Every tool of an app a search matches that the agent lacks, for Select all. */
+export type AppToolIds = Awaited<ReturnType<Agents['agents_app_tool_ids']>>;
 
 /** The query both routes take: a search, whether the agent holds the tool (apps: holds any), and a cursor. */
 export interface ToolAppsParams {

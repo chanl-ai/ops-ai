@@ -37,7 +37,7 @@ def plan(tmp_path: Path, *changed: str) -> dict[str, str]:
     out = subprocess.run(
         ["bash", "scripts/ci-plan.sh", str(listing)],
         cwd=ROOT,
-        # The runner's own GITHUB_REF would make every plan full on a release or hotfix branch.
+        # The runner's own GITHUB_REF would make every plan full on an rc or hotfix branch.
         env={**CLEAN_ENV, "GITHUB_REF": ""},
         capture_output=True,
         text=True,
@@ -100,7 +100,15 @@ def staged_names(tmp_path: Path, *paths: str) -> list[str]:
     staged = tmp_path / "staged.txt"
     staged.write_text("\n".join(paths) + "\n")
     out = make(
-        "checks", "STAGED=1", f"STAGED_FILES={staged}", "PY=echo", "PYTEST=echo", "LINT_IMPORTS=echo", "PYRIGHT=echo"
+        "checks",
+        "STAGED=1",
+        f"STAGED_FILES={staged}",
+        "PY=echo",
+        "PYTEST=echo",
+        "LINT_IMPORTS=echo",
+        "PYRIGHT=echo",
+        "PNPM=echo",
+        "SDK_TS_BUILD=echo",
     )
     return [line.removeprefix("== ") for line in out.splitlines() if line.startswith("== ")]
 
@@ -109,8 +117,9 @@ def test_staged_runs_a_check_only_when_a_staged_path_can_change_it(tmp_path: Pat
     # A markdown file can hold an image the docs site must load, so only the image check starts for it.
     assert staged_names(tmp_path, "docs/guide/models.md") == ["md-images"]
     assert staged_names(tmp_path, "docs/guide/notes.txt") == []
-    # A use case page is also linted, so both start for it.
-    assert set(staged_names(tmp_path, "docs/usecases/README.md")) == {"md-images", "usecase-lint"}
+    # A use case page is also linted, and the README holds the Deployed column, so its check starts too.
+    assert set(staged_names(tmp_path, "docs/usecases/README.md")) == {"md-images", "usecase-lint", "usecase-deployed"}
+    assert "usecase-runner" in staged_names(tmp_path, "docs/usecases/lib/deployed_guard.py")
     names = staged_names(tmp_path, "services/kb-service/src/ops_kb/app.py")
     assert {"typed-boundaries", "config-literals", "access-exceptions", "lint-imports"} <= set(names), names
     assert "sdk-drift" not in names and "changelog-entries" not in names, names

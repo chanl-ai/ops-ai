@@ -15,6 +15,8 @@ os.environ["OPS_DEV_POLICIES"] = '{"requesterMayDecide": false}'
 
 from fake_bank_https import HOST, fake_bank
 from usecase_harness import (
+    in_team,
+    dev_user,
     AGENTS_PORT,
     TOOLS_PORT,
     agents,
@@ -22,6 +24,7 @@ from usecase_harness import (
     check,
     data,
     finish,
+    new_agent,
     save_agent,
     sse,
     tools,
@@ -29,9 +32,9 @@ from usecase_harness import (
 
 # The fixture knowledge bases' team (seed_fixture_knowledge.py, the dev default): a chat sees only its own team's
 # bases, so the chat runs in Operations.
-TEAM = {"X-Team-Id": "team_ops"}
+TEAM = in_team("team_ops")
 
-SECURITY = {"X-Dev-User": "Nadia Petrov", "X-Team-Id": "team_security"}
+SECURITY = dev_user("Nadia Petrov", team="team_security")
 RUN = int(time.time())
 READ, WRITE = f"get_balance_{RUN}", f"hold_account_{RUN}"
 ACCOUNT = "CHQ-2219"
@@ -126,14 +129,17 @@ with (
     )
 
     agent = data(
-        api.post("/v1/agents", json={"name": f"Account Checker {RUN}", "role": "Checks accounts"}, headers=TEAM)
+        api.post("/v1/agents", json=new_agent(f"Account Checker {RUN}", "Checks accounts"), headers=TEAM)
     )
     aid = agent["id"]
     refused = save_agent(api, aid, {"toolIds": ["lookup_account"]}, headers=TEAM)
+    problems = (refused.json().get("error") or {}).get("details", {}).get("problems") or [] if refused.status_code == 422 else []
     check(
-        "granting a tool the registry does not offer is refused (400 unknown_tool)",
-        refused.status_code == 400 and refused.json()["error"]["code"] == "unknown_tool",
-        refused.text[:200],
+        "granting a tool the registry does not offer is refused (422 spec_invalid, unknown_tool at /toolIds/0)",
+        refused.status_code == 422
+        and refused.json()["error"]["code"] == "spec_invalid"
+        and any(p.get("code") == "unknown_tool" and p.get("path") == "/toolIds/0" for p in problems),
+        refused.text[:300],
     )
     granted = save_agent(api, aid, {"toolIds": [READ, WRITE]}, headers=TEAM)
     check("granting the published operations is accepted", granted.status_code == 200, granted.text[:200])

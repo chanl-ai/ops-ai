@@ -351,3 +351,53 @@ async def test_a_rule_with_several_tools_reads_them_in_one_answer_once_all_are_o
     assert [c["function"]["name"] for c in made] == ["find_cases", "my_human_tasks"]
     one = await mod.answer(s, "default", {"messages": [user("Everything that needs me today")], "tools": both[:1]})
     assert not one.tool_calls or [c["function"]["name"] for c in one.tool_calls] != ["find_cases", "my_human_tasks"]
+
+
+async def test_a_change_refused_for_want_of_a_plan_is_planned_then_made_again() -> None:
+    """Agents' automatic mode refuses a write until the turn has a plan. Without this, the rule after the write answered
+    as if the change had run, and every scripted write in a use case read "Write the plan first" instead."""
+    mod = fake()
+    rules = [
+        {"when": "hold on", "tool": "place_hold", "arguments": {"account_id": "BUS-7781"}},
+        {"when": "hold on", "after": "place_hold", "text": "The hold is in place."},
+    ]
+    s = mod.Script([mod.Rule(**r) for r in rules], ["default"])
+    tools = [{"type": "function", "function": {"name": n}} for n in ("place_hold", "plan")]
+    ask = user("Put a hold on BUS-7781")
+    write = (await mod.answer(s, "default", {"messages": [ask], "tools": tools})).tool_calls[0]
+    refused = {
+        "role": "tool",
+        "tool_call_id": write["id"],
+        "content": json.dumps({"error": mod.PLAN_FIRST + ", then call this again."}),
+    }
+    msgs = [ask, {"role": "assistant", "tool_calls": [write]}, refused]
+    planned = await mod.answer(s, "default", {"messages": msgs, "tools": tools})
+    assert planned.tool_calls and planned.tool_calls[0]["function"]["name"] == "plan"
+    assert json.loads(planned.tool_calls[0]["function"]["arguments"])["why"]
+    msgs += [
+        {"role": "assistant", "tool_calls": planned.tool_calls},
+        {"role": "tool", "tool_call_id": planned.tool_calls[0]["id"], "content": "Plan kept."},
+    ]
+    again = await mod.answer(s, "default", {"messages": msgs, "tools": tools})
+    assert again.tool_calls and again.tool_calls[0]["function"] == write["function"]
+    msgs += [
+        {"role": "assistant", "tool_calls": again.tool_calls},
+        {"role": "tool", "tool_call_id": again.tool_calls[0]["id"], "content": "{}"},
+    ]
+    done = await mod.answer(s, "default", {"messages": msgs, "tools": tools})
+    assert done.text == "The hold is in place."
+
+
+async def test_embeddings_answer_at_the_asked_width_so_a_stack_on_the_fake_searches_by_meaning() -> None:
+    """A stack whose only model is the fake (staging) embeds its knowledge through it: without the route every embed
+    failed and search never ran by meaning. The same text gives the same vector, so a question finds its passage."""
+    mod = fake()
+    app = mod.create_app(script(mod), "sk-stub")
+    body = {"model": "fake-embed", "input": ["wire transfer fee", "wire transfer fee"], "dimensions": 8}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://fake") as c:
+        got = await c.post("/v1/embeddings", json=body)
+        wrong = await c.post("/v1/embeddings", json=body, headers={"Authorization": "Bearer sk-other"})
+    assert got.status_code == 200, got.text
+    rows = got.json()["data"]
+    assert [len(r["embedding"]) for r in rows] == [8, 8] and rows[0]["embedding"] == rows[1]["embedding"]
+    assert got.json()["usage"]["prompt_tokens"] == 6 and wrong.status_code == 401

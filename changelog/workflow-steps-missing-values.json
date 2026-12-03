@@ -1,6 +1,0 @@
-{
-  "date": "2026-11-28",
-  "title": "Workflows stop on values that never arrive",
-  "description": "A prompt with {{ }} text cannot be saved, a rule reading a missing field fails the run, and a review names its deciding role.",
-  "tag": "fix"
-}

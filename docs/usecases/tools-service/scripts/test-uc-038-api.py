@@ -13,15 +13,15 @@ import re
 import time
 from typing import Any
 
-from usecase_harness import AGENTS_PORT, agents, approve_tool_review, check, data, finish, service_headers, tools
+from usecase_harness import dev_user, AGENTS_PORT, agents, approve_tool_review, check, data, finish, service_headers, tools
 
 LIVE = os.environ.get("OPS_LIVE_EGRESS") == "1"
 RUN = int(time.time())
 ECHO = "postman-echo.com"
 # A name under the reserved .invalid TLD never resolves: an allowed host whose call fails on our side.
 NOWHERE = f"nowhere-{RUN}.invalid"
-SECURITY = {"X-Dev-User": "Nadia Petrov", "X-Team-Id": "team_security"}
-OTHER = {"X-Dev-User": "Priya Shah"}
+SECURITY = dev_user("Nadia Petrov", team="team_security")
+OTHER = dev_user("Priya Shah")
 
 
 def module(gw: Any, host: str, name: str) -> tuple[str, str]:

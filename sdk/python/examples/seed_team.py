@@ -93,7 +93,7 @@ def published(reviewer: OpsAI, review: dict[str, Any], what: str) -> None:
     if review.get("status") in ("approved", "published") or review.get("decidedAt"):
         say(f"{what} published", "no review needed")
         return
-    reviewer.raw.agents.reviews_decide_publish_request(review["id"], {"decision": "approved", "reason": "Checked."})
+    reviewer.raw.agents.publish_requests_decide(review["id"], {"decision": "approved", "reason": "Checked."})
     say(f"{what} published", f"approved by the reviewer ({review['id']})")
 
 
@@ -121,28 +121,28 @@ def main() -> int:
     print(f"seed_team: a fresh team, stamp {stamp}")
 
     admin = OpsAI.sign_in(a.email, a.password, **conn)
-    team = admin.raw.platform.teams_create_team({"name": f"SDK example {stamp}", "admin": a.email})
+    team = admin.raw.platform.teams_create({"name": f"SDK example {stamp}", "admin": a.email})
     say("team", f"{team['name']} ({team['id']})")
     # A session carries the teams the person was in when it was made, so the admin signs in again to act in it.
     lead = OpsAI.sign_in(a.email, a.password, team=team["id"], **conn)
 
     reviewer_email = f"sdk.reviewer.{stamp}@example.test"
-    invited = lead.raw.platform.members_invite_members({"emails": [reviewer_email], "role": "approver"})
+    invited = lead.raw.platform.members_invite({"emails": [reviewer_email], "role": "approver"})
     token = invited["invites"][0]["token"]
     with OpsAI(**conn) as anonymous:
-        anonymous.raw.platform.invites_accept_invite(token, {"name": "SDK Reviewer", "password": a.password})
+        anonymous.raw.platform.invites_accept(token, {"name": "SDK Reviewer", "password": a.password})
     reviewer = OpsAI.sign_in(reviewer_email, a.password, team=team["id"], **conn)
     say("second person", f"{reviewer_email}, approver")
 
     kb = lead.knowledge.create(
         {"name": f"Dispute handbook {stamp}", "description": "Card dispute rules.", "owner": a.email}
     )
-    source = lead.raw.kb.sources_create_source(
+    source = lead.raw.kb.sources_create(
         {"type": "file", "name": "Handbook", "kbIds": [kb["id"]], "sensitivity": "internal"}
     )
     file = lead.upload("disputes.md", HANDBOOK.encode(), mime="text/markdown", purpose="knowledge_source")
     lead.raw.kb.sources_add_files(source["id"], {"fileIds": [file["id"]]})
-    lead.raw.kb.sources_sync_source(source["id"], {})
+    lead.raw.kb.sources_sync(source["id"], {})
     say("knowledge base", f"{kb['name']} ({kb['id']}), 1 document")
 
     agent = lead.agents.create(
@@ -176,7 +176,7 @@ def main() -> int:
         raise SystemExit(f"seed_team: the run should end credited, it is {run['status']}/{run.get('outcome')}")
     say("run finished", f"{run['id']} succeeded, outcome {run['outcome']}")
     if not a.keep:
-        admin.raw.platform.teams_archive_team(team["id"])
+        admin.raw.platform.teams_archive(team["id"])
         say("team archived", "pass --keep to leave it active")
     print(f"seed_team: done, team={team['id']} workflow={definition['id']} reviewer={reviewer_email}")
     return 0

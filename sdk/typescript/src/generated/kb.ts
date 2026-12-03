@@ -11,8 +11,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Health */
-        get: operations["health_health"];
+        /** Get */
+        get: operations["health_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -29,10 +29,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Health Background
+         * Background
          * @description This service's background processes and their state; counts and error types only, no record's data.
          */
-        get: operations["health_health_background"];
+        get: operations["health_background"];
         put?: never;
         post?: never;
         delete?: never;
@@ -48,11 +48,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Item */
-        get: operations["items_get_item"];
+        /** Get */
+        get: operations["items_get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete
+         * @description Takes the document out of every base its source feeds. A file leaves the source; a page or record a tool
+         *     source lists is tombstoned, so a sync skips it until the tombstone is lifted.
+         */
+        delete: operations["items_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -66,10 +71,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Item Chunks
+         * List Chunks
          * @description A page of the document's pieces in reading order; `search` matches a piece's text and section.
          */
-        get: operations["items_list_item_chunks"];
+        get: operations["items_list_chunks"];
         put?: never;
         post?: never;
         delete?: never;
@@ -86,8 +91,8 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Set Item Owner */
-        put: operations["items_set_item_owner"];
+        /** Set Owner */
+        put: operations["items_set_owner"];
         post?: never;
         delete?: never;
         options?: never;
@@ -103,12 +108,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Item Text
+         * Get Text
          * @description What was read from one page of the document's file (the first unless `page` is given; past the last page,
          *     the last), section by section, each paragraph with its lines' places on the page, with every page's summary
          *     and why any page was not read: the text beside the original in the document view.
          */
-        get: operations["items_get_item_text"];
+        get: operations["items_get_text"];
         put?: never;
         post?: never;
         delete?: never;
@@ -126,8 +131,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Verify Item */
-        post: operations["items_verify_item"];
+        /** Verify */
+        post: operations["items_verify"];
         delete?: never;
         options?: never;
         head?: never;
@@ -142,15 +147,15 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Knowledge Bases
+         * List
          * @description The team's knowledge bases, newest first; `search` in the name, description or owner, `ids` for exact rows
          *     (pickers), `templateId` to filter; a facet by health. No `Tx`: "used by" is asked of agents-service after the
          *     page's transaction ends.
          */
-        get: operations["knowledge_bases_list_knowledge_bases"];
+        get: operations["knowledge_bases_list"];
         put?: never;
-        /** Create Knowledge Base */
-        post: operations["knowledge_bases_create_knowledge_base"];
+        /** Create */
+        post: operations["knowledge_bases_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -165,11 +170,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Knowledge Base Options
+         * Options
          * @description Knowledge bases a picker offers, searched and limited in the query: the caller's team's and those no team
          *     owns. `ids` labels stored values instead of searching.
          */
-        get: operations["knowledge_bases_knowledge_base_options"];
+        get: operations["knowledge_bases_options"];
         put?: never;
         post?: never;
         delete?: never;
@@ -186,11 +191,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Knowledge Base Refs
+         * Refs
          * @description Knowledge bases by id and name, for agents-service's grant check and thread names, and for a person's picker
          *     or script: the tenant's for a service, the team's and unowned ones for a person.
          */
-        get: operations["knowledge_bases_knowledge_base_refs"];
+        get: operations["knowledge_bases_refs"];
         put?: never;
         post?: never;
         delete?: never;
@@ -209,11 +214,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Search Knowledge
+         * Search
          * @description Passages for an agent's turn (agents-service sends only the bases the agent is granted) or for a person, who
          *     searches only bases they may read.
          */
-        post: operations["knowledge_bases_search_knowledge"];
+        post: operations["knowledge_bases_search"];
         delete?: never;
         options?: never;
         head?: never;
@@ -227,16 +232,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Knowledge Base */
-        get: operations["knowledge_bases_get_knowledge_base"];
+        /** Get */
+        get: operations["knowledge_bases_get"];
         put?: never;
         post?: never;
-        /** Remove Knowledge Base */
-        delete: operations["knowledge_bases_remove_knowledge_base"];
+        /** Remove */
+        delete: operations["knowledge_bases_remove"];
         options?: never;
         head?: never;
-        /** Update Knowledge Base */
-        patch: operations["knowledge_bases_update_knowledge_base"];
+        /** Update */
+        patch: operations["knowledge_bases_update"];
         trace?: never;
     };
     "/v1/knowledge-bases/{kb_id}/documents": {
@@ -290,8 +295,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Query Knowledge Base */
-        post: operations["knowledge_bases_query_knowledge_base"];
+        /** Query */
+        post: operations["knowledge_bases_query"];
         delete?: never;
         options?: never;
         head?: never;
@@ -307,8 +312,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Refresh Knowledge Base */
-        post: operations["knowledge_bases_refresh_knowledge_base"];
+        /** Refresh */
+        post: operations["knowledge_bases_refresh"];
         delete?: never;
         options?: never;
         head?: never;
@@ -374,11 +379,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Changes
+         * List
          * @description The Changes queue: `view` open, mine, resolved or all; `origin` (source_sync, generated_faq) filters on the
          *     server, and the origin facet counts the view before that filter.
          */
-        get: operations["changes_list_changes"];
+        get: operations["changes_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -397,10 +402,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Decide Changes
+         * Decide
          * @description Approves or rejects FAQ drafts, one or many; an approved pair is searchable at once and cites its passage.
          */
-        post: operations["changes_decide_changes"];
+        post: operations["changes_decide"];
         delete?: never;
         options?: never;
         head?: never;
@@ -414,18 +419,18 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Change */
-        get: operations["changes_get_change"];
+        /** Get */
+        get: operations["changes_get"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
         /**
-         * Edit Change
+         * Edit
          * @description Edits an FAQ draft's question and answer; it still waits for review. The quote stays the source's.
          */
-        patch: operations["changes_edit_change"];
+        patch: operations["changes_edit"];
         trace?: never;
     };
     "/v1/knowledge/lookups": {
@@ -453,11 +458,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Source Kinds
+         * Kinds
          * @description What a team can add as a source: the built-in kinds, then each knowledge source of the team's apps that are
          *     on, with whether it is connected and what it asks for. Add source lists exactly these.
          */
-        get: operations["sources_source_kinds"];
+        get: operations["sources_kinds"];
         put?: never;
         post?: never;
         delete?: never;
@@ -474,13 +479,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Sources
+         * List
          * @description The team's sources, newest first; `search` in the name, owner or collection; facets by type and status.
          */
-        get: operations["sources_list_sources"];
+        get: operations["sources_list"];
         put?: never;
-        /** Create Source */
-        post: operations["sources_create_source"];
+        /** Create */
+        post: operations["sources_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -495,11 +500,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Plugin Sources
+         * List Plugin
          * @description The sources the team made from a plugin's knowledge sources, for the app's resource list in tools-service:
          *     each with the plugin's source name and the bases it feeds.
          */
-        get: operations["sources_list_plugin_sources"];
+        get: operations["sources_list_plugin"];
         put?: never;
         post?: never;
         delete?: never;
@@ -518,11 +523,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Preview Source
+         * Preview
          * @description What a plugin source with these settings would take in (a site's pages, each with its outcome), asked of
          *     the plugin's preview tool. Nothing is stored.
          */
-        post: operations["sources_preview_source"];
+        post: operations["sources_preview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -539,11 +544,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Source Scopes
+         * Scopes
          * @description What a plugin source can be pointed at, for Add source's pickers: its plugin's scopes tool searched by name
          *     (sites, spaces), or what one picked site holds (`parent`). Nothing is stored.
          */
-        post: operations["sources_source_scopes"];
+        post: operations["sources_scopes"];
         delete?: never;
         options?: never;
         head?: never;
@@ -557,16 +562,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Source */
-        get: operations["sources_get_source"];
+        /** Get */
+        get: operations["sources_get"];
         put?: never;
         post?: never;
-        /** Remove Source */
-        delete: operations["sources_remove_source"];
+        /** Remove */
+        delete: operations["sources_remove"];
         options?: never;
         head?: never;
-        /** Update Source */
-        patch: operations["sources_update_source"];
+        /** Update */
+        patch: operations["sources_update"];
         trace?: never;
     };
     "/v1/sources/{source_id}/ai-approval": {
@@ -666,8 +671,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Pause Source */
-        post: operations["sources_pause_source"];
+        /** Pause */
+        post: operations["sources_pause"];
         delete?: never;
         options?: never;
         head?: never;
@@ -683,8 +688,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Resume Source */
-        post: operations["sources_resume_source"];
+        /** Resume */
+        post: operations["sources_resume"];
         delete?: never;
         options?: never;
         head?: never;
@@ -720,8 +725,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Sync Source */
-        post: operations["sources_sync_source"];
+        /** Sync */
+        post: operations["sources_sync"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1067,6 +1072,8 @@ export interface components {
             embedded: number;
             /** Model */
             model: string;
+            /** Refusal */
+            refusal?: string | null;
             /** Units */
             units: number;
             /** Width */
@@ -2418,6 +2425,8 @@ export interface components {
         };
         /** PassageOut */
         PassageOut: {
+            /** Chunkindex */
+            chunkIndex?: number | null;
             /** Fileid */
             fileId?: string | null;
             /** Itemid */
@@ -2428,6 +2437,11 @@ export interface components {
             lanes?: {
                 [key: string]: number;
             };
+            /**
+             * Location
+             * @default
+             */
+            location: string;
             /**
              * Matched
              * @default self
@@ -2461,6 +2475,8 @@ export interface components {
         PlaygroundAnswer: {
             /** Answer */
             answer: string;
+            /** Answerskipped */
+            answerSkipped?: string | null;
             /** Chunks */
             chunks: components["schemas"]["PlaygroundChunk"][];
             /** Citations */
@@ -3675,7 +3691,7 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    health_health: {
+    health_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -3704,7 +3720,7 @@ export interface operations {
             };
         };
     };
-    health_health_background: {
+    health_background: {
         parameters: {
             query?: never;
             header?: never;
@@ -3724,7 +3740,7 @@ export interface operations {
             };
         };
     };
-    items_get_item: {
+    items_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -3827,7 +3843,108 @@ export interface operations {
             };
         };
     };
-    items_list_item_chunks: {
+    items_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    items_list_chunks: {
         parameters: {
             query?: {
                 page?: number;
@@ -3937,7 +4054,7 @@ export interface operations {
             };
         };
     };
-    items_set_item_owner: {
+    items_set_owner: {
         parameters: {
             query?: never;
             header?: never;
@@ -4044,7 +4161,7 @@ export interface operations {
             };
         };
     };
-    items_get_item_text: {
+    items_get_text: {
         parameters: {
             query?: {
                 page?: number | null;
@@ -4149,7 +4266,7 @@ export interface operations {
             };
         };
     };
-    items_verify_item: {
+    items_verify: {
         parameters: {
             query?: never;
             header?: never;
@@ -4256,7 +4373,7 @@ export interface operations {
             };
         };
     };
-    knowledge_bases_list_knowledge_bases: {
+    knowledge_bases_list: {
         parameters: {
             query?: {
                 page?: number;
@@ -4364,7 +4481,7 @@ export interface operations {
             };
         };
     };
-    knowledge_bases_create_knowledge_base: {
+    knowledge_bases_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -4469,7 +4586,7 @@ export interface operations {
             };
         };
     };
-    knowledge_bases_knowledge_base_options: {
+    knowledge_bases_options: {
         parameters: {
             query?: {
                 search?: string;
@@ -4575,7 +4692,7 @@ export interface operations {
             };
         };
     };
-    knowledge_bases_knowledge_base_refs: {
+    knowledge_bases_refs: {
         parameters: {
             query?: never;
             header?: never;
@@ -4676,7 +4793,7 @@ export interface operations {
             };
         };
     };
-    knowledge_bases_search_knowledge: {
+    knowledge_bases_search: {
         parameters: {
             query?: never;
             header?: never;
@@ -4781,7 +4898,7 @@ export interface operations {
             };
         };
     };
-    knowledge_bases_get_knowledge_base: {
+    knowledge_bases_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -4884,7 +5001,7 @@ export interface operations {
             };
         };
     };
-    knowledge_bases_remove_knowledge_base: {
+    knowledge_bases_remove: {
         parameters: {
             query?: never;
             header?: never;
@@ -4985,7 +5102,7 @@ export interface operations {
             };
         };
     };
-    knowledge_bases_update_knowledge_base: {
+    knowledge_bases_update: {
         parameters: {
             query?: never;
             header?: never;
@@ -5420,7 +5537,7 @@ export interface operations {
             };
         };
     };
-    knowledge_bases_query_knowledge_base: {
+    knowledge_bases_query: {
         parameters: {
             query?: never;
             header?: never;
@@ -5527,7 +5644,7 @@ export interface operations {
             };
         };
     };
-    knowledge_bases_refresh_knowledge_base: {
+    knowledge_bases_refresh: {
         parameters: {
             query?: never;
             header?: never;
@@ -5944,7 +6061,7 @@ export interface operations {
             };
         };
     };
-    changes_list_changes: {
+    changes_list: {
         parameters: {
             query?: {
                 page?: number;
@@ -6052,7 +6169,7 @@ export interface operations {
             };
         };
     };
-    changes_decide_changes: {
+    changes_decide: {
         parameters: {
             query?: never;
             header?: never;
@@ -6157,7 +6274,7 @@ export interface operations {
             };
         };
     };
-    changes_get_change: {
+    changes_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -6260,7 +6377,7 @@ export interface operations {
             };
         };
     };
-    changes_edit_change: {
+    changes_edit: {
         parameters: {
             query?: never;
             header?: never;
@@ -6468,7 +6585,7 @@ export interface operations {
             };
         };
     };
-    sources_source_kinds: {
+    sources_kinds: {
         parameters: {
             query?: never;
             header?: never;
@@ -6569,7 +6686,7 @@ export interface operations {
             };
         };
     };
-    sources_list_sources: {
+    sources_list: {
         parameters: {
             query?: {
                 page?: number;
@@ -6677,7 +6794,7 @@ export interface operations {
             };
         };
     };
-    sources_create_source: {
+    sources_create: {
         parameters: {
             query?: never;
             header?: never;
@@ -6782,7 +6899,7 @@ export interface operations {
             };
         };
     };
-    sources_list_plugin_sources: {
+    sources_list_plugin: {
         parameters: {
             query: {
                 plugin: string;
@@ -6885,7 +7002,7 @@ export interface operations {
             };
         };
     };
-    sources_preview_source: {
+    sources_preview: {
         parameters: {
             query?: never;
             header?: never;
@@ -6990,7 +7107,7 @@ export interface operations {
             };
         };
     };
-    sources_source_scopes: {
+    sources_scopes: {
         parameters: {
             query?: never;
             header?: never;
@@ -7095,7 +7212,7 @@ export interface operations {
             };
         };
     };
-    sources_get_source: {
+    sources_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -7198,7 +7315,7 @@ export interface operations {
             };
         };
     };
-    sources_remove_source: {
+    sources_remove: {
         parameters: {
             query?: never;
             header?: never;
@@ -7299,7 +7416,7 @@ export interface operations {
             };
         };
     };
-    sources_update_source: {
+    sources_update: {
         parameters: {
             query?: never;
             header?: never;
@@ -7940,7 +8057,7 @@ export interface operations {
             };
         };
     };
-    sources_pause_source: {
+    sources_pause: {
         parameters: {
             query?: never;
             header?: never;
@@ -8043,7 +8160,7 @@ export interface operations {
             };
         };
     };
-    sources_resume_source: {
+    sources_resume: {
         parameters: {
             query?: never;
             header?: never;
@@ -8256,7 +8373,7 @@ export interface operations {
             };
         };
     };
-    sources_sync_source: {
+    sources_sync: {
         parameters: {
             query?: never;
             header?: never;

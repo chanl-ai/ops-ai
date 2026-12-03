@@ -68,28 +68,28 @@ def test_a_branch_freeze_without_a_hold_is_a_pin_too(tmp_path: Path) -> None:
     r = subprocess.run(
         ["python3", str(SCRIPT)],
         cwd=repo(tmp_path),
-        env={**os.environ, "HOLD": "", "BRANCHES": "release/1.2.0 hotfix/x"},
+        env={**os.environ, "HOLD": "", "BRANCHES": "rc/1.2.0 hotfix/x"},
         capture_output=True,
         text=True,
         check=False,
     )
-    assert r.returncode == 0 and "pin=staging is frozen for release/1.2.0 hotfix/x" in r.stdout
+    assert r.returncode == 0 and "pin=staging is frozen for rc/1.2.0 hotfix/x" in r.stdout
 
 
 def test_the_pin_joins_a_branch_freeze_and_a_live_hold(tmp_path: Path) -> None:
     r = subprocess.run(
         ["python3", str(SCRIPT)],
         cwd=repo(tmp_path),
-        env={**os.environ, "HOLD": "1.1.0: under test", "BRANCHES": "release/1.1.0"},
+        env={**os.environ, "HOLD": "1.1.0: under test", "BRANCHES": "rc/1.1.0"},
         capture_output=True,
         text=True,
         check=False,
     )
-    assert "pin=staging is frozen for release/1.1.0; STAGING_HOLD is set: 1.1.0: under test" in r.stdout
+    assert "pin=staging is frozen for rc/1.1.0; STAGING_HOLD is set: 1.1.0: under test" in r.stdout
 
 
 def branch_at(repo_dir: Path, name: str, merged_into_head: bool) -> None:
-    """A remote-tracking release branch: at HEAD's parent (merged) or on a commit HEAD lacks (unmerged)."""
+    """A remote-tracking rc or hotfix branch: at HEAD's parent (merged) or on a commit HEAD lacks (unmerged)."""
     git = ["git", "-C", str(repo_dir), "-c", "user.name=t", "-c", "user.email=t@t"]
     if merged_into_head:
         sha = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
@@ -114,35 +114,37 @@ def freeze(cwd: Path, branches: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_a_branch_already_merged_into_the_deployed_commit_does_not_freeze(tmp_path: Path) -> None:
+def test_a_hotfix_merged_into_the_deployed_commit_does_not_freeze_but_an_rc_on_develop_does(tmp_path: Path) -> None:
+    # rc/X.Y.Z always points at a develop commit, so a later develop commit holding it is no sign it was released.
     r = repo(tmp_path)
-    branch_at(r, "release/1.1.0", True)
-    out = freeze(r, "release/1.1.0").stdout
-    assert "notice=release/1.1.0 is merged into develop, freeze ignored" in out and "\npin=\n" in out
+    branch_at(r, "hotfix/x", True)
+    out = freeze(r, "hotfix/x").stdout
+    assert "notice=hotfix/x is merged into develop, freeze ignored" in out and "\npin=\n" in out
+    branch_at(r, "rc/1.1.0", True)
+    assert "pin=staging is frozen for rc/1.1.0\n" in freeze(r, "rc/1.1.0").stdout
 
 
 def test_a_branch_with_commits_the_deployed_commit_lacks_still_freezes(tmp_path: Path) -> None:
     r = repo(tmp_path)
-    branch_at(r, "release/1.1.0", True)
+    branch_at(r, "hotfix/y", True)
     branch_at(r, "hotfix/x", False)
-    out = freeze(r, "release/1.1.0 hotfix/x").stdout
-    assert "pin=staging is frozen for hotfix/x\n" in out and "notice=release/1.1.0" in out
+    out = freeze(r, "hotfix/y hotfix/x").stdout
+    assert "pin=staging is frozen for hotfix/x\n" in out and "notice=hotfix/y" in out
 
 
 def test_a_head_that_cannot_be_read_keeps_the_freeze(tmp_path: Path) -> None:
-    out = freeze(repo(tmp_path), "release/9.9.9").stdout
-    assert "pin=staging is frozen for release/9.9.9\n" in out and "notice=" not in out
+    out = freeze(repo(tmp_path), "rc/9.9.9").stdout
+    assert "pin=staging is frozen for rc/9.9.9\n" in out and "notice=" not in out
 
 
-def test_a_branch_merged_into_main_does_not_freeze_before_the_merge_back(tmp_path: Path) -> None:
-    # A release goes into main first; develop holds its commits only after the merge-back pull request lands. Staging
-    # returns to develop when main holds the branch, so the merge-back itself is not what unfreezes it.
+def test_a_candidate_merged_into_main_does_not_freeze(tmp_path: Path) -> None:
+    # Staging returns to develop when main holds the candidate, even before release-finish deletes rc/X.Y.Z.
     r = repo(tmp_path)
-    branch_at(r, "release/1.3.0", False)
+    branch_at(r, "rc/1.3.0", False)
     git = ["git", "-C", str(r)]
     head = subprocess.run(
-        [*git, "rev-parse", "refs/remotes/origin/release/1.3.0"], capture_output=True, text=True, check=True
+        [*git, "rev-parse", "refs/remotes/origin/rc/1.3.0"], capture_output=True, text=True, check=True
     )
     subprocess.run([*git, "update-ref", "refs/remotes/origin/main", head.stdout.strip()], check=True)
-    out = freeze(r, "release/1.3.0").stdout
-    assert "notice=release/1.3.0 is merged into main, freeze ignored" in out and "\npin=\n" in out
+    out = freeze(r, "rc/1.3.0").stdout
+    assert "notice=rc/1.3.0 is merged into main, freeze ignored" in out and "\npin=\n" in out

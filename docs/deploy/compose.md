@@ -31,7 +31,9 @@ yet run on a client's servers.
 
    The folder name `fly` is historical, and the script only prints keys. The template already has a blank line for each
    generated key, such as `OPS_PLATFORM_SIGNING_KEY=`. Delete each blank line whose key appears in the generated block, so
-   that no key appears twice. Then set at least these:
+   that no key appears twice. `OPS_SESSION_TOKEN_KEY` is one of them: the agents service and its worker refuse to start
+   without it (`deploy/compose/app.yaml`). A settings file made for an earlier release may lack it; see
+   [New keys in a release](upgrade.md#new-keys-in-a-release). Then set at least these:
 
    - `OPS_PUBLIC_ORIGIN` and `OPS_PUBLIC_PORT`: the address people open and the one port the proxy publishes.
    - `OPS_IMAGE_PREFIX=ghcr.io/chanl-ai/ops-ai` and `OPS_IMAGE_TAG=1.2.0`.
@@ -80,7 +82,8 @@ Outside development, Ops AI refuses a provider key in the settings file. Until a
 reports itself as unhealthy.
 
 A third key, `OPS_MODELS_KEY_KB`, lets the knowledge service embed documents for search by meaning. It also needs an
-embedding alias ([Set the embedding model](install.md#set-the-embedding-model)). Without them, search uses keywords.
+embedding alias, which start-up creates when it is missing ([Set the embedding model](install.md#set-the-embedding-model)).
+Without them, search uses keywords.
 
 ## Try it without a database or a provider
 

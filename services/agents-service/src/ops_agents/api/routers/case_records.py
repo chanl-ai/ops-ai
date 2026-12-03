@@ -370,7 +370,7 @@ async def _detail(store: CaseStore, row: CaseRecord) -> Json:
     return {**_view(row), "events": [e.model_dump(mode="json", by_alias=True) for e in events]}
 
 
-@router.post("", response_model=Envelope[CaseView], status_code=201)
+@router.post("", name="open", tags=["cases"], response_model=Envelope[CaseView], status_code=201)
 async def open_case(rt: Rt, me: Me, _: Tx, body: CaseIn) -> JSONResponse:
     """Opens a case in the acting team: 201, or 200 with the case a retry with the same producer key opened."""
     team = _team(me)
@@ -379,7 +379,7 @@ async def open_case(rt: Rt, me: Me, _: Tx, body: CaseIn) -> JSONResponse:
     return ok(_view(opened.case), 201 if opened.created else 200)
 
 
-@router.get("", response_model=Envelope[ListResult[CaseRow]])
+@router.get("", name="list", tags=["cases"], response_model=Envelope[ListResult[CaseRow]])
 async def list_cases(
     *,
     rt: Rt,
@@ -409,7 +409,7 @@ async def list_cases(
     return ok({**listed, "data": shown})
 
 
-@router.get("/{case_id}", response_model=Envelope[CasePage])
+@router.get("/{case_id}", name="get", tags=["cases"], response_model=Envelope[CasePage])
 async def get_case(rt: Rt, me: Reader, case_id: str) -> JSONResponse:
     """The case assembled for its page: its timeline, oldest entry first, and who owns it, its clocks, what
     it waits on and the actions drafted there, its fields in its case type's order, what it links to, its newest
@@ -429,7 +429,7 @@ async def get_case(rt: Rt, me: Reader, case_id: str) -> JSONResponse:
     return ok(timeline | page)
 
 
-@router.patch("/{case_id}", response_model=Envelope[CaseDetail])
+@router.patch("/{case_id}", name="change", tags=["cases"], response_model=Envelope[CaseDetail])
 async def change_case(rt: Rt, me: Me, _: Tx, case_id: str, body: CasePatch) -> JSONResponse:
     """Changes the fields sent, each one a timeline entry. Moving to or from `closed` is `cases.manage` and a
     person's; leaving `waiting_on_customer` moves both deadlines on by the time it waited."""
@@ -482,7 +482,7 @@ async def add_event(rt: Rt, me: Me, _: Tx, case_id: str, body: EventIn) -> JSONR
     return ok(await _detail(store, row), 201)
 
 
-@router.post("/{case_id}/links", response_model=Envelope[CaseDetail], status_code=201)
+@router.post("/{case_id}/links", name="link", tags=["cases"], response_model=Envelope[CaseDetail], status_code=201)
 async def link_case(rt: Rt, me: Me, _: Tx, case_id: str, body: LinkIn) -> JSONResponse:
     """Links two cases of the acting team about one issue: an entry on each, naming the other."""
     store = CaseStore(rt.db)

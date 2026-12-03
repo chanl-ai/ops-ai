@@ -74,7 +74,13 @@ REVIEWED_ACROSS_TEAMS = {
     "tool_modules": "a module with no team is read by every team and one granted to another team's workflow by that "
     "team; the store's team_modules and granted check the team, the tenant policy holds the tenant (tools_0086)",
 }
-ALLOWED_TABLES = TENANT_HELD | TOOLS_UNTIL_C509 | BACKGROUND | REVIEWED_ACROSS_TEAMS
+# The model gateway's own ledgers, read by tenant and id; the team is recorded for the usage
+# pages and is not an access filter there (docs/design/agents-v2/model-gateway.md, "Data model").
+GATEWAY_LEDGERS = {
+    "model_budgets": "a conversation's, run's or eval's caps and spend, reserved on by every call that names the "
+    "budget; team_id feeds the usage pages, the tenant policy holds the tenant",
+}
+ALLOWED_TABLES = TENANT_HELD | TOOLS_UNTIL_C509 | BACKGROUND | REVIEWED_ACROSS_TEAMS | GATEWAY_LEDGERS
 
 # Source lines allowed to mean "every team", each with its reason; the tools entries leave.
 ALLOWED_BRANCHES = {

@@ -2,17 +2,10 @@
  "first_save": {
   "accounts": {
    "body": {
-    "error": {
-     "code": "not_found",
-     "kind": "input",
-     "message": "App plugin:test.fields was not found.",
-     "requestId": "<id:req>",
-     "retryable": false,
-     "status": 404
-    },
-    "success": false
+    "data": [],
+    "success": true
    },
-   "status": 404
+   "status": 200
   },
   "card": {
    "accountsCount": 0,
@@ -673,17 +666,10 @@
  "none": {
   "accounts": {
    "body": {
-    "error": {
-     "code": "not_found",
-     "kind": "input",
-     "message": "App plugin:test.fields was not found.",
-     "requestId": "<id:req>",
-     "retryable": false,
-     "status": 404
-    },
-    "success": false
+    "data": [],
+    "success": true
    },
-   "status": 404
+   "status": 200
   },
   "card": {
    "accountsCount": 0,

@@ -1,3 +1,5 @@
+import type { AgentSpec } from '@chanl-ai/ops-ai';
+import { DRAFT_PARTS_BUT_PROMPT, briefDraftOf, specWithFields } from '@/lib/agent-spec-fields';
 import type { GrantableTool, Tool } from '@/lib/types/domain';
 import type { ListParams } from '@/lib/types/query';
 
@@ -258,7 +260,12 @@ export function createHttpApi(baseUrl: string): OpsApi {
     agents: {
       get: (id) => get(`/agents/${id}`),
       create: (i) => send('POST', '/agents', i),
-      update: (id, i) => send('PATCH', `/agents/${id}`, i),
+      // Every field is saved through the spec: read, written at its home, sent back naming the copy the page read.
+      update: async (id, { baseVersion, baseDigest, note, ...fields }) => {
+        const view: { spec: AgentSpec } = await get(`/agents/${id}/spec`);
+        await send('PUT', `/agents/${id}/spec`, { spec: specWithFields(view.spec, fields), baseVersion, baseDigest, ...(note ? { note } : {}) });
+        return get(`/agents/${id}`);
+      },
       remove: (id) => send('DELETE', `/agents/${id}`),
       versions: (id) => get(`/agents/${id}/versions`),
       runs: (id) => get(`/agents/${id}/runs`),
@@ -267,7 +274,13 @@ export function createHttpApi(baseUrl: string): OpsApi {
       publishPreview: (id, version) => get(`/agents/${id}/publish-preview?version=${version}`),
       publishCheck: (id, version) => get(`/agents/${id}/publish-check?version=${version}`),
       promptView: (id, version) => get(`/agents/${id}/prompt${version === undefined ? '' : `?version=${version}`}`),
-      draftBrief: (id, description) => send('POST', `/agents/${id}/brief-draft`, { description }),
+      draftBrief: async (id, description) => {
+        // The chat builder drafts the whole spec; every part but the prompt is accepted, so only the brief changes.
+        const view: { spec: AgentSpec } = await get(`/agents/${id}/spec`);
+        const body = { description, agentId: id, draft: view.spec, accepted: [...DRAFT_PARTS_BUT_PROMPT] };
+        const drafted: { spec: Record<string, unknown> } = await send('POST', '/agents/spec/draft', body);
+        return briefDraftOf(drafted.spec);
+      },
       instructionSections: () => get('/agent-instruction-sections'),
       saveInstructionSections: (list) => send('PUT', '/agent-instruction-sections', list),
       resetInstructionSections: () => send('DELETE', '/agent-instruction-sections'),
@@ -278,6 +291,7 @@ export function createHttpApi(baseUrl: string): OpsApi {
       toolOptions: (p) => get(`/tools/options?${optionsQs(p)}${p.agents === false ? '&agents=false' : ''}`),
       toolApps: (agentId, p) => get(`/agents/${agentId}/tool-apps?${toolAppsQs(p)}`),
       toolAppTools: (agentId, appId, p) => get(`/agents/${agentId}/tool-apps/${encodeURIComponent(appId)}/tools?${toolAppsQs(p)}`),
+      toolAppToolIds: (agentId, appId, p) => get(`/agents/${agentId}/tool-apps/${encodeURIComponent(appId)}/tool-ids?${new URLSearchParams(p.search ? { search: p.search } : {})}`),
       modelAliases: () => get('/model-aliases'),
       modelAliasKnobs: (name) => get(`/model-aliases/${encodeURIComponent(name)}/knobs`),
       test: (id, message) => send('POST', `/agents/${id}/test`, { message }),

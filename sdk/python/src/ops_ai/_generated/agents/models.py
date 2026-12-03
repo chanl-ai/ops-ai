@@ -37,6 +37,20 @@ class AddReference(TypedDict, closed=True):
     kind: Literal["tool", "knowledge", "skill", "agent", "workflow"]
 
 
+class AgentAskedEvent(TypedDict, closed=True):
+    agentId: str
+    agentName: str
+    callId: str
+    question: str
+    runId: NotRequired[str | None]
+    status: Literal["started", "finished"]
+    stepsHidden: NotRequired[bool | None]
+    summary: NotRequired[str | None]
+    teamId: NotRequired[str | None]
+    threadId: NotRequired[str | None]
+    type: NotRequired[Literal["agent_asked"]]
+
+
 class AgentControls(TypedDict, closed=True):
     channels: list[Literal["voice", "chat", "email", "api"]]
     evals: bool
@@ -51,16 +65,6 @@ class AgentControls(TypedDict, closed=True):
             "blockedTopics",
         ]
     ]
-
-
-class AgentInput(TypedDict, closed=True):
-    channels: NotRequired[list[Literal["voice", "chat", "email", "api"]]]
-    instructions: NotRequired[str | None]
-    model: NotRequired[str]
-    name: str
-    protection: NotRequired[Literal["system", "managed"] | None]
-    role: str
-    templateId: NotRequired[str | None]
 
 
 class AgentPrompt(TypedDict, closed=True):
@@ -97,6 +101,9 @@ class AgentSkillPin(TypedDict, closed=True):
     upgradeAvailable: bool
     upgradeBlocked: NotRequired[str | None]
     useWhen: str
+
+
+ToolId: TypeAlias = str
 
 
 class AgentToolAppMatch(TypedDict, closed=True):
@@ -151,6 +158,10 @@ class AppTool(TypedDict, closed=True):
     id: str
     label: str
     requiresApproval: bool
+
+
+class AppToolIds(TypedDict, closed=True):
+    ids: list[str]
 
 
 class AppToolsGiven(TypedDict, closed=True):
@@ -301,33 +312,6 @@ class BoundWorkflow(TypedDict, closed=True):
     version: int
 
 
-HandOffItem: TypeAlias = str
-
-
-NeverItem: TypeAlias = str
-
-
-Succes: TypeAlias = str
-
-
-class BriefDraft(TypedDict, closed=True):
-    examples: str
-    handOff: list[str]
-    howToAnswer: str
-    job: str
-    never: list[str]
-
-
-class BriefDraftInput(TypedDict, closed=True):
-    description: str
-
-
-class BriefSection(TypedDict, closed=True):
-    kind: str
-    name: NotRequired[str]
-    text: NotRequired[str]
-
-
 class BriefSectionView(TypedDict, closed=True):
     kind: str
     name: NotRequired[str]
@@ -343,6 +327,11 @@ class BriefView(TypedDict, closed=True):
     purpose: str
     sections: NotRequired[list[BriefSectionView]]
     success: NotRequired[list[str]]
+
+
+class Budget(TypedDict, closed=True):
+    ceilingUsd: float
+    defaultUsd: NotRequired[float | None]
 
 
 class BudgetCaps(TypedDict, closed=True):
@@ -362,11 +351,25 @@ class BudgetLimits(TypedDict, closed=True):
     defaultUsd: float
 
 
+class BudgetPause(TypedDict, closed=True):
+    answeredBy: str | None
+    cap: str
+    id: str | None
+    limit: Literal["calls", "tokens", "cost"]
+    newCap: str | None
+    spent: str
+    state: Literal["waiting", "continued", "raised"]
+
+
 class BulkDecisionInput(TypedDict, closed=True):
     decision: str
     ids: list[str]
     reason: NotRequired[str | None]
     stepUpToken: NotRequired[str | None]
+
+
+class BulkDeleteIn(TypedDict, closed=True):
+    ids: list[str]
 
 
 class BulkRunsResult(TypedDict, closed=True):
@@ -378,6 +381,20 @@ class BulkRunsResult(TypedDict, closed=True):
 class BulkSkip(TypedDict, closed=True):
     id: str
     reason: str
+
+
+class BulkThreadPatch(TypedDict, closed=True):
+    archived: NotRequired[bool | None]
+    pinned: NotRequired[bool | None]
+
+
+class BulkUpdateIn(TypedDict, closed=True):
+    ids: list[str]
+    patch: BulkThreadPatch
+
+
+class CaseContext(TypedDict, closed=True):
+    collections: NotRequired[list[str] | None]
 
 
 class CaseCounts(TypedDict, closed=True):
@@ -480,6 +497,100 @@ class ChannelIn(TypedDict, closed=True):
     type: Literal["chat"]
 
 
+class ChartSeries(TypedDict, closed=True):
+    key: str
+    label: str
+
+
+class ChartWidget(TypedDict, closed=True):
+    app: str
+    asOf: str
+    chart: Literal["bar", "line"]
+    data: list[dict[str, str | int | float]]
+    id: str
+    kind: Literal["chart"]
+    series: list[ChartSeries]
+    title: str
+    tool: str
+    toolLabel: str
+    xKey: str
+    yLabel: str | None
+
+
+class ChatAccount(TypedDict, closed=True):
+    default: NotRequired[bool]
+    identity: NotRequired[list[dict[str, str]]]
+    name: str
+    own: NotRequired[bool]
+
+
+class ChatAttachment(TypedDict, closed=True):
+    fileId: str
+    name: str
+    size: int
+
+
+class ChatConnector(TypedDict, closed=True):
+    account: NotRequired[str | None]
+    accounts: NotRequired[list[ChatAccount]]
+    appGroup: str
+    appId: str
+    appState: str
+    appStateReason: NotRequired[str | None]
+    logo: NotRequired[str | None]
+    name: str
+    on: bool
+    personal: NotRequired[bool]
+    tools: NotRequired[list[str]]
+
+
+class ChatConnectors(TypedDict, closed=True):
+    connectors: list[ChatConnector]
+    threadId: str
+
+
+FollowUp: TypeAlias = str
+
+
+class ChatThreadRow(TypedDict, closed=True):
+    agentId: str
+    agentName: str
+    agentVersion: int
+    archived: bool
+    citations: int
+    createdAt: str
+    id: str
+    kbIds: list[str]
+    kbNames: list[str]
+    lastMessageAt: str
+    messageCount: int
+    owner: str
+    pinned: bool
+    preview: str
+    startAgentId: str | None
+    startAgentName: str | None
+    test: bool
+    title: str
+    widgets: int
+
+
+class Citation(TypedDict, closed=True):
+    connectionRevoked: bool | None
+    documentId: str
+    fileId: str | None
+    inForceOn: str | None
+    n: int
+    page: int | None
+    precedenceNote: str | None
+    section: str
+    snippet: str
+    stale: bool | None
+    supersededToday: bool | None
+    title: str
+    url: str | None
+    version: str
+
+
 class CitationView(TypedDict, closed=True):
     kbId: NotRequired[str | None]
     kbName: NotRequired[str | None]
@@ -487,6 +598,11 @@ class CitationView(TypedDict, closed=True):
     quote: NotRequired[str | None]
     section: str
     source: str
+
+
+class CitationsEvent(TypedDict, closed=True):
+    citations: list[Citation]
+    type: NotRequired[Literal["citations"]]
 
 
 class Clock(TypedDict, closed=True):
@@ -502,6 +618,27 @@ class ConnectWait(TypedDict, closed=True):
     connectionId: NotRequired[str | None]
     person: NotRequired[str | None]
     teamAccount: NotRequired[bool]
+
+
+OffItem: TypeAlias = str
+
+
+class ConnectorsIn(TypedDict, closed=True):
+    accounts: NotRequired[dict[str, str] | None]
+    off: list[OffItem]
+
+
+class ConversationBudget(TypedDict, closed=True):
+    maxCostUsd: NotRequired[float | None]
+    maxModelCalls: NotRequired[int | None]
+
+
+class ConversationPatchIn(TypedDict, closed=True):
+    agentId: NotRequired[str | None]
+    archived: NotRequired[bool | None]
+    kbIds: NotRequired[list[str] | None]
+    pinned: NotRequired[bool | None]
+    title: NotRequired[str | None]
 
 
 class CopiedFrom(TypedDict, closed=True):
@@ -528,13 +665,6 @@ class CopyRef(TypedDict, closed=True):
     version: int
 
 
-class CostTotals(TypedDict, closed=True):
-    calls: int
-    cost: str
-    inputTokens: int
-    outputTokens: int
-
-
 class CustomerRef(TypedDict, closed=True):
     href: str
     id: str
@@ -550,6 +680,7 @@ class Decision(TypedDict, closed=True):
     approvalToken: NotRequired[str | None]
     budget: NotRequired[BudgetInput | None]
     decision: Literal["approved", "rejected"]
+    pauseId: NotRequired[str | None]
     reason: NotRequired[str | None]
     stepUpToken: NotRequired[str | None]
 
@@ -557,6 +688,10 @@ class Decision(TypedDict, closed=True):
 class DecisionInput(TypedDict, closed=True):
     decision: Literal["approved", "rejected", "returned"]
     reason: NotRequired[str | None]
+
+
+class DefaultAgentIn(TypedDict, closed=True):
+    agentId: str
 
 
 class DefinitionCheck(TypedDict, closed=True):
@@ -643,6 +778,21 @@ class DeprecateInput(TypedDict, closed=True):
     reason: str
 
 
+class DraftItem(TypedDict, closed=True):
+    access: NotRequired[str | None]
+    description: NotRequired[str]
+    id: str
+    kind: str
+    name: str
+
+
+class DraftUsage(TypedDict, closed=True):
+    calls: int
+    costUsd: str
+    partial: bool
+    stopReason: str
+
+
 class DraftedAction(TypedDict, closed=True):
     approvalsGiven: int
     approvalsNeeded: int
@@ -708,6 +858,11 @@ class EnvelopeAgentPrompt(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeAppToolIds(TypedDict, closed=True):
+    data: AppToolIds
+    success: Literal[True]
+
+
 class EnvelopeAppToolsGiven(TypedDict, closed=True):
     data: AppToolsGiven
     success: Literal[True]
@@ -723,11 +878,6 @@ class EnvelopeApproval(TypedDict, closed=True):
     success: Literal[True]
 
 
-class EnvelopeBriefDraft(TypedDict, closed=True):
-    data: BriefDraft
-    success: Literal[True]
-
-
 class EnvelopeBulkRunsResult(TypedDict, closed=True):
     data: BulkRunsResult
     success: Literal[True]
@@ -735,6 +885,11 @@ class EnvelopeBulkRunsResult(TypedDict, closed=True):
 
 class EnvelopeChangeWaits(TypedDict, closed=True):
     data: ChangeWaits
+    success: Literal[True]
+
+
+class EnvelopeChatConnectors(TypedDict, closed=True):
+    data: ChatConnectors
     success: Literal[True]
 
 
@@ -797,13 +952,6 @@ class EvalCaseContextInput(TypedDict, closed=True):
     collections: NotRequired[list[str]]
 
 
-class EvalCheckInput(TypedDict, closed=True):
-    rubric: NotRequired[str | None]
-    text: NotRequired[str | None]
-    tool: NotRequired[str | None]
-    type: str
-
-
 class EvalCheckResult(TypedDict, closed=True):
     confidence: NotRequired[float | None]
     label: str
@@ -831,6 +979,11 @@ class Evidence(TypedDict, closed=True):
     detail: str
     kind: str
     label: str
+
+
+class ExpectFile(TypedDict, closed=True):
+    contains: NotRequired[str | None]
+    path: str
 
 
 class FileLink(TypedDict, closed=True):
@@ -872,6 +1025,19 @@ class FormView(TypedDict, closed=True):
     token: NotRequired[str | None]
     url: str
     workflowId: str
+
+
+class FormWidgetField(TypedDict, closed=True):
+    key: str
+    label: str
+    options: list[str] | None
+    required: bool | None
+    type: Literal["text", "select", "textarea"]
+    value: str | None
+
+
+class Gate(TypedDict, closed=True):
+    passRate: NotRequired[float | None]
 
 
 class GateStep(TypedDict, closed=True):
@@ -925,6 +1091,14 @@ class GuardrailDecisionInput(TypedDict, closed=True):
     reason: NotRequired[str | None]
 
 
+class GuardrailHit(TypedDict, closed=True):
+    guardrailId: str
+    name: str
+    topic: str
+    version: int
+    when: Literal["before", "after", "corrected"]
+
+
 class GuardrailInput(TypedDict, closed=True):
     holdUntilChecked: NotRequired[bool]
     kind: NotRequired[Literal["blocked_topics"]]
@@ -951,15 +1125,23 @@ class GuardrailPin(TypedDict, closed=True):
     version: int
 
 
-class GuardrailPinInput(TypedDict, closed=True):
-    enabled: NotRequired[bool]
-    guardrailId: str
-    version: NotRequired[int | None]
-
-
 class GuardrailPublishInput(TypedDict, closed=True):
     note: NotRequired[str]
     version: int
+
+
+class GuardrailRef(TypedDict, closed=True):
+    enabled: NotRequired[bool]
+    id: str
+    version: NotRequired[int | None]
+
+
+BlockedTopic: TypeAlias = str
+
+
+class GuardrailSet(TypedDict, closed=True):
+    blockedTopics: NotRequired[list[BlockedTopic]]
+    rules: NotRequired[list[str | GuardrailRef]]
 
 
 class GuardrailStatusInput(TypedDict, closed=True):
@@ -977,17 +1159,7 @@ class GuardrailVersion(TypedDict, closed=True):
     version: int
 
 
-class GuardrailsInput(TypedDict, closed=True):
-    blockedTopics: NotRequired[list[str]]
-    maxCostPerConversation: NotRequired[float | None]
-    maxModelCallsPerConversation: NotRequired[int | None]
-    maxModelCallsPerTurn: NotRequired[int | None]
-    maxToolCallsPerTurn: NotRequired[int | None]
-    redactPii: NotRequired[bool]
-    whenUnsure: NotRequired[Literal["handoff", "ask", "decline"]]
-
-
-class GuardrailsOutput(TypedDict, closed=True):
+class Guardrails(TypedDict, closed=True):
     blockedTopics: list[str]
     maxCostPerConversation: NotRequired[float | None]
     maxModelCallsPerConversation: NotRequired[int | None]
@@ -995,6 +1167,21 @@ class GuardrailsOutput(TypedDict, closed=True):
     maxToolCallsPerTurn: int | None
     redactPii: bool
     whenUnsure: Literal["handoff", "ask", "decline"]
+
+
+class HandoffEvent(TypedDict, closed=True):
+    message: str
+    to: str
+    toName: str
+    type: Literal["handoff"]
+
+
+class HandoffFrame(TypedDict, closed=True):
+    data: HandoffEvent
+    event: Literal["handoff"]
+    node: NotRequired[str | None]
+    runId: str
+    seq: int
 
 
 class Health(TypedDict, closed=True):
@@ -1015,6 +1202,53 @@ class HeldTool(TypedDict, closed=True):
     name: str
     pauses: bool
     reviewers: NotRequired[str | None]
+
+
+class Helper(TypedDict, closed=True):
+    id: str
+    use: Literal["tool", "handoff"]
+    version: NotRequired[int | None]
+
+
+class HelperView(TypedDict, closed=True):
+    hidden: NotRequired[bool]
+    id: str
+    liveVersion: NotRequired[int | None]
+    missing: NotRequired[bool]
+    name: NotRequired[str | None]
+    role: NotRequired[str | None]
+    teamId: NotRequired[str | None]
+    use: Literal["tool", "handoff"]
+    version: NotRequired[int | None]
+
+
+class Hold(TypedDict, closed=True):
+    denied: NotRequired[bool]
+    name: str
+    skillId: str
+    slug: str
+    step: str
+    tools: NotRequired[list[str]]
+    version: int
+
+
+AfterModelItem: TypeAlias = str
+
+
+AfterToolItem: TypeAlias = str
+
+
+BeforeModelItem: TypeAlias = str
+
+
+BeforeToolItem: TypeAlias = str
+
+
+class Hooks(TypedDict, closed=True):
+    afterModel: NotRequired[list[AfterModelItem] | None]
+    afterTool: NotRequired[list[AfterToolItem] | None]
+    beforeModel: NotRequired[list[BeforeModelItem] | None]
+    beforeTool: NotRequired[list[BeforeToolItem] | None]
 
 
 class IfNot(TypedDict, closed=True):
@@ -1106,6 +1340,11 @@ class JumpOut(TypedDict, closed=True):
     step: NotRequired[int | None]
 
 
+class KbRef(TypedDict, closed=True):
+    id: str
+    name: str
+
+
 class KindRow(TypedDict, closed=True):
     active: int
     attention: int
@@ -1132,6 +1371,11 @@ class KnowledgeUsage(TypedDict, closed=True):
     kbId: str
 
 
+class LabelValue(TypedDict, closed=True):
+    label: str
+    value: str
+
+
 class LeftItem(TypedDict, closed=True):
     dueAt: str | None
     href: str
@@ -1150,12 +1394,89 @@ class LiveVersion(TypedDict, closed=True):
 
 
 class LoadedSkill(TypedDict, closed=True):
-    inputs: NotRequired[dict[str, str] | None]
+    how: Literal["picked", "carried", "loaded", "always", "started"] | None
+    inputs: dict[str, str] | None
     matched: str
     name: str
-    part: NotRequired[str | None]
+    part: str | None
     skillId: str
     version: int
+
+
+class LoopAuto(TypedDict, closed=True):
+    kind: Literal["auto"]
+    maxSteps: NotRequired[int | None]
+    maxToolCalls: NotRequired[int | None]
+    parallelReads: NotRequired[bool]
+    replans: NotRequired[int]
+
+
+class LoopEvaluator(TypedDict, closed=True):
+    judge: NotRequired[str | None]
+    kind: Literal["evaluator"]
+    maxRounds: NotRequired[int]
+    maxSteps: NotRequired[int | None]
+    maxToolCalls: NotRequired[int | None]
+    parallelReads: NotRequired[bool]
+    rubric: str
+
+
+class LoopKindOut(TypedDict, closed=True):
+    available: bool
+    description: str
+    kind: str
+    name: str
+    requires: list[Literal["agents", "sandbox", "workflow", "rubric"]]
+    settingsSchema: dict[str, JsonValue]
+    unavailableReason: str | None
+    whenToUse: str
+
+
+class LoopLongRunning(TypedDict, closed=True):
+    background: NotRequired[bool]
+    kind: Literal["long_running"]
+    maxMinutes: NotRequired[int]
+    maxSteps: NotRequired[int | None]
+    maxToolCalls: NotRequired[int | None]
+    parallelReads: NotRequired[bool]
+
+
+class LoopPlanExecute(TypedDict, closed=True):
+    kind: Literal["plan_execute"]
+    maxSteps: NotRequired[int | None]
+    maxToolCalls: NotRequired[int | None]
+    parallelReads: NotRequired[bool]
+    replans: NotRequired[int]
+    reviewPlan: NotRequired[bool]
+    showPlan: NotRequired[bool]
+
+
+class LoopSingle(TypedDict, closed=True):
+    kind: Literal["single"]
+    maxSteps: NotRequired[int | None]
+    maxToolCalls: NotRequired[int | None]
+    parallelReads: NotRequired[bool]
+
+
+class LoopSupervisor(TypedDict, closed=True):
+    kind: Literal["supervisor"]
+    maxSteps: NotRequired[int | None]
+    maxToolCalls: NotRequired[int | None]
+    parallelReads: NotRequired[bool]
+
+
+class LoopSwarm(TypedDict, closed=True):
+    kind: Literal["swarm"]
+    maxHandoffs: NotRequired[int]
+    maxSteps: NotRequired[int | None]
+    maxToolCalls: NotRequired[int | None]
+    parallelReads: NotRequired[bool]
+
+
+class LoopWorkflow(TypedDict, closed=True):
+    input: NotRequired[dict[str, str] | None]
+    kind: Literal["workflow"]
+    workflow: str
 
 
 class MailboxIn(TypedDict, closed=True):
@@ -1225,6 +1546,11 @@ class MailboxView(TypedDict, closed=True):
     workflows: list[BoundWorkflow]
 
 
+class Memory(TypedDict, closed=True):
+    enabled: NotRequired[bool]
+    kinds: NotRequired[list[Literal["fact", "preference", "episode"]] | None]
+
+
 class MemoryCorrection(TypedDict, closed=True):
     value: str
 
@@ -1247,6 +1573,39 @@ class MemoryView(TypedDict, closed=True):
     value: str
 
 
+class MessageFeedback(TypedDict, closed=True):
+    rating: Literal["up", "down"]
+    reason: str | None
+
+
+class MessageFeedbackInput(TypedDict, closed=True):
+    rating: Literal["up", "down"]
+    reason: NotRequired[str | None]
+
+
+class MessageFeedbackOutput(TypedDict, closed=True):
+    rating: Literal["up", "down"]
+    reason: str | None
+
+
+class Metric(TypedDict, closed=True):
+    delta: str | None
+    label: str
+    tone: Literal["good", "bad", "neutral"] | None
+    value: str
+
+
+class MetricWidget(TypedDict, closed=True):
+    app: str
+    asOf: str
+    id: str
+    kind: Literal["metric"]
+    metrics: list[Metric]
+    title: str
+    tool: str
+    toolLabel: str
+
+
 class MigrateInput(TypedDict, closed=True):
     toVersion: int
 
@@ -1256,6 +1615,14 @@ class Migrated(TypedDict, closed=True):
     threadId: str
     toVersion: int
     waitingAt: list[str]
+
+
+class ModeStep(TypedDict, closed=True):
+    atStep: int
+    fixed: bool
+    mode: Literal["direct", "plan", "helpers", "sandbox"]
+    reason: str
+    type: Literal["mode"]
 
 
 class ModelAlias(TypedDict, closed=True):
@@ -1273,6 +1640,13 @@ class ModelAliasKnobs(TypedDict, closed=True):
     knobs: dict[str, JsonValue]
     modelId: str
     version: int
+
+
+AllowItem: TypeAlias = str
+
+
+class Network(TypedDict, closed=True):
+    allow: NotRequired[list[AllowItem]]
 
 
 class NextAction(TypedDict, closed=True):
@@ -1343,6 +1717,28 @@ class OutdatedCopyView(TypedDict, closed=True):
     updatedBy: str
 
 
+class Output(TypedDict, closed=True):
+    judge: NotRequired[str | None]
+    maxRounds: NotRequired[int]
+    rubric: NotRequired[str | None]
+    schema: NotRequired[dict[str, JsonValue] | None]
+
+
+class OverridesIn(TypedDict, closed=True):
+    accounts: NotRequired[dict[str, str] | None]
+    budgetUsd: NotRequired[float | None]
+    composeOff: NotRequired[bool | None]
+    instructions: NotRequired[str | None]
+    knowledgeBaseIds: NotRequired[list[str] | None]
+    model: NotRequired[str | None]
+    outputSchema: NotRequired[dict[str, JsonValue] | None]
+    temperature: NotRequired[float | None]
+    toolsOff: NotRequired[list[str] | None]
+    variables: NotRequired[dict[str, JsonValue] | None]
+    widgetsOff: NotRequired[list[str] | None]
+    widgetsPerTurn: NotRequired[int | None]
+
+
 class OverviewCaseRow(TypedDict, closed=True):
     customerName: NotRequired[str | None]
     id: str
@@ -1383,9 +1779,13 @@ class Pagination(TypedDict, closed=True):
     totalPages: int
 
 
-class Patterns(TypedDict, closed=True):
-    parallelReads: NotRequired[bool]
-    thinking: NotRequired[Literal["default", "low", "medium", "high"]]
+class PaginationMeta(TypedDict, closed=True):
+    hasNext: bool
+    hasPrev: bool
+    page: int
+    pageSize: int
+    total: int
+    totalPages: int
 
 
 class PatternsView(TypedDict, closed=True):
@@ -1426,6 +1826,19 @@ class PlanRefusal(TypedDict, closed=True):
     code: str
     message: str
     suggestion: NotRequired[str | None]
+
+
+class PlanStepData(TypedDict, closed=True):
+    note: NotRequired[str | None]
+    status: Literal["todo", "doing", "done", "blocked", "skipped"]
+    title: str
+
+
+class PlanStepOut(TypedDict, closed=True):
+    id: str
+    note: str | None
+    status: Literal["pending", "doing", "done", "skipped"]
+    text: str
 
 
 class PlatformEventIn(TypedDict, closed=True):
@@ -1498,6 +1911,10 @@ class PreviewView(TypedDict, closed=True):
     nextRuns: list[str]
     rule: dict[str, JsonValue]
     words: str
+
+
+class Privacy(TypedDict, closed=True):
+    maskPersonalData: NotRequired[bool]
 
 
 class PromptVariable(TypedDict, closed=True):
@@ -1576,14 +1993,28 @@ class Received(TypedDict, closed=True):
     runId: NotRequired[str | None]
 
 
-class RefInput(TypedDict, closed=True):
+class RecordWidget(TypedDict, closed=True):
+    app: str
+    asOf: str
+    fields: list[LabelValue]
+    href: str | None
+    id: str
+    kind: Literal["record"]
+    status: str | None
+    subtitle: str | None
+    title: str
+    tool: str
+    toolLabel: str
+
+
+class Ref(TypedDict, closed=True):
     id: str
     kind: Literal["tool", "knowledge", "skill", "agent", "workflow"]
 
 
-class RefOutput(TypedDict, closed=True):
+class RefInput(TypedDict, closed=True):
     id: str
-    kind: Literal["run", "thread", "chat", "review", "email", "case", "workflow", "process"]
+    kind: Literal["tool", "knowledge", "skill", "agent", "workflow"]
 
 
 class RefOut(TypedDict, closed=True):
@@ -1602,10 +2033,24 @@ class ReferenceItem(TypedDict, closed=True):
     needsApproval: NotRequired[bool]
 
 
+class RememberedItem(TypedDict, closed=True):
+    decision: Literal["new", "same", "replaces", "conflicts"] | None
+    id: str
+    key: str | None
+    kind: Literal["preference", "procedure", "fact", "person", "case", "episode"]
+    status: Literal["active", "suggested", "conflict", "superseded", "forgotten"] | None
+    value: str | None
+
+
 class RemoveCell(TypedDict, closed=True):
     action: str
     area: str
     owner: NotRequired[str | None]
+
+
+class ReplaceEvent(TypedDict, closed=True):
+    text: str
+    type: NotRequired[Literal["replace"]]
 
 
 class ReplyCase(TypedDict, closed=True):
@@ -1663,12 +2108,18 @@ class ReturnFieldOut(TypedDict, closed=True):
     type: Literal["text", "number", "yes_no"]
 
 
+class ReviewApprovers(TypedDict, closed=True):
+    approvers: list[str]
+    askedBy: str | None
+
+
 class ReviewDecisionInput(TypedDict, closed=True):
     actingAsId: NotRequired[str | None]
     addTestCase: NotRequired[bool | None]
     amount: NotRequired[float | None]
     conditions: NotRequired[list[dict[str, Any]] | None]
     decision: str
+    forChat: NotRequired[bool]
     inputs: NotRequired[dict[str, Any] | None]
     reason: NotRequired[str | None]
     stepUpToken: NotRequired[str | None]
@@ -1790,25 +2241,6 @@ class RunFile(TypedDict, closed=True):
     name: str | None
 
 
-class RunInput(TypedDict, closed=True):
-    input: NotRequired[dict[str, Any] | None]
-    resume: NotRequired[Decision | None]
-    runId: NotRequired[str | None]
-
-
-class RunJournalEntry(TypedDict, closed=True):
-    cost: CostTotals | None
-    crashed: dict[str, JsonValue] | None
-    createdAt: str
-    finishedAt: str | None
-    generation: int | None
-    kind: str
-    nodes: list[str]
-    owner: str | None
-    runId: str
-    status: str
-
-
 class RunLink(TypedDict, closed=True):
     href: str
     id: str
@@ -1839,6 +2271,12 @@ class RunStep(TypedDict, closed=True):
     label: str
     nodeId: str
     status: Literal["done", "waiting", "failed", "skipped"]
+
+
+class RunStopping(TypedDict, closed=True):
+    runId: str
+    status: Literal["stopping"]
+    threadId: str
 
 
 class RunWaiting(TypedDict, closed=True):
@@ -1876,12 +2314,34 @@ class SampleStep(TypedDict, closed=True):
     name: str
 
 
+SandboxFile = TypedDict(
+    "SandboxFile",
+    {
+        "fileId": NotRequired[str | None],
+        "from": NotRequired[str | None],
+        "path": str,
+    },
+    closed=True,
+)
+
+
+class SandboxLimits(TypedDict, closed=True):
+    commandMinutes: NotRequired[float | None]
+    idleMinutes: NotRequired[float | None]
+
+
 class SaveBase(TypedDict, closed=True):
     digest: str
     version: int
 
 
 class SavedCaseCheck(TypedDict, closed=True):
+    agent: NotRequired[str | None]
+    fields: NotRequired[dict[str, JsonValue] | None]
+    kind: NotRequired[Literal["approval", "question", "plan_review"] | None]
+    maxCostUsd: NotRequired[float | None]
+    maxSeconds: NotRequired[float | None]
+    modes: NotRequired[list[Literal["direct", "plan", "helpers", "sandbox"]] | None]
     rubric: NotRequired[str | None]
     text: NotRequired[str | None]
     tool: NotRequired[str | None]
@@ -1907,6 +2367,20 @@ class ScheduleView(TypedDict, closed=True):
     triggerStep: str
     words: str
     workflowId: str
+
+
+Host: TypeAlias = str
+
+
+class SecretGrant(TypedDict, closed=True):
+    hosts: list[Host]
+    name: str
+
+
+class Section(TypedDict, closed=True):
+    heading: str
+    kind: NotRequired[str]
+    text: str
 
 
 class SectionItem(TypedDict, closed=True):
@@ -1968,6 +2442,12 @@ class SettingsInput(TypedDict, closed=True):
     trigger: NotRequired[str | None]
 
 
+class SignedIn(TypedDict, closed=True):
+    app: str
+    login: str
+    whose: Literal["team", "person"]
+
+
 class SkillCitation(TypedDict, closed=True):
     detail: NotRequired[str | None]
     href: NotRequired[str | None]
@@ -1975,6 +2455,9 @@ class SkillCitation(TypedDict, closed=True):
     kind: Literal["document", "case", "run", "chat", "template", "description"]
     label: str
     section: str
+
+
+Succes: TypeAlias = str
 
 
 class SkillInput(TypedDict, closed=True):
@@ -2032,6 +2515,12 @@ class SkillPendingReview(TypedDict, closed=True):
     version: int
 
 
+class SkillPick(TypedDict, closed=True):
+    inputs: NotRequired[dict[str, str]]
+    part: NotRequired[str | None]
+    skillId: str
+
+
 class SkillProvenance(TypedDict, closed=True):
     citations: list[SkillCitation]
     detail: str
@@ -2041,6 +2530,11 @@ class SkillProvenance(TypedDict, closed=True):
 class SkillPublishAgent(TypedDict, closed=True):
     name: str
     pinnedVersion: int | None
+
+
+class SkillRef(TypedDict, closed=True):
+    id: str
+    version: NotRequired[int | None]
 
 
 class SkillRenderInput(TypedDict, closed=True):
@@ -2170,6 +2664,115 @@ class Source(TypedDict, closed=True):
     type: Literal["workflow", "agent", "channel", "case", "process", "form"]
 
 
+class SpecChange(TypedDict, closed=True):
+    after: NotRequired[JsonValue]
+    before: NotRequired[JsonValue]
+    op: Literal["add", "remove", "replace"]
+    path: str
+
+
+class SpecDiff(TypedDict, closed=True):
+    against: Literal["draft", "live"]
+    changes: list[SpecChange]
+    version: int
+
+
+class SpecDiffIn(TypedDict, closed=True):
+    against: NotRequired[Literal["draft", "live"]]
+    spec: dict[str, JsonValue]
+
+
+class SpecDraftIn(TypedDict, closed=True):
+    accepted: NotRequired[
+        list[
+            Literal[
+                "basics",
+                "instructions",
+                "tools",
+                "knowledge",
+                "skills",
+                "helpers",
+                "guardrails",
+                "output",
+                "limits",
+                "tests",
+                "loop",
+                "sandbox",
+                "hooks",
+            ]
+        ]
+    ]
+    agentId: NotRequired[str | None]
+    description: str
+    draft: NotRequired[dict[str, JsonValue] | None]
+    message: NotRequired[str | None]
+    skipped: NotRequired[
+        list[
+            Literal[
+                "basics",
+                "instructions",
+                "tools",
+                "knowledge",
+                "skills",
+                "helpers",
+                "guardrails",
+                "output",
+                "limits",
+                "tests",
+                "loop",
+                "sandbox",
+                "hooks",
+            ]
+        ]
+    ]
+
+
+class SpecIn(TypedDict, closed=True):
+    spec: dict[str, JsonValue]
+
+
+class SpecProblem(TypedDict, closed=True):
+    code: str
+    message: str
+    path: str
+
+
+class SpecSave(TypedDict, closed=True):
+    baseDigest: NotRequired[str | None]
+    baseVersion: NotRequired[int | None]
+    note: NotRequired[str | None]
+    spec: dict[str, JsonValue]
+
+
+class SpecSummary(TypedDict, closed=True):
+    evalCases: int
+    helpers: int
+    loopKind: str
+    tools: int
+
+
+class SpecTryIn(TypedDict, closed=True):
+    say: str
+    spec: dict[str, JsonValue]
+
+
+class SpecTryOut(TypedDict, closed=True):
+    events: list[dict[str, JsonValue]]
+    handoff: NotRequired[dict[str, JsonValue] | None]
+    modes: list[str]
+    reply: str
+    wouldPause: NotRequired[dict[str, JsonValue] | None]
+
+
+class SpecView(TypedDict, closed=True):
+    agentId: str
+    canEdit: bool
+    digest: str
+    spec: dict[str, JsonValue]
+    status: Literal["draft", "published"]
+    version: int
+
+
 class SsoStepUpInput(TypedDict, closed=True):
     code: str
 
@@ -2188,6 +2791,11 @@ class StartInput(TypedDict, closed=True):
     values: NotRequired[dict[str, Any]]
     version: NotRequired[int | None]
     workflowId: str
+
+
+class StatusEvent(TypedDict, closed=True):
+    phase: Literal["thinking", "retrieving", "calling_tool", "writing", "checking"]
+    type: NotRequired[Literal["status"]]
 
 
 class StatusInput(TypedDict, closed=True):
@@ -2223,6 +2831,14 @@ class StepRefView(TypedDict, closed=True):
     type: str
 
 
+class StepResult(TypedDict, closed=True):
+    judgedBy: NotRequired[Literal["rule", "judge"] | None]
+    passed: NotRequired[bool | None]
+    reason: NotRequired[str | None]
+    truncated: NotRequired[bool]
+    value: NotRequired[JsonValue | None]
+
+
 class StepUpInput(TypedDict, closed=True):
     code: NotRequired[str | None]
     password: str
@@ -2231,6 +2847,15 @@ class StepUpInput(TypedDict, closed=True):
 class StepUpToken(TypedDict, closed=True):
     expiresAt: str
     token: str
+
+
+class StepUsage(TypedDict, closed=True):
+    calls: int
+    cost: str | None
+    inputTokens: int
+    model: str | None
+    outputTokens: int
+    seconds: float | None
 
 
 class Stopped(TypedDict, closed=True):
@@ -2305,6 +2930,26 @@ class TabCounts(TypedDict, closed=True):
     gates: int
     runs: int
     suites: int
+
+
+class TableColumn(TypedDict, closed=True):
+    align: Literal["left", "right"] | None
+    key: str
+    label: str
+    tone: bool | None
+
+
+class TableWidget(TypedDict, closed=True):
+    app: str
+    asOf: str
+    columns: list[TableColumn]
+    href: str | None
+    id: str
+    kind: Literal["table"]
+    rows: list[dict[str, str | int | float]]
+    title: str
+    tool: str
+    toolLabel: str
 
 
 class TaskAction(TypedDict, closed=True):
@@ -2388,9 +3033,20 @@ class TeamChoice(TypedDict, closed=True):
     name: str | None
 
 
+class TeamDefaultAgent(TypedDict, closed=True):
+    agentId: str | None
+    agentName: str | None
+    canChange: bool
+
+
 class TeamUsage(TypedDict, closed=True):
     liveWorkflows: list[str]
     runsInProgress: int
+
+
+class Temperature(TypedDict, closed=True):
+    max: NotRequired[float | None]
+    min: NotRequired[float | None]
 
 
 class TemperatureLimits(TypedDict, closed=True):
@@ -2456,6 +3112,11 @@ class TestView(TypedDict, closed=True):
     steps: list[TestStepView]
 
 
+class TextEvent(TypedDict, closed=True):
+    delta: str
+    type: NotRequired[Literal["text"]]
+
+
 class TextHint(TypedDict, closed=True):
     line: int
     message: str
@@ -2473,13 +3134,19 @@ class ThreadEvent(TypedDict, closed=True):
     type: Literal["customer_reply"]
 
 
-class ThreadInput(TypedDict, closed=True):
-    budget: NotRequired[BudgetInput | None]
-    deploymentId: NotRequired[str | None]
-    externalKey: NotRequired[str | None]
-    graph: str
-    metadata: NotRequired[dict[str, Any]]
-    version: NotRequired[int | None]
+class ThreadFrame(TypedDict, closed=True):
+    data: NotRequired[JsonValue]
+    event: str
+    node: NotRequired[str | None]
+    runId: str
+    seq: int
+
+
+class ThreadList(TypedDict, closed=True):
+    data: list[ChatThreadRow]
+    facets: dict[str, dict[str, int]]
+    nextCursor: str | None
+    pagination: PaginationMeta
 
 
 class ThreadView(TypedDict, closed=True):
@@ -2509,6 +3176,11 @@ class ToolCallView(TypedDict, closed=True):
     name: str
     output: str
     status: NotRequired[Literal["ok", "error", "gated", "running"]]
+
+
+class ToolGate(TypedDict, closed=True):
+    gate: str
+    reviewers: str
 
 
 class ToolModuleDiff(TypedDict, closed=True):
@@ -2552,6 +3224,32 @@ class ToolsNotAdded(TypedDict, closed=True):
     name: str
 
 
+class TraceStep(TypedDict, closed=True):
+    callId: str | None
+    detail: dict[str, JsonValue] | None
+    durationMs: int | None
+    index: int
+    input: JsonValue
+    kind: Literal[
+        "model",
+        "tool",
+        "mode",
+        "plan",
+        "agent_asked",
+        "handoff",
+        "interrupt",
+        "guardrail",
+    ]
+    model: str | None
+    output: JsonValue
+    replayed: bool
+    startedAt: str
+    status: str | None
+    title: str
+    tool: str | None
+    usage: StepUsage | None
+
+
 class TryStep(TypedDict, closed=True):
     access: NotRequired[str | None]
     accounts: NotRequired[dict[str, str]]
@@ -2566,10 +3264,38 @@ class TryStep(TypedDict, closed=True):
     tool: NotRequired[str | None]
 
 
-class TurnUsage(TypedDict, closed=True):
-    inputTokens: int
-    model: str
-    outputTokens: int
+class TurnHandoff(TypedDict, closed=True):
+    at: int
+    to: str
+    toName: str
+
+
+class TurnHelper(TypedDict, closed=True):
+    agentId: str
+    agentName: str
+    callId: str
+    question: str
+    runId: str | None
+    status: Literal["started", "finished"]
+    stepsHidden: bool | None
+    summary: str | None
+    teamId: str | None
+    threadId: str | None
+
+
+class TurnMessage(TypedDict, closed=True):
+    attachments: NotRequired[list[ChatAttachment] | None]
+    content: str
+    edit: NotRequired[str | None]
+    overrides: NotRequired[dict[str, JsonValue] | None]
+    regenerate: NotRequired[str | None]
+    skill: NotRequired[SkillPick | None]
+
+
+class TurnPlan(TypedDict, closed=True):
+    revision: int
+    steps: list[PlanStepOut]
+    title: str
 
 
 class TypeRef(TypedDict, closed=True):
@@ -2594,6 +3320,13 @@ class TypedTask(TypedDict, closed=True):
     regions: list[TaskRegion]
     type: TaskTypeRef
     warnings: list[TaskWarning]
+
+
+class UnreadableConversation(TypedDict, closed=True):
+    id: str
+    readable: bool
+    teamId: NotRequired[str | None]
+    teamName: NotRequired[str | None]
 
 
 class UpdateExpect(TypedDict, closed=True):
@@ -2671,6 +3404,14 @@ class Where(TypedDict, closed=True):
     workflowId: NotRequired[str | None]
 
 
+class WidgetHint(TypedDict, closed=True):
+    prefer: str | None
+    title: str | None
+    truncatedFrom: int | None
+    x: str | None
+    y: list[str] | None
+
+
 class WidgetInput(TypedDict, closed=True):
     dataSchema: dict[str, Any]
     name: str
@@ -2686,9 +3427,9 @@ class WidgetPin(TypedDict, closed=True):
     widgetId: str
 
 
-class WidgetPinInput(TypedDict, closed=True):
+class WidgetRef(TypedDict, closed=True):
+    id: str
     version: NotRequired[int | None]
-    widgetId: str
 
 
 class WidgetSettings(TypedDict, closed=True):
@@ -2713,6 +3454,18 @@ class WidgetTemplateOut(TypedDict, closed=True):
     useWhen: str
     version: int
     widgetId: str
+
+
+class WidgetTemplateRef(TypedDict, closed=True):
+    id: str
+    name: str
+    version: int
+
+
+class Widgets(TypedDict, closed=True):
+    compose: NotRequired[bool]
+    perTurn: NotRequired[int | None]
+    pins: NotRequired[list[WidgetRef]]
 
 
 class WorkflowInput(TypedDict, closed=True):
@@ -2787,6 +3540,11 @@ class FieldOp(TypedDict, closed=True):
     method: NotRequired[str | None]
     name: str
     path: NotRequired[str | None]
+
+
+class OpsAgentsApiRoutersActivityRef(TypedDict, closed=True):
+    id: str
+    kind: Literal["run", "thread", "chat", "review", "email", "case", "workflow", "process"]
 
 
 class OpsAgentsApiRoutersAgentsTestInput(TypedDict, closed=True):
@@ -2876,6 +3634,15 @@ class OpsAgentsApiRoutersWorkflowsTestInput(TypedDict, closed=True):
     graph: NotRequired[dict[str, Any] | None]
 
 
+class OpsAgentsApiSchemasLoadedSkill(TypedDict, closed=True):
+    inputs: NotRequired[dict[str, str] | None]
+    matched: str
+    name: str
+    part: NotRequired[str | None]
+    skillId: str
+    version: int
+
+
 class OpsAgentsApiSchemasNamedRef(TypedDict, closed=True):
     name: str
     version: NotRequired[int | None]
@@ -2893,12 +3660,43 @@ class OpsAgentsApiSchemasWorkflowRef(TypedDict, closed=True):
     teamId: str
 
 
+class OpsContractsChatLoadedSkill(TypedDict, closed=True):
+    how: Literal["picked", "carried", "loaded", "always", "started"] | None
+    inputs: dict[str, str] | None
+    matched: str
+    name: str
+    part: str | None
+    skillId: str
+    version: int
+
+
+class OpsContractsChatNamedRef(TypedDict, closed=True):
+    id: str
+    name: str
+
+
+class OpsContractsSkillRunRef(TypedDict, closed=True):
+    id: str
+    kind: Literal["tool", "knowledge", "skill", "agent", "workflow"]
+
+
 class ActorView(TypedDict, closed=True):
     id: str
     kind: Literal["person", "trigger", "run", "agent", "key", "sender", "event"]
     name: str
     runId: NotRequired[str | None]
     via: NotRequired[AgentRef | None]
+
+
+class AgentInput(TypedDict, closed=True):
+    channels: NotRequired[list[Literal["voice", "chat", "email", "api"]]]
+    instructions: NotRequired[str | None]
+    model: NotRequired[str]
+    name: NotRequired[str | None]
+    protection: NotRequired[Literal["system", "managed"] | None]
+    role: NotRequired[str | None]
+    spec: NotRequired[dict[str, JsonValue] | None]
+    templateId: NotRequired[str | None]
 
 
 class AgentLimits(TypedDict, closed=True):
@@ -2911,6 +3709,34 @@ class AgentLimits(TypedDict, closed=True):
     switchableToolIds: NotRequired[list[str]]
     switchableWidgetIds: NotRequired[list[str]]
     temperature: NotRequired[TemperatureLimits | None]
+
+
+class AgentPatch(TypedDict, closed=True):
+    accounts: NotRequired[JsonValue]
+    allTeamKnowledgeBases: NotRequired[JsonValue]
+    baseDigest: str
+    baseVersion: int
+    brief: NotRequired[JsonValue]
+    channels: NotRequired[JsonValue]
+    collections: NotRequired[JsonValue]
+    guardrailPins: NotRequired[JsonValue]
+    guardrails: NotRequired[JsonValue]
+    instructions: NotRequired[JsonValue]
+    limits: NotRequired[JsonValue]
+    memory: NotRequired[JsonValue]
+    model: NotRequired[JsonValue]
+    modelSettings: NotRequired[JsonValue]
+    name: NotRequired[str | None]
+    note: NotRequired[str | None]
+    patterns: NotRequired[JsonValue]
+    promptMode: NotRequired[JsonValue]
+    protection: NotRequired[Literal["system", "managed"] | None]
+    role: NotRequired[JsonValue]
+    skillMenu: NotRequired[JsonValue]
+    templateId: NotRequired[str | None]
+    toolIds: NotRequired[JsonValue]
+    widgetPins: NotRequired[JsonValue]
+    widgets: NotRequired[JsonValue]
 
 
 class AgentPublishRequest(TypedDict, closed=True):
@@ -2961,13 +3787,15 @@ class AgentTestTurn(TypedDict, closed=True):
     guardrails: NotRequired[list[OpsAgentsApiSchemasNamedRef]]
     knowledgeBases: NotRequired[list[KnowledgeBaseRef]]
     model: str
+    modes: NotRequired[list[str]]
+    output: NotRequired[JsonValue | None]
     reply: str
     searched: NotRequired[bool]
-    skills: NotRequired[list[LoadedSkill]]
+    skills: NotRequired[list[OpsAgentsApiSchemasLoadedSkill]]
     tookMs: int
     toolCalls: list[ToolCallView]
     tools: NotRequired[list[HeldTool]]
-    usage: TurnUsage
+    usage: StepUsage
     wouldPause: NotRequired[WouldPause | None]
 
 
@@ -2994,6 +3822,29 @@ class AgentToolAppsPage(TypedDict, closed=True):
 class AiStepOut(TypedDict, closed=True):
     output: dict[str, JsonValue]
     port: str
+
+
+class ApprovalWidget(TypedDict, closed=True):
+    action: str
+    app: str
+    asOf: str
+    askFirst: bool | None
+    canDecide: bool | None
+    consequence: str | None
+    decidedBy: str | None
+    fields: list[LabelValue]
+    id: str
+    kind: Literal["approval"]
+    reason: str | None
+    reviewId: str
+    risk: Literal["critical", "high", "medium", "low"]
+    state: Literal["pending", "awaiting_second", "approved", "rejected"]
+    stepUp: bool | None
+    summary: str
+    title: str
+    tool: str
+    toolLabel: str
+    waitingOn: str | None
 
 
 class AssuranceGate(TypedDict, closed=True):
@@ -3072,15 +3923,8 @@ class BranchOut(TypedDict, closed=True):
     test: StepCheckOut
 
 
-class Brief(TypedDict, closed=True):
-    examples: NotRequired[str]
-    goal: NotRequired[str]
-    handOff: NotRequired[list[HandOffItem]]
-    howToAnswer: NotRequired[str]
-    never: NotRequired[list[NeverItem]]
-    purpose: str
-    sections: NotRequired[list[BriefSection]]
-    success: NotRequired[list[Succes]]
+class BriefSections(TypedDict, closed=True):
+    sections: NotRequired[list[Section]]
 
 
 class BulkResult(TypedDict, closed=True):
@@ -3232,6 +4076,42 @@ class ChannelRow(TypedDict, closed=True):
     type: Literal["email", "chat", "api"]
 
 
+class ChatAgent(TypedDict, closed=True):
+    defaultKbIds: list[str]
+    id: str
+    kbs: list[KbRef] | None
+    model: str
+    name: str
+    role: str
+    suggestions: list[str]
+    version: int
+
+
+class ChatOverrides(TypedDict, closed=True):
+    accounts: dict[str, str] | None
+    budgetUsd: float | None
+    composeOff: bool | None
+    instructions: str | None
+    knowledgeBaseIds: list[str] | None
+    model: str | None
+    outputSchema: dict[str, JsonValue] | None
+    temperature: float | None
+    toolsOff: list[str] | None
+    variables: dict[str, JsonValue] | None
+    widgetsOff: list[str] | None
+    widgetsPerTurn: int | None
+
+
+class ChatThreadInput(TypedDict, closed=True):
+    agentId: NotRequired[str | None]
+    attachments: NotRequired[list[ChatAttachment] | None]
+    kbIds: list[str]
+    overrides: NotRequired[dict[str, JsonValue] | None]
+    test: NotRequired[bool]
+    testVersion: NotRequired[int | None]
+    title: NotRequired[str | None]
+
+
 class DefinitionInput(TypedDict, closed=True):
     definition: NotRequired[dict[str, JsonValue] | None]
     yaml: NotRequired[str | None]
@@ -3279,11 +4159,64 @@ class DefinitionView(TypedDict, closed=True):
     workingCopy: NotRequired[WorkingCopyView | None]
 
 
+class DraftSection(TypedDict, closed=True):
+    items: list[DraftItem]
+    name: Literal[
+        "basics",
+        "instructions",
+        "tools",
+        "knowledge",
+        "skills",
+        "helpers",
+        "guardrails",
+        "output",
+        "limits",
+        "tests",
+        "loop",
+        "sandbox",
+        "hooks",
+    ]
+    patch: dict[str, JsonValue]
+    problems: list[SpecProblem]
+    status: Literal["proposed", "unchanged", "empty", "needs_change"]
+    title: str
+    why: str
+
+
 class DryRun(TypedDict, closed=True):
     ignored: list[str]
     mapping: dict[str, str]
     rows: int
     sample: list[dict[str, JsonValue]]
+
+
+class EffectiveSettings(TypedDict, closed=True):
+    addedInstructions: list[str]
+    budgetUsd: float | None
+    composeOff: bool
+    knowledgeBaseIds: list[str]
+    model: str
+    outputSchema: dict[str, JsonValue] | None
+    sources: dict[str, str]
+    temperature: float | None
+    toolsOff: list[str]
+    variables: dict[str, JsonValue] | None
+    widgetsOff: list[str]
+    widgetsPerTurn: int | None
+
+
+class EndedSkill(TypedDict, closed=True):
+    atStep: int
+    check: NotRequired[str | None]
+    ended: str
+    inReply: NotRequired[bool]
+    meaning: NotRequired[str | None]
+    name: str
+    returns: NotRequired[dict[str, JsonValue]]
+    skillId: str
+    tools: NotRequired[list[str]]
+    version: int
+    why: NotRequired[Literal["check", "denied", "error", "held", "exit", "stop"] | None]
 
 
 class EngineRunStep(TypedDict, closed=True):
@@ -3477,6 +4410,11 @@ class EnvelopeRetried(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeReviewApprovers(TypedDict, closed=True):
+    data: ReviewApprovers
+    success: Literal[True]
+
+
 class EnvelopeRouteVocabulary(TypedDict, closed=True):
     data: RouteVocabulary
     success: Literal[True]
@@ -3497,6 +4435,11 @@ class EnvelopeRunStarted(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeRunStopping(TypedDict, closed=True):
+    data: RunStopping
+    success: Literal[True]
+
+
 class EnvelopeScheduleView(TypedDict, closed=True):
     data: ScheduleView
     success: Literal[True]
@@ -3512,6 +4455,21 @@ class EnvelopeSkillRendered(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeSpecDiff(TypedDict, closed=True):
+    data: SpecDiff
+    success: Literal[True]
+
+
+class EnvelopeSpecTryOut(TypedDict, closed=True):
+    data: SpecTryOut
+    success: Literal[True]
+
+
+class EnvelopeSpecView(TypedDict, closed=True):
+    data: SpecView
+    success: Literal[True]
+
+
 class EnvelopeStepUpToken(TypedDict, closed=True):
     data: StepUpToken
     success: Literal[True]
@@ -3519,6 +4477,11 @@ class EnvelopeStepUpToken(TypedDict, closed=True):
 
 class EnvelopeTaskState(TypedDict, closed=True):
     data: TaskState
+    success: Literal[True]
+
+
+class EnvelopeTeamDefaultAgent(TypedDict, closed=True):
+    data: TeamDefaultAgent
     success: Literal[True]
 
 
@@ -3562,8 +4525,18 @@ class EnvelopeDictStrListToolUser(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeListChatAgent(TypedDict, closed=True):
+    data: list[ChatAgent]
+    success: Literal[True]
+
+
 class EnvelopeListGraphVersion(TypedDict, closed=True):
     data: list[GraphVersion]
+    success: Literal[True]
+
+
+class EnvelopeListHelperView(TypedDict, closed=True):
+    data: list[HelperView]
     success: Literal[True]
 
 
@@ -3579,6 +4552,11 @@ class EnvelopeListKindView(TypedDict, closed=True):
 
 class EnvelopeListKnowledgeUsage(TypedDict, closed=True):
     data: list[KnowledgeUsage]
+    success: Literal[True]
+
+
+class EnvelopeListLoopKindOut(TypedDict, closed=True):
+    data: list[LoopKindOut]
     success: Literal[True]
 
 
@@ -3602,11 +4580,6 @@ class EnvelopeListPromptVariable(TypedDict, closed=True):
     success: Literal[True]
 
 
-class EnvelopeListRunJournalEntry(TypedDict, closed=True):
-    data: list[RunJournalEntry]
-    success: Literal[True]
-
-
 class EnvelopeListVersion(TypedDict, closed=True):
     data: list[Version]
     success: Literal[True]
@@ -3615,13 +4588,6 @@ class EnvelopeListVersion(TypedDict, closed=True):
 class EnvelopeListWorkflowRef(TypedDict, closed=True):
     data: list[OpsAgentsApiSchemasWorkflowRef]
     success: Literal[True]
-
-
-class EvalCaseInput(TypedDict, closed=True):
-    checks: NotRequired[list[EvalCheckInput]]
-    context: NotRequired[EvalCaseContextInput | None]
-    input: str
-    name: str
 
 
 class EvalCaseOutcome(TypedDict, closed=True):
@@ -3641,8 +4607,17 @@ class EvalCaseResult(TypedDict, closed=True):
     unpriced: NotRequired[bool]
 
 
-class EvalCasesInput(TypedDict, closed=True):
-    cases: NotRequired[list[EvalCaseInput]]
+class EvalCheckInput(TypedDict, closed=True):
+    agent: NotRequired[str | None]
+    fields: NotRequired[dict[str, JsonValue] | None]
+    kind: NotRequired[Literal["approval", "question", "plan_review"] | None]
+    maxCostUsd: NotRequired[float | None]
+    maxSeconds: NotRequired[float | None]
+    modes: NotRequired[list[Literal["direct", "plan", "helpers", "sandbox"]] | None]
+    rubric: NotRequired[str | None]
+    text: NotRequired[str | None]
+    tool: NotRequired[str | None]
+    type: str
 
 
 class EvalGate(TypedDict, closed=True):
@@ -3652,11 +4627,6 @@ class EvalGate(TypedDict, closed=True):
 
 class EvalGateDetails(TypedDict, closed=True):
     steps: list[GateStep]
-
-
-class EvalRunInput(TypedDict, closed=True):
-    cases: NotRequired[list[EvalCaseInput] | None]
-    trigger: NotRequired[str | None]
 
 
 class EvalRunRecord(TypedDict, closed=True):
@@ -3689,6 +4659,26 @@ class EvalRunRow(TypedDict, closed=True):
     version: int
 
 
+class Expect(TypedDict, closed=True):
+    calls: NotRequired[list[str] | None]
+    contains: NotRequired[list[str] | None]
+    files: NotRequired[list[ExpectFile] | None]
+    handoff: NotRequired[str | None]
+    maxCostUsd: NotRequired[float | None]
+    maxSeconds: NotRequired[float | None]
+    mode: NotRequired[list[Literal["direct", "plan", "helpers", "sandbox"]] | None]
+    notCalls: NotRequired[list[str] | None]
+    output: NotRequired[dict[str, JsonValue] | None]
+    pausesFor: NotRequired[Literal["approval", "question", "plan_review"] | None]
+    pausesOn: NotRequired[list[str] | None]
+    refuses: NotRequired[bool | None]
+    rubric: NotRequired[str | None]
+
+
+class FeedbackIn(TypedDict, closed=True):
+    feedback: MessageFeedbackInput | None
+
+
 class FieldChangeView(TypedDict, closed=True):
     after: NotRequired[JsonValue]
     before: NotRequired[JsonValue]
@@ -3717,6 +4707,22 @@ class FieldReview(TypedDict, closed=True):
 class FormFields(TypedDict, closed=True):
     schema: dict[str, JsonValue]
     takesFiles: NotRequired[bool | None]
+
+
+class FormWidget(TypedDict, closed=True):
+    app: str
+    asOf: str
+    description: str
+    fields: list[FormWidgetField]
+    id: str
+    kind: Literal["form"]
+    result: str | None
+    state: Literal["open", "submitted"]
+    submitLabel: str
+    title: str
+    tool: str
+    toolLabel: str
+    values: dict[str, str] | None
 
 
 class GateList(TypedDict, closed=True):
@@ -3759,10 +4765,30 @@ class Guardrail(TypedDict, closed=True):
     versions: list[GuardrailVersion]
 
 
+class GuardrailAudit(TypedDict, closed=True):
+    at: str | None
+    guardrail: GuardrailHit | None
+    kind: Literal["withheld", "retracted"]
+    stopReason: str | None
+    text: str
+
+
 class GuardrailList(TypedDict, closed=True):
     data: list[Guardrail]
     facets: dict[str, dict[str, int]]
     pagination: Pagination
+
+
+class Limits(TypedDict, closed=True):
+    allowedKnowledgeBaseIds: NotRequired[list[str] | None]
+    allowedModels: NotRequired[list[str] | None]
+    budget: NotRequired[Budget | None]
+    callersMayAddInstructions: NotRequired[bool]
+    conversationBudget: NotRequired[ConversationBudget | None]
+    publicKeyMay: NotRequired[list[Literal["tools", "knowledge", "budget", "outputSchema", "variables"]] | None]
+    switchableToolIds: NotRequired[list[str] | None]
+    switchableWidgetIds: NotRequired[list[str] | None]
+    temperature: NotRequired[Temperature | None]
 
 
 class Links(TypedDict, closed=True):
@@ -3851,6 +4877,14 @@ class MemoryExport(TypedDict, closed=True):
     person: str
 
 
+class ModeFrame(TypedDict, closed=True):
+    data: ModeStep
+    event: Literal["mode"]
+    node: NotRequired[str | None]
+    runId: str
+    seq: int
+
+
 class NodeTypeView(TypedDict, closed=True):
     description: str
     effects: str
@@ -3886,6 +4920,27 @@ class OverviewCounts(TypedDict, closed=True):
     runsInFlight: list[OverviewRunRow]
     urgentReviews: list[dict[str, JsonValue]]
     waitingForMe: list[OverviewTaskRow]
+
+
+class PlanData(TypedDict, closed=True):
+    revision: int
+    steps: list[PlanStepData]
+    title: str
+
+
+class PlanEvent(TypedDict, closed=True):
+    revision: int
+    steps: list[PlanStepOut]
+    title: str
+    type: NotRequired[Literal["plan"]]
+
+
+class PlanFrame(TypedDict, closed=True):
+    data: PlanData
+    event: Literal["plan"]
+    node: NotRequired[str | None]
+    runId: str
+    seq: int
 
 
 class PlanItem(TypedDict, closed=True):
@@ -4000,6 +5055,26 @@ class RunDecision(TypedDict, closed=True):
     reviewId: str
 
 
+class RunInput(TypedDict, closed=True):
+    input: NotRequired[dict[str, Any] | None]
+    message: NotRequired[TurnMessage | None]
+    resume: NotRequired[Decision | None]
+    runId: NotRequired[str | None]
+
+
+class RunJournalEntry(TypedDict, closed=True):
+    cost: StepUsage | None
+    crashed: dict[str, JsonValue] | None
+    createdAt: str
+    finishedAt: str | None
+    generation: int | None
+    kind: str
+    nodes: list[str]
+    owner: str | None
+    runId: str
+    status: str
+
+
 class RunList(TypedDict, closed=True):
     data: list[AssuranceRun]
     facets: dict[str, dict[str, int]]
@@ -4030,6 +5105,29 @@ class RunRow(TypedDict, closed=True):
     waiting: RunWaiting | None
     workflowId: str
     workflowName: NotRequired[str | None]
+
+
+class RunTrace(TypedDict, closed=True):
+    agentId: str | None
+    agentVersion: int | None
+    budgetUsd: float | None
+    loop: str | None
+    modes: list[ModeStep]
+    runId: str
+    steps: list[TraceStep]
+    stopReason: str | None
+    threadId: str
+    usage: StepUsage | None
+
+
+class Sandbox(TypedDict, closed=True):
+    approve: NotRequired[list[Literal["delete_files", "install_packages", "network_read"]]]
+    files: NotRequired[list[SandboxFile]]
+    image: str
+    limits: NotRequired[SandboxLimits | None]
+    network: NotRequired[Network | None]
+    secrets: NotRequired[list[str | SecretGrant]]
+    size: NotRequired[Literal["small", "standard", "large"]]
 
 
 class SavedCase(TypedDict, closed=True):
@@ -4140,7 +5238,27 @@ class SkillStep(TypedDict, closed=True):
     ifNot: NotRequired[IfNot | None]
     locked: NotRequired[bool | None]
     next: NotRequired[Jump | None]
+    use: NotRequired[Ref | None]
+
+
+class SkillStepInput(TypedDict, closed=True):
+    branch: NotRequired[Branch | None]
+    check: NotRequired[StepCheck | None]
+    do: str
+    ifNot: NotRequired[IfNot | None]
+    locked: NotRequired[bool | None]
+    next: NotRequired[Jump | None]
     use: NotRequired[RefInput | None]
+
+
+class SkillStepOutput(TypedDict, closed=True):
+    branch: NotRequired[Branch | None]
+    check: NotRequired[StepCheck | None]
+    do: str
+    ifNot: NotRequired[IfNot | None]
+    locked: NotRequired[bool | None]
+    next: NotRequired[Jump | None]
+    use: NotRequired[OpsContractsSkillRunRef | None]
 
 
 class SkillStepOut(TypedDict, closed=True):
@@ -4161,6 +5279,19 @@ class SkillTextReading(TypedDict, closed=True):
     stepLines: list[int]
     steps: int
     uses: SkillTextUses
+
+
+class SpecCheck(TypedDict, closed=True):
+    ok: bool
+    problems: list[SpecProblem]
+    summary: NotRequired[SpecSummary | None]
+
+
+class SpecDraft(TypedDict, closed=True):
+    reply: str
+    sections: list[DraftSection]
+    spec: dict[str, JsonValue]
+    usage: DraftUsage
 
 
 class StepChangeView(TypedDict, closed=True):
@@ -4244,9 +5375,39 @@ class ThreadEventResult(TypedDict, closed=True):
     type: str
 
 
+class ThreadInput(TypedDict, closed=True):
+    budget: NotRequired[BudgetInput | None]
+    chat: NotRequired[ChatThreadInput | None]
+    deploymentId: NotRequired[str | None]
+    externalKey: NotRequired[str | None]
+    graph: NotRequired[str | None]
+    metadata: NotRequired[dict[str, Any]]
+    version: NotRequired[int | None]
+
+
+class ThreadLimits(TypedDict, closed=True):
+    allowedModels: list[str]
+    budgetCeilingUsd: float | None
+    defaultModel: str
+    knowledgeBases: list[OpsContractsChatNamedRef]
+    mayAddInstructions: bool
+    mayCompose: bool
+    switchableTools: list[OpsContractsChatNamedRef]
+    switchableWidgets: list[OpsContractsChatNamedRef]
+    temperatureMax: float | None
+    temperatureMin: float | None
+    widgetsPerTurn: int | None
+
+
+class ThreadSettings(TypedDict, closed=True):
+    effective: EffectiveSettings
+    limits: ThreadLimits
+    overrides: ChatOverrides | None
+
+
 class ThreadState(TypedDict, closed=True):
     budget: BudgetCaps | None
-    cost: CostTotals | None
+    cost: StepUsage | None
     digest: str | None
     graph: str
     interrupt: dict[str, JsonValue] | None
@@ -4256,6 +5417,24 @@ class ThreadState(TypedDict, closed=True):
     threadId: str
     values: dict[str, JsonValue]
     version: int | None
+
+
+class ToolCall(TypedDict, closed=True):
+    durationMs: int
+    gated: ToolGate | None
+    id: str
+    input: dict[str, JsonValue]
+    label: str | None
+    name: str
+    output: JsonValue
+    server: str
+    signedIn: SignedIn | None
+    status: Literal["running", "waiting", "success", "failed"]
+
+
+class ToolEndEvent(TypedDict, closed=True):
+    call: ToolCall
+    type: NotRequired[Literal["tool_end"]]
 
 
 class ToolModuleDiffInput(TypedDict, closed=True):
@@ -4285,6 +5464,11 @@ class ToolOptionsPage(TypedDict, closed=True):
     notAdded: NotRequired[list[ToolsNotAdded]]
 
 
+class ToolStartEvent(TypedDict, closed=True):
+    call: ToolCall
+    type: NotRequired[Literal["tool_start"]]
+
+
 class ToolUsedBy(TypedDict, closed=True):
     agents: list[ToolUserRef]
     workflows: list[ToolUserRef]
@@ -4303,6 +5487,13 @@ class TryTargets(TypedDict, closed=True):
     more: NotRequired[bool]
     name: str
     paths: list[TryPath]
+
+
+class TurnBlocks(TypedDict, closed=True):
+    handoffs: list[TurnHandoff] | None
+    helpers: list[TurnHelper] | None
+    mode: ModeStep | None
+    plan: TurnPlan | None
 
 
 class UpdateReview(TypedDict, closed=True):
@@ -4325,6 +5516,23 @@ class ValidationRun(TypedDict, closed=True):
     summary: ValidationSummary
     target: Literal["draft", "live"]
     workflowId: str
+
+
+class WidgetEvent(TypedDict, closed=True):
+    type: NotRequired[Literal["widget"]]
+    widget: TableWidget | ChartWidget | RecordWidget | ApprovalWidget | FormWidget | MetricWidget
+
+
+class WidgetPart(TypedDict, closed=True):
+    data: JsonValue
+    hint: WidgetHint | None
+    id: str
+    kind: str | None
+    layout: dict[str, JsonValue] | None
+    schema: JsonValue
+    shape: Literal["rows", "series", "record", "metric", "form", "decision", "steps"] | None
+    template: WidgetTemplateRef | None
+    type: Literal["widget"]
 
 
 class WidgetTemplateList(TypedDict, closed=True):
@@ -4386,7 +5594,7 @@ class ActivityRow(TypedDict, closed=True):
     ]
     outcome: str | None
     outcomeText: NotRequired[str | None]
-    ref: RefOutput
+    ref: OpsAgentsApiRoutersActivityRef
     source: Source
     status: Literal["running", "waiting", "done", "failed", "skipped"]
     teamId: str | None
@@ -4407,7 +5615,7 @@ class Agent(TypedDict, closed=True):
     controls: AgentControls
     digest: NotRequired[str | None]
     guardrailPins: list[GuardrailPin]
-    guardrails: GuardrailsOutput
+    guardrails: Guardrails
     id: str
     instructions: str
     limits: AgentLimits
@@ -4447,34 +5655,6 @@ class AgentEvalRun(TypedDict, closed=True):
     status: Literal["complete"]
     summary: EvalSummary
     unpriced: bool
-
-
-class AgentPatch(TypedDict, closed=True):
-    accounts: NotRequired[dict[str, str] | None]
-    allTeamKnowledgeBases: NotRequired[bool | None]
-    baseDigest: str
-    baseVersion: int
-    brief: NotRequired[Brief | None]
-    channels: NotRequired[list[Literal["voice", "chat", "email", "api"]] | None]
-    collections: NotRequired[list[str] | None]
-    guardrailPins: NotRequired[list[GuardrailPinInput] | None]
-    guardrails: NotRequired[GuardrailsInput | None]
-    instructions: NotRequired[str | None]
-    limits: NotRequired[AgentLimits | None]
-    memory: NotRequired[MemorySettings | None]
-    model: NotRequired[str | None]
-    modelSettings: NotRequired[dict[str, float | int | str] | None]
-    name: NotRequired[str | None]
-    note: NotRequired[str | None]
-    patterns: NotRequired[Patterns | None]
-    promptMode: NotRequired[Literal["brief", "full"] | None]
-    protection: NotRequired[Literal["system", "managed"] | None]
-    role: NotRequired[str | None]
-    skillMenu: NotRequired[Literal["team", "attached", "off"] | None]
-    templateId: NotRequired[str | None]
-    toolIds: NotRequired[list[str] | None]
-    widgetPins: NotRequired[list[WidgetPinInput] | None]
-    widgets: NotRequired[WidgetSettings | None]
 
 
 class AgentPublishCheck(TypedDict, closed=True):
@@ -4565,6 +5745,9 @@ class ChannelPage(TypedDict, closed=True):
     facets: dict[str, dict[str, int]]
     kinds: list[KindRow]
     pagination: Pagination
+
+
+Widgets1: TypeAlias = TableWidget | ChartWidget | RecordWidget | ApprovalWidget | FormWidget | MetricWidget
 
 
 class DefinitionDiffView(TypedDict, closed=True):
@@ -4683,11 +5866,6 @@ class EnvelopeListResultTemplateView(TypedDict, closed=True):
     success: Literal[True]
 
 
-class EnvelopeListResultThreadView(TypedDict, closed=True):
-    data: ListResultThreadView
-    success: Literal[True]
-
-
 class EnvelopeListResultWorkflowRun(TypedDict, closed=True):
     data: ListResultWorkflowRun
     success: Literal[True]
@@ -4728,6 +5906,11 @@ class EnvelopeRunRow(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeRunTrace(TypedDict, closed=True):
+    data: RunTrace
+    success: Literal[True]
+
+
 class EnvelopeSavedCases(TypedDict, closed=True):
     data: SavedCases
     success: Literal[True]
@@ -4745,6 +5928,16 @@ class EnvelopeSkillOptions(TypedDict, closed=True):
 
 class EnvelopeSkillTextReading(TypedDict, closed=True):
     data: SkillTextReading
+    success: Literal[True]
+
+
+class EnvelopeSpecCheck(TypedDict, closed=True):
+    data: SpecCheck
+    success: Literal[True]
+
+
+class EnvelopeSpecDraft(TypedDict, closed=True):
+    data: SpecDraft
     success: Literal[True]
 
 
@@ -4768,6 +5961,11 @@ class EnvelopeThreadEventResult(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeThreadSettings(TypedDict, closed=True):
+    data: ThreadSettings
+    success: Literal[True]
+
+
 class EnvelopeThreadState(TypedDict, closed=True):
     data: ThreadState
     success: Literal[True]
@@ -4785,6 +5983,11 @@ class EnvelopeTryTargets(TypedDict, closed=True):
 
 class EnvelopeUnionEvalRunRecordAgentEvalRun(TypedDict, closed=True):
     data: EvalRunRecord | AgentEvalRun
+    success: Literal[True]
+
+
+class EnvelopeUnionListResultThreadViewThreadList(TypedDict, closed=True):
+    data: ListResultThreadView | ThreadList
     success: Literal[True]
 
 
@@ -4828,6 +6031,40 @@ class EnvelopeListNodeTypeView(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeListRunJournalEntry(TypedDict, closed=True):
+    data: list[RunJournalEntry]
+    success: Literal[True]
+
+
+class EvalCase(TypedDict, closed=True):
+    context: NotRequired[CaseContext | None]
+    expect: NotRequired[Expect | None]
+    name: str
+    say: str
+
+
+class EvalCaseInput(TypedDict, closed=True):
+    checks: NotRequired[list[EvalCheckInput]]
+    context: NotRequired[EvalCaseContextInput | None]
+    input: str
+    name: str
+
+
+class EvalCasesInput(TypedDict, closed=True):
+    cases: NotRequired[list[EvalCaseInput]]
+
+
+class EvalRunInput(TypedDict, closed=True):
+    cases: NotRequired[list[EvalCaseInput] | None]
+    trigger: NotRequired[str | None]
+
+
+class Evals(TypedDict, closed=True):
+    cases: NotRequired[list[EvalCase]]
+    gate: NotRequired[Gate | None]
+    repeat: NotRequired[int]
+
+
 class LabelledListResultRunRow(TypedDict, closed=True):
     data: list[RunRow]
     facets: dict[str, dict[str, int]]
@@ -4857,6 +6094,11 @@ class Live(TypedDict, closed=True):
     latestVersion: int | None
     rows: list[LivePlace]
     versions: list[LiveVersion]
+
+
+class PartEvent(TypedDict, closed=True):
+    part: WidgetPart
+    type: NotRequired[Literal["part"]]
 
 
 class Plan(TypedDict, closed=True):
@@ -4962,7 +6204,7 @@ class SkillCreateInput(TypedDict, closed=True):
     reviewNote: NotRequired[str]
     slug: NotRequired[str | None]
     source: NotRequired[str | None]
-    steps: NotRequired[list[SkillStep]]
+    steps: NotRequired[list[SkillStepInput]]
     success: NotRequired[list[Succes]]
     toolIds: NotRequired[list[str]]
     useWhen: NotRequired[str]
@@ -4984,10 +6226,18 @@ class SkillDraftPatch(TypedDict, closed=True):
     refusal: NotRequired[str | None]
     returns: NotRequired[list[ReturnField] | None]
     source: NotRequired[str | None]
-    steps: NotRequired[list[SkillStep] | None]
+    steps: NotRequired[list[SkillStepInput] | None]
     success: NotRequired[list[Succes] | None]
     toolIds: NotRequired[list[str] | None]
     useWhen: NotRequired[str | None]
+
+
+class SkillProgram(TypedDict, closed=True):
+    exit: NotRequired[dict[str, str]]
+    notWhen: NotRequired[str]
+    returns: NotRequired[list[ReturnField]]
+    steps: NotRequired[list[SkillStep]]
+    success: NotRequired[list[Succes]]
 
 
 class SkillVersion(TypedDict, closed=True):
@@ -5012,6 +6262,24 @@ class StoryRead(TypedDict, closed=True):
     name: str
     nodeId: str
     read: DocumentRead
+
+
+class SubRun(TypedDict, closed=True):
+    attempts: NotRequired[dict[str, int]]
+    inputs: NotRequired[dict[str, str]]
+    maskedInputs: NotRequired[list[str]]
+    name: str
+    owing: NotRequired[bool | None]
+    program: SkillProgram
+    results: NotRequired[dict[str, StepResult]]
+    returnTo: int
+    rules: NotRequired[str]
+    skillId: str
+    slug: str
+    step: int
+    stepText: NotRequired[str]
+    stepsTotal: NotRequired[int]
+    version: int
 
 
 class ThreadReview(TypedDict, closed=True):
@@ -5095,6 +6363,47 @@ class WorkflowDraft(TypedDict, closed=True):
     savedBy: str
 
 
+class AgentSpec(TypedDict, closed=True):
+    accounts: NotRequired[dict[str, str] | None]
+    agents: NotRequired[list[Helper] | None]
+    allTeamKnowledgeBases: NotRequired[bool]
+    apiVersion: Literal["ops.ai/v2"]
+    brief: NotRequired[BriefSections | None]
+    channels: NotRequired[list[Literal["voice", "chat", "email", "api"]] | None]
+    collections: NotRequired[list[str] | None]
+    evals: NotRequired[Evals | None]
+    guardrails: NotRequired[list[str | GuardrailRef] | GuardrailSet | None]
+    hooks: NotRequired[Hooks | None]
+    id: NotRequired[str | None]
+    instructions: NotRequired[str | None]
+    limits: NotRequired[Limits | None]
+    loop: NotRequired[
+        LoopAuto
+        | LoopSingle
+        | LoopPlanExecute
+        | LoopSupervisor
+        | LoopSwarm
+        | LoopWorkflow
+        | LoopEvaluator
+        | LoopLongRunning
+        | None
+    ]
+    memory: NotRequired[Memory | None]
+    model: NotRequired[str | None]
+    modelSettings: NotRequired[dict[str, int | float | str] | None]
+    name: str
+    output: NotRequired[Output | None]
+    privacy: NotRequired[Privacy | None]
+    promptMode: NotRequired[Literal["brief", "full"] | None]
+    role: str
+    sandbox: NotRequired[Sandbox | None]
+    skillMenu: NotRequired[Literal["team", "attached", "off"]]
+    skills: NotRequired[list[str | SkillRef] | None]
+    toolIds: NotRequired[list[ToolId] | None]
+    whenUnsure: NotRequired[Literal["handoff", "ask", "decline"]]
+    widgets: NotRequired[Widgets | None]
+
+
 class EnvelopeLabelledListResultRunRow(TypedDict, closed=True):
     data: LabelledListResultRunRow
     success: Literal[True]
@@ -5166,6 +6475,25 @@ class RunStory(TypedDict, closed=True):
     reads: list[StoryRead]
 
 
+class RunningSkill(TypedDict, closed=True):
+    attempts: NotRequired[dict[str, int]]
+    inputs: NotRequired[dict[str, str]]
+    maskedInputs: NotRequired[list[str]]
+    name: str
+    owing: NotRequired[bool | None]
+    program: SkillProgram
+    results: NotRequired[dict[str, StepResult]]
+    rules: NotRequired[str]
+    skillId: str
+    slug: str
+    startedBy: Literal["menu", "model"]
+    step: int
+    stepText: str
+    stepsTotal: int
+    sub: NotRequired[SubRun | None]
+    version: int
+
+
 class SkillDetail(TypedDict, closed=True):
     activity: SkillActivity
     content: SkillContent
@@ -5205,6 +6533,12 @@ class SkillDetail(TypedDict, closed=True):
     versions: list[SkillVersion]
 
 
+class SkillRunState(TypedDict, closed=True):
+    history: NotRequired[list[EndedSkill]]
+    holds: NotRequired[list[Hold]]
+    running: NotRequired[RunningSkill | None]
+
+
 class ToolList(TypedDict, closed=True):
     appNames: dict[str, str]
     data: list[ToolRow]
@@ -5240,6 +6574,69 @@ class WorkflowDetail(TypedDict, closed=True):
     version: int
 
 
+class ChatMessage(TypedDict, closed=True):
+    agentId: str | None
+    agentName: str | None
+    at: str
+    attachments: list[ChatAttachment] | None
+    budget: BudgetPause | None
+    citations: list[Citation] | None
+    content: str
+    error: str | None
+    errorCode: str | None
+    feedback: MessageFeedback | None
+    followUps: list[FollowUp] | None
+    guardrail: GuardrailHit | None
+    guardrailAudit: list[GuardrailAudit] | None
+    id: str
+    model: str | None
+    noAnswer: bool | None
+    parts: list[WidgetPart] | None
+    remembered: list[RememberedItem] | None
+    role: Literal["user", "assistant"]
+    runId: str | None
+    settings: EffectiveSettings | None
+    skillRun: SkillRunState | None
+    skills: list[LoadedSkill] | None
+    stopped: bool | None
+    toolCalls: list[ToolCall] | None
+    trace: dict[str, JsonValue] | None
+    turn: TurnBlocks | None
+    usage: StepUsage | None
+    widgets: list[Widgets1] | None
+
+
+class ChatThread(TypedDict, closed=True):
+    agentId: str
+    agentName: str
+    agentVersion: int
+    archived: bool
+    createdAt: str
+    id: str
+    kbIds: list[str]
+    kbNames: list[str]
+    lastMessageAt: str
+    messageCount: int
+    messages: list[ChatMessage]
+    owner: str
+    pinned: bool
+    startAgentId: str | None
+    startAgentName: str | None
+    test: bool
+    title: str
+
+
+class DoneEvent(TypedDict, closed=True):
+    message: ChatMessage
+    modes: NotRequired[list[ModeStep] | None]
+    type: NotRequired[Literal["done"]]
+
+
+class EnvelopeChatThread(TypedDict, closed=True):
+    data: ChatThread
+    success: Literal[True]
+
+
 class EnvelopeReviewList(TypedDict, closed=True):
     data: ReviewList
     success: Literal[True]
@@ -5255,9 +6652,28 @@ class EnvelopeToolList(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeUnionChatThreadUnreadableConversationThreadView(TypedDict, closed=True):
+    data: ChatThread | UnreadableConversation | ThreadView
+    success: Literal[True]
+
+
+class EnvelopeUnionThreadCreatedChatThread(TypedDict, closed=True):
+    data: ThreadCreated | ChatThread
+    success: Literal[True]
+
+
 class EnvelopeWorkflowDetail(TypedDict, closed=True):
     data: WorkflowDetail
     success: Literal[True]
+
+
+class ErrorEvent(TypedDict, closed=True):
+    code: NotRequired[str | None]
+    kind: NotRequired[Literal["input", "refused", "upstream", "timeout", "internal"] | None]
+    message: str
+    partial: ChatMessage
+    retryable: NotRequired[bool | None]
+    type: NotRequired[Literal["error"]]
 
 
 class RunDetail(TypedDict, closed=True):
@@ -5289,6 +6705,53 @@ class RunDetail(TypedDict, closed=True):
     waiting: RunWaiting | None
     workflowId: str
     workflowName: NotRequired[str | None]
+
+
+class StartEvent(TypedDict, closed=True):
+    messageId: str
+    runId: NotRequired[str | None]
+    type: NotRequired[Literal["start"]]
+    userMessage: NotRequired[ChatMessage | None]
+
+
+class ChatFrame(TypedDict, closed=True):
+    data: (
+        StartEvent
+        | StatusEvent
+        | ToolStartEvent
+        | ToolEndEvent
+        | WidgetEvent
+        | PartEvent
+        | TextEvent
+        | ReplaceEvent
+        | CitationsEvent
+        | ModeStep
+        | PlanEvent
+        | AgentAskedEvent
+        | HandoffEvent
+        | DoneEvent
+        | ErrorEvent
+    )
+    event: Literal[
+        "chat.start",
+        "chat.status",
+        "chat.tool_start",
+        "chat.tool_end",
+        "chat.widget",
+        "chat.part",
+        "chat.text",
+        "chat.replace",
+        "chat.citations",
+        "chat.mode",
+        "chat.plan",
+        "chat.agent_asked",
+        "chat.handoff",
+        "chat.done",
+        "chat.error",
+    ]
+    node: NotRequired[str | None]
+    runId: str
+    seq: int
 
 
 class EnvelopeRunDetail(TypedDict, closed=True):

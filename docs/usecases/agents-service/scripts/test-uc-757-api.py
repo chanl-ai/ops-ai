@@ -28,7 +28,7 @@ from brief_steps import (
     with_compliance,
 )
 from main_chains import ACCOUNT, bank_stack, holds, publish_bank_module
-from usecase_harness import agents, as_role, bearer, check, data, finish, save_agent, signed_in, sse
+from usecase_harness import dev_user, agents, as_role, bearer, check, data, finish, save_agent, signed_in, sse, new_agent
 
 RUN = int(time.time())
 STREAM = {"Accept": "text/event-stream"}
@@ -60,7 +60,7 @@ with bank_stack() as s:
     time.sleep(31)  # agents-service keeps each tenant's tool list for 30 seconds
 
     # 1. An agent saved before the brief keeps its prompt when something else is saved.
-    old = data(s.api.post("/v1/agents", json={"name": f"Old desk {RUN}", "role": "Answers the team"}, headers=me))
+    old = data(s.api.post("/v1/agents", json=new_agent(f"Old desk {RUN}", "Answers the team"), headers=me))
     saved = data(save_agent(s.api, old["id"], {"toolIds": [read]}, headers=me))
     check(
         "1 an agent saved before the brief keeps its instructions and gets no brief",
@@ -69,20 +69,28 @@ with bank_stack() as s:
     )
 
     # 2. A brief writes the prompt, a rename rewrites it, and the instructions cannot be edited beside it.
-    agent = data(s.api.post("/v1/agents", json={"name": f"Freeze desk {RUN}", "role": "Freezes accounts"}, headers=me))
+    agent = data(s.api.post("/v1/agents", json=new_agent(f"Freeze desk {RUN}", "Freezes accounts"), headers=me))
     aid = agent["id"]
     patterns = {"thinking": "low", "parallelReads": False}
-    written = data(save_agent(s.api, aid, {"brief": brief(read), "patterns": patterns}, headers=me))
+    # The spec's homes of the patterns: thinking is a model setting, parallel reads a loop setting.
+    settings = {"modelSettings": {"thinking": "low"}, "loop": {"kind": "auto", "parallelReads": False}}
+    written = data(save_agent(s.api, aid, {"brief": brief(read), **settings}, headers=me))
     renamed = data(save_agent(s.api, aid, {"name": f"Account freeze desk {RUN}"}, headers=me))
-    by_hand = save_agent(s.api, aid, {"instructions": "Do anything."}, headers=me)
+    # A spec holding a brief and instructions beside it is refused: the brief writes the prompt.
+    view = data(s.api.get(f"/v1/agents/{aid}/spec", headers=me))
+    both = {**view["spec"], "instructions": "Do anything."}
+    by_hand = s.api.put(
+        f"/v1/agents/{aid}/spec", json={"spec": both, "baseVersion": view["version"], "baseDigest": view["digest"]},
+        headers=me,
+    )  # fmt: skip
     check(
         "2 a brief writes the prompt, a rename rewrites it, and editing the instructions beside it is refused",
         written["promptMode"] == "brief"
         and written["instructions"].startswith(f"# Who you are\nYou are Freeze desk {RUN}.")
         and f"You are Account freeze desk {RUN}." in renamed["instructions"]
         and renamed["patterns"] == patterns
-        and code_of(by_hand) == (422, "brief_owns_prompt"),
-        (written.get("promptMode"), renamed["instructions"][:80], renamed.get("patterns"), code_of(by_hand)),
+        and by_hand.status_code == 422 and "instructions_and_brief" in by_hand.text,
+        (written.get("promptMode"), renamed["instructions"][:80], renamed.get("patterns"), by_hand.text[:300]),
     )
 
     # 3. The brief mentions a tool the agent lacks: the publish is refused naming the field, and the insert fixes it.
@@ -106,7 +114,7 @@ with bank_stack() as s:
 
     # 24. A builder adds Tone and one section of his own. Each is replied with its kind and title, and View prompt
     # shows them in their places with the never rules last, whatever order they were saved in.
-    desk = data(s.api.post("/v1/agents", json={"name": f"Sections desk {RUN}", "role": "Freezes accounts"}, headers=me))
+    desk = data(s.api.post("/v1/agents", json=new_agent(f"Sections desk {RUN}", "Freezes accounts"), headers=me))
     with_sections = data(save_agent(s.api, desk["id"], {"brief": sections_brief(SECTIONS)}, headers=me)) or {}
     replied = (with_sections.get("brief") or {}).get("sections")
     shown = data(s.api.get(f"/v1/agents/{desk['id']}/prompt", headers=me))["text"]
@@ -125,11 +133,11 @@ with bank_stack() as s:
     after_refusal = (data(s.api.get(f"/v1/agents/{desk['id']}", headers=me)).get("brief") or {}).get("sections")
     check(
         "24 a custom section named like a fixed heading is refused, naming brief.sections, and nothing is stored",
-        code_of(taken) == (422, "validation_failed") and "brief.sections" in said and after_refusal == replied,
+        code_of(taken) == (422, "spec_invalid") and "brief.sections" in said and after_refusal == replied,
         (code_of(taken), said, after_refusal),
     )
     # 25. A brief saved without sections, as every brief before them: no heading is added and it replies none.
-    plain = data(s.api.post("/v1/agents", json={"name": f"Plain desk {RUN}", "role": "Freezes accounts"}, headers=me))
+    plain = data(s.api.post("/v1/agents", json=new_agent(f"Plain desk {RUN}", "Freezes accounts"), headers=me))
     unchanged = data(save_agent(s.api, plain["id"], {"brief": sections_brief()}, headers=me)) or {}
     plain_prompt = data(s.api.get(f"/v1/agents/{plain['id']}/prompt", headers=me))["text"]
     check(
@@ -154,7 +162,7 @@ with bank_stack() as s:
         (changed.status_code, changed.text[:200], read_by, not_theirs),
     )
     check("29 the list first read offers a Warm preset on Tone, with an id, an icon and a sentence", warm_preset(listing))
-    noted = data(s.api.post("/v1/agents", json={"name": f"Compliance desk {RUN}", "role": "Freezes accounts"}, headers=me))
+    noted = data(s.api.post("/v1/agents", json=new_agent(f"Compliance desk {RUN}", "Freezes accounts"), headers=me))
     saved = save_agent(s.api, noted["id"], {"brief": sections_brief(compliance_sections(read_by["builder"]))}, headers=me)
     names = [(x.get("name"), x.get("text")) for x in ((data(saved) or {}).get("brief") or {}).get("sections") or []]
     noted_prompt = (data(s.api.get(f"/v1/agents/{noted['id']}/prompt", headers=me)) or {}).get("text", "")
@@ -182,11 +190,12 @@ with bank_stack() as s:
     )
 
     # 20. Two sessions hold the same agent draft: the second save is refused and loses nothing the first saved.
-    opened = data(s.api.get(f"/v1/agents/{aid}", headers=me))
+    spec_path = f"/v1/agents/{aid}/spec"
+    opened = data(s.api.get(spec_path, headers=me))
     copy = {"baseVersion": opened["version"], "baseDigest": opened["digest"]}
-    first = data(s.api.patch(f"/v1/agents/{aid}", json={"skillMenu": "attached", **copy}, headers=me))
-    late = s.api.patch(f"/v1/agents/{aid}", json={"skillMenu": "off", **copy}, headers=me)
-    unnamed = s.api.patch(f"/v1/agents/{aid}", json={"skillMenu": "off"}, headers=me)
+    first = data(s.api.put(spec_path, json={"spec": {**opened["spec"], "skillMenu": "attached"}, **copy}, headers=me))
+    late = s.api.put(spec_path, json={"spec": {**opened["spec"], "skillMenu": "off"}, **copy}, headers=me)
+    unnamed = s.api.put(spec_path, json={"spec": {**opened["spec"], "skillMenu": "off"}}, headers=me)
     kept = data(s.api.get(f"/v1/agents/{aid}", headers=me))
     reread = data(save_agent(s.api, aid, {"skillMenu": "team"}, headers=me))
     told = (late.json().get("error") or {}).get("details") or {}
@@ -502,7 +511,7 @@ with bank_stack() as s:
 
 # 6, continued. A step that asks another agent, on the dev stack, where the team's default agent may ask a specialist.
 # The hand-off is one more tool a skill owns: refused before the skill starts, and run as its step.
-DEV = {"X-Team-Id": "team_ops", "X-Dev-User": "m.okafor@harborpine.example"}
+DEV = dev_user("m.okafor@harborpine.example", team="team_ops")
 with agents() as api:
     asks = {
         "name": f"Ask the dispute desk {RUN}",

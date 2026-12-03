@@ -20,7 +20,7 @@ Start it by deleting a team file. There is no send-test-event command; `POST /v1
 
 ```python
 file_id = ops.upload("note.txt", b"purge-me\n", mime="text/plain", purpose="case_attachment")["id"]
-ops.raw.files.files_delete_file(file_id)
+ops.raw.files.files_delete(file_id)
 # file_deleted_purge runs and ends purged
 ```
 

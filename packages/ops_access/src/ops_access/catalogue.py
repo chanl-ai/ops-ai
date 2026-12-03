@@ -136,7 +136,11 @@ _MEMBER: list[Grant] = [
     # Anyone in the team reads a file into fields and keeps the team's document types and samples.
     *_all("documents", "edit", "run"),
     ("chat", "run", "all"),
+    # One's own conversations: read them, and rename, pin, rate, set and hide them. The change cells are their own so a
+    # team can untick hiding for a role; every change route reads under chat.view first, so the owner-only cap holds.
     ("chat", "view", "own"),
+    ("chat", "edit", "own"),
+    ("chat", "delete", "own"),
     ("memory", "edit", "own"),
     ("mcp", "view", "own"),
     ("skills", "delete", "own"),
@@ -147,11 +151,15 @@ _MEMBER: list[Grant] = [
 ]
 # Builders do everything in their team except people and access, the workspace's settings, and the team's webhooks,
 # usage and own settings (`team`), which stay team-admin data (D59): connections, secrets and auth configs included,
-# which builders read (`_READS`) and admins change. What agents remember about a person stays that person's to edit.
+# which builders read (`_READS`) and admins change, except a team's own secrets (`_TEAM_SECRETS`). What agents
+# remember about a person stays that person's to edit.
 _NOT_BUILDERS = (
     "access", "settings", "workspace", "install", "webhooks", "usage", "connections", "secrets_egress", "approvals",
     "team",
 )  # fmt: skip
+# A team's builders add, change and remove that team's own secrets (the Security team keeps the egress list and
+# workspace-wide secrets, `manage`); the `securityTeamAddsSecrets` policy moves the team's writes back to Security.
+_TEAM_SECRETS: list[Grant] = _all("secrets_egress", "create", "edit", "delete")
 _BUILDS: list[Grant] = [
     (area, action, "own" if (area, action) == ("memory", "edit") else "all")
     for area in AREAS
@@ -201,7 +209,7 @@ BUILDER = BuiltinRole(
     "builder",
     "Builder",
     "Everything in the team except people and access and the workspace's settings.",
-    _merge(_READS, _MEMBER, _BUILDS),
+    _merge(_READS, _MEMBER, _BUILDS, _TEAM_SECRETS),
 )
 REVIEWER = BuiltinRole(
     "reviewer",
@@ -234,7 +242,15 @@ CHAT_USER = BuiltinRole(
     "chat_user",
     "Chat user",
     "Chats with the agents published to the team and sees only their own threads; nothing else.",
-    _merge([("chat", "view", "own"), ("chat", "run", "all"), ("memory", "edit", "own")]),
+    _merge(
+        [
+            ("chat", "view", "own"),
+            ("chat", "edit", "own"),
+            ("chat", "delete", "own"),
+            ("chat", "run", "all"),
+            ("memory", "edit", "own"),
+        ]
+    ),
 )
 # The workspace's one owner, assigned in every team (`ANY_TEAM`) to its first admin
 # and moved only by a transfer. It holds the workspace cell and nothing else; the owner is an account admin as well.
@@ -262,20 +278,34 @@ FIXED_ROLES = frozenset({ADMIN.id, SECURITY_ADMIN.id, OWNER.id})
 
 # Cells a group's assignment never carries, so editing a group at the identity provider never makes anyone an admin:
 # changing who may do what (every `access` action but reading it, which every member holds), the workspace itself, and
-# what every team may reach (the Security team's actions, and the team's secrets beyond reading the list).
+# what every team may reach (the Security team's actions).
 # `secrets_egress.decide` (a module's security review) counts only where it grants something, in the Security team or
 # every team, so a group may still give Reviewer in an ordinary team.
 PRIVILEGED = frozenset(
     {
         *(("access", action) for action in ACTIONS if action != "view"),
         *OWNER_CELLS,
-        ("secrets_egress", "create"),
-        ("secrets_egress", "edit"),
-        ("secrets_egress", "delete"),
         *SECURITY_TEAM_ACTIONS,
     }
 )
 _ONLY_IN_SECURITY_TEAM = frozenset({("secrets_egress", "decide")})
+
+# A team's secret writes. With `securityTeamAddsSecrets` on they are decided by the role held in the Security team, so
+# a role an identity provider's group puts there (or in every team) must not carry them into it: the token names such
+# a role `<role>@group` (`access_role`), which holds the role's cells everywhere but these in the Security team.
+SECRET_WRITES = frozenset(("secrets_egress", action) for action in ("create", "edit", "delete"))
+GROUP_SUFFIX = "@group"
+
+
+def access_role(role_id: str, via: str) -> str:
+    """The role id a token's `access` claim carries for an assignment: a role given through a group is
+    `<role>@group`, every other assignment its own id."""
+    return f"{role_id}{GROUP_SUFFIX}" if via == "group" else role_id
+
+
+def base_role(role_id: str) -> str:
+    """The role whose grid a token's role id reads (`builder@group` reads Builder's)."""
+    return role_id.removesuffix(GROUP_SUFFIX)
 
 
 def privileged_cells(grants: Iterable[Grant], *, team: str, security_team: str | None) -> list[str]:

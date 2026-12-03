@@ -35,12 +35,14 @@ from ops_store.retry import jittered
 
 from .compiler import (
     CHANNEL,
+    SENT,
     CompiledCache,
     NodeFailedError,
     WriteInDoubtError,
     WriteNeedsPersonError,
     WriteUncertainError,
     failure_code,
+    shown,
     technical,
 )
 from .definition import parse
@@ -521,7 +523,18 @@ class Worker:
                 await self.runs.unpark(
                     run.id, str(here.get("node")), int(cast("str | int | float", here.get("iteration") or 1))
                 )
-            graph_input = Command(resume=cast(Json, work.payload or {}).get("resume"))
+            resume = cast(Json, work.payload or {}).get("resume")
+            if isinstance(resume, dict):
+                # The writes an agent step sent before this pause come from the run's own wait, never from the
+                # decision, so the rerun answers them from their records and a decision cannot claim one was sent.
+                resume = shown(resume)
+                if resume.get("decision") == "approved" and isinstance(here.get(SENT), list):
+                    resume = {**resume, SENT: here[SENT]}
+            if isinstance(here.get("plan"), dict) and isinstance(resume, dict):
+                # An agent step's plan review: the step resumes with the plan the person decided, read from the run's
+                # own wait, never from the decision's body.
+                resume = {**cast(Json, resume), "plan": here["plan"]}
+            graph_input = Command(resume=resume)
         elif work.kind in ("timeout", "remind"):
             return  # the review was decided before its deadline or its reminder
         elif snap.next:
@@ -575,7 +588,7 @@ class Worker:
         else:
             await self.runs.update(run.id, generation=generation, status="waiting", waiting=waiting)
             await self.runs.settle_parents(run.id, run.created_by)
-            await self._event(run, generation, "waiting_review", node, {"payload": payload})
+            await self._event(run, generation, "waiting_review", node, {"payload": shown(payload)})
         if payload.get("wakeAfterSeconds"):
             # A step paused for a time (Wait; Run workflow's timeout) is woken by delayed work, queued
             # once per step and iteration at the first pause: later pauses of the same step find it.

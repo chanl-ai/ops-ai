@@ -22,7 +22,7 @@ MAX_PAGE = 500
 def catalog_router(store: ToolCatalog) -> APIRouter:
     r = APIRouter(prefix="/v1/tool-catalog", tags=["tool-catalog"], responses=error_responses())
 
-    @r.get("", response_model=Envelope[CatalogPage])
+    @r.get("", name="get", response_model=Envelope[CatalogPage])
     async def tool_catalog(  # pyright: ignore[reportUnusedFunction]
         svc: CurrentService,
         _: Tx,

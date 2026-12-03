@@ -42,8 +42,9 @@ import usecase_batch  # noqa: E402
 
 REGISTRY = ROOT / "docs/usecases/README.md"
 ROW = re.compile(r"^\|\s*(uc-[a-z0-9]+(?:-[a-z0-9]+)*)\s*\|[^|]*\|[^|]*\|\s*([^|]*?)\s*\|\s*([^|]*?)\s*\|")
-# Rows the runner has nothing to run for: a page is documentation, draft has no script yet.
-NOT_RUN = ("retired", "superseded", "draft", "page")
+# Rows the runner has nothing to run for: a page is documentation, draft has no script yet, and machine runs only
+# through its own target on a paid machine (uc-565: `make uc-sql-server`), so a hosted runner has nothing to run it on.
+NOT_RUN = ("retired", "superseded", "draft", "page", "machine")
 
 
 def _order(uc: str) -> tuple[int, int, str]:
@@ -174,6 +175,7 @@ def self_test() -> int:
     registry = (
         "| uc-001 | s | A | api | passing |\n| uc-002 | s | B | api, ui | draft |\n| uc-010 | s | C | ui | failing |\n"
         "| uc-003 | s | D | api | retired |\n| uc-004 | s | E |  | page |\n"
+        "| uc-005 | s | F | api | api passing machine |\n"
     )
     mapping = {
         "ignore": ["docs/**"],
@@ -204,7 +206,7 @@ def self_test() -> int:
         held,
     )
     ok = [
-        known == ["uc-001", "uc-010"],  # draft, retired and page rows have nothing to run
+        known == ["uc-001", "uc-010"],  # draft, retired, page and machine rows have nothing to run
         pick(["services/kb/x.py"], mapping, known) == ["uc-001"],  # uc-002 is draft, so it is dropped
         pick(["apps/console/src/app/a/page.tsx", "services/kb/y.py"], mapping, known) == ["uc-001", "uc-010"],
         pick(["docs/x.md", "README.md"], mapping, known) == [],  # a docs-only diff runs no use case
@@ -283,6 +285,9 @@ def main(argv: list[str]) -> int:
     p = sub.add_parser("pick")
     p.add_argument("--base", default="origin/develop")
     p.add_argument("--head", default="HEAD")
+    p.add_argument(
+        "--shard", default="1/1", help="print only the Ith of N slices of the pick (the job's parallel runners)"
+    )
     a = sub.add_parser("all")
     a.add_argument("--shard", default="1/1")
     r = sub.add_parser("run")
@@ -311,6 +316,7 @@ def main(argv: list[str]) -> int:
         chosen, why = cap(chosen, own)
         if why:
             print(f"ci_usecases: {why}", file=sys.stderr)
+        chosen = shard(chosen, args.shard)
         if chosen:
             print("\n".join(chosen))
         return 0

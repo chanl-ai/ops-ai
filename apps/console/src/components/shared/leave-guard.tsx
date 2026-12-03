@@ -15,9 +15,10 @@ import { useLeaveGuard } from '@/hooks/use-leave-guard';
  * The router has no way to hold a navigation, so the link's click is caught before the router sees it. The browser's
  * Back is held with one extra history entry, pushed the first time the page has unsaved text: Back lands on the page's
  * own entry, asks, and either steps on to the page before (discard) or puts the entry back (keep editing). A button
- * that navigates in code is not held.
+ * that navigates in code is not held. `within` names a path whose sub-pages share the form (a record's tabs, drawn
+ * by one layout), so moving between them keeps the text and is not held.
  */
-export function LeaveGuard({ unsaved, failed }: { unsaved: boolean; failed?: boolean }) {
+export function LeaveGuard({ unsaved, failed, within }: { unsaved: boolean; failed?: boolean; within?: string }) {
   const router = useRouter();
   const [to, setTo] = React.useState<string | null>(null);
   const [backAsked, setBackAsked] = React.useState(false);
@@ -52,13 +53,14 @@ export function LeaveGuard({ unsaved, failed }: { unsaved: boolean; failed?: boo
       const url = new URL(link.href, window.location.href);
       // Another site is the browser's question; the same page (a tab, an anchor) keeps this form mounted.
       if (url.origin !== window.location.origin || url.pathname === window.location.pathname) return;
+      if (within && (url.pathname === within || url.pathname.startsWith(`${within}/`))) return;
       e.preventDefault();
       e.stopPropagation();
       setTo(`${url.pathname}${url.search}${url.hash}`);
     };
     window.addEventListener('click', hold, true);
     return () => window.removeEventListener('click', hold, true);
-  }, [unsaved]);
+  }, [unsaved, within]);
 
   return (
     <AlertDialog

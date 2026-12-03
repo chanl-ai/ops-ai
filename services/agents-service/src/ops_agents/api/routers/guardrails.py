@@ -72,7 +72,7 @@ class GuardrailStatusInput(In):
     status: Literal["live", "deprecated"]
 
 
-@router.get("", response_model=Envelope[GuardrailList])
+@router.get("", name="list", tags=["guardrails"], response_model=Envelope[GuardrailList])
 async def list_guardrails(rt: Rt, _: Reader, __: Tx, q: ListQuery) -> JSONResponse:
     """One page of the guardrails the caller sees on the shared list contract, by name then id: `search` matches the
     name or owner, `ids` names guardrails exactly, whatever their state. The page and its count are queried, not
@@ -87,7 +87,7 @@ async def list_guardrails(rt: Rt, _: Reader, __: Tx, q: ListQuery) -> JSONRespon
     return ok(paged([dict(v) for v in await views(rt, rows)], total, page, q.page_size))
 
 
-@router.get("/options", response_model=Envelope[OptionsPage])
+@router.get("/options", name="options", tags=["guardrails"], response_model=Envelope[OptionsPage])
 async def guardrail_options(
     rt: Rt,
     _: Reader,
@@ -107,7 +107,7 @@ async def guardrail_options(
     return ok(options_page(opts, offset, limit))
 
 
-@router.get("/{guardrail_id}", response_model=Envelope[Guardrail])
+@router.get("/{guardrail_id}", name="get", tags=["guardrails"], response_model=Envelope[Guardrail])
 async def get_guardrail(rt: Rt, _: Reader, __: Tx, guardrail_id: str) -> JSONResponse:
     return ok(await view(rt, guardrail_id))
 
@@ -120,7 +120,7 @@ async def changeable(rt: Runtime, me: Principal, guardrail_id: str, action: str)
     return row
 
 
-@router.post("", response_model=Envelope[Guardrail], status_code=201)
+@router.post("", name="create", tags=["guardrails"], response_model=Envelope[Guardrail], status_code=201)
 async def create_guardrail(rt: Rt, me: Me, _: Tx, body: GuardrailInput) -> JSONResponse:
     require_builder(me, area="guardrails", team_id=me.team_id, action="create", what="a guardrail")
     config = check_config(
@@ -138,7 +138,7 @@ async def create_guardrail(rt: Rt, me: Me, _: Tx, body: GuardrailInput) -> JSONR
     return ok(await view(rt, gid), 201)
 
 
-@router.patch("/{guardrail_id}", response_model=Envelope[Guardrail])
+@router.patch("/{guardrail_id}", name="update", tags=["guardrails"], response_model=Envelope[Guardrail])
 async def update_guardrail(rt: Rt, me: Me, _: Tx, guardrail_id: str, body: GuardrailPatch) -> JSONResponse:
     """Saves into the open draft, or opens the next version when the newest is published or under review; agents keep
     the version they pin until a publish and a re-pin."""
@@ -151,7 +151,13 @@ async def update_guardrail(rt: Rt, me: Me, _: Tx, guardrail_id: str, body: Guard
     return ok(await view(rt, guardrail_id))
 
 
-@router.post("/{guardrail_id}/publish-requests", response_model=Envelope[Guardrail], status_code=201)
+@router.post(
+    "/{guardrail_id}/publish-requests",
+    name="request_publish",
+    tags=["guardrails"],
+    response_model=Envelope[Guardrail],
+    status_code=201,
+)
 async def request_guardrail_publish(rt: Rt, me: Me, guardrail_id: str, body: GuardrailPublishInput) -> JSONResponse:
     """Opens a publish request for the newest draft; approved at once under the dev auto-approve setting. Off the
     request transaction: the team's publish-review policy is read from platform-service between the reads and the
@@ -187,7 +193,12 @@ async def request_guardrail_publish(rt: Rt, me: Me, guardrail_id: str, body: Gua
     return ok(await view(rt, guardrail_id), 201)
 
 
-@router.post("/{guardrail_id}/publish-requests/{request_id}/decision", response_model=Envelope[Guardrail])
+@router.post(
+    "/{guardrail_id}/publish-requests/{request_id}/decision",
+    name="decide_publish",
+    tags=["guardrails"],
+    response_model=Envelope[Guardrail],
+)
 async def decide_guardrail_publish(
     rt: Rt, me: Me, _: Tx, guardrail_id: str, request_id: str, body: GuardrailDecisionInput
 ) -> JSONResponse:
@@ -195,7 +206,7 @@ async def decide_guardrail_publish(
     return ok(await view(rt, guardrail_id))
 
 
-@router.post("/{guardrail_id}/status", response_model=Envelope[Guardrail])
+@router.post("/{guardrail_id}/status", name="set_status", tags=["guardrails"], response_model=Envelope[Guardrail])
 async def set_guardrail_status(rt: Rt, me: Me, _: Tx, guardrail_id: str, body: GuardrailStatusInput) -> JSONResponse:
     """Deprecated: no new pins; agents that pin it keep enforcing the version they pin."""
     await changeable(rt, me, guardrail_id, "change the status of")
@@ -203,7 +214,7 @@ async def set_guardrail_status(rt: Rt, me: Me, _: Tx, guardrail_id: str, body: G
     return ok(await view(rt, guardrail_id))
 
 
-@router.delete("/{guardrail_id}", status_code=204, response_class=Response)
+@router.delete("/{guardrail_id}", name="delete", tags=["guardrails"], status_code=204, response_class=Response)
 async def delete_guardrail(rt: Rt, me: Me, _: Tx, guardrail_id: str) -> Response:
     """Refused (403) unless the caller created the guardrail or is an admin of its team, and (409) while it is
     pinned. Who deleted it is logged; this write records no audit entry yet."""

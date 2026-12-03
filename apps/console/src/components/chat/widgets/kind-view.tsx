@@ -94,6 +94,9 @@ function ActionButtons({ actions, onReply, primaryLast = true }: { actions?: Kin
   );
 }
 
+/** The words StepIcon already gives as its labels, shown beside it so a state is not told by an icon alone. */
+const STEP_WORD: Record<StepStateKind, string> = { done: 'Done', active: 'In progress', failed: 'Failed', pending: 'Not started' };
+
 function StepIcon({ state }: { state: StepStateKind | 'done' | 'active' | 'pending' }) {
   if (state === 'done') return <Check className="size-4 shrink-0 text-success-text" aria-label="Done" />;
   if (state === 'active') return <Loader2 className="size-4 shrink-0 animate-spin text-primary motion-reduce:animate-none" aria-label="In progress" />;
@@ -357,9 +360,12 @@ function PlanKind({ node, onReply }: { node: Extract<KindNode, { type: 'plan' }>
           {node.steps.map((s, i) => (
             <li key={i} className="flex items-start gap-2">
               <StepIcon state={s.state} />
-              <span className={s.state === 'pending' ? 'text-muted-foreground' : ''}>
+              <span className={cn('min-w-0 flex-1', s.state === 'pending' && 'text-muted-foreground')}>
                 {s.label}
                 {s.detail && <span className="block text-xs text-muted-foreground">{s.detail}</span>}
+              </span>
+              <span className="shrink-0 text-xs text-muted-foreground" data-testid="plan-step-status">
+                {s.word ?? STEP_WORD[s.state]}
               </span>
             </li>
           ))}
@@ -537,7 +543,7 @@ function ReceiptKind({ node }: { node: Extract<KindNode, { type: 'receipt' }> })
               <TableRow key={i}>
                 <TableCell className="whitespace-normal">
                   {l.label}
-                  {l.unitPrice !== undefined && <span className="block text-xs text-muted-foreground">{amount(l.unitPrice, node.currency)} each</span>}
+                  {l.unitPrice != null && <span className="block text-xs text-muted-foreground">{amount(l.unitPrice, node.currency)} each</span>}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">{l.quantity ?? ''}</TableCell>
                 <TableCell className="text-right tabular-nums">{amount(l.amount, node.currency)}</TableCell>
@@ -546,13 +552,13 @@ function ReceiptKind({ node }: { node: Extract<KindNode, { type: 'receipt' }> })
           </TableBody>
         </Table>
         <dl className="mt-3 ml-auto grid w-full max-w-64 grid-cols-2 gap-y-1 text-sm tabular-nums">
-          {node.subtotal !== undefined && (
+          {node.subtotal != null && (
             <>
               <dt className="text-muted-foreground">Subtotal</dt>
               <dd className="text-right">{amount(node.subtotal, node.currency)}</dd>
             </>
           )}
-          {node.tax !== undefined && (
+          {node.tax != null && (
             <>
               <dt className="text-muted-foreground">Tax</dt>
               <dd className="text-right">{amount(node.tax, node.currency)}</dd>
@@ -622,7 +628,7 @@ function DocumentKind({ node, onOpenFile }: { node: Extract<KindNode, { type: 'd
 }
 
 function QuoteKind({ node, onOpenFile }: { node: Extract<KindNode, { type: 'quote' }>; onOpenFile?: (fileId: string, page?: number) => void }) {
-  const pct = node.confidence !== undefined ? Math.round(node.confidence * 100) : undefined;
+  const pct = node.confidence != null ? Math.round(node.confidence * 100) : undefined;
   return (
     <Card className={ENTER} data-kind="quote">
       <CardHeader>

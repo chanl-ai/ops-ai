@@ -2192,6 +2192,7 @@
     "body": {
       "data": {
         "answer": "A borrower who lost their job may defer up to three mortgage payments in a year.",
+        "answerSkipped": "no_query_model",
         "chunks": [
           {
             "chunkId": "<chk>",
@@ -2241,12 +2242,14 @@
         "matchers": [],
         "passages": [
           {
+            "chunkIndex": 0,
             "fileId": "<fil>",
             "itemId": "<itm>",
             "kbId": "<kb>",
             "lanes": {
               "keyword": 1.0
             },
+            "location": "p. 1, 1 Eligibility",
             "matched": "self",
             "page": 1,
             "score": 0.01639,
@@ -2429,12 +2432,14 @@
         },
         "passages": [
           {
+            "chunkIndex": 0,
             "fileId": "<fil>",
             "itemId": "<itm>",
             "kbId": "<kb>",
             "lanes": {
               "keyword": 1.0
             },
+            "location": "p. 1, 1 Fixed rates",
             "matched": "self",
             "page": 1,
             "score": 0.01639,
@@ -2481,12 +2486,14 @@
         },
         "passages": [
           {
+            "chunkIndex": 0,
             "fileId": "<fil>",
             "itemId": "<itm>",
             "kbId": "<kb>",
             "lanes": {
               "keyword": 1.0
             },
+            "location": "p. 1, 1 Fixed rates",
             "matched": "self",
             "page": 1,
             "score": 0.01639,

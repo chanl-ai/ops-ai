@@ -34,7 +34,7 @@ from ops_access import (
     scope_in,
 )
 from ops_agents.api.agent_registry import require_owner_or_admin
-from ops_agents.api.auth import caller_of, require_builder
+from ops_agents.api.auth import caller_of, require_builder, require_chat_change
 from ops_agents.api.auth import principal as agents_principal
 from ops_agents.api.chat_budget import _may as chat_may  # pyright: ignore[reportPrivateUsage]
 from ops_agents.api.chat_threads import may_read
@@ -145,6 +145,18 @@ def chat_owner(p: Principal) -> Scope | None:
     """A chat thread is read by whoever started it, whatever their role (chat_threads.chat_rows, chat_row)."""
     me = run(agents_principal(p))
     return own_or_all(lambda starter: may_read({"ownerEmail": starter}, me))
+
+
+def chat_changer(action: str) -> Verdict:
+    """Rename, pin, rate or hide a conversation (routers/conversations.py): chat.edit or chat.delete on its owner."""
+
+    def verdict(p: Principal) -> Scope | None:
+        me = run(agents_principal(p))
+        return own_or_all(
+            lambda starter: passes(lambda: require_chat_change(me, owner=starter, team_id=p.team_id, action=action))
+        )
+
+    return verdict
 
 
 def memory_editor(p: Principal) -> Scope | None:
@@ -402,6 +414,8 @@ TODAY: dict[tuple[str, str], Verdict] = {
         )
     },
     ("chat", "view"): chat_owner,
+    ("chat", "edit"): chat_changer("edit"),
+    ("chat", "delete"): chat_changer("delete"),
     ("memory", "edit"): memory_editor,
     ("chat", "manage"): chat_budget_admin,
     # GET and PUT /v1/chat/default-agent: who may change where the team's new chats start.
@@ -512,8 +526,14 @@ def test_chat_user_only_chats_and_sees_its_own_threads() -> None:
         for area, action in CELLS
         if (scope := scope_in(assignments, GRIDS, team=TEAM, area=area, action=action, now=NOW)) is not None
     }
-    # And corrects or forgets what agents remember about them, their own memory only.
-    assert held == {("chat", "view"): "own", ("chat", "run"): "all", ("memory", "edit"): "own"}
+    # Renames, pins or hides its own conversations, and corrects or forgets what agents remember about it, its own only.
+    assert held == {
+        ("chat", "view"): "own",
+        ("chat", "run"): "all",
+        ("chat", "edit"): "own",
+        ("chat", "delete"): "own",
+        ("memory", "edit"): "own",
+    }
     assert TODAY[("chat", "run")](person("viewer", TEAM)) == "all"
     assert TODAY[("chat", "view")](person("admin", TEAM)) == "own"
     assert [m for m, r in MEMBER_ROLE_TO_BUILTIN.items() if r == CHAT_USER.id] == ["chat_user"]

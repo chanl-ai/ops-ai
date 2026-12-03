@@ -2,9 +2,9 @@
 record's data, for `make health` and the staging check. GET /v1/background: every listed process of every service and
 the latest jobs, for an account admin's Govern > Background page; anyone else gets not found.
 
-The page's one call reads agents-service's own heartbeats and jobs, and only reads files', documents', tools', kb's
-and platform's /health/background for theirs; it never acts on another service. A service that does not answer shows
-its processes as not reported."""
+The page's one call reads agents-service's own heartbeats and jobs, and only reads files', documents', tools', kb's,
+models' and platform's /health/background for theirs; it never acts on another service. A service that does not
+answer shows its processes as not reported."""
 
 from __future__ import annotations
 
@@ -57,7 +57,7 @@ class BackgroundOut(Out):
     unreachable: list[str]
 
 
-@router.get("/health/background", response_model=BackgroundHealthOut)
+@router.get("/health/background", name="health", tags=["background"], response_model=BackgroundHealthOut)
 async def health_background(rt: Rt) -> dict[str, Any]:
     """This service's processes and their state, for `make health`. No request transaction: it has no caller, so no
     tenant to hold one in, and its one read is the heartbeat table."""
@@ -81,6 +81,8 @@ def _urls(settings: Settings) -> dict[str, str | None]:
         "tools": settings.tools_url or settings.gateway_url,
         # The knowledge schedule, which runs only where plugins are installed.
         "kb": settings.kb_url,
+        # The model gateway's spend retention.
+        "models": settings.models_url,
         # The workspace purge.
         "platform": settings.platform_url,
     }
@@ -119,7 +121,7 @@ def _not_reported(service: str) -> list[dict[str, Any]]:
     ]
 
 
-@router.get("/v1/background", response_model=Envelope[BackgroundOut])
+@router.get("/v1/background", name="processes", tags=["background"], response_model=Envelope[BackgroundOut])
 async def background_processes(rt: Rt, me: Me) -> JSONResponse:
     """Every listed process of every service and the latest jobs, for an account admin. No request transaction: the
     other services' /health/background are read between this service's reads, with none open."""

@@ -1,6 +1,0 @@
-{
-  "date": "2026-11-28",
-  "title": "A new step joins the selected step on the canvas",
-  "description": "An added step arrives wired after the selected step, canvas keys work only while the canvas has focus, and starting a run saves first.",
-  "tag": "improved"
-}

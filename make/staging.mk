@@ -1,7 +1,7 @@
 # Staging on one Fly app from one image (docs/deploy/fly-staging.md): build, deploy, migrate, grants, health, click walk, smoke check.
 # App names come from ~/.config/ops-ai/staging.env (deploy/fly/staging.env.example); each recipe loads it with stg_env.sh
 # and stops with a message when it is missing.
-.PHONY: stg-deploy stg-deploy-ci stg-health stg-rollback stg-smoke
+.PHONY: env-pull stg-deploy stg-deploy-ci stg-health stg-rollback stg-smoke
 
 ##@ Staging
 
@@ -23,3 +23,6 @@ stg-smoke: ## Run the deploy's smoke check (deploy/fly/smoke.mjs) against stagin
 
 stg-health: ## Every process on the staging machine, up or down
 	@. $(ROOT)/deploy/fly/stg_env.sh; fly ssh console -a "$$STG_APP" -C "python3 /app/deploy/host/ops_host.py --check /app/deploy/fly/processes.toml"
+
+env-pull: ## Optional: write the config files your secrets manager holds under FILE_<NAME> (CONFIG=stg or dev; set OPS_SECRETS_CMD to the command that prints them as JSON) into $OPS_STAGING_CONFIG (default ~/.config/ops-ai), mode 600; make env-pull SECRETS_PROJECT=<project> [CONFIG=stg|dev]; never prints a value
+	@python3 $(ROOT)/scripts/env_pull.py --project "$(SECRETS_PROJECT)" --config "$(or $(CONFIG),stg)"

@@ -2,10 +2,10 @@
 # Prints what ci.yml runs for the changes since <base sha>, as key=value lines; the suites come from verify-changed.sh's
 # plan so CI and a local run pick the same ones. Keys: full, services, packages (JSON lists), console, docs, scripts, code, mssql,
 # service_jobs (the service matrix: one job per service, or per test shard and its checks for the long suites), release.
-# A push to release/* or hotfix/* (GITHUB_REF) is always a full plan with release=true: the impact plan once skipped
+# A push to rc/* or hotfix/* (GITHUB_REF) is always a full plan with release=true: the impact plan once skipped
 # jobs on such a push and let a failure reach develop untested. ci.yml then also runs `checks` and release-proof.
 # CI_TESTED=true (ci.yml sets it for a push to develop whose commit a green merge_group run of ci.yml already tested: the
-# queue fast-forwards develop to the group's commit) prints an empty plan, so no test job runs again. A release/* or
+# queue fast-forwards develop to the group's commit) prints an empty plan, so no test job runs again. An rc/* or
 # hotfix/* push, main and [ci full] never skip.
 # heavy=false on a pull request (unless CI_FULL=true): the slow jobs (repo, store-mssql, release-proof) then wait for the merge queue and develop pushes, which run them before anything reaches develop.
 # repo_jobs is the repo job's matrix: one entry per suite of the full plan outside the services, plus the check list,
@@ -16,7 +16,7 @@ set -euo pipefail
 base=${1:?usage: ci-plan.sh <base sha | file of changed paths>}
 cd "$(git rev-parse --show-toplevel)"
 # CI_TRIVIAL=true (ci.yml, from scripts/ci_trivial.py: the pull request changes no file against its base) plans nothing
-# for a pull request or a queue group, so a merge-back of a release that develop already holds is green in about a minute.
+# for a pull request or a queue group, so a pull request that changes nothing is green in about a minute.
 trivial=false
 case "${GITHUB_EVENT_NAME:-}" in pull_request | merge_group) [ "${CI_TRIVIAL:-}" = true ] && trivial=true ;; esac
 if { [ "${CI_TESTED:-}" = true ] && [ "${GITHUB_REF:-}" = refs/heads/develop ] || [ "$trivial" = true ]; } && [ "${CI_FULL:-}" != true ]; then
@@ -31,7 +31,7 @@ flag() { if grep -qE "$1" <<<"$changed"; then echo true; else echo false; fi; }
 json() { if [ "$#" -eq 0 ]; then echo '[]'; else printf '"%s",' "$@" | sed 's/,$//; s/^/[/; s/$/]/'; fi; }
 
 release=false
-case "${GITHUB_REF:-}" in refs/heads/release/* | refs/heads/hotfix/*) release=true ;; esac
+case "${GITHUB_REF:-}" in refs/heads/rc/* | refs/heads/hotfix/*) release=true ;; esac
 # CI_FULL=true (ci.yml sets it for a pull request titled with [ci full] or labelled ci:full) runs every job.
 # A pull request plans the services and packages whose own files changed; the merge queue's run plans their dependants too,
 # since that is where the combination is gated. Release, hotfix, main pushes and ci:full are not pull requests.
@@ -96,8 +96,9 @@ if [ "$full" = true ]; then echo "console=true"; echo "docs=true"; else
   echo "console=$(flag '^(apps/|sdk/|packages/usecase-runner/)')"
   echo "docs=$(flag '(\.md$|^docs/)')"
 fi
-# The script tests read ci.yml (test_ci_plan.py), so a workflow change runs them too.
-echo "scripts=$(flag '^(scripts/|\.github/workflows/)')"
+# The script tests read ci.yml (test_ci_plan.py), so a workflow change runs them too; they also hold the parity and
+# guard tests of docs/usecases/lib (test_usecase_deployed_guard.py).
+echo "scripts=$(flag '^(scripts/|\.github/workflows/|docs/usecases/lib/)')"
 # code=false for a change of documents only (markdown or docs/): the checks job then has nothing to check, and the
 # leak scan and docs job still run. A use-case script or the harness under docs/usecases is code: the checks job lints
 # it and runs make checks' usecase-outputs rule, which the docs job does not.

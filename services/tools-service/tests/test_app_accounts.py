@@ -152,6 +152,15 @@ async def test_a_call_naming_an_account_the_team_does_not_hold_is_refused_not_de
         assert r.module.get("account_missing") and r.module["connection_id"] is None, (name, r.module)
 
 
+async def test_an_app_the_team_holds_no_account_of_lists_none_rather_than_not_found(world: World, tenant: str) -> None:
+    # The agent's and a step's Account picker read this; a 404 drew "Couldn't load the accounts" for a plugin app
+    # nobody had signed in to yet. An app id that names nothing stays a 404.
+    empty = await world.client.get(f"/v1/apps/{APP}/accounts?usable=1", headers=admin(tenant))
+    assert (empty.status_code, empty.json().get("data")) == (200, []), empty.text
+    unknown = await world.client.get("/v1/apps/plugin:no.such.app/accounts?usable=1", headers=admin(tenant))
+    assert unknown.status_code == 404, unknown.text
+
+
 async def test_a_persons_call_asks_which_account_until_they_save_a_default(world: World, tenant: str) -> None:
     first = await connected(world, tenant)
     second = (await another(world, tenant, "EU org")).json()["data"]["id"]

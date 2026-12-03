@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .acting_for import HEADER as ACTING_FOR_HEADER
+from .acting_for import NO_PERSON as ACTING_FOR_NO_PERSON
 from .acting_for import ActingForPerson, ActingForTokens
 from .client import ServiceCallError, ServiceClient, ServiceUnreachable, segment
 from .fastapi import (
@@ -26,6 +27,7 @@ from .service_keys import dev_service_signer, service_signer, service_verifiers
 
 __all__ = [
     "ACTING_FOR_HEADER",
+    "ACTING_FOR_NO_PERSON",
     "KEY_SCOPES",
     "ActingForPerson",
     "ActingForTokens",

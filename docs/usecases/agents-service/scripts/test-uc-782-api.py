@@ -16,6 +16,8 @@ from typing import Any
 
 import httpx
 from usecase_harness import (  # pyright: ignore[reportPrivateUsage]
+    in_team,
+    dev_user,
     AGENTS_DIR,
     LOG_DIR,
     PLATFORM_INTERNAL_PORT,
@@ -36,10 +38,10 @@ from usecase_harness import (  # pyright: ignore[reportPrivateUsage]
 
 # The two-person rule on (requesterMayDecide off): who asked for a write, or started a run, may not decide its review.
 os.environ["OPS_DEV_POLICIES"] = '{"requesterMayDecide": false}'
-OPS = {"X-Team-Id": "team_ops"}
-DANA = {**OPS, "X-Dev-User": "dana@harborpine.example"}
-LEE = {**OPS, "X-Dev-User": "lee@harborpine.example"}
-MAYA = {**OPS, "X-Dev-User": "m.okafor@harborpine.example"}
+OPS = in_team("team_ops")
+DANA = {**OPS, **dev_user("dana@harborpine.example")}
+LEE = {**OPS, **dev_user("lee@harborpine.example")}
+MAYA = {**OPS, **dev_user("m.okafor@harborpine.example")}
 DEFINITION = """
 schemaVersion: 2
 id: uc782_one_review

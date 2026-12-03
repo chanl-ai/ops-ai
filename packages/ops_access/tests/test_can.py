@@ -288,6 +288,12 @@ async def test_a_system_record_is_changed_by_whoever_holds_manage_or_the_provisi
     assert ACCESS.can(svc, "agents", "edit", team="team_a", protection="system") == "all"
 
 
+async def test_a_role_given_through_a_group_still_holds_the_role_a_step_names() -> None:
+    group_builder = await person(access={"team_a": ["builder@group"]})
+    assert ACCESS.can(group_builder, "agents", "edit", team="team_a", role="builder") == "all"
+    refused("role_required", ACCESS.can, group_builder, "agents", "edit", team="team_a", role="approver")
+
+
 async def test_only_a_provisioner_sets_template_fields() -> None:
     refused("provisioner_only", require_provisioner, await person(access={"team_a": ["admin"]}), "agents")
     refused("provisioner_only", require_provisioner, await _provisioner(["agents:edit"]), "agents")
@@ -353,11 +359,20 @@ def test_a_publish_mode_is_read_per_team_and_defaults_to_major() -> None:
 
 
 async def test_a_builder_holds_every_cell_but_people_access_and_workspace_settings() -> None:
-    """D59: builders do everything in their team except people and access and the workspace's settings, connections and
-    secrets included, which they read and admins change."""
+    """D59: builders do everything in their team except people and access and the workspace's settings; connections
+    they read and admins change; their own team's secrets they add, change and remove, in that team only."""
     builder = await person(access={"team_a": ["builder"]})
-    for area, action in (("tools", "manage"), ("connections", "view"), ("secrets_egress", "view")):
+    for area, action in (
+        ("tools", "manage"),
+        ("connections", "view"),
+        ("secrets_egress", "view"),
+        ("secrets_egress", "create"),
+        ("secrets_egress", "edit"),
+        ("secrets_egress", "delete"),
+    ):
         assert ACCESS.can(builder, area, action, team="team_a") == "all", (area, action)
+    refused("team_forbidden", ACCESS.can, builder, "secrets_egress", "create", team="team_b")
+    refused("role_required", ACCESS.can, builder, "secrets_egress", "manage", team="team_a")
     for area, action in (
         ("access", "edit"),
         ("access", "manage"),
@@ -365,7 +380,6 @@ async def test_a_builder_holds_every_cell_but_people_access_and_workspace_settin
         ("workspace", "manage"),
         ("connections", "manage"),
         ("connections", "run"),
-        ("secrets_egress", "edit"),
     ):
         refused("role_required", ACCESS.can, builder, area, action, team="team_a")
 

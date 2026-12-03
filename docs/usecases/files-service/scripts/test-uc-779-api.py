@@ -26,7 +26,7 @@ from fake_sharepoint_confluence import (
     connect,
     document_systems,
 )
-from usecase_harness import PLATFORM_INTERNAL_PORT, check, files, finish, platform, tools
+from usecase_harness import bearer, PLATFORM_INTERNAL_PORT, check, files, finish, platform, tools
 
 PASSWORD = "northfield-demo"
 SHAREPOINT = "opsai.sharepoint"
@@ -42,7 +42,7 @@ def body(res: httpx.Response) -> Any:
 
 def signed_in(api: httpx.Client, email: str, team: str) -> dict[str, str]:
     token = body(api.post("/v1/auth/sign-in", json={"email": email, "password": PASSWORD}))["token"]
-    return {"Authorization": f"Bearer {token}", "X-Team-Id": team}
+    return bearer({"token": token}, team)
 
 
 with ExitStack() as stack:

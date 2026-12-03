@@ -1,4 +1,4 @@
-import type { AgentToolAppsPage, AppToolsPage, ToolAppsParams } from '@/lib/types/agent-tool-apps';
+import type { AgentToolAppsPage, AppToolIds, AppToolsPage, ToolAppsParams } from '@/lib/types/agent-tool-apps';
 import type { PublishPreview } from '@/lib/types/publish-preview';
 import type { SaveBase } from '@/lib/save-base';
 import type { CasesApi } from './cases-contract';
@@ -114,7 +114,8 @@ export interface OpsApi {
     get(id: string): Promise<Agent>;
     create(input: AgentInput): Promise<Agent>;
     /** Saves a new draft version. Workflows keep pinning the published one until it is published and they republish. */
-    /** 409 `stale_base` when the base is not the newest copy; the details name who saved it and when. */
+    /** 409 `stale_base` when the base is not the newest copy; the details name who saved it and when. Saved through
+     * PUT /agents/{id}/spec: the agent's PATCH takes only its name and settings outside the spec. */
     update(id: string, patch: AgentPatch & SaveBase): Promise<Agent>;
     remove(id: string): Promise<void>;
     versions(id: string): Promise<AgentVersion[]>;
@@ -153,6 +154,8 @@ export interface OpsApi {
     toolApps(agentId: string, p: ToolAppsParams): Promise<AgentToolAppsPage>;
     /** One app's tools the team added, each saying whether the agent holds it; 404 for an app the agent has none of. */
     toolAppTools(agentId: string, appId: string, p: ToolAppsParams): Promise<AppToolsPage>;
+    /** Every one of an app's tools the search matches and the agent lacks, unpaged: the picker's Select all. */
+    toolAppToolIds(agentId: string, appId: string, p: { search?: string }): Promise<AppToolIds>;
     /** The model aliases an agent may name; a publish naming any other is refused (422 unknown_model_alias). */
     modelAliases(): Promise<ModelAlias[]>;
     /** Only the settings the alias's model takes, each with its range and catalog default; 422 `unknown_model_alias` for another name. */

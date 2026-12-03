@@ -8,11 +8,11 @@ from __future__ import annotations
 from typing import Any
 
 import httpx
-from usecase_harness import agents, check, data, finish, sse
+from usecase_harness import dev_user, agents, check, data, finish, sse
 
 INTRANET = "https://intranet.bank.example"
-JAMES = {"X-Team-Id": "team_ops", "X-Dev-User": "j.richardson@harborpine.example"}
-APPROVER = {"X-Team-Id": "team_ops", "X-Dev-User": "lee@harborpine.example"}
+JAMES = dev_user("j.richardson@harborpine.example", team="team_ops")
+APPROVER = dev_user("lee@harborpine.example", team="team_ops")
 HOLD = 'call place_wire_hold {"wireId": "W-1", "hours": 24, "reason": "Unusual payee"}'
 
 

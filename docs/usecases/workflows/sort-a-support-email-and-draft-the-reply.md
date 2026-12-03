@@ -8,10 +8,10 @@ It assumes a signed-in builder and a model set up for the team.
 
 | Use case | |
 |---|---|
-| Id | `uc-958` |
+| Id | `uc-988` |
 | Area | Workflows |
 | Runs | Python |
-| Run it | `make usecase-test UC=uc-958 LAYER=sdk` |
+| Run it | `make usecase-test UC=uc-988 LAYER=sdk` |
 
 ## Who is in it
 
