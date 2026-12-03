@@ -13,7 +13,7 @@
     },
     "passages": [
       {
-        "document": "Mortgage Hardship Policy",
+        "document": "hardship.pdf",
         "kb": "Lending",
         "lanes": {
           "keyword": 1.0,
@@ -25,10 +25,10 @@
         "version": "v1"
       },
       {
-        "document": "Mortgage Hardship Policy",
+        "document": "hardship.pdf",
         "kb": "Lending",
         "lanes": {
-          "meaning": 0.99
+          "meaning": 0.989
         },
         "page": 2,
         "score": 0.00968,
@@ -36,10 +36,10 @@
         "version": "v1"
       },
       {
-        "document": "Rate Sheet",
+        "document": "rates.pdf",
         "kb": "Lending",
         "lanes": {
-          "meaning": 0.983
+          "meaning": 0.982
         },
         "page": 1,
         "score": 0.00952,
@@ -62,11 +62,11 @@
     },
     "passages": [
       {
-        "document": "Rate Sheet",
+        "document": "rates.pdf",
         "kb": "Lending",
         "lanes": {
           "keyword": 1.0,
-          "meaning": 0.991
+          "meaning": 0.989
         },
         "page": 1,
         "score": 0.01639,
@@ -74,10 +74,10 @@
         "version": "v1"
       },
       {
-        "document": "Mortgage Hardship Policy",
+        "document": "hardship.pdf",
         "kb": "Lending",
         "lanes": {
-          "meaning": 0.989
+          "meaning": 0.988
         },
         "page": 1,
         "score": 0.00968,
@@ -85,10 +85,10 @@
         "version": "v1"
       },
       {
-        "document": "Mortgage Hardship Policy",
+        "document": "hardship.pdf",
         "kb": "Lending",
         "lanes": {
-          "meaning": 0.988
+          "meaning": 0.985
         },
         "page": 2,
         "score": 0.00952,
@@ -111,7 +111,7 @@
     },
     "passages": [
       {
-        "document": "Rate Sheet",
+        "document": "rates.pdf",
         "kb": "Lending",
         "lanes": {
           "meaning": 0.721
@@ -122,10 +122,10 @@
         "version": "v1"
       },
       {
-        "document": "Mortgage Hardship Policy",
+        "document": "hardship.pdf",
         "kb": "Lending",
         "lanes": {
-          "meaning": 0.707
+          "meaning": 0.709
         },
         "page": 2,
         "score": 0.00968,
@@ -133,10 +133,10 @@
         "version": "v1"
       },
       {
-        "document": "Mortgage Hardship Policy",
+        "document": "hardship.pdf",
         "kb": "Lending",
         "lanes": {
-          "meaning": 0.706
+          "meaning": 0.707
         },
         "page": 1,
         "score": 0.00952,
@@ -144,7 +144,7 @@
         "version": "v1"
       },
       {
-        "document": "Customer help",
+        "document": "help.pdf",
         "kb": "Help",
         "lanes": {
           "meaning": 0.499
@@ -155,7 +155,7 @@
         "version": "v1"
       },
       {
-        "document": "Customer help",
+        "document": "help.pdf",
         "kb": "Help",
         "lanes": {
           "meaning": 0.475
@@ -195,10 +195,10 @@
     },
     "passages": [
       {
-        "document": "Customer help",
+        "document": "help.pdf",
         "kb": "Help",
         "lanes": {
-          "meaning": 0.863
+          "meaning": 0.862
         },
         "page": 2,
         "score": 0.00984,
@@ -206,7 +206,7 @@
         "version": "v1"
       },
       {
-        "document": "Rate Sheet",
+        "document": "rates.pdf",
         "kb": "Lending",
         "lanes": {
           "meaning": 0.501
@@ -217,10 +217,10 @@
         "version": "v1"
       },
       {
-        "document": "Mortgage Hardship Policy",
+        "document": "hardship.pdf",
         "kb": "Lending",
         "lanes": {
-          "meaning": 0.497
+          "meaning": 0.498
         },
         "page": 2,
         "score": 0.00952,
@@ -228,7 +228,7 @@
         "version": "v1"
       },
       {
-        "document": "Mortgage Hardship Policy",
+        "document": "hardship.pdf",
         "kb": "Lending",
         "lanes": {
           "meaning": 0.496
@@ -242,11 +242,11 @@
   },
   "collection": [
     {
-      "document": "Branch notes",
+      "document": "notes.pdf",
       "kb": "Lending",
       "lanes": {
         "keyword": 1.0,
-        "meaning": 0.568
+        "meaning": 0.477
       },
       "page": 1,
       "score": 0.01639,
@@ -267,11 +267,11 @@
       "lane_score": 1.0,
       "page": 1,
       "position": 0,
-      "rank": 6.2,
+      "rank": 5.2,
       "section": "1 Fixed rates",
       "shared": 6,
       "text": "The five-year fixed mortgage rate is 4.89 percent for insured borrowers.",
-      "title": "Rate Sheet",
+      "title": "rates.pdf",
       "total": 6,
       "unit_kind": "self",
       "unit_text": "Rate Sheet > 1 Fixed rates\n\nThe five-year fixed mortgage rate is 4.89 percent for insured borrowers.",
@@ -287,11 +287,11 @@
       "lane_score": 0.333333,
       "page": 1,
       "position": 0,
-      "rank": 2.2,
+      "rank": 1.2,
       "section": "1 Eligibility",
       "shared": 2,
       "text": "A borrower who lost their job may defer up to three mortgage payments in a year.",
-      "title": "Mortgage Hardship Policy",
+      "title": "hardship.pdf",
       "total": 6,
       "unit_kind": "self",
       "unit_text": "Mortgage Hardship Policy > 1 Eligibility\n\nA borrower who lost their job may defer up to three mortgage payments in a year.",
@@ -313,7 +313,7 @@
       "section": "Late fees",
       "shared": 2,
       "text": "A late fee of four percent applies when a payment is more than fifteen days past due.",
-      "title": "Customer help",
+      "title": "help.pdf",
       "total": 6,
       "unit_kind": "self",
       "unit_text": "Customer help > Late fees\n\nA late fee of four percent applies when a payment is more than fifteen days past due.",
@@ -333,7 +333,7 @@
       "section": "Reporting a claim late",
       "shared": 2,
       "text": "If you tell us about a claim after the notification window has closed, we can still accept it when you explain the delay.",
-      "title": "Customer help",
+      "title": "help.pdf",
       "total": 6,
       "unit_kind": "self",
       "unit_text": "Customer help > Reporting a claim late\n\nIf you tell us about a claim after the notification window has closed, we can still accept it when you explain the delay.",
@@ -353,7 +353,7 @@
       "section": "Early repayment",
       "shared": 2,
       "text": "You can repay all or part of your loan at any time; an early repayment charge may apply.",
-      "title": "Customer help",
+      "title": "help.pdf",
       "total": 6,
       "unit_kind": "self",
       "unit_text": "Customer help > Early repayment\n\nYou can repay all or part of your loan at any time; an early repayment charge may apply.",
@@ -369,11 +369,11 @@
       "lane_score": 0.333333,
       "page": 2,
       "position": 1,
-      "rank": 1.8,
+      "rank": 0.8,
       "section": "2 Interest",
       "shared": 2,
       "text": "Deferred interest is capitalised into the loan balance at the end of the deferral.",
-      "title": "Mortgage Hardship Policy",
+      "title": "hardship.pdf",
       "total": 6,
       "unit_kind": "self",
       "unit_text": "Mortgage Hardship Policy > 2 Interest\n\nDeferred interest is capitalised into the loan balance at the end of the deferral.",
@@ -391,9 +391,9 @@
       "page": 2,
       "position": 1,
       "section": "Early repayment",
-      "similarity": 0.862539,
+      "similarity": 0.862468,
       "text": "You can repay all or part of your loan at any time; an early repayment charge may apply.",
-      "title": "Customer help",
+      "title": "help.pdf",
       "unit_kind": "self",
       "unit_text": "Customer help > Early repayment\n\nYou can repay all or part of your loan at any time; an early repayment charge may apply.",
       "url": null,
@@ -408,9 +408,9 @@
       "page": 1,
       "position": 0,
       "section": "1 Fixed rates",
-      "similarity": 0.500574,
+      "similarity": 0.50108,
       "text": "The five-year fixed mortgage rate is 4.89 percent for insured borrowers.",
-      "title": "Rate Sheet",
+      "title": "rates.pdf",
       "unit_kind": "self",
       "unit_text": "Rate Sheet > 1 Fixed rates\n\nThe five-year fixed mortgage rate is 4.89 percent for insured borrowers.",
       "url": null,
@@ -425,9 +425,9 @@
       "page": 2,
       "position": 1,
       "section": "2 Interest",
-      "similarity": 0.496846,
+      "similarity": 0.497548,
       "text": "Deferred interest is capitalised into the loan balance at the end of the deferral.",
-      "title": "Mortgage Hardship Policy",
+      "title": "hardship.pdf",
       "unit_kind": "self",
       "unit_text": "Mortgage Hardship Policy > 2 Interest\n\nDeferred interest is capitalised into the loan balance at the end of the deferral.",
       "url": null,
@@ -442,9 +442,9 @@
       "page": 1,
       "position": 0,
       "section": "1 Eligibility",
-      "similarity": 0.496172,
+      "similarity": 0.496083,
       "text": "A borrower who lost their job may defer up to three mortgage payments in a year.",
-      "title": "Mortgage Hardship Policy",
+      "title": "hardship.pdf",
       "unit_kind": "self",
       "unit_text": "Mortgage Hardship Policy > 1 Eligibility\n\nA borrower who lost their job may defer up to three mortgage payments in a year.",
       "url": null,
@@ -459,9 +459,9 @@
       "page": 3,
       "position": 2,
       "section": "Late fees",
-      "similarity": 0.362371,
+      "similarity": 0.362205,
       "text": "A late fee of four percent applies when a payment is more than fifteen days past due.",
-      "title": "Customer help",
+      "title": "help.pdf",
       "unit_kind": "self",
       "unit_text": "Customer help > Late fees\n\nA late fee of four percent applies when a payment is more than fifteen days past due.",
       "url": null,
@@ -475,12 +475,12 @@
       "kb_id": "<kb>",
       "page": 1,
       "position": 0,
-      "section": "Opening hours",
-      "similarity": 0.064063,
-      "text": "Branches open at nine and close at five on weekdays.",
-      "title": "Branch notes",
+      "section": "Reporting a claim late",
+      "similarity": 0.011922,
+      "text": "If you tell us about a claim after the notification window has closed, we can still accept it when you explain the delay.",
+      "title": "help.pdf",
       "unit_kind": "self",
-      "unit_text": "Branch notes > Opening hours\n\nBranches open at nine and close at five on weekdays.",
+      "unit_text": "Customer help > Reporting a claim late\n\nIf you tell us about a claim after the notification window has closed, we can still accept it when you explain the delay.",
       "url": null,
       "verified": false,
       "version": 1
@@ -492,12 +492,12 @@
       "kb_id": "<kb>",
       "page": 1,
       "position": 0,
-      "section": "Reporting a claim late",
-      "similarity": 0.011938,
-      "text": "If you tell us about a claim after the notification window has closed, we can still accept it when you explain the delay.",
-      "title": "Customer help",
+      "section": "Opening hours",
+      "similarity": -0.00036,
+      "text": "Branches open at nine and close at five on weekdays.",
+      "title": "notes.pdf",
       "unit_kind": "self",
-      "unit_text": "Customer help > Reporting a claim late\n\nIf you tell us about a claim after the notification window has closed, we can still accept it when you explain the delay.",
+      "unit_text": "Branch notes > Opening hours\n\nBranches open at nine and close at five on weekdays.",
       "url": null,
       "verified": false,
       "version": 1
@@ -505,7 +505,7 @@
   ],
   "one:eligibility": [
     {
-      "document": "Mortgage Hardship Policy",
+      "document": "hardship.pdf",
       "kb": "Lending",
       "lanes": {
         "keyword": 1.0,
@@ -517,10 +517,10 @@
       "version": "v1"
     },
     {
-      "document": "Mortgage Hardship Policy",
+      "document": "hardship.pdf",
       "kb": "Lending",
       "lanes": {
-        "meaning": 0.99
+        "meaning": 0.989
       },
       "page": 2,
       "score": 0.00968,
@@ -528,10 +528,10 @@
       "version": "v1"
     },
     {
-      "document": "Rate Sheet",
+      "document": "rates.pdf",
       "kb": "Lending",
       "lanes": {
-        "meaning": 0.983
+        "meaning": 0.982
       },
       "page": 1,
       "score": 0.00952,
@@ -541,11 +541,11 @@
   ],
   "one:keyword": [
     {
-      "document": "Rate Sheet",
+      "document": "rates.pdf",
       "kb": "Lending",
       "lanes": {
         "keyword": 1.0,
-        "meaning": 0.991
+        "meaning": 0.989
       },
       "page": 1,
       "score": 0.01639,
@@ -553,10 +553,10 @@
       "version": "v1"
     },
     {
-      "document": "Mortgage Hardship Policy",
+      "document": "hardship.pdf",
       "kb": "Lending",
       "lanes": {
-        "meaning": 0.989
+        "meaning": 0.988
       },
       "page": 1,
       "score": 0.00968,
@@ -564,10 +564,10 @@
       "version": "v1"
     },
     {
-      "document": "Mortgage Hardship Policy",
+      "document": "hardship.pdf",
       "kb": "Lending",
       "lanes": {
-        "meaning": 0.988
+        "meaning": 0.985
       },
       "page": 2,
       "score": 0.00952,
@@ -577,7 +577,7 @@
   ],
   "one:mixed": [
     {
-      "document": "Rate Sheet",
+      "document": "rates.pdf",
       "kb": "Lending",
       "lanes": {
         "meaning": 0.721
@@ -588,10 +588,10 @@
       "version": "v1"
     },
     {
-      "document": "Mortgage Hardship Policy",
+      "document": "hardship.pdf",
       "kb": "Lending",
       "lanes": {
-        "meaning": 0.707
+        "meaning": 0.709
       },
       "page": 2,
       "score": 0.00968,
@@ -599,10 +599,10 @@
       "version": "v1"
     },
     {
-      "document": "Mortgage Hardship Policy",
+      "document": "hardship.pdf",
       "kb": "Lending",
       "lanes": {
-        "meaning": 0.706
+        "meaning": 0.707
       },
       "page": 1,
       "score": 0.00952,
@@ -613,7 +613,7 @@
   "one:nothing": [],
   "one:paraphrase": [
     {
-      "document": "Rate Sheet",
+      "document": "rates.pdf",
       "kb": "Lending",
       "lanes": {
         "meaning": 0.501
@@ -624,10 +624,10 @@
       "version": "v1"
     },
     {
-      "document": "Mortgage Hardship Policy",
+      "document": "hardship.pdf",
       "kb": "Lending",
       "lanes": {
-        "meaning": 0.497
+        "meaning": 0.498
       },
       "page": 2,
       "score": 0.00968,
@@ -635,7 +635,7 @@
       "version": "v1"
     },
     {
-      "document": "Mortgage Hardship Policy",
+      "document": "hardship.pdf",
       "kb": "Lending",
       "lanes": {
         "meaning": 0.496
@@ -676,8 +676,8 @@
     "chunks": [
       {
         "chunkId": "<chk>",
-        "documentId": "Mortgage Hardship Policy",
-        "documentTitle": "Mortgage Hardship Policy",
+        "documentId": "hardship.pdf",
+        "documentTitle": "hardship.pdf",
         "lanes": {
           "keyword": 1.0,
           "meaning": 0.992
@@ -691,10 +691,10 @@
       },
       {
         "chunkId": "<chk>",
-        "documentId": "Mortgage Hardship Policy",
-        "documentTitle": "Mortgage Hardship Policy",
+        "documentId": "hardship.pdf",
+        "documentTitle": "hardship.pdf",
         "lanes": {
-          "meaning": 0.99
+          "meaning": 0.989
         },
         "location": "p. 2, 2 Interest",
         "rejected": false,
@@ -705,10 +705,10 @@
       },
       {
         "chunkId": "<chk>",
-        "documentId": "Rate Sheet",
-        "documentTitle": "Rate Sheet",
+        "documentId": "rates.pdf",
+        "documentTitle": "rates.pdf",
         "lanes": {
-          "meaning": 0.983
+          "meaning": 0.982
         },
         "location": "p. 1, 1 Fixed rates",
         "rejected": false,
@@ -720,30 +720,30 @@
     ],
     "citations": [
       {
-        "documentId": "Mortgage Hardship Policy",
+        "documentId": "hardship.pdf",
         "n": 1,
         "page": 1,
         "section": "1 Eligibility",
         "snippet": "A borrower who lost their job may defer up to three mortgage payments in a year.",
-        "title": "Mortgage Hardship Policy",
+        "title": "hardship.pdf",
         "version": "v1"
       },
       {
-        "documentId": "Mortgage Hardship Policy",
+        "documentId": "hardship.pdf",
         "n": 2,
         "page": 2,
         "section": "2 Interest",
         "snippet": "Deferred interest is capitalised into the loan balance at the end of the deferral.",
-        "title": "Mortgage Hardship Policy",
+        "title": "hardship.pdf",
         "version": "v1"
       },
       {
-        "documentId": "Rate Sheet",
+        "documentId": "rates.pdf",
         "n": 3,
         "page": 1,
         "section": "1 Fixed rates",
         "snippet": "The five-year fixed mortgage rate is 4.89 percent for insured borrowers.",
-        "title": "Rate Sheet",
+        "title": "rates.pdf",
         "version": "v1"
       }
     ],
@@ -767,7 +767,7 @@
       {
         "chunkIndex": 0,
         "fileId": "<fil>",
-        "itemId": "Mortgage Hardship Policy",
+        "itemId": "hardship.pdf",
         "kbId": "Lending",
         "lanes": {
           "keyword": 1.0,
@@ -780,17 +780,17 @@
         "section": "1 Eligibility",
         "snippet": "A borrower who lost their job may defer up to three mortgage payments in a year.",
         "text": "A borrower who lost their job may defer up to three mortgage payments in a year.",
-        "title": "Mortgage Hardship Policy",
+        "title": "hardship.pdf",
         "verified": false,
         "version": "v1"
       },
       {
         "chunkIndex": 1,
         "fileId": "<fil>",
-        "itemId": "Mortgage Hardship Policy",
+        "itemId": "hardship.pdf",
         "kbId": "Lending",
         "lanes": {
-          "meaning": 0.99
+          "meaning": 0.989
         },
         "location": "p. 2, 2 Interest",
         "matched": "self",
@@ -799,17 +799,17 @@
         "section": "2 Interest",
         "snippet": "Deferred interest is capitalised into the loan balance at the end of the deferral.",
         "text": "Deferred interest is capitalised into the loan balance at the end of the deferral.",
-        "title": "Mortgage Hardship Policy",
+        "title": "hardship.pdf",
         "verified": false,
         "version": "v1"
       },
       {
         "chunkIndex": 0,
         "fileId": "<fil>",
-        "itemId": "Rate Sheet",
+        "itemId": "rates.pdf",
         "kbId": "Lending",
         "lanes": {
-          "meaning": 0.983
+          "meaning": 0.982
         },
         "location": "p. 1, 1 Fixed rates",
         "matched": "self",
@@ -818,7 +818,7 @@
         "section": "1 Fixed rates",
         "snippet": "The five-year fixed mortgage rate is 4.89 percent for insured borrowers.",
         "text": "The five-year fixed mortgage rate is 4.89 percent for insured borrowers.",
-        "title": "Rate Sheet",
+        "title": "rates.pdf",
         "verified": false,
         "version": "v1"
       }

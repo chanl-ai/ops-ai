@@ -18,6 +18,7 @@ import time
 from collections.abc import Coroutine, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from pathlib import PurePosixPath
 from typing import Any, TypedDict, cast
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
@@ -1955,7 +1956,7 @@ class KnowledgeService:
         row, and the file's bytes are not read again."""
         error: tuple[str, str] | None = None
         warning: str | None = None
-        title, pages = title_given or doc.title or name, doc.source.page_count
+        title, pages = item_title(s, name, doc, title_given), doc.source.page_count
         settings = self.settings_of(s)
         chunks, result = await self._chunks(who, s, doc, item_id=existing.id, version=existing.version, title=title)
         if chunks:
@@ -2218,7 +2219,7 @@ class KnowledgeService:
         error: tuple[str, str] | None = None
         warning: str | None = None
         settings = self.settings_of(s)
-        title, pages = title_given or doc.title or name, doc.source.page_count
+        title, pages = item_title(s, name, doc, title_given), doc.source.page_count
         chunks, result = await self._chunks(who, s, doc, item_id=item_id, version=version, title=title)
         if chunks:
             warning = _unread(doc)
@@ -3553,6 +3554,18 @@ def written_bytes(i: ItemInput, title: str) -> tuple[bytes, str]:
     if title and mime == "text/markdown" and not body.startswith("# "):
         body = f"# {title}\n\n{body}"
     return f"{body}\n".encode(), mime
+
+
+def item_title(s: SourceRow, name: str, doc: ParsedDocument, given: str | None) -> str:
+    """What an item is cited by: the title its system or the builder gave, else an uploaded file's name, else the title
+    read from it. A file's own metadata title is often junk ("(anonymous)", "Microsoft Word - x.docx") and a workbook's
+    first heading is its first sheet's name, so neither names the file a person knows. The name keeps its extension, as
+    the item is titled while it is read or when it fails."""
+    if given:
+        return given
+    if s.type == "file":
+        return PurePosixPath(name).name or name
+    return doc.title or name
 
 
 def kind_of(s: SourceRow) -> str:

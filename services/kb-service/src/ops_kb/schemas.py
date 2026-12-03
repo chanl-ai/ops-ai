@@ -828,7 +828,8 @@ class PassageOut(Out):
     section: str
     page: int | None = None
     # Where the piece sits, as the document's pieces tab shows it: the page and section ("p. 3, Fees"), and its index in
-    # reading order, which opens the document at that paragraph.
+    # reading order, which opens the document at that paragraph. The index counts from 0, as the piece's `index` in the
+    # item detail does; the pieces tab counts from 1, so index 2 is piece #3.
     location: str = ""
     chunk_index: int | None = None
     snippet: str

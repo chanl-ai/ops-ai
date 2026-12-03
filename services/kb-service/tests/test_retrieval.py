@@ -49,7 +49,7 @@ async def test_the_answering_passage_comes_first_with_page_and_section(client: h
     kb = await indexed_kb(client)
     answer = await ask(client, kb["id"], "How many mortgage payments can a borrower who lost their job defer?")
     top = answer["citations"][0]
-    assert (top["title"], top["page"], top["version"]) == ("Mortgage Hardship Policy", 1, "v1"), answer["citations"]
+    assert (top["title"], top["page"], top["version"]) == ("hardship.pdf", 1, "v1"), answer["citations"]
     assert "Eligibility" in top["section"] and "three mortgage payments" in top["snippet"]
     scores = [c["score"] for c in answer["chunks"]]
     assert scores == sorted(scores, reverse=True) and not answer.get("noAnswer")
@@ -83,7 +83,7 @@ async def test_agents_search_stays_in_the_tokens_tenant(client: httpx.AsyncClien
     question = {"kbIds": [kb["id"]], "question": "five-year fixed mortgage rate for insured borrowers"}
     found = data(await client.post("/v1/knowledge-bases/search", json=question, headers=agents(tenant)))
     top = found["passages"][0]
-    assert (top["kbId"], top["title"], top["page"]) == (kb["id"], "Rate Sheet", 1), top
+    assert (top["kbId"], top["title"], top["page"]) == (kb["id"], "rates.pdf", 1), top
     other = await client.post("/v1/knowledge-bases/search", json=question, headers=agents("t_other"))
     assert other.status_code == 404, other.text
     unscoped = await client.post("/v1/knowledge-bases/search", json=question, headers=agents(tenant, ()))

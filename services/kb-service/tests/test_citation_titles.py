@@ -71,14 +71,14 @@ async def test_a_pdf_with_a_junk_metadata_title_is_cited_by_its_file_name(client
     src, kb = await base_of(client, ("Fee schedule 2026.pdf", anonymous_pdf(), "application/pdf"))
     item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
     top = (await ask(client, kb["id"], "What is the late payment fee?"))["citations"][0]
-    assert (item["title"], top["title"]) == ("Fee schedule 2026", "Fee schedule 2026"), (item, top)
+    assert (item["title"], top["title"]) == ("Fee schedule 2026.pdf", "Fee schedule 2026.pdf"), (item, top)
 
 
 async def test_a_second_sheet_row_is_cited_by_the_file_and_that_sheet_alone(client: httpx.AsyncClient) -> None:
     _, kb = await base_of(client, ("rates.xlsx", rates_workbook(), XLSX))
     answer = await ask(client, kb["id"], "What is the annual rate of a thirty year fixed mortgage?")
     top = next(c for c in answer["citations"] if "Thirty year fixed" in c["snippet"])
-    assert (top["title"], top["section"]) == ("rates", "Mortgages"), top
+    assert (top["title"], top["section"]) == ("rates.xlsx", "Mortgages"), top
     assert all("Auto loans" not in c["title"] for c in answer["citations"]), answer["citations"]
 
 
@@ -93,4 +93,4 @@ async def test_a_rebuild_retitles_a_file_indexed_under_its_metadata_title(
     assert (await finished(client, saved["rebuild"]["id"]))["status"] == "success"
     rebuilt = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
     top = (await ask(client, kb["id"], "What is the late payment fee?"))["citations"][0]
-    assert (rebuilt["title"], top["title"]) == ("Fee schedule 2026", "Fee schedule 2026"), (rebuilt, top)
+    assert (rebuilt["title"], top["title"]) == ("Fee schedule 2026.pdf", "Fee schedule 2026.pdf"), (rebuilt, top)

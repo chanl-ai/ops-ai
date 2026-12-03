@@ -124,7 +124,7 @@ async def test_a_knowledge_bases_documents_list_its_sources_items(client: httpx.
     await upload(client, src["id"], "hardship.pdf", HARDSHIP)
     data(await client.post(f"/v1/sources/{src['id']}/sync"))
     docs = data(await client.get(f"/v1/knowledge-bases/{kb['id']}/documents"))["data"]
-    assert [(d["title"], d["sourceName"]) for d in docs] == [("Mortgage Hardship Policy", "Lending PDFs")]
+    assert [(d["title"], d["sourceName"]) for d in docs] == [("hardship.pdf", "Lending PDFs")]
     assert data(await client.get(f"/v1/knowledge-bases/{kb['id']}"))["health"] == "healthy"
 
 

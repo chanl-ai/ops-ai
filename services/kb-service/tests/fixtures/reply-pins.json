@@ -13,7 +13,7 @@
             "decidedBy": "james@harborpine.example",
             "decisionReason": null,
             "documentId": "<itm>",
-            "documentTitle": "Rate Sheet",
+            "documentTitle": "rates.pdf",
             "freshness": "no_schedule",
             "fromVersion": "v1",
             "id": "<chg>",
@@ -36,7 +36,7 @@
             "sourceId": "<src>",
             "sourceName": "Lending PDFs",
             "status": "approved",
-            "summary": "Rate Sheet changed from v1 to v2",
+            "summary": "rates.pdf changed from v1 to v2",
             "toVersion": "v2",
             "trust": "changed"
           }
@@ -526,7 +526,7 @@
             "sourceName": "Lending PDFs",
             "status": "indexed",
             "tags": [],
-            "title": "Mortgage Hardship Policy",
+            "title": "hardship.pdf",
             "verified": false,
             "version": "v1",
             "versionStatus": "current"
@@ -558,7 +558,7 @@
             "sourceName": "Lending PDFs",
             "status": "indexed",
             "tags": [],
-            "title": "Rate Sheet",
+            "title": "rates.pdf",
             "verified": false,
             "version": "v2",
             "versionStatus": "current"
@@ -857,7 +857,7 @@
         "decidedBy": "james@harborpine.example",
         "decisionReason": null,
         "documentId": "<itm>",
-        "documentTitle": "Rate Sheet",
+        "documentTitle": "rates.pdf",
         "freshness": "no_schedule",
         "fromVersion": "v1",
         "id": "<chg>",
@@ -880,7 +880,7 @@
         "sourceId": "<src>",
         "sourceName": "Lending PDFs",
         "status": "approved",
-        "summary": "Rate Sheet changed from v1 to v2",
+        "summary": "rates.pdf changed from v1 to v2",
         "toVersion": "v2",
         "trust": "changed"
       },
@@ -944,7 +944,7 @@
               "itemId": "<itm>",
               "sourceName": "Lending PDFs",
               "status": "current",
-              "title": "Mortgage Hardship Policy",
+              "title": "hardship.pdf",
               "version": "v1"
             }
           ]
@@ -1007,7 +1007,7 @@
         "tags": [
           "mortgage"
         ],
-        "title": "Mortgage Hardship Policy",
+        "title": "hardship.pdf",
         "verified": false,
         "version": "v1",
         "versionStatus": "current"
@@ -1237,7 +1237,7 @@
             "tags": [
               "mortgage"
             ],
-            "title": "Mortgage Hardship Policy",
+            "title": "hardship.pdf",
             "verified": false,
             "version": "v1",
             "versionStatus": "current"
@@ -1269,7 +1269,7 @@
             "tags": [
               "mortgage"
             ],
-            "title": "Rate Sheet",
+            "title": "rates.pdf",
             "verified": false,
             "version": "v2",
             "versionStatus": "current"
@@ -2197,7 +2197,7 @@
           {
             "chunkId": "<chk>",
             "documentId": "<itm>",
-            "documentTitle": "Mortgage Hardship Policy",
+            "documentTitle": "hardship.pdf",
             "lanes": {
               "keyword": 1.0
             },
@@ -2216,7 +2216,7 @@
             "page": 1,
             "section": "1 Eligibility",
             "snippet": "A borrower who lost their job may defer up to three mortgage payments in a year.",
-            "title": "Mortgage Hardship Policy",
+            "title": "hardship.pdf",
             "version": "v1"
           }
         ],
@@ -2256,7 +2256,7 @@
             "section": "1 Eligibility",
             "snippet": "A borrower who lost their job may defer up to three mortgage payments in a year.",
             "text": "A borrower who lost their job may defer up to three mortgage payments in a year.",
-            "title": "Mortgage Hardship Policy",
+            "title": "hardship.pdf",
             "verified": false,
             "version": "v1"
           }
@@ -2446,7 +2446,7 @@
             "section": "1 Fixed rates",
             "snippet": "The five-year fixed mortgage rate is now 5.19 percent.",
             "text": "The five-year fixed mortgage rate is now 5.19 percent.",
-            "title": "Rate Sheet",
+            "title": "rates.pdf",
             "verified": false,
             "version": "v2"
           }
@@ -2500,7 +2500,7 @@
             "section": "1 Fixed rates",
             "snippet": "The five-year fixed mortgage rate is now 5.19 percent.",
             "text": "The five-year fixed mortgage rate is now 5.19 percent.",
-            "title": "Rate Sheet",
+            "title": "rates.pdf",
             "verified": false,
             "version": "v2"
           }
