@@ -201,7 +201,7 @@ on sample data. Each route holds a cell in the roles grid, checked live in the a
 `risk.run` to ask, `risk.edit` to rewrite or regenerate, `risk.decide` to accept (see roles-and-permissions.md). A risk
 with no supporting evidence cannot be accepted (400 `validation_failed`); the console offers Send question instead,
 which fills the draft's question box. The routes take a person's sign-in only: an API key, as `X-Api-Key` or a bearer,
-gets 401 `person_required` before anything else is read. Use cases: uc-987, whose steps 4b and 7 to 12 cover the
+gets 401 `person_required` before anything else is read. Use cases: uc-987, whose steps 5 and 7 to 12 cover the
 overview, the hub's question box, a draft's actions, a risk with no evidence, an API key and another team's project.
 
 ## Operations

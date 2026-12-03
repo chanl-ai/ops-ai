@@ -88,13 +88,13 @@ await withUiStack(
       }, page);
 
       // Failure mode: a person who only reads can act on a draft.
-      await step('4b a viewer sees Accept, Rewrite and Ask locked', async () => {
+      await step('5 a viewer sees Accept, Rewrite and Ask locked', async () => {
         const locked = {
           accept: await page.getByTestId('locked-risk-decide').first().isVisible(),
           rewrite: await page.getByTestId('locked-risk-edit').first().isVisible(),
           ask: await page.getByTestId('locked-risk-run').first().isVisible(),
         };
-        check('4b a viewer sees Accept, Rewrite and Ask locked', locked.accept && locked.rewrite && locked.ask, locked);
+        check('5 a viewer sees Accept, Rewrite and Ask locked', locked.accept && locked.rewrite && locked.ask, locked);
       }, page);
 
       const admin = await consoleSignIn(browser, consoleUrl, ADMIN, PASSWORD, errors);
@@ -106,7 +106,7 @@ await withUiStack(
         await admin.setViewportSize({ width: 1440, height: 1000 });
         await admin.screenshot({ path: join(SHOTS, `admin-${name}-1440-light.png`), fullPage: true });
       };
-      await step('5 an admin reads the same pages', async () => {
+      await step('6 an admin reads the same pages', async () => {
         const seen = [];
         for (const [name, url] of visited) {
           await admin.goto(url, { waitUntil: 'domcontentloaded', timeout: 60_000 });
@@ -119,7 +119,7 @@ await withUiStack(
           }
           seen.push(name);
         }
-        check('5 an admin reads the same pages', seen.length === 3, seen);
+        check('6 an admin reads the same pages', seen.length === 3, seen);
       }, admin);
 
       // Failure mode: the heat map ignores the metric it is asked to count.
@@ -214,8 +214,8 @@ await withUiStack(
         check("12 another team's project is refused", r.status === 403 && code === 'team_forbidden', { hub, status: r.status, code });
       }, admin);
 
-      check('6 no page scrolls sideways at 390', sideways.length === 0, sideways);
-      check('6 no page error', errors.length === 0, errors.slice(0, 3));
+      check('13 no page scrolls sideways at 390', sideways.length === 0, sideways);
+      check('13 no page error', errors.length === 0, errors.slice(0, 3));
     } finally {
       await browser.close();
     }

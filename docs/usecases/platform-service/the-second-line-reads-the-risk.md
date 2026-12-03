@@ -1,6 +1,6 @@
 # The second line reads the risk portfolio, a project hub and a draft
 
-Status: written; the added steps 4b and 7 to 12 have not run yet. Id: `uc-987`. Service: `platform-service`. Layers: ui.
+Status: written; the added steps 5 and 7 to 13 have not run yet. Id: `uc-987`. Service: `platform-service`. Layers: ui.
 
 Short title: The second line reads the risk portfolio, a project hub and a draft
 
@@ -27,8 +27,8 @@ drafts. It assumes the install turns `risk_area` on (`OPS_FLAGS`) and serves the
 | # | Story | Layer | Steps | Proved by |
 |---|---|---|---|---|
 | S1 | Rhea walks from the sidebar to a draft and follows a citation to its passage | ui | 1-4 | 4 |
-| S2 | Priya, an admin, reads the same pages | ui | 5 | 5 |
-| S3 | Rhea, who only reads, sees the draft's actions locked | ui | 4b | 4b |
+| S2 | Priya, an admin, reads the same pages | ui | 6, 13 | 6, 13 |
+| S3 | Rhea, who only reads, sees the draft's actions locked | ui | 5 | 5 |
 | S4 | Priya reads the overview over its range and switches what the heat map counts | ui | 7 | 7 |
 | S5 | Priya asks the hub's risk knowledge and gets an answer that cites its passages | ui | 8 | 8 |
 | S6 | Priya accepts, rewrites, regenerates and asks on a draft; nothing is kept on sample data | ui | 9 | 9 |
@@ -51,14 +51,15 @@ drafts. It assumes the install turns `risk_area` on (`OPS_FLAGS`) and serves the
 | 2 | Read the portfolio | Its numbers and projects, highest residual first, marked Sample data |
 | 3 | Open the first project from the projects table | Its hub, with its assessments |
 | 4 | Open an assessment's draft and click a citation | Risks with citations; the citation scrolls to its passage |
-| 4b | Rhea looks at the draft's actions | Accept, Rewrite, Regenerate and Ask are locked, each with why |
-| 5 | Priya opens the same three pages | Each renders at 1440 and 390 without scrolling sideways |
+| 5 | Rhea looks at the draft's actions | Accept, Rewrite, Regenerate and Ask are locked, each with why |
+| 6 | Priya opens the same three pages | Each renders at 1440 and 390 without scrolling sideways |
 | 7 | Priya opens AI Risk › Overview and picks Above appetite | A 5x5 heat map whose counts change with the metric |
 | 8 | Priya asks the hub: does a vendor that changes its model provider need a re-test? | An answer whose every [n] is a listed passage |
 | 9 | Priya accepts the first risk, rewrites it, regenerates it, asks about the open question, then reloads | Each says Not saved on sample data; after the reload the risk reads as before and is not accepted |
 | 10 | Priya opens the Atlas CRA draft and looks at r4, which has no evidence | No Accept; Send question fills the question box with "Is there evidence…" |
 | 11 | A script posts an accept with an API key, as X-Api-Key and as a bearer | 401 `person_required` both times |
 | 12 | An admin's session asks for the hub acting in a team she is not in | 403 `team_forbidden` |
+| 13 | Every page above, at 390 and in the browser console | No page scrolls sideways and none logs an error |
 
 The flag and team rules have no use-case step: a use case's api layer runs on the shared stack or staging, whose
 flags it cannot switch. `services/platform-service/tests/test_risk.py` proves them instead: with `risk_area` off every
@@ -72,7 +73,7 @@ flag is off.
 
 | Layer | Script | State |
 |---|---|---|
-| ui | `platform-service/scripts/test-uc-987-ui.mjs` | steps 1 to 6 passing (2026-12-02, 8 checks); steps 4b and 7 to 12 written, not yet run, `make usecase-test UC=uc-987 LAYER=ui` |
+| ui | `platform-service/scripts/test-uc-987-ui.mjs` | steps 1 to 6 passing (2026-12-02, 8 checks); steps 5 and 7 to 13 written, not yet run, `make usecase-test UC=uc-987 LAYER=ui` |
 
 ## Non-vacuous check
 
