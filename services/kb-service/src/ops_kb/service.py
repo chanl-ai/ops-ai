@@ -358,13 +358,15 @@ NO_READER = ("parse", "Files are read by documents-service, which this installat
 
 
 def _no_text(error: str) -> tuple[str, str]:
-    return "parse", f"no_text_layer: {error}"
+    """A file with pages no text could be read from: plain words only, as the item shows them."""
+    return "parse", error
 
 
 # What the item shows for each reason documents-service gives. The reader's own message can name the file or a path
 # on its disk, so it is never shown.
 READING_FAILED = {
     "unreadable_file": "The file is damaged or is not the kind of file it says it is, so it could not be read.",
+    "locked_file": "The file is locked with a password, so it could not be read. Upload a copy without a password.",
     "too_large": "The file is larger than the reader takes. Split it or send a smaller copy.",
     "too_many_pages": "The file has more pages than the reader takes. Split it into smaller files.",
     "file_unavailable": "The file could not be fetched from storage to read it. Sync the source again.",
@@ -3571,8 +3573,13 @@ def repeats_of(s: SourceRow) -> list[str]:
 def _empty(doc: ParsedDocument, ocr: str) -> tuple[str, str]:
     """Why a read document gave nothing to index."""
     if doc.pages_without_text:
-        how = "OCR is off for this source" if ocr == "off" else "not even by OCR"
-        return _no_text(f"{len(doc.pages_without_text)} pages have no text that could be read ({how}).")
+        n = len(doc.pages_without_text)
+        pages = "1 page has" if n == 1 else f"{n} pages have"
+        if ocr == "off":
+            fix = "and OCR is off for this source. Turn OCR on in its settings, or upload a copy with text in it."
+        else:
+            fix = "not even by OCR. Upload a copy with text in it, or a clearer scan."
+        return _no_text(f"{pages} no text that could be read, {fix}")
     return ("parse", "The document has no text to index.")
 
 

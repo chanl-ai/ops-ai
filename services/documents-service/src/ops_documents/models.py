@@ -456,6 +456,7 @@ READING_WORDS: dict[str, str] = {
     "too_many_pages": "The file has more pages than the reader accepts.",
     "ocr_unavailable": "A page needs text recognition and it is not available.",
     "unreadable_file": "The file could not be opened as a PDF or image.",
+    "locked_file": "The file is locked with a password. Send a copy saved without a password.",
 }
 
 
