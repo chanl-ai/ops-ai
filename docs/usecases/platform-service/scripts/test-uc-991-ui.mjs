@@ -1,4 +1,4 @@
-// uc-987 the second line reads the risk portfolio, a project hub and a draft, ui layer:
+// uc-991 the second line reads the risk portfolio, a project hub and a draft, ui layer:
 // docs/usecases/platform-service/the-second-line-reads-the-risk.md. The stack with risk_area on. Rhea, a viewer, finds
 // AI Risk in the sidebar, reads the portfolio marked Sample data, opens the highest-risk project's hub from the projects
 // table, then one assessment's draft, and follows a citation to its passage. Each page is shot at 1440 and 390 wide,
