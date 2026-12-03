@@ -177,16 +177,16 @@ async def test_a_call_on_an_openai_compatible_connection_sends_the_limit_its_bas
 async def test_an_openai_compatible_connection_to_openai_offers_openais_knobs(models: Models) -> None:
     """The knobs an alias offers come from the catalog of the provider its base URL calls, as the call is fitted."""
     c = models.client
-    tag = await _alias(c, "openai-compatible", "gpt-5-mini", baseUrl=OPENAI_BASE)
+    tag = await _alias(c, "openai-compatible", "gpt-5.4-mini", baseUrl=OPENAI_BASE)
     knobs = (await c.get(f"/v1/models/aliases/{tag}/knobs", headers=SERVICE)).json()["data"]
     assert knobs["catalogued"] is True, knobs
 
 
 async def test_an_openai_compatible_connection_to_openai_lists_openais_models(models: Models) -> None:
     c = models.client
-    tag = await _alias(c, "openai-compatible", "gpt-5-mini", baseUrl=OPENAI_BASE)
+    tag = await _alias(c, "openai-compatible", "gpt-5.4-mini", baseUrl=OPENAI_BASE)
     connection = (await c.get("/v1/models/providers", headers=ADMIN)).json()["data"]
     rows = connection["data"] if isinstance(connection, dict) else connection
     provider_id = next(p["id"] for p in rows if p["name"] == tag)
     listed = (await c.get(f"/v1/models/providers/{provider_id}/catalog", headers=ADMIN)).json()["data"]
-    assert "gpt-5-mini" in [m["id"] for m in listed], [m["id"] for m in listed][:5]
+    assert "gpt-5.4-mini" in [m["id"] for m in listed], [m["id"] for m in listed][:5]
