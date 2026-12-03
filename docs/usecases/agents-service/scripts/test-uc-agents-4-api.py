@@ -14,7 +14,6 @@ from typing import Any
 import httpx
 from usecase_harness import check, client, data, finish, scratch
 
-STREAM = {"Accept": "text/event-stream"}
 
 
 def shown(api: httpx.Client, thread: str) -> list[dict[str, Any]]:
@@ -33,7 +32,7 @@ with scratch() as run, client("agents", "builder", run) as api:
     thread = data(opened)["id"]
 
     # The model answers with a tool search, then is too busy to write the reply.
-    sent = api.post(f"/chat/threads/{thread}/messages", json={"content": question}, headers=STREAM, timeout=120)
+    sent = api.post(f"/chat/threads/{thread}/messages", json={"content": question}, timeout=120)
     failed = shown(api, thread)[-1] if sent.status_code == 200 else {}
     check(
         "1 the reply stops part-way on a busy model and can be retried",
@@ -43,7 +42,7 @@ with scratch() as run, client("agents", "builder", run) as api:
 
     # The person presses Retry on the failed reply.
     url = f"/v1/threads/{thread}/messages/{failed.get('id')}/retry"
-    retried = api.post(url, json={}, headers=STREAM, timeout=120)
+    retried = api.post(url, json={}, timeout=120)
     check("2 Retry runs the failed reply again (200)", retried.status_code == 200, retried.text[:200])
 
     # Non-vacuous with step 1: the conversation that showed a failed reply now shows one question and one finished
