@@ -514,12 +514,18 @@ def kb(
 
 @contextmanager
 def files(
-    files_dir: Path, *, scanning: str = "hook", platform_auth: bool = True, agents_url: str | None = None
+    files_dir: Path,
+    *,
+    scanning: str = "hook",
+    platform_auth: bool = True,
+    agents_url: str | None = None,
+    port: int | None = None,
 ) -> Generator[httpx.Client]:
     """files-service on the use-case database, its own chain applied, objects under `files_dir` on the local backend.
     With `platform_auth` it verifies platform-service tokens (start `platform()` first); `scanning` "hook" leaves files
-    pending until a scanner posts a verdict."""
-    port = FILES_PORT or free_port()
+    pending until a scanner posts a verdict. `port` sets one beside the run's own, for a page whose agents stack starts
+    kb() and its files-service on the run's port."""
+    port = port or FILES_PORT or free_port()
     env = _env()
     env["OPS_DATABASE_URL"] = pg_url()
     env["OPS_FILES_PORT"] = str(port)
@@ -556,11 +562,12 @@ def documents(
     platform_url: str | None = None,
     agents_url: str | None = None,
     env: dict[str, str] | None = None,
+    port: int | None = None,
 ) -> Generator[httpx.Client]:
     """documents-service on the use-case database, its own chain applied after files', reading bytes from
     `files_url` (dev auth). With `models_url` its extractions call that models-service with its own dev key, and with
     `platform_url` they read the workspace floor there."""
-    port = DOCUMENTS_PORT or free_port()
+    port = port or DOCUMENTS_PORT or free_port()
     extra = env or {}
     env = _env()
     env["OPS_DATABASE_URL"] = pg_url()

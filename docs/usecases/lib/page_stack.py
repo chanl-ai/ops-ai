@@ -384,6 +384,7 @@ def _platform_stack(
         agents,
         documents,
         files,
+        free_port,
         models,
         platform,
         signed_in,
@@ -412,10 +413,15 @@ def _platform_stack(
     stored: dict[str, str] = {}
     if files_dir is not None:
         _extract_alias(api, models_url, signed_in, email_for("platform"))
-        kept = stack.enter_context(files(files_dir, scanning="eicar", agents_url=local_url(AGENTS_PORT)))
+        # Ports of their own: agents() starts kb() with a files-service and documents-service on the run's ports.
+        kept = stack.enter_context(
+            files(files_dir, scanning="eicar", agents_url=local_url(AGENTS_PORT), port=free_port())
+        )
         files_url = str(kept.base_url).rstrip("/")
         read = stack.enter_context(
-            documents(files_url, models_url=models_url, platform_url=local_url(PLATFORM_PORT), env=auth)
+            documents(
+                files_url, models_url=models_url, platform_url=local_url(PLATFORM_PORT), env=auth, port=free_port()
+            )
         )
         stored = {"OPS_FILES_URL": files_url, "OPS_DOCUMENTS_URL": str(read.base_url).rstrip("/")}
         services |= {"files": stored["OPS_FILES_URL"], "documents": stored["OPS_DOCUMENTS_URL"]}
