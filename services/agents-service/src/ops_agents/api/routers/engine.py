@@ -1589,6 +1589,11 @@ def can_cancel(me: Principal, run: StoredRun) -> bool:
     return True
 
 
+class ModelUsedView(TypedDict):
+    alias: str
+    model: str
+
+
 class RunFailureView(TypedDict):
     """Why a run failed (`run_failure`), keys in reply order."""
 
@@ -1605,6 +1610,8 @@ class RunFailureView(TypedDict):
     traceId: str | None
     suggestion: str
     details: dict[str, Detail]
+    # The model alias a failed AI or agent step called and the model that answered; None for any other failure.
+    model: ModelUsedView | None
 
 
 class RunWaitingView(TypedDict):
@@ -1702,6 +1709,7 @@ def run_failure(run: StoredRun, steps: list[Json]) -> RunFailureView | None:
         "traceId": err.trace_id,
         "suggestion": suggestion,
         "details": err.details,
+        "model": {"alias": err.model.alias, "model": err.model.model} if err.model else None,
     }
 
 

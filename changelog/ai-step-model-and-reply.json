@@ -1,6 +1,6 @@
 {
   "date": "2026-12-03",
   "title": "Failed AI steps name their model and quote the reply",
-  "description": "AI steps record the model that answered. A reply that does not fit shows how it began; a cut-off or declined reply fails at once.",
+  "description": "A failed AI step names the model that answered and shows how its reply began. A cut-off reply fails at once.",
   "tag": "fix"
 }

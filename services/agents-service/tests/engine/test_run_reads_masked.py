@@ -163,3 +163,5 @@ async def test_a_failed_ai_steps_quoted_reply_is_masked_wherever_the_run_shows_i
     shown = await _read(engine, tenant, run_id, {})
     assert shown["status"] == "failed" and shown["failure"], shown
     assert "ann.lee@example.com" not in json.dumps(shown), json.dumps(shown["failure"])
+    # The failure names the model that wrote the reply, so a fake or fallback model is told apart from a broken one.
+    assert shown["failure"]["model"] == {"alias": "default", "model": "default"}, shown["failure"]

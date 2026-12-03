@@ -142,17 +142,14 @@ class Named:
         return self.result
 
 
-@pytest.mark.parametrize(
-    ("result", "port"),
-    [
-        (AgentResult(True, {"summary": "Two accounts."}), "ok"),
-        (AgentResult(False, error="The reply was cut off.", code="reply_cut_off"), "error"),
-    ],
-)
-async def test_an_ai_steps_record_names_the_model_that_answered(result: AgentResult, port: str) -> None:
-    """A failed step on staging could not say which model had answered, so a fake model looked like a broken one."""
+async def test_a_failed_ai_step_names_the_model_and_a_successful_one_keeps_its_answer_alone() -> None:
+    """A failed step on staging could not say which model had answered, so a fake model looked like a broken one; a
+    successful step's output is the answer and nothing else, since later steps and checks read its keys."""
     used: dict[str, Any] = {"alias": "bank-reasoning", "model": "bank-reasoning-fallback"}
     step_def = {"id": "ai", "type": "ops.ai.summarise", "typeVersion": 1, "parameters": {"text": "$.input.body"}}
-    named = Named(AgentResult(result.ok, result.output, error=result.error, code=result.code, model=used))
-    step = await run(flow(step_def, ["ok", "error"]), ports(named), f"m-{port}")
-    assert (step["port"], step["out"]["modelUsed"]) == (port, used), step
+    good = Named(AgentResult(True, {"summary": "Two accounts."}, model=used))
+    step = await run(flow(step_def, ["ok", "error"]), ports(good), "m-ok")
+    assert (step["port"], step["out"]) == ("ok", {"summary": "Two accounts."}), step
+    cut = Named(AgentResult(False, error="The reply was cut off.", code="reply_cut_off", model=used))
+    step = await run(flow(step_def, ["ok", "error"]), ports(cut), "m-error")
+    assert (step["port"], step["out"].get("model")) == ("error", used), step
