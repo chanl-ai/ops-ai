@@ -1,0 +1,1 @@
+{"date": "2026-12-03", "title": "GPT-5 temperature settings refused with a reason", "description": "A temperature on a GPT-5 or o3 model answers 400 naming the model and setting, instead of a provider failure.", "tag": "fix"}

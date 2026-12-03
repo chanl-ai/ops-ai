@@ -136,15 +136,15 @@ class HttpModelAliases:
             raise ModelsUnavailable(f"models-service did not answer the alias's knobs: {e}") from e
 
 
-def model_setting_problem(values: Mapping[str, float | int | str], schema: Json) -> str | None:
-    """The first knob in `values` the alias's knobs schema refuses, as a sentence naming it and what it takes; None
-    when all fit. The schema is models-service's (`catalog.knob_schema`): only the knobs the model takes."""
+def model_setting_problem(values: Mapping[str, float | int | str], schema: Json, model: str) -> str | None:
+    """The first knob in `values` the alias's knobs schema refuses, as a sentence naming it, the model and what it
+    takes; None when all fit. The schema is models-service's (`catalog.knob_schema`): only the knobs the model takes."""
     properties = cast(dict[str, Json], schema.get("properties") or {})
     for name, value in values.items():
         knob = properties.get(name)
         if knob is None:
             offered = ", ".join(sorted(properties)) or "none"
-            return f"{name} is not a setting this alias's model takes. It takes: {offered}."
+            return f"{name} is not a setting {model} takes. It takes: {offered}."
         title = str(knob.get("title") or name)
         if knob.get("type") == "string":
             allowed = cast(list[str] | None, knob.get("enum"))

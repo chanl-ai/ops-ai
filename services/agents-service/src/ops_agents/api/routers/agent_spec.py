@@ -288,7 +288,8 @@ async def _checked_model_settings(rt: Runtime, alias: str, wanted: dict[str, flo
         raise Unprocessable("Model settings apply to the agent's model alias; pick one first.", code="no_model_alias")
     assert rt.model_aliases is not None
     held = await rt.model_aliases.knobs(alias)
-    if (why := model_setting_problem(wanted, cast(Json, held["knobs"]))) is not None:
+    model = str(held.get("modelId") or alias)
+    if (why := model_setting_problem(wanted, cast(Json, held["knobs"]), model)) is not None:
         raise Unprocessable(why, code="model_setting_invalid", details={"alias": alias})
     return dict(wanted)
 
@@ -453,7 +454,11 @@ async def _stored_from(rt: Runtime, me: Principal, spec: doc.AgentSpec, raw: Jso
         check_limits(limits_of(stored), stored)
     _check_widget_tools(stored)
     check_pins_hold(cast(StoredSpec, stored))
-    if settings := cast(dict[str, float | int | str], stored.get("modelSettings") or {}):
+    settings = dict(cast(dict[str, float | int | str], stored.get("modelSettings") or {}))
+    # A temperature range callers may pick from is a temperature every such call carries: held to the same knobs.
+    if "limits" in stored and (t := limits_of(stored).temperature) is not None:
+        settings.setdefault("temperature", t.default)
+    if settings:
         await _checked_model_settings(rt, str(stored.get("model") or "") or rt.settings.model_alias, settings)
     return stored
 

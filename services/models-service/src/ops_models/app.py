@@ -2165,7 +2165,11 @@ def create_models_app(
             if alias_row.reasoning_effort and "reasoning_effort" not in body:
                 body["reasoning_effort"] = alias_row.reasoning_effort
             served_type = registry.get(alias_row.type)
-            body = catalog.fit(body, served_type.catalog if served_type else None, alias_row.model_id)
+            catalog_id = served_type.catalog if served_type else None
+            if (why := catalog.refused_setting(body, catalog_id, alias_row.model_id)) is not None:
+                await gate.release()
+                return await gate.refuse(400, "validation_failed", why)
+            body = catalog.fit(body, catalog_id, alias_row.model_id)
             # The hold is part of the gate's transaction, taken once the request is fitted: the ceiling is what the
             # provider is sent.
             asked = body.get("max_completion_tokens") or body.get("max_tokens")
