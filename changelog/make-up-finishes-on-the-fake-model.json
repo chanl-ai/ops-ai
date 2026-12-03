@@ -1,6 +1,0 @@
-{
-  "date": "2026-11-28",
-  "title": "make up finishes on a fresh install again",
-  "description": "The demo model step no longer stops a fresh stack: it leaves the shared default on the fake it already serves.",
-  "tag": "fix"
-}

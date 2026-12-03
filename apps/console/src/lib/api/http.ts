@@ -291,6 +291,7 @@ export function createHttpApi(baseUrl: string): OpsApi {
       toolOptions: (p) => get(`/tools/options?${optionsQs(p)}${p.agents === false ? '&agents=false' : ''}`),
       toolApps: (agentId, p) => get(`/agents/${agentId}/tool-apps?${toolAppsQs(p)}`),
       toolAppTools: (agentId, appId, p) => get(`/agents/${agentId}/tool-apps/${encodeURIComponent(appId)}/tools?${toolAppsQs(p)}`),
+      toolAppToolIds: (agentId, appId, p) => get(`/agents/${agentId}/tool-apps/${encodeURIComponent(appId)}/tool-ids?${new URLSearchParams(p.search ? { search: p.search } : {})}`),
       modelAliases: () => get('/model-aliases'),
       modelAliasKnobs: (name) => get(`/model-aliases/${encodeURIComponent(name)}/knobs`),
       test: (id, message) => send('POST', `/agents/${id}/test`, { message }),

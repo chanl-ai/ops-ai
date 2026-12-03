@@ -613,6 +613,12 @@ class AppToolsPage(OptionsPage):
     data: list[AppTool]  # pyright: ignore[reportIncompatibleVariableOverride]
 
 
+class AppToolIds(Out):
+    """Every tool of one app a search matches that the agent does not hold yet, for the picker's Select all."""
+
+    ids: list[str]
+
+
 class PromptVariable(Out):
     """A `{key}` an agent's instructions may name, filled at run time from the turn's variables."""
 

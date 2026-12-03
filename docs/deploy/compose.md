@@ -82,7 +82,8 @@ Outside development, Ops AI refuses a provider key in the settings file. Until a
 reports itself as unhealthy.
 
 A third key, `OPS_MODELS_KEY_KB`, lets the knowledge service embed documents for search by meaning. It also needs an
-embedding alias ([Set the embedding model](install.md#set-the-embedding-model)). Without them, search uses keywords.
+embedding alias, which start-up creates when it is missing ([Set the embedding model](install.md#set-the-embedding-model)).
+Without them, search uses keywords.
 
 ## Try it without a database or a provider
 

@@ -58,7 +58,9 @@ kill_timeout = 30
   # fake on this machine, so Chat answers in every account with no one's action (docs/deploy/fly-staging.md, The model).
   OPENAI_API_BASE = "http://127.0.0.1:8746/v1"
   OPS_PROVIDER_MODEL_ID = "fake-chat"
-  OPS_PRICES = '{"default": {"input": "1", "output": "1"}, "assistant": {"input": "1", "output": "1"}}'
+  # The fake's embeddings, which start-up names in the install's embedding alias (bank-embed) for knowledge search.
+  OPS_PROVIDER_EMBEDDING_MODEL_ID = "fake-embed"
+  OPS_PRICES = '{"default": {"input": "1", "output": "1"}, "assistant": {"input": "1", "output": "1"}, "bank-embed": {"input": "0.02", "output": "0"}}'
   OPS_ATTACHMENTS_OCR = "auto"
   OPS_MAIL_PROVIDER = "none"
   # The features this install turns on, separated by commas (docs/deploy/install.md, Feature flags); unset turns none on.
