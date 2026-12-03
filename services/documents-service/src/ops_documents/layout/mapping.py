@@ -4,7 +4,8 @@
 the value is built from those words' text, so it cannot write a value that is not on the page.
 
 A field's answer is refused (`rejected`) when it names an id the pages do not hold (no_source) or a struck word
-(struck). It goes to review when a word is handwritten, below the confidence floor, or flagged by a check."""
+(struck), unless the field's definition sets `readsStruck` (a field whose job is to name what was struck out). It
+goes to review when a word is handwritten, below the confidence floor, or flagged by a check."""
 
 from __future__ import annotations
 
@@ -33,9 +34,11 @@ def _flagged(pages: list[Page]) -> set[str]:
 def _value(definition: dict[str, Any], words: list[Word], floor: float, flagged: set[str]) -> dict[str, Any]:
     ids = [w.id for w in words]
     quote = " ".join(w.text for w in words)
+    # The words as printed are the quote; the value drops punctuation that only ends the line ("DUNMORE-REYES,").
+    value = quote.rstrip(",;:")
     confidence = min(w.confidence for w in words)
     review = confidence < floor or any(w.handwritten for w in words) or bool(flagged & set(ids))
-    return {"value": quote, "sources": ids, "quote": quote, "confidence": confidence, "needsReview": review}
+    return {"value": value, "sources": ids, "quote": quote, "confidence": confidence, "needsReview": review}
 
 
 def extract(
@@ -55,7 +58,7 @@ def extract(
             got[d["field"]] = {"value": None, "sources": [], "needsReview": bool(d.get("required"))}
         elif any(i not in by_id for i in ids):
             got[d["field"]] = {"value": None, "sources": ids, "rejected": "no_source", "needsReview": True}
-        elif any(by_id[i].struck for i in ids):
+        elif not d.get("readsStruck") and any(by_id[i].struck for i in ids):
             got[d["field"]] = {"value": None, "sources": ids, "rejected": "struck", "needsReview": True}
         else:
             got[d["field"]] = _value(d, [by_id[i] for i in ids], floor, flagged)

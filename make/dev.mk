@@ -153,9 +153,12 @@ docs-accuracy: ## Measure extraction on a generated 200-page faxed loan packet t
 	@uv run --quiet python services/documents-service/scripts/measure_loan_packet.py --as $(AS) \
 		$(if $(SMALL),--small) $(if $(ALLOW_FAKE),--allow-fake) $(if $(OUT),--out $(OUT))
 
-docs-baseline: ## Measure extraction on the 20-document short set and 4 look-alike pages, per kind and field; refuses without BUDGET (USD, at most 10); SCRIPTED=1 scores a scripted model with no network
-	@uv run --quiet python services/documents-service/scripts/measure_extraction_set.py --as $(AS) \
-		$(if $(SCRIPTED),--scripted,$(if $(BUDGET),--budget-usd $(BUDGET))) $(if $(ALLOW_FAKE),--allow-fake) $(if $(OUT),--out $(OUT))
+docs-baseline: ## Measure extraction on the 20-document short set and 4 look-alike pages, per kind and field; refuses without BUDGET (USD, at most 10); SCRIPTED=1 scores a scripted model with no network; PIPELINE=layout puts the layout-first pipeline beside it (its own .venv-layout, about 1.6 GB)
+	@$(if $(filter layout,$(PIPELINE)),UV_PROJECT_ENVIRONMENT=$(ROOT)/.venv-layout )uv run --quiet \
+		$(if $(filter layout,$(PIPELINE)),--package ops-documents-service --extra layout) \
+		python $(ROOT)/services/documents-service/scripts/measure_extraction_set.py --as $(AS) \
+		$(if $(SCRIPTED),--scripted,$(if $(BUDGET),--budget-usd $(BUDGET))) $(if $(ALLOW_FAKE),--allow-fake) \
+		$(if $(PIPELINE),--pipeline $(PIPELINE)) $(if $(OUT),--out $(OUT))
 
 ports: ## Print the ports this stack uses
 	@printf '  offset %s, compose project %s, state in %s\n' "$(OPS_PORT_OFFSET)" "$(OPS_COMPOSE_PROJECT)" "$(OPS_RUN_DIR)"

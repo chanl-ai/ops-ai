@@ -102,10 +102,12 @@ def test_struck_words_are_never_read_as_current() -> None:
     page = Page(number=1, words=[word("w1", "DENYING"), word("w2", "GRANTING")], tables=[],
                 regions=[Region(id="r1", page=1, kind="struck", box=Box(0, 0, 10, 5))])  # fmt: skip
     regions.read(page, FakeVision({"r1": {"struck": ["w1"]}}))
-    lm = FakeLanguage({"ruling": ["w1"], "ruling_now": ["w2"]})
-    got = mapping.extract([page], [field("ruling"), field("ruling_now")], lm, floor=FLOOR)
+    lm = FakeLanguage({"ruling": ["w1"], "ruling_now": ["w2"], "struck_out": ["w1"]})
+    defs = [field("ruling"), field("ruling_now"), field("struck_out", readsStruck=True)]
+    got = mapping.extract([page], defs, lm, floor=FLOOR)
     assert got["ruling"]["rejected"] == "struck" and got["ruling"]["value"] is None
     assert got["ruling_now"]["value"] == "GRANTING" and got["ruling_now"]["sources"] == ["w2"]
+    assert got["struck_out"]["value"] == "DENYING", "a field that names struck text may cite it"
 
 
 # 6. A handwritten value is always marked for review, however sure the model is.

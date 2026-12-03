@@ -12,6 +12,7 @@ next-env.d.ts
 
 # Python
 .venv/
+.venv-layout/
 __pycache__/
 .pytest_cache/
 .ruff_cache/

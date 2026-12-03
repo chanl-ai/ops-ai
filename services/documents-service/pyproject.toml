@@ -9,7 +9,7 @@ dependencies = ["ops-contracts", "ops-service-kit", "ops-identity", "ops-access"
 [project.optional-dependencies]
 # The layout-first pipeline's local reader (ops_documents.layout.reader): Docling with RapidOCR, no hosted OCR. About
 # 1.1 GB installed with CPU-only torch, plus about 500 MB of models on first use, so the service image leaves it out.
-layout = ["docling[rapidocr]>=2.130", "torch>=2.8"]
+layout = ["docling[rapidocr]>=2.130", "torch>=2.8", "omegaconf>=2.3"]
 
 [build-system]
 requires = ["hatchling>=1.25"]

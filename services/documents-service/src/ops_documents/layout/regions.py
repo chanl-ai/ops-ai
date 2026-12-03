@@ -26,8 +26,17 @@ def _problem(page: Page, check: str, why: str) -> dict[str, str]:
     return problem
 
 
+def printed(name: str, page: Page) -> list[Word]:
+    """The first run of consecutive words on the page that spells `name` (a legend entry may be several words)."""
+    want = fold(name).split()
+    words = [w for w in page.words if w.text.strip()]
+    for i in range(len(words) - len(want) + 1):
+        if [fold(w.text) for w in words[i : i + len(want)]] == want:
+            return words[i : i + len(want)]
+    return []
+
+
 def _chart(region: Region, answer: dict[str, Any], page: Page) -> list[dict[str, str]]:
-    printed = {fold(w.text): w for w in page.words if w.text.strip()}
     raw: list[Any] = answer.get("columns") or []
     columns = [str(c) for c in raw]
     head = [Word(f"{region.id}:c{i}", page.number, c, region.box) for i, c in enumerate(columns)]
@@ -36,14 +45,14 @@ def _chart(region: Region, answer: dict[str, Any], page: Page) -> list[dict[str,
     all_series: list[dict[str, Any]] = answer.get("series") or []
     for j, series in enumerate(all_series):
         name = str(series.get("name") or "")
-        legend = printed.get(fold(name)) if name else None
-        if legend is None:
+        legend = printed(name, page) if name.strip() else []
+        if not legend:
             problems.append(
                 _problem(page, f"series_unnamed:{region.id}", f"series {j} has no name printed on the page")
             )
             continue
         colour = series.get("colour")
-        if legend.colour and colour and fold(str(colour)) != fold(legend.colour):
+        if legend[0].colour and colour and fold(str(colour)) != fold(legend[0].colour):
             problems.append(
                 _problem(page, f"series_swapped:{region.id}", f"{name} was read from another series' colour")
             )
@@ -52,7 +61,7 @@ def _chart(region: Region, answer: dict[str, Any], page: Page) -> list[dict[str,
             Word(f"{region.id}:s{j}:v{i}", page.number, str(v), region.box) for i, v in enumerate(series["values"])
         ]
         added += values
-        grid.append([[legend.id], *[[v.id] for v in values]])
+        grid.append([[w.id for w in legend], *[[v.id] for v in values]])
     page.words += added
     page.tables.append(Table(id=region.id, page=page.number, grid=grid))
     return problems
