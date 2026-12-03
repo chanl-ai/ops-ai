@@ -1,0 +1,66 @@
+{
+  "fax": false,
+  "fields": [
+    {
+      "field": "revenue_fresh_fruit",
+      "page": 1,
+      "value": "8,987"
+    },
+    {
+      "field": "revenue_cider_and_juice",
+      "page": 1,
+      "value": "3,210"
+    },
+    {
+      "field": "revenue_orchard_tours",
+      "page": 1,
+      "value": "3,049"
+    },
+    {
+      "field": "revenue_nursery_stock",
+      "page": 1,
+      "value": "8,662"
+    },
+    {
+      "field": "revenue_total",
+      "page": 1,
+      "value": "23,908"
+    },
+    {
+      "field": "expenses_labour",
+      "page": 1,
+      "value": "8,469"
+    },
+    {
+      "field": "expenses_packaging",
+      "page": 1,
+      "value": "7,648"
+    },
+    {
+      "field": "expenses_transport",
+      "page": 1,
+      "value": "975"
+    },
+    {
+      "field": "expenses_equipment_lease",
+      "page": 1,
+      "value": "5,247"
+    },
+    {
+      "field": "expenses_utilities",
+      "page": 1,
+      "value": "7,022"
+    },
+    {
+      "field": "expenses_total",
+      "page": 1,
+      "value": "29,361"
+    }
+  ],
+  "format": "pdf",
+  "id": "annual_report",
+  "pages": 1,
+  "scan": false,
+  "seed": 20261204,
+  "type": "annual_report"
+}
