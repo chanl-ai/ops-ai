@@ -2,7 +2,7 @@
 // docs/usecases/platform-service/the-second-line-reads-the-risk.md. The stack with risk_area on. Rhea, a viewer, finds
 // AI Risk in the sidebar, reads the portfolio marked Sample data, opens the highest-risk project's hub from the projects
 // table, then one assessment's draft, and follows a citation to its passage. Each page is shot at 1440 and 390 wide,
-// light and dark, and must not scroll sideways at 390. Priya, an admin, then reads the same three pages at 1440 and 390. Screenshots go to evidenceDir('987', 'uc').
+// light and dark, and must not scroll sideways at 390. Priya, an admin, then reads the same three pages at 1440 and 390. Screenshots go to evidenceDir('991', 'uc').
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -11,7 +11,7 @@ import { check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from
 const VIEWER = 'r.menon@harborpine.example';
 const ADMIN = 'p.shah@harborpine.example';
 const PASSWORD = 'northfield-demo';
-const SHOTS = evidenceDir('987', 'uc');
+const SHOTS = evidenceDir('991', 'uc');
 process.env.OPS_FLAGS = JSON.stringify(['risk_area']);
 
 async function step(name, body, page) {
