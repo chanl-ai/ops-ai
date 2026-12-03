@@ -12,8 +12,8 @@ import { join } from 'node:path';
 import { check, chromium, consoleSignIn, evidenceDir, expectSampleDataOn, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 
 // No service answers the header search's recent and query reads or the wiki's pages yet (api/index.ts serves neither), so the
-// console's mock answers them on these two pages only; this use case walks the sidebar and search's page list, not that data.
-expectSampleDataOn('/chat', '/data/wiki');
+// console's mock answers them on these pages only, as it does Gate policies (step 15's crumbs); this use case walks the sidebar, not that data.
+expectSampleDataOn('/chat', '/data/wiki', '/settings/policies/gates');
 const PASSWORD = 'northfield-demo';
 const PRIYA = 'p.shah@harborpine.example';
 const JAMES = 'j.richardson@harborpine.example';
