@@ -216,7 +216,7 @@ await withUiStack(
       }, admin);
 
       // Failure mode: a Reviewer (view, run and decide, no edit) is offered Rewrite, or the service lets the rewrite through.
-      await step('13 a reviewer asks and accepts, and cannot rewrite', async () => {
+      await step('13 a reviewer asks and accepts, and cannot rewrite or regenerate', async () => {
         const reviewer = await consoleSignIn(browser, consoleUrl, REVIEWER, PASSWORD, errors);
         await reviewer.goto(`${consoleUrl}/risk/assessments/${NO_EVIDENCE.assessment}/draft`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
         await reviewer.getByTestId('risk-draft-risk-r1').waitFor({ timeout: 60_000 });
@@ -227,13 +227,18 @@ await withUiStack(
         await reviewer.getByTestId('risk-draft-ask-input').fill('Which sources say the vendor can change its model?');
         await reviewer.getByTestId('risk-draft-ask-submit').click();
         await reviewer.getByTestId('risk-draft-ask-answer').waitFor({ timeout: 60_000 });
-        const r = await fetch(`${PLATFORM}/v1/risk/assessments/${NO_EVIDENCE.assessment}/risks/r1/rewrite`, {
-          method: 'POST',
-          headers: await asRole('approver'),
-          body: JSON.stringify({ instruction: 'Name the vendor' }),
-        });
-        const code = (await r.json()).error?.code;
-        check('13 a reviewer asks and accepts, and cannot rewrite', editLocked && rewriteOffered === 0 && r.status === 403 && code === 'role_required', { editLocked, rewriteOffered, status: r.status, code });
+        const headers = await asRole('approver');
+        const refused = {};
+        for (const [route, body] of [['rewrite', { instruction: 'Name the vendor' }], ['regenerate', undefined]]) {
+          const r = await fetch(`${PLATFORM}/v1/risk/assessments/${NO_EVIDENCE.assessment}/risks/r1/${route}`, {
+            method: 'POST',
+            headers,
+            ...(body ? { body: JSON.stringify(body) } : {}),
+          });
+          refused[route] = [r.status, (await r.json()).error?.code];
+        }
+        const both = Object.values(refused).every(([status, code]) => status === 403 && code === 'role_required');
+        check('13 a reviewer asks and accepts, and cannot rewrite or regenerate', editLocked && rewriteOffered === 0 && both, { editLocked, rewriteOffered, refused });
         await reviewer.context().close();
       }, admin);
 
