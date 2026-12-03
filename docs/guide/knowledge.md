@@ -12,7 +12,7 @@ A model only knows what it learned when it was trained, so an agent that answers
 1. **Create a base** for one body of content, such as your branch policy or your claims wording.
 2. **Add sources.** You can upload files, write pages, push items from another system, or read a website, SharePoint
    or Confluence.
-3. **Search it** in the Playground with a few real questions, and keep going until the passages it returns are the
+3. **Search it** with **Test**, using a few real questions, and keep going until the passages it returns are the
    ones you expect.
 4. **Give it to an agent.** The agent then answers from the base and cites the page each passage came from.
 
@@ -27,9 +27,9 @@ opsai kb add-text <kb-id> --title "Cash limits" --text "The daily cash withdrawa
 opsai kb search <kb-id> "What is the daily cash withdrawal limit?"
 ```
 
-`kb create` prints the id of the new base, which the other two commands take. The search returns the passages it
-found, each with its score and the page it came from. You can run the same search in the console from the base's
-**Playground** tab under **Knowledge bases**.
+`kb create` prints the id of the new base, which the other two commands take. The search prints the answer the base
+writes from what it found, then the passages it used, each with its score. You can run the same search in the
+console from the base's **Test** button under **Knowledge bases**.
 
 To let an agent use the base, open the agent, add the base under **Knowledge** and publish the agent. From then on, its
 answers cite the base.
@@ -49,9 +49,51 @@ Each source syncs on a schedule or whenever you ask it to, and an item that has 
 skipped. Passages are indexed by meaning and by keywords together, and every search result shows which kind of search
 found it.
 
+Search by meaning needs an embedding model. A new install creates the alias for it when it starts, using the model
+named in `OPS_PROVIDER_EMBEDDING_MODEL_ID`, so its documents are embedded without a setup step. Until the model
+answers, search uses keywords alone, and the base's **Settings** tab says why under **Search uses keywords only**. If
+your provider is not OpenAI, see [Set the embedding model](../deploy/install.md#set-the-embedding-model).
+
 In the Balanced and Precise presets, an answer without a citation is withheld by default. An agent searches only the
 bases it has been given, unless its **All team knowledge bases** option is turned on. Each base belongs to a team, so
 people and agents outside that team cannot search it.
+
+## Read an answer and its passages
+
+A base whose answer setting is answer with citations, which is the Balanced and Precise presets, writes an answer from
+the passages it finds. The **Test** sheet shows it under **Answer · written by this base**, with the passages it cited
+by number. `opsai kb search` prints it, and so does the query route, `POST /v1/knowledge-bases/{id}/query`, in
+`answer`, with the passages in `chunks` and `citations`. With an uncited answer withheld, an answer that cites
+nothing is replaced by the base's no-answer message.
+
+When no model can write the answer, the passages come back as they are and `answerSkipped` says why: no model service
+for the knowledge service, a model that took longer than a search may wait, an answer that could not be read, or a
+model that did not answer. The **Test** sheet shows the same reason above the passages. A base set to Search only
+returns passages and writes no answer.
+
+Each passage in a search result names where it sits. `location` holds the page and section, such as `p. 3, Fees`, and
+`chunkIndex` is the passage's place in the document's reading order, which is the number its **Pieces** tab shows. A
+citation can use the two to open the document at that paragraph.
+
+## Delete one document
+
+If one wrong document is giving bad answers, you can take it out without removing its whole source. You need to be a
+builder or admin of the team that owns the base.
+
+<!-- site: steps -->
+1. **Open the document.** Use the base's **Documents** tab, or the **Items** tab of its source, and select the row.
+2. **Press Delete** on the document's sheet, and confirm.
+
+The document and its attachments leave search in every base its source feeds. What happens at the next sync depends on
+the source:
+
+| Source | After the delete |
+|---|---|
+| File | The source no longer holds the file, in any version. Upload the file again to bring it back |
+| Website, SharePoint, Confluence | The next sync skips the document until you lift it under **Removed addresses** on the source's **Sync history** tab |
+
+A delete is refused with 409 `sync_running` while the source is syncing or rebuilding, so retry when the run ends.
+From code, call `DELETE /v1/items/{id}`, which answers 204, or `ops.raw.kb.items_delete(item_id)` in Python.
 
 ## Sources
 

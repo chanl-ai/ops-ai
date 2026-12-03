@@ -23,13 +23,14 @@ use the agent from [Agent examples](agents.md#define-an-agent-in-a-file).
 |---|---|---|---|
 | List and read skills | built | built | built |
 | Write and publish a skill | built | built | built |
-| Attach a skill to an agent | built, by API operation name | built, by API operation name | built |
+| Attach a skill to an agent | built | built | built |
+| Attach a skill at a version you choose | built, by API operation name | built, by API operation name | not built |
 | Pick a skill for one reply | built | built | built |
 | Skills that run step by step | built | built | built |
 
-"By API operation name" means the SDKs have no short verb for attaching a skill with a version pin, so you call the
-operation under `ops.raw` with the name the API reference gives it. The first example below also writes the skill that
-way; [Manage skills](#manage-skills) shows the shorter calls.
+"By API operation name" means the SDKs have no short verb for attaching a skill at a version you choose, so you call
+the operation under `ops.raw` with the name the API reference gives it. The first example below also writes the skill
+that way; [Manage skills](#manage-skills) shows the shorter calls.
 
 ## Write a skill
 
@@ -130,6 +131,24 @@ console.log(held.limits);
 
 The answer lists the skills the agent holds and the limits: how many skills an agent may hold, how many it may load
 in one reply, and how much text they may add.
+
+To attach the skill at its current published version, and to give the agent the tools and knowledge bases the skill
+names in the same step, use the short verb instead. It saves a new draft of the agent, so publish the agent again.
+
+```python
+ops.agents.add_reference(agent["id"], "skill", skill["id"])
+```
+
+```ts
+await ops.agents.addReference(agent.id, 'skill', skill.id);
+```
+
+```bash
+opsai agents add-reference <agent-id> skill "$SKILL"
+```
+
+It answers `added: []` and saves nothing when the agent already holds the skill, and it refuses a skill that is not
+published, with 422 `not_published`.
 
 ## Pick a skill for one reply
 

@@ -13,6 +13,21 @@ What each release adds is in the [changelog](changelog.md).
 3. **Install the same SDK version.** Python `ops-ai` or TypeScript `@chanl-ai/ops-ai`.
 4. **Make the required actions** for each release between yours and the new one.
 
+## Upgrade to 1.3.0
+
+Upgrade from 1.0.0 or later.
+
+**Required actions**
+
+- Install owners: set `OPS_SESSION_TOKEN_KEY` in the settings file before you start the new images. The agents service and its worker refuse to start without it, and the error names it. Copy only the missing line from a fresh set made with `generate_keys.py`, and keep every key you already have ([New keys in a release](../deploy/upgrade.md#new-keys-in-a-release)).
+- Install owners: export model-call and budget history first if you need it. The upgrade deletes it, and the model gateway records model calls and budgets from this release on ([Upgrading to the agents v2 release](../deploy/upgrade.md#upgrading-to-the-agents-v2-release)).
+- Install owners: add `agents_v2` to `OPS_FLAGS` if a workflow's agent step should run its agent's own loop, so that a plan review pauses the step. Without the flag, workflow agent steps run as before.
+- API callers: read a conversation's messages and settings with every field present. An empty field is `null` and is no longer left out.
+
+**Upgrade steps**: [the steps above](#upgrade-a-release).
+
+**Deprecations**: none.
+
 ## Upgrade to 1.2.2
 
 Upgrade from 1.0.0 or later.

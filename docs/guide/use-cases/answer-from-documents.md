@@ -34,8 +34,9 @@ whoever happens to remember, and two people can give two different answers.
 2. **Add the manual.** Press **Add data source**, pick **Files** and upload a Markdown, Word or text-PDF manual (to follow the ATM
    question, use one that states the daily ATM limit). Once it is read, the **Documents** tab shows it as **Indexed**. If a file can't be read, the tab shows the reason instead, such as "no text layer".
 3. **Write a page.** If a rule isn't written down in any document, press **Add data source**, pick **Typed text** and type the rule in, then press **Add page**. The page is indexed straight away.
-4. **Ask it.** Press **Test** on the base's page and ask "What is the daily ATM withdrawal limit?". You get back the passage of the
-   manual that answers it, along with its section, version and page.
+4. **Ask it.** Press **Test** on the base's page and ask "What is the daily ATM withdrawal limit?". You get back an answer the base writes
+   from the manual, citing the passages by number, and below it the passages with their section, version and page. If no
+   model can write the answer, the passages come back with the reason.
 5. **Give it to an agent.** On an agent's page, add the base under **Knowledge** and publish. When your staff ask the agent
    in chat, it answers from the base and cites the section each answer came from.
 
@@ -76,7 +77,7 @@ Expected: the first passage that comes back quotes the page you wrote, "A night 
 ## Expected result
 
 You'll know it worked when three things are true. The manual shows as **Indexed** on the **Documents** tab. The test
-sheet returns a passage with its section, version and page. And an agent you gave the base to answers the same
+sheet returns an answer with the passages it cites, each with its section, version and page. And an agent you gave the base to answers the same
 question in chat and cites the same section. When someone asks a question the base has no answer for, the agent
 replies with the base's no-answer message instead of guessing.
 
@@ -113,6 +114,8 @@ always see where an answer came from.
 ## Limits
 
 - A scanned PDF with no text layer is refused, and the reason is shown. Run it through OCR before you upload it.
+- To take one wrong document out of search without removing its source, open it from **Documents** and press **Delete**
+  ([Delete one document](../knowledge.md#delete-one-document)).
 - If an agent still cites a base you want to retire, Ops AI first names that agent, then asks you to type the base's
   name to confirm.
 
