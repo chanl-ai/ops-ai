@@ -14,6 +14,23 @@ from usecase_harness import check, client, data, finish, scratch
 
 
 
+# A refusal the service gives a test for a stated reason: the account has no test address, or nobody is signed in. It is
+# an answer to the test, not a failure of it; the shown state must not claim more than the refusal allows.
+REFUSALS = {
+    "test_path_missing": lambda state: state != "connected",
+    "not_signed_in": lambda state: state == "needs_sign_in",
+}
+
+
+def refusal_code(res: Any) -> str | None:
+    """The code of a 400 the service gives a test for a reason in REFUSALS, else None."""
+    try:
+        code = (res.json().get("error") or {}).get("code")
+    except ValueError:
+        return None
+    return code if res.status_code == 400 and code in REFUSALS else None
+
+
 def a_read_tool(directory: Any, app: dict[str, Any]) -> dict[str, Any] | None:
     """One published read tool of the app that takes a single field, so a try needs no record the app must hold. The
     directory names a tool's app by its module (`module:<id>`), the Apps list by the app's own id: both are matched."""
@@ -42,6 +59,16 @@ with (
         accounts = rows(tools.get(f"/v1/apps/{app['id']}/accounts")) if app.get("accountsCount") else []
         for account in accounts:
             tested = tools.post(f"/v1/apps/{app['id']}/accounts/{account['id']}/test", json={})
+            if (code := refusal_code(tested)) is not None:
+                after = rows(tools.get("/v1/apps", params={"pageSize": 100}))
+                state = next((a for a in after if a.get("id") == app["id"]), {}).get("appState")
+                compared += 1
+                check(
+                    f"{name}: shown as '{state}' agrees with the test call's refusal ({code})",
+                    REFUSALS[code](state),
+                    tested.text[:200],
+                )
+                continue
             check(
                 f"{name}: the test call answers (200)",
                 tested.status_code == 200,
