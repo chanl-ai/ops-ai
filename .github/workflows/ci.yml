@@ -674,6 +674,8 @@ jobs:
     # The one required check: it always runs, waits for every other job, and fails when any of them failed or was
     # cancelled. A job the plan skipped counts as passed, so a narrow change is not held up by suites it did not touch;
     # a draft pull request skips the plan and so every job, and this reports success without waiting for any.
+    # Otherwise the plan itself must have succeeded: with it skipped every other job skips too, and that must not read
+    # as green. Only a draft and the rc or hotfix pull request into main (release-gate judges that one) plan nothing.
     # `ready` is one of them, so the queue requires it without a second required check.
     name: ci-ok
     if: always()
@@ -684,9 +686,13 @@ jobs:
       - env:
           NEEDS: ${{ toJSON(needs) }}
           DRAFT: ${{ github.event.pull_request.draft }}
+          PLAN_MAY_SKIP: ${{ github.base_ref == 'main' && (startsWith(github.head_ref, 'rc/') || startsWith(github.head_ref, 'hotfix/')) }}
         run: |
           if grep -qE '"result": "(failure|cancelled)"' <<<"$NEEDS"; then echo "$NEEDS"; exit 1; fi
           if [ "$DRAFT" = true ]; then echo "draft pull request: no job ran; the checks start when it is marked ready"; exit 0; fi
+          if [ "$PLAN_MAY_SKIP" = true ]; then echo "rc or hotfix pull request into main: release-gate reports the push run"; exit 0; fi
+          plan=$(jq -r '.plan.result' <<<"$NEEDS")
+          if [ "$plan" != success ]; then echo "plan result is $plan, so no check ran"; echo "$NEEDS"; exit 1; fi
           echo "every check that ran passed"
 
   release-gate:
