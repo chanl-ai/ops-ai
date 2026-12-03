@@ -27,7 +27,7 @@ drafts. It assumes the install turns `risk_area` on (`OPS_FLAGS`) and serves the
 | # | Story | Layer | Steps | Proved by |
 |---|---|---|---|---|
 | S1 | Rhea walks from the sidebar to a draft and follows a citation to its passage | ui | 1-4 | 4 |
-| S2 | Priya, an admin, reads the same pages | ui | 6, 13 | 6, 13 |
+| S2 | Priya, an admin, reads the same pages without sideways scroll or page errors | ui | 6, 13 | 13 |
 | S3 | Rhea, who only reads, sees the draft's actions locked | ui | 5 | 5 |
 | S4 | Priya reads the overview over its range and switches what the heat map counts | ui | 7 | 7 |
 | S5 | Priya asks the hub's risk knowledge and gets an answer that cites its passages | ui | 8 | 8 |
