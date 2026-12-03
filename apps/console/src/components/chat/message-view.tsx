@@ -119,6 +119,7 @@ export function AssistantMessage({
   onOpenDocument,
   onCopy,
   onRegenerate,
+  onRetry,
   onFeedback,
   onWidgetAction,
   onReply,
@@ -143,6 +144,8 @@ export function AssistantMessage({
   onOpenDocument: (documentId: string, page?: number) => void;
   onCopy: (text: string) => void;
   onRegenerate?: () => void;
+  /** Runs a failed reply again from the call that failed; the Retry button prefers it over Regenerate. */
+  onRetry?: () => void;
   onFeedback?: (feedback: MessageFeedback | null) => void;
   onWidgetAction?: (widgetId: string, action: WidgetAction) => Promise<unknown>;
   /** Sends a widget button's reply as the person's next message; undefined in a read-only conversation. */
@@ -338,8 +341,8 @@ export function AssistantMessage({
                   <Link href={refusal.fixAt}>Open Model providers</Link>
                 </Button>
               )}
-              {onRegenerate && !readOnly && mayRetry && (
-                <Button size="sm" variant="outline" className="border-destructive/40 text-foreground" onClick={onRegenerate}>
+              {(onRetry ?? onRegenerate) && !readOnly && mayRetry && (
+                <Button size="sm" variant="outline" className="border-destructive/40 text-foreground" onClick={onRetry ?? onRegenerate}>
                   <RefreshCw className="size-3.5" /> Retry
                 </Button>
               )}
