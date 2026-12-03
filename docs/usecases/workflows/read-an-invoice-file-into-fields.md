@@ -73,6 +73,8 @@ connections:
 from ops_ai import OpsAI
 
 ops = OpsAI(profile="builder")
+# AI steps are off for a new team; a Builder may turn them on.
+ops.raw.platform.policies_set_policy("aiSteps", {"value": True})
 ```
 
 ## Steps
@@ -129,7 +131,6 @@ Expected: when the run ends at `needs_check`, the reason names the field the ste
 
 | Product fix | Step | Tab | What is missing | Where |
 |---|---|---|---|---|
-| Extract from file answers on staging | 3 | Python | The step fails with "The answer did not match the fields asked for" on a plain-text invoice that states every field | card: bugs-workflows |
 
 ## What proves it
 

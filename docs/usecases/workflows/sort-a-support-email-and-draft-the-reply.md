@@ -77,6 +77,8 @@ connections:
 from ops_ai import OpsAI
 
 ops = OpsAI(profile="builder")
+# AI steps are off for a new team; a Builder may turn them on.
+ops.raw.platform.policies_set_policy("aiSteps", {"value": True})
 ```
 
 ## Steps
@@ -129,7 +131,6 @@ Expected: the run ended at `drafted`, and the draft names invoice INV-5521.
 
 | Product fix | Step | Tab | What is missing | Where |
 |---|---|---|---|---|
-| Classify and Draft steps answer on staging | 3, 4 | Python | Every Classify and Draft step on staging fails with "The answer did not have the shape that was asked for" | card: bugs-workflows |
 
 ## What proves it
 
