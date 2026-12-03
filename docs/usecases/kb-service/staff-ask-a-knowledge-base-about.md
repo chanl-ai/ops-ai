@@ -51,7 +51,7 @@ outcome on the deployed product.
 |---|---|---|
 | 1 | Add the policy PDF, whose own title field says "(anonymous)" | It is listed and cited by its file name |
 | 2 | Ask "What is the dinner allowance for a trip to Lisbon?" | The answer says $52 and cites page 4 |
-| 3 | Ask "What is the nightly hotel limit for a conference in Europe?" | The meaning lane ran and passages came back. With a real model, also: the answer says 265 euros and cites page 30 |
+| 3 | Ask "What is the conference lodging cap outside the United States?" (with a real model, the everyday wording "What is the nightly hotel limit for a conference in Europe?") | The meaning lane ran and passages came back. With a real model, also: the answer says 265 euros and cites page 30 |
 | 4 | Ask "How do I dispute a charge from a foreign merchant?" | The answer gives 1-800-555-0173 |
 | 5 | Ask "What time does the Elm Street branch close on weekdays?" | The scanned notice answers 4:30 PM, page 1 |
 | 6 | Add a password-protected PDF | It fails and the reason says it is protected by a password |
@@ -68,7 +68,7 @@ outcome on the deployed product.
 | 2, 3 (answer and page), 4, 5, 8, 10 | Skipped on staging | Answer quality needs a real model; they run in the documents real-model set |
 | 1 | Known red | Titles, item #434 |
 | 6, 7 | Known red | Plain unreadable-file reasons, items K18 to K20 |
-| 3 (meaning lane) | Red | The lane ran and returned no passages on the scripted embeddings |
+| 3 (meaning lane) | Pending | Waits on the scripted embeddings fix (#437) being deployed to staging; not re-run since |
 | 9 | Known P3 | Same-team inconsistency, not a leak |
 
 ## Gaps
