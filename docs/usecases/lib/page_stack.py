@@ -59,7 +59,8 @@ def _worker(auth: dict[str, str], gateway: str, models_url: str | None = None) -
 
     env = _env() | auth | {"OPS_DATABASE_URL": pg_url(), "OPS_GATEWAY_URL": gateway, "OPS_ENGINE_POLL_SECONDS": "0.2"}
     if models_url:
-        env |= {"OPS_MODELS_URL": models_url, "OPS_MODELS_KEY": "mk_dev_agents"}
+        # bank-standard is one of the aliases models() seeds on the scripted model; there is no "default" there.
+        env |= {"OPS_MODELS_URL": models_url, "OPS_MODELS_KEY": "mk_dev_agents", "OPS_MODEL_ALIAS": "bank-standard"}
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     with (LOG_DIR / "worker-page.log").open("ab") as fh:
         proc = subprocess.Popen(
