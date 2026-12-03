@@ -606,6 +606,40 @@ export const platformOperations = {
     "query": [],
     "stream": false
   },
+  "risk_decision": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/risk/assessments/{assessment_id}/risks/{risk_id}/decision",
+    "pathParams": [
+      "assessment_id",
+      "risk_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "risk_knowledge_answer": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/risk/knowledge/answers",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
+  "risk_overview": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/risk/overview",
+    "pathParams": [],
+    "query": [
+      "from",
+      "to",
+      "metric"
+    ],
+    "stream": false
+  },
   "risk_portfolio": {
     "body": null,
     "headers": [],
@@ -622,6 +656,42 @@ export const platformOperations = {
     "path": "/v1/risk/projects/{project_id}/hub",
     "pathParams": [
       "project_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "risk_question_ask": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/risk/assessments/{assessment_id}/questions/{question_id}/asks",
+    "pathParams": [
+      "assessment_id",
+      "question_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "risk_regenerate": {
+    "body": null,
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/risk/assessments/{assessment_id}/risks/{risk_id}/regenerate",
+    "pathParams": [
+      "assessment_id",
+      "risk_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "risk_rewrite": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/risk/assessments/{assessment_id}/risks/{risk_id}/rewrite",
+    "pathParams": [
+      "assessment_id",
+      "risk_id"
     ],
     "query": [],
     "stream": false

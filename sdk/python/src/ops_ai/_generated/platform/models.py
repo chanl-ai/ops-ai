@@ -195,15 +195,6 @@ class DraftQuestion(TypedDict, closed=True):
     title: str
 
 
-class DraftRisk(TypedDict, closed=True):
-    cause: str
-    citations: list[str]
-    consequence: str
-    evidence: Literal["supported", "conflict", "none"]
-    id: str
-    risk: str
-
-
 class EnvelopeAuditEventOut(TypedDict, closed=True):
     data: AuditEventOut
     success: Literal[True]
@@ -237,12 +228,6 @@ class ErrorBody(TypedDict, closed=True):
 class ErrorEnvelope(TypedDict, closed=True):
     error: ErrorBody
     success: Literal[False]
-
-
-class EvidencePassage(TypedDict, closed=True):
-    citation: str
-    origin: str
-    passage: str
 
 
 class FlagOut(TypedDict, closed=True):
@@ -311,6 +296,12 @@ class GroupSettingsOut(TypedDict, closed=True):
 
 class Health(TypedDict, closed=True):
     status: str
+
+
+class HeatCell(TypedDict, closed=True):
+    count: int
+    impact: int
+    likelihood: int
 
 
 class Holder(TypedDict, closed=True):
@@ -607,21 +598,25 @@ class ResetIn(TypedDict, closed=True):
     token: str
 
 
-class RiskAssessmentDraft(TypedDict, closed=True):
-    answered: int
-    currentQuestionId: str
-    documentsRead: int
-    evidence: list[EvidencePassage]
-    id: str
-    kind: str
-    projectId: str
-    projectName: str
-    questions: list[DraftQuestion]
-    risks: list[DraftRisk]
-    source: Literal["sample", "stored"]
-    status: Literal["not_started", "drafting", "in_review", "approved"]
+class RiskCitation(TypedDict, closed=True):
+    documentId: str
+    n: int
+    page: NotRequired[int | None]
+    section: str
+    snippet: str
     title: str
-    total: int
+    version: str
+
+
+class RiskDecision(TypedDict, closed=True):
+    assessmentId: str
+    decision: Literal["accepted"]
+    riskId: str
+    source: Literal["sample", "stored"]
+
+
+class RiskDecisionIn(TypedDict, closed=True):
+    decision: Literal["accept"]
 
 
 class RiskProjectHub(TypedDict, closed=True):
@@ -633,6 +628,14 @@ class RiskProjectHub(TypedDict, closed=True):
     source: Literal["sample", "stored"]
     sources: list[KnowledgeSource]
     stats: ProjectStats
+
+
+class RiskQuestionIn(TypedDict, closed=True):
+    question: str
+
+
+class RiskRewriteIn(TypedDict, closed=True):
+    instruction: str
 
 
 class RiskSummary(TypedDict, closed=True):
@@ -1059,6 +1062,15 @@ class DomainCheckOut(TypedDict, closed=True):
     verifiedAt: str | None
 
 
+class DraftRisk(TypedDict, closed=True):
+    cause: str
+    citations: list[RiskCitation]
+    consequence: str
+    evidence: Literal["supported", "conflict", "none"]
+    id: str
+    risk: str
+
+
 class EffectivePermission(TypedDict, closed=True):
     action: str
     area: str
@@ -1117,8 +1129,8 @@ class EnvelopePolicyOut(TypedDict, closed=True):
     success: Literal[True]
 
 
-class EnvelopeRiskAssessmentDraft(TypedDict, closed=True):
-    data: RiskAssessmentDraft
+class EnvelopeRiskDecision(TypedDict, closed=True):
+    data: RiskDecision
     success: Literal[True]
 
 
@@ -1356,6 +1368,49 @@ class ReinviteBulkOut(TypedDict, closed=True):
     updated: list[str]
 
 
+class RiskAnswer(TypedDict, closed=True):
+    answer: str
+    citations: list[RiskCitation]
+    noAnswer: bool
+    question: str
+    source: Literal["sample", "stored"]
+
+
+class RiskAssessmentDraft(TypedDict, closed=True):
+    answered: int
+    currentQuestionId: str
+    documentsRead: int
+    evidence: list[RiskCitation]
+    id: str
+    kind: str
+    projectId: str
+    projectName: str
+    questions: list[DraftQuestion]
+    risks: list[DraftRisk]
+    source: Literal["sample", "stored"]
+    status: Literal["not_started", "drafting", "in_review", "approved"]
+    title: str
+    total: int
+
+
+class RiskDraftChange(TypedDict, closed=True):
+    assessmentId: str
+    risk: DraftRisk
+    source: Literal["sample", "stored"]
+
+
+class RiskOverview(TypedDict, closed=True):
+    businessLines: list[BusinessLine]
+    categories: list[CategoryMix]
+    fromDate: str
+    heatMap: list[HeatCell]
+    metric: Literal["open", "above_appetite", "overdue"]
+    source: Literal["sample", "stored"]
+    summary: RiskSummary
+    toDate: str
+    weeks: list[RiskWeek]
+
+
 class RiskPortfolio(TypedDict, closed=True):
     attention: list[Attention]
     businessLines: list[BusinessLine]
@@ -1454,6 +1509,26 @@ class EnvelopeProviderOut(TypedDict, closed=True):
 
 class EnvelopeReinviteBulkOut(TypedDict, closed=True):
     data: ReinviteBulkOut
+    success: Literal[True]
+
+
+class EnvelopeRiskAnswer(TypedDict, closed=True):
+    data: RiskAnswer
+    success: Literal[True]
+
+
+class EnvelopeRiskAssessmentDraft(TypedDict, closed=True):
+    data: RiskAssessmentDraft
+    success: Literal[True]
+
+
+class EnvelopeRiskDraftChange(TypedDict, closed=True):
+    data: RiskDraftChange
+    success: Literal[True]
+
+
+class EnvelopeRiskOverview(TypedDict, closed=True):
+    data: RiskOverview
     success: Literal[True]
 
 

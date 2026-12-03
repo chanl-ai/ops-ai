@@ -1,23 +1,28 @@
-"""The Risk area's reads (flag risk_area): the portfolio, one project's hub and one assessment's draft.
+"""The Risk area (flag risk_area): the portfolio, the overview, one project's hub and one assessment's draft, and the
+hub's and the draft's actions (ask the knowledge, accept, rewrite or regenerate a drafted risk, ask about a question).
 
 The routes read through `RiskSource`, held on `app.state.risk_source` and chosen once by `source_for(settings)`. The one
 source today, `SampleRiskSource`, serves a fictional portfolio from one file to every team and marks each answer
-`source: "sample"`; a source over stored assessments replaces it in `source_for` alone, and answers `"stored"`. The
-models below are the contract either source answers in, so the console and the SDKs do not change when it does.
+`source: "sample"`; its writes keep nothing, so their replies say `"sample"` too. A source over stored assessments
+replaces it in `source_for` alone, and answers `"stored"`. The models below are the contract either source answers in,
+so the console and the SDKs do not change when it does. Citations take kb-service's `PlaygroundCitation` shape, so a
+stored source returns a knowledge base's query results as they are.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Literal, Protocol, cast
+from typing import Literal, Protocol, Self, cast
 
 from fastapi import Request
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 from pydantic.alias_generators import to_camel
 
+from ops_service_kit.errors import ValidationFailed
 from ops_service_kit.http import Out
 from ops_service_kit.settings import Settings
 
@@ -25,6 +30,10 @@ Source = Literal["sample", "stored"]
 Level = Literal["high", "medium", "low"]
 ProjectStatus = Literal["scoping", "drafting", "in_review", "evidence_gaps", "mitigation_overdue", "approved"]
 AssessmentStatus = Literal["not_started", "drafting", "in_review", "approved"]
+# What the overview's heat map counts: open risks, those above the team's appetite, or those with an overdue mitigation.
+Metric = Literal["open", "above_appetite", "overdue"]
+# The longest range the overview reads, in months.
+MAX_RANGE_MONTHS = 13
 
 
 class RiskSummary(Out):
@@ -114,6 +123,28 @@ class RiskPortfolio(Out):
     projects: list[ProjectRow]
 
 
+class HeatCell(Out):
+    """One cell of the 5x5 residual heat map: how many risks sit at this likelihood and impact (1 low, 5 high)."""
+
+    likelihood: int
+    impact: int
+    count: int
+
+
+class RiskOverview(Out):
+    source: Source
+    from_date: date
+    to_date: date
+    metric: Metric
+    summary: RiskSummary
+    # The weeks whose start falls in the range, oldest first.
+    weeks: list[RiskWeek]
+    # All 25 cells, likelihood then impact ascending, counting `metric`.
+    heat_map: list[HeatCell]
+    business_lines: list[BusinessLine]
+    categories: list[CategoryMix]
+
+
 class ProjectStats(Out):
     residual: Level
     above_appetite: int
@@ -180,20 +211,26 @@ class DraftQuestion(Out):
     status: AssessmentStatus
 
 
+class RiskCitation(Out):
+    """A passage an answer or a drafted risk cites, numbered as the text cites it: kb-service's PlaygroundCitation."""
+
+    n: int
+    document_id: str
+    title: str
+    section: str
+    page: int | None = None
+    version: str
+    snippet: str
+
+
 class DraftRisk(Out):
     id: str
     risk: str
     cause: str
     consequence: str
-    citations: list[str]
+    citations: list[RiskCitation]
     # supported: the citations agree; conflict: the sources disagree; none: nothing found, so it goes out as a question.
     evidence: Literal["supported", "conflict", "none"]
-
-
-class EvidencePassage(Out):
-    citation: str
-    passage: str
-    origin: str
 
 
 class RiskAssessmentDraft(Out):
@@ -210,17 +247,96 @@ class RiskAssessmentDraft(Out):
     questions: list[DraftQuestion]
     current_question_id: str
     risks: list[DraftRisk]
-    evidence: list[EvidencePassage]
+    # Every passage the risks cite, once each, by number.
+    evidence: list[RiskCitation]
+
+
+def _cited(answer: str, citations: list[RiskCitation]) -> None:
+    """Every [n] the text names is a citation the reply carries, so no number points at nothing."""
+    have = {c.n for c in citations}
+    if missing := sorted({int(n) for n in re.findall(r"\[(\d+)\]", answer)} - have):
+        raise ValueError(f"the answer cites [{missing[0]}], which is not among its citations")
+
+
+class RiskAnswer(Out):
+    """A cited answer to a question, from the risk knowledge (the hub's question box) or for one draft question."""
+
+    source: Source
+    question: str
+    # The answer's text; [n] names citation n.
+    answer: str
+    citations: list[RiskCitation]
+    # True when nothing in the knowledge answers it; the text then says so.
+    no_answer: bool
+
+    @model_validator(mode="after")
+    def _every_number_cited(self) -> Self:
+        _cited(self.answer, self.citations)
+        return self
+
+
+class RiskDecision(Out):
+    """A drafted risk accepted by the second line. From the sample source it is not kept (`source: "sample"`)."""
+
+    source: Source
+    assessment_id: str
+    risk_id: str
+    decision: Literal["accepted"]
+
+
+class RiskDraftChange(Out):
+    """A drafted risk rewritten or regenerated: the new version. From the sample source it is not kept."""
+
+    source: Source
+    assessment_id: str
+    risk: DraftRisk
 
 
 class RiskSource(Protocol):
-    """Where the Risk area's answers come from. None means no such record in the caller's team."""
+    """Where the Risk area's answers come from. None means no such record in the caller's team. A write is given the
+    draft the route read for the acting team, so it never reaches a draft of another team."""
 
     async def portfolio(self, tenant_id: str, team_id: str) -> RiskPortfolio: ...
+
+    async def overview(
+        self, tenant_id: str, team_id: str, *, start: date | None, end: date | None, metric: Metric
+    ) -> RiskOverview: ...
 
     async def project_hub(self, tenant_id: str, team_id: str, project_id: str) -> RiskProjectHub | None: ...
 
     async def draft(self, tenant_id: str, team_id: str, assessment_id: str) -> RiskAssessmentDraft | None: ...
+
+    async def answer(self, tenant_id: str, team_id: str, question: str) -> RiskAnswer: ...
+
+    async def ask(
+        self, tenant_id: str, team_id: str, draft: RiskAssessmentDraft, question_id: str, question: str
+    ) -> RiskAnswer: ...
+
+    async def decide(self, tenant_id: str, team_id: str, draft: RiskAssessmentDraft, risk_id: str) -> RiskDecision: ...
+
+    async def rewrite(
+        self, tenant_id: str, team_id: str, draft: RiskAssessmentDraft, risk_id: str, instruction: str
+    ) -> RiskDraftChange: ...
+
+    async def regenerate(
+        self, tenant_id: str, team_id: str, draft: RiskAssessmentDraft, risk_id: str
+    ) -> RiskDraftChange: ...
+
+
+def _add_months(d: date, months: int) -> date:
+    y, m = divmod(d.month - 1 + months, 12)
+    year, month = d.year + y, m + 1
+    days = (date(year + month // 12, month % 12 + 1, 1) - timedelta(days=1)).day
+    return date(year, month, min(d.day, days))
+
+
+def check_range(start: date, end: date) -> None:
+    """400 when the range runs backwards or is longer than `MAX_RANGE_MONTHS`; every source checks the range it
+    resolved, so a default filled in for one end is checked as well."""
+    if start > end:
+        raise ValidationFailed("The range's start is after its end.")
+    if end > _add_months(start, MAX_RANGE_MONTHS):
+        raise ValidationFailed(f"A range is at most {MAX_RANGE_MONTHS} months.")
 
 
 class _Seed(BaseModel):
@@ -262,6 +378,18 @@ class _SeedPortfolio(_Seed):
     attention: list[Attention]
 
 
+class _SeedOverview(_Seed):
+    # Per metric, five rows (likelihood 1 to 5) of five counts (impact 1 to 5).
+    heat_maps: dict[Metric, list[list[int]]]
+
+    @model_validator(mode="after")
+    def _five_by_five(self) -> Self:
+        for metric, rows in self.heat_maps.items():
+            if len(rows) != 5 or any(len(r) != 5 for r in rows):
+                raise ValueError(f"the {metric} heat map is not five rows of five")
+        return self
+
+
 class _SeedDraft(_Seed):
     id: str
     project_id: str
@@ -274,14 +402,30 @@ class _SeedDraft(_Seed):
     questions: list[DraftQuestion]
     current_question_id: str
     risks: list[DraftRisk]
-    evidence: list[EvidencePassage]
+    evidence: list[RiskCitation]
+    # What a rewrite or a regenerate answers for a risk, by its id; a risk with none answers itself.
+    revisions: list[DraftRisk] = []
+
+
+class _SeedAnswer(_Seed):
+    # The first answer with a keyword in the question answers it; the last, with none, answers any other question.
+    keywords: list[str]
+    answer: str
+    citations: list[RiskCitation]
+
+    @model_validator(mode="after")
+    def _every_number_cited(self) -> Self:
+        _cited(self.answer, self.citations)
+        return self
 
 
 class _SampleFile(_Seed):
     portfolio: _SeedPortfolio
+    overview: _SeedOverview
     sources: list[KnowledgeSource]
     projects: list[_SeedProject]
     drafts: list[_SeedDraft]
+    answers: list[_SeedAnswer]
 
 
 _RESIDUAL_ORDER: dict[str, int] = {"high": 0, "medium": 1, "low": 2}
@@ -290,7 +434,7 @@ _RESIDUAL_ORDER: dict[str, int] = {"high": 0, "medium": 1, "low": 2}
 @dataclass(frozen=True)
 class SampleRiskSource:
     """The fictional portfolio in one file, the same for every team; read once, at start, so a bad file stops the
-    service instead of failing the first request."""
+    service instead of failing the first request. Its writes keep nothing and say so (`source: "sample"`)."""
 
     data: _SampleFile
 
@@ -312,6 +456,32 @@ class SampleRiskSource:
             categories=p.categories,
             attention=p.attention,
             projects=rows,
+        )
+
+    async def overview(
+        self, tenant_id: str, team_id: str, *, start: date | None, end: date | None, metric: Metric
+    ) -> RiskOverview:
+        del tenant_id, team_id
+        p = self.data.portfolio
+        # With no range, the sample's own weeks.
+        start = start or p.weeks[0].week_of
+        end = end or p.weeks[-1].week_of + timedelta(days=6)
+        check_range(start, end)
+        rows = self.data.overview.heat_maps[metric]
+        return RiskOverview(
+            source="sample",
+            from_date=start,
+            to_date=end,
+            metric=metric,
+            summary=p.summary,
+            weeks=[w for w in p.weeks if start <= w.week_of <= end],
+            heat_map=[
+                HeatCell(likelihood=lk + 1, impact=im + 1, count=count)
+                for lk, row in enumerate(rows)
+                for im, count in enumerate(row)
+            ],
+            business_lines=p.business_lines,
+            categories=p.categories,
         )
 
     async def project_hub(self, tenant_id: str, team_id: str, project_id: str) -> RiskProjectHub | None:
@@ -348,7 +518,48 @@ class SampleRiskSource:
         if found is None:
             return None
         project = next(x for x in self.data.projects if x.id == found.project_id)
-        return RiskAssessmentDraft(source="sample", project_name=project.name, **found.model_dump())
+        return RiskAssessmentDraft(
+            source="sample", project_name=project.name, **found.model_dump(exclude={"revisions"})
+        )
+
+    def _answer(self, question: str) -> RiskAnswer:
+        q = question.lower()
+        found = next((a for a in self.data.answers if any(k in q for k in a.keywords)), self.data.answers[-1])
+        return RiskAnswer(
+            source="sample", question=question, answer=found.answer, citations=found.citations, no_answer=False
+        )
+
+    async def answer(self, tenant_id: str, team_id: str, question: str) -> RiskAnswer:
+        del tenant_id, team_id
+        return self._answer(question)
+
+    async def ask(
+        self, tenant_id: str, team_id: str, draft: RiskAssessmentDraft, question_id: str, question: str
+    ) -> RiskAnswer:
+        del tenant_id, team_id, draft, question_id
+        return self._answer(question)
+
+    async def decide(self, tenant_id: str, team_id: str, draft: RiskAssessmentDraft, risk_id: str) -> RiskDecision:
+        del tenant_id, team_id
+        return RiskDecision(source="sample", assessment_id=draft.id, risk_id=risk_id, decision="accepted")
+
+    def _revised(self, draft: RiskAssessmentDraft, risk_id: str) -> RiskDraftChange:
+        seeded = next((d for d in self.data.drafts if d.id == draft.id), None)
+        revisions = seeded.revisions if seeded else []
+        risk = next((r for r in revisions if r.id == risk_id), None) or next(r for r in draft.risks if r.id == risk_id)
+        return RiskDraftChange(source="sample", assessment_id=draft.id, risk=risk)
+
+    async def rewrite(
+        self, tenant_id: str, team_id: str, draft: RiskAssessmentDraft, risk_id: str, instruction: str
+    ) -> RiskDraftChange:
+        del tenant_id, team_id, instruction
+        return self._revised(draft, risk_id)
+
+    async def regenerate(
+        self, tenant_id: str, team_id: str, draft: RiskAssessmentDraft, risk_id: str
+    ) -> RiskDraftChange:
+        del tenant_id, team_id
+        return self._revised(draft, risk_id)
 
 
 def source_for(settings: Settings) -> RiskSource:

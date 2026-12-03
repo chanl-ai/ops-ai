@@ -319,6 +319,14 @@ role holds are left out.
 | team | run | all | no | no | no | no | no | no |
 | team | decide | all | no | no | no | no | no | no |
 | team | manage | all | no | no | no | no | no | no |
+| risk | view | all | all | all | all | no | no | no |
+| risk | create | all | all | no | no | no | no | no |
+| risk | edit | all | all | no | no | no | no | no |
+| risk | publish | all | all | no | no | no | no | no |
+| risk | delete | all | all | no | no | no | no | no |
+| risk | run | all | all | all | no | no | no | no |
+| risk | decide | all | all | all | no | no | no | no |
+| risk | manage | all | all | no | no | no | no | no |
 
 <!-- roles-matrix:end -->
 
@@ -453,7 +461,7 @@ answered here. Defaults follow the grid above for that cell.
 | Surface | Cell the code checks | Who holds it by default | Source |
 |---|---|---|---|
 | Thread routes (`GET /v1/threads`, a thread's `state` and `runs`, a run's `events`, `GET /v1/events`) | A chat thread, or a call an agent made for a person: `chat.view` with that person as owner, so only they read it while `chatThreadsOwnerOnly` is on, admins included; any other thread: the team rule; a scoped API key: its own target only | Every role, its own chats | `services/agents-service/src/ops_agents/api/chat_threads.py` (`may_read_thread`) |
-| The Risk area (`/risk`, `GET /v1/risk/portfolio`, `/v1/risk/projects/{id}/hub`, `/v1/risk/assessments/{id}/draft`), flag `risk_area` | None: any member of the acting team reads it while the flag is on; another team is refused with 403 `team_forbidden`. A cell comes with stored assessments | Every role | `services/platform-service/src/ops_platform/api/risk_routes.py` |
+| The Risk area (`/risk`, every route under `/v1/risk`), flag `risk_area` | `risk.view` for the portfolio, overview, hub and draft; `risk.run` to ask the risk knowledge or about a draft's question; `risk.edit` to rewrite or regenerate a drafted risk; `risk.decide` to accept one. Checked live against the database's roles in the acting team (403 `role_required`); another team is refused with 403 `team_forbidden`. A person's session only: an API key gets 401, and `KEY_GRANTS` holds no risk cell. Migration `20261203_0035_risk_cells` adds the cells to stored built-in grids | `view`: every role but Chat user. `run` and `decide`: Admin, Builder, Reviewer. `edit`: Admin, Builder | `services/platform-service/src/ops_platform/api/risk_routes.py` |
 | API key scopes (`GET /v1/settings/lookups`) | None: any member of the acting team reads the list | Every role | `services/platform-service/src/ops_platform/api/app.py` (`settings_lookups`) |
 | Opening a thread and sending it input (`POST /v1/threads`, `POST /v1/threads/{id}/runs/stream` with `input`) | An `agent:` graph: `chat.run` in the agent's team, as chat is (a person of another team is refused with the team named), and a turn in someone else's agent thread keeps `workflows.run`; a workflow graph, or any thread a key opens: `workflows.run` | An agent: every role of its team; a workflow: Builder and Admin | `services/agents-service/src/ops_agents/api/routers/graphs.py` (`create_thread`, `stream_run`) |
 | Background processes (`/govern/activity/background`, `GET /v1/background`) | `access.manage` in every team (`*`) | Workspace admins only | `services/agents-service/src/ops_agents/api/routers/background.py` |

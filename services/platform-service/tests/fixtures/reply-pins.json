@@ -2935,6 +2935,110 @@
               ],
               "scope": "all",
               "securityTeamOnly": false
+            },
+            {
+              "action": "view",
+              "area": "risk",
+              "roles": [
+                {
+                  "id": "admin",
+                  "name": "Admin",
+                  "via": "person"
+                }
+              ],
+              "scope": "all",
+              "securityTeamOnly": false
+            },
+            {
+              "action": "create",
+              "area": "risk",
+              "roles": [
+                {
+                  "id": "admin",
+                  "name": "Admin",
+                  "via": "person"
+                }
+              ],
+              "scope": "all",
+              "securityTeamOnly": false
+            },
+            {
+              "action": "edit",
+              "area": "risk",
+              "roles": [
+                {
+                  "id": "admin",
+                  "name": "Admin",
+                  "via": "person"
+                }
+              ],
+              "scope": "all",
+              "securityTeamOnly": false
+            },
+            {
+              "action": "publish",
+              "area": "risk",
+              "roles": [
+                {
+                  "id": "admin",
+                  "name": "Admin",
+                  "via": "person"
+                }
+              ],
+              "scope": "all",
+              "securityTeamOnly": false
+            },
+            {
+              "action": "delete",
+              "area": "risk",
+              "roles": [
+                {
+                  "id": "admin",
+                  "name": "Admin",
+                  "via": "person"
+                }
+              ],
+              "scope": "all",
+              "securityTeamOnly": false
+            },
+            {
+              "action": "run",
+              "area": "risk",
+              "roles": [
+                {
+                  "id": "admin",
+                  "name": "Admin",
+                  "via": "person"
+                }
+              ],
+              "scope": "all",
+              "securityTeamOnly": false
+            },
+            {
+              "action": "decide",
+              "area": "risk",
+              "roles": [
+                {
+                  "id": "admin",
+                  "name": "Admin",
+                  "via": "person"
+                }
+              ],
+              "scope": "all",
+              "securityTeamOnly": false
+            },
+            {
+              "action": "manage",
+              "area": "risk",
+              "roles": [
+                {
+                  "id": "admin",
+                  "name": "Admin",
+                  "via": "person"
+                }
+              ],
+              "scope": "all",
+              "securityTeamOnly": false
             }
           ],
           "teamId": "<team>",
@@ -5740,6 +5844,110 @@
         {
           "action": "manage",
           "area": "team",
+          "roles": [
+            {
+              "id": "admin",
+              "name": "Admin",
+              "via": "person"
+            }
+          ],
+          "scope": "all",
+          "securityTeamOnly": false
+        },
+        {
+          "action": "view",
+          "area": "risk",
+          "roles": [
+            {
+              "id": "admin",
+              "name": "Admin",
+              "via": "person"
+            }
+          ],
+          "scope": "all",
+          "securityTeamOnly": false
+        },
+        {
+          "action": "create",
+          "area": "risk",
+          "roles": [
+            {
+              "id": "admin",
+              "name": "Admin",
+              "via": "person"
+            }
+          ],
+          "scope": "all",
+          "securityTeamOnly": false
+        },
+        {
+          "action": "edit",
+          "area": "risk",
+          "roles": [
+            {
+              "id": "admin",
+              "name": "Admin",
+              "via": "person"
+            }
+          ],
+          "scope": "all",
+          "securityTeamOnly": false
+        },
+        {
+          "action": "publish",
+          "area": "risk",
+          "roles": [
+            {
+              "id": "admin",
+              "name": "Admin",
+              "via": "person"
+            }
+          ],
+          "scope": "all",
+          "securityTeamOnly": false
+        },
+        {
+          "action": "delete",
+          "area": "risk",
+          "roles": [
+            {
+              "id": "admin",
+              "name": "Admin",
+              "via": "person"
+            }
+          ],
+          "scope": "all",
+          "securityTeamOnly": false
+        },
+        {
+          "action": "run",
+          "area": "risk",
+          "roles": [
+            {
+              "id": "admin",
+              "name": "Admin",
+              "via": "person"
+            }
+          ],
+          "scope": "all",
+          "securityTeamOnly": false
+        },
+        {
+          "action": "decide",
+          "area": "risk",
+          "roles": [
+            {
+              "id": "admin",
+              "name": "Admin",
+              "via": "person"
+            }
+          ],
+          "scope": "all",
+          "securityTeamOnly": false
+        },
+        {
+          "action": "manage",
+          "area": "risk",
           "roles": [
             {
               "id": "admin",
@@ -8679,6 +8887,110 @@
             ],
             "scope": "all",
             "securityTeamOnly": false
+          },
+          {
+            "action": "view",
+            "area": "risk",
+            "roles": [
+              {
+                "id": "admin",
+                "name": "Admin",
+                "via": "person"
+              }
+            ],
+            "scope": "all",
+            "securityTeamOnly": false
+          },
+          {
+            "action": "create",
+            "area": "risk",
+            "roles": [
+              {
+                "id": "admin",
+                "name": "Admin",
+                "via": "person"
+              }
+            ],
+            "scope": "all",
+            "securityTeamOnly": false
+          },
+          {
+            "action": "edit",
+            "area": "risk",
+            "roles": [
+              {
+                "id": "admin",
+                "name": "Admin",
+                "via": "person"
+              }
+            ],
+            "scope": "all",
+            "securityTeamOnly": false
+          },
+          {
+            "action": "publish",
+            "area": "risk",
+            "roles": [
+              {
+                "id": "admin",
+                "name": "Admin",
+                "via": "person"
+              }
+            ],
+            "scope": "all",
+            "securityTeamOnly": false
+          },
+          {
+            "action": "delete",
+            "area": "risk",
+            "roles": [
+              {
+                "id": "admin",
+                "name": "Admin",
+                "via": "person"
+              }
+            ],
+            "scope": "all",
+            "securityTeamOnly": false
+          },
+          {
+            "action": "run",
+            "area": "risk",
+            "roles": [
+              {
+                "id": "admin",
+                "name": "Admin",
+                "via": "person"
+              }
+            ],
+            "scope": "all",
+            "securityTeamOnly": false
+          },
+          {
+            "action": "decide",
+            "area": "risk",
+            "roles": [
+              {
+                "id": "admin",
+                "name": "Admin",
+                "via": "person"
+              }
+            ],
+            "scope": "all",
+            "securityTeamOnly": false
+          },
+          {
+            "action": "manage",
+            "area": "risk",
+            "roles": [
+              {
+                "id": "admin",
+                "name": "Admin",
+                "via": "person"
+              }
+            ],
+            "scope": "all",
+            "securityTeamOnly": false
           }
         ],
         "teamId": "<team>",
@@ -11493,6 +11805,110 @@
         ],
         "scope": "all",
         "securityTeamOnly": false
+      },
+      {
+        "action": "view",
+        "area": "risk",
+        "roles": [
+          {
+            "id": "admin",
+            "name": "Admin",
+            "via": "person"
+          }
+        ],
+        "scope": "all",
+        "securityTeamOnly": false
+      },
+      {
+        "action": "create",
+        "area": "risk",
+        "roles": [
+          {
+            "id": "admin",
+            "name": "Admin",
+            "via": "person"
+          }
+        ],
+        "scope": "all",
+        "securityTeamOnly": false
+      },
+      {
+        "action": "edit",
+        "area": "risk",
+        "roles": [
+          {
+            "id": "admin",
+            "name": "Admin",
+            "via": "person"
+          }
+        ],
+        "scope": "all",
+        "securityTeamOnly": false
+      },
+      {
+        "action": "publish",
+        "area": "risk",
+        "roles": [
+          {
+            "id": "admin",
+            "name": "Admin",
+            "via": "person"
+          }
+        ],
+        "scope": "all",
+        "securityTeamOnly": false
+      },
+      {
+        "action": "delete",
+        "area": "risk",
+        "roles": [
+          {
+            "id": "admin",
+            "name": "Admin",
+            "via": "person"
+          }
+        ],
+        "scope": "all",
+        "securityTeamOnly": false
+      },
+      {
+        "action": "run",
+        "area": "risk",
+        "roles": [
+          {
+            "id": "admin",
+            "name": "Admin",
+            "via": "person"
+          }
+        ],
+        "scope": "all",
+        "securityTeamOnly": false
+      },
+      {
+        "action": "decide",
+        "area": "risk",
+        "roles": [
+          {
+            "id": "admin",
+            "name": "Admin",
+            "via": "person"
+          }
+        ],
+        "scope": "all",
+        "securityTeamOnly": false
+      },
+      {
+        "action": "manage",
+        "area": "risk",
+        "roles": [
+          {
+            "id": "admin",
+            "name": "Admin",
+            "via": "person"
+          }
+        ],
+        "scope": "all",
+        "securityTeamOnly": false
       }
     ]
   },
@@ -11567,6 +11983,7 @@
             "mcp": "cxdemprv",
             "memory": "cxdEmprv",
             "reviews": "cxdemprv",
+            "risk": "cxdemprv",
             "secrets_egress": "cxdemprv",
             "settings": "cxdemprv",
             "skills": "cxdemprv",
@@ -11596,6 +12013,7 @@
             "mcp": "cxdemprv",
             "memory": "cxdEmprv",
             "reviews": "cxdemprv",
+            "risk": "cxdemprv",
             "secrets_egress": "cdev",
             "skills": "cxdemprv",
             "tools": "cxdemprv",
@@ -11627,6 +12045,7 @@
             "mcp": "V",
             "memory": "E",
             "reviews": "xv",
+            "risk": "xrv",
             "secrets_egress": "xv",
             "skills": "xDv",
             "tools": "xv",
@@ -11654,6 +12073,7 @@
             "mcp": "V",
             "memory": "E",
             "reviews": "v",
+            "risk": "v",
             "secrets_egress": "v",
             "skills": "Dv",
             "tools": "v",
@@ -12074,13 +12494,26 @@
           "view": null
         },
         "area": "team"
+      },
+      {
+        "actions": {
+          "create": "all",
+          "decide": "all",
+          "delete": "all",
+          "edit": "all",
+          "manage": "all",
+          "publish": "all",
+          "run": "all",
+          "view": "all"
+        },
+        "area": "risk"
       }
     ],
     "id": "builder",
     "lockedReason": null,
     "name": "Builder",
     "notHeld": [],
-    "permissionCount": 159,
+    "permissionCount": 167,
     "permissions": [
       {
         "action": "view",
@@ -12655,6 +13088,46 @@
       {
         "action": "view",
         "area": "reviews",
+        "scope": "all"
+      },
+      {
+        "action": "create",
+        "area": "risk",
+        "scope": "all"
+      },
+      {
+        "action": "decide",
+        "area": "risk",
+        "scope": "all"
+      },
+      {
+        "action": "delete",
+        "area": "risk",
+        "scope": "all"
+      },
+      {
+        "action": "edit",
+        "area": "risk",
+        "scope": "all"
+      },
+      {
+        "action": "manage",
+        "area": "risk",
+        "scope": "all"
+      },
+      {
+        "action": "publish",
+        "area": "risk",
+        "scope": "all"
+      },
+      {
+        "action": "run",
+        "area": "risk",
+        "scope": "all"
+      },
+      {
+        "action": "view",
+        "area": "risk",
         "scope": "all"
       },
       {
@@ -13261,6 +13734,19 @@
           "view": null
         },
         "area": "team"
+      },
+      {
+        "actions": {
+          "create": null,
+          "decide": null,
+          "delete": null,
+          "edit": null,
+          "manage": null,
+          "publish": null,
+          "run": null,
+          "view": null
+        },
+        "area": "risk"
       }
     ],
     "id": "<role>",
@@ -13341,7 +13827,7 @@
         "description": "Everything in the team: every area and action. Actions held in the Security team still need a role there.",
         "id": "admin",
         "name": "Admin",
-        "permissionCount": 216
+        "permissionCount": 224
       },
       {
         "assignmentCount": 0,
@@ -13349,7 +13835,7 @@
         "description": "Everything in the team except people and access and the workspace's settings.",
         "id": "builder",
         "name": "Builder",
-        "permissionCount": 159
+        "permissionCount": 167
       },
       {
         "assignmentCount": 0,
@@ -13357,7 +13843,7 @@
         "description": "Reads the team's work and decides its reviews; in the Security team, decides module security reviews.",
         "id": "reviewer",
         "name": "Reviewer",
-        "permissionCount": 42
+        "permissionCount": 45
       },
       {
         "assignmentCount": 1,
@@ -13365,7 +13851,7 @@
         "description": "Reads the team's work and chats with its agents.",
         "id": "viewer",
         "name": "Viewer",
-        "permissionCount": 32
+        "permissionCount": 33
       },
       {
         "assignmentCount": 0,
@@ -13516,6 +14002,7 @@
             "mcp": "cxdemprv",
             "memory": "cxdEmprv",
             "reviews": "cxdemprv",
+            "risk": "cxdemprv",
             "secrets_egress": "cxdemprv",
             "settings": "cxdemprv",
             "skills": "cxdemprv",
@@ -13545,6 +14032,7 @@
             "mcp": "cxdemprv",
             "memory": "cxdEmprv",
             "reviews": "cxdemprv",
+            "risk": "cxdemprv",
             "secrets_egress": "cdev",
             "skills": "cxdemprv",
             "tools": "cxdemprv",
@@ -13576,6 +14064,7 @@
             "mcp": "V",
             "memory": "E",
             "reviews": "xv",
+            "risk": "xrv",
             "secrets_egress": "xv",
             "skills": "xDv",
             "tools": "xv",
@@ -13603,6 +14092,7 @@
             "mcp": "V",
             "memory": "E",
             "reviews": "v",
+            "risk": "v",
             "secrets_egress": "v",
             "skills": "Dv",
             "tools": "v",

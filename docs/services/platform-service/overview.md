@@ -188,8 +188,18 @@ as picker choices by email (a Human Task sent back to a person), searched in the
 (`src/ops_platform/api/risk_routes.py`) answer only while the install turns `risk_area` on; off, each answers 404. Each
 acts in one team as every team route does (another team: 403 `team_forbidden`) and reads through one `RiskSource`
 (`src/ops_platform/risk.py`), chosen by `OPS_RISK_SOURCE`. The only source today serves a fictional sample; every
-answer carries `source`, `sample` or `stored`, which the console shows as a Sample data badge. Any member of the team
-reads them: the area adds no cell to the roles grid yet. Use case: uc-987.
+answer carries `source`, `sample` or `stored`, which the console shows as a Sample data badge.
+
+`GET /v1/risk/overview` takes `from`, `to` (at most 13 months, else 400) and `metric` (`open`, `above_appetite`,
+`overdue`) and returns the trend, the 5x5 residual heat map counting that metric, and risk by business line and category.
+`POST /v1/risk/knowledge/answers` and `POST /v1/risk/assessments/{id}/questions/{question_id}/asks` answer a question
+(1 to 500 characters) with the passages they cite; every `[n]` in an answer is one of its citations, and a seed answer
+that cites a missing passage fails at load. `POST .../risks/{risk_id}/decision` (`{"decision": "accept"}`), `.../rewrite`
+(`instruction`, 1 to 1000 characters) and `.../regenerate` act on one drafted risk. On the sample source they keep
+nothing: each reply says `source: "sample"` and the draft reads the same afterwards, which the console says as Not saved
+on sample data. Each route holds a cell in the roles grid, checked live in the acting team: `risk.view` to read,
+`risk.run` to ask, `risk.edit` to rewrite or regenerate, `risk.decide` to accept (see roles-and-permissions.md). Use
+cases: uc-987 and the three added with the hub actions.
 
 ## Operations
 

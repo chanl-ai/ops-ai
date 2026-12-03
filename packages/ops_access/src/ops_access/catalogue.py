@@ -75,6 +75,11 @@ AREAS = (
     # agent every member's new chat starts on. Admin's by default, and tickable on a custom role; builders do not
     # hold it (D59 keeps the team's settings with its admins). Reading the default needs no cell.
     "team",
+    # The AI Risk area (platform-service /v1/risk, flag risk_area): `view` reads the portfolio, hubs, drafts and the
+    # overview; `run` asks the knowledge a question (the hub's question box, a draft question's asks); `edit` rewrites
+    # or regenerates a drafted risk; `decide` accepts one. Every role but chat user reads; the second line's
+    # reviewers also ask and decide (`REVIEWER`); builders and admins hold every cell.
+    "risk",
 )
 ACTIONS = ("view", "create", "edit", "publish", "delete", "run", "decide", "manage")
 Scope = Literal["all", "own"]
@@ -216,7 +221,15 @@ REVIEWER = BuiltinRole(
     "Reviewer",
     "Reads the team's work and decides its reviews; in the Security team, decides module security reviews.",
     _merge(
-        _READS, _MEMBER, _DECIDES, _all("cases", "manage"), _all("secrets_egress", "decide"), _all("activity", "view")
+        _READS,
+        _MEMBER,
+        _DECIDES,
+        _all("cases", "manage"),
+        _all("secrets_egress", "decide"),
+        _all("activity", "view"),
+        # The second line asks the risk knowledge before it accepts a drafted risk; rewriting the draft stays with
+        # the builders.
+        _all("risk", "run", "decide"),
     ),
 )
 VIEWER = BuiltinRole(

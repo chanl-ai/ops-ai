@@ -15,52 +15,229 @@
       "openQuestions": 38,
       "questionsOlderThanAWeek": 11
     },
-    "residualMix": { "high": 58, "medium": 171, "low": 183, "total": 412 },
-    "origin": { "internal": 341, "thirdParty": 71, "total": 412 },
+    "residualMix": {
+      "high": 58,
+      "medium": 171,
+      "low": 183,
+      "total": 412
+    },
+    "origin": {
+      "internal": 341,
+      "thirdParty": 71,
+      "total": 412
+    },
     "weeks": [
-      { "weekOf": "2026-09-07", "opened": 38, "closed": 21 },
-      { "weekOf": "2026-09-14", "opened": 42, "closed": 25 },
-      { "weekOf": "2026-09-21", "opened": 35, "closed": 30 },
-      { "weekOf": "2026-09-28", "opened": 51, "closed": 28 },
-      { "weekOf": "2026-10-05", "opened": 47, "closed": 36 },
-      { "weekOf": "2026-10-12", "opened": 44, "closed": 40 },
-      { "weekOf": "2026-10-19", "opened": 39, "closed": 42 },
-      { "weekOf": "2026-10-26", "opened": 38, "closed": 39 },
-      { "weekOf": "2026-11-02", "opened": 43, "closed": 45 },
-      { "weekOf": "2026-11-09", "opened": 41, "closed": 48 },
-      { "weekOf": "2026-11-16", "opened": 37, "closed": 44 },
-      { "weekOf": "2026-11-23", "opened": 33, "closed": 47 },
-      { "weekOf": "2026-11-30", "opened": 29, "closed": 41 }
+      {
+        "weekOf": "2026-09-07",
+        "opened": 38,
+        "closed": 21
+      },
+      {
+        "weekOf": "2026-09-14",
+        "opened": 42,
+        "closed": 25
+      },
+      {
+        "weekOf": "2026-09-21",
+        "opened": 35,
+        "closed": 30
+      },
+      {
+        "weekOf": "2026-09-28",
+        "opened": 51,
+        "closed": 28
+      },
+      {
+        "weekOf": "2026-10-05",
+        "opened": 47,
+        "closed": 36
+      },
+      {
+        "weekOf": "2026-10-12",
+        "opened": 44,
+        "closed": 40
+      },
+      {
+        "weekOf": "2026-10-19",
+        "opened": 39,
+        "closed": 42
+      },
+      {
+        "weekOf": "2026-10-26",
+        "opened": 38,
+        "closed": 39
+      },
+      {
+        "weekOf": "2026-11-02",
+        "opened": 43,
+        "closed": 45
+      },
+      {
+        "weekOf": "2026-11-09",
+        "opened": 41,
+        "closed": 48
+      },
+      {
+        "weekOf": "2026-11-16",
+        "opened": 37,
+        "closed": 44
+      },
+      {
+        "weekOf": "2026-11-23",
+        "opened": 33,
+        "closed": 47
+      },
+      {
+        "weekOf": "2026-11-30",
+        "opened": 29,
+        "closed": 41
+      }
     ],
     "businessLines": [
-      { "name": "Consumer banking", "projects": 14, "openRisks": 118, "aboveAppetite": 7, "medianDaysToSignOff": 11 },
-      { "name": "Insurance claims", "projects": 9, "openRisks": 84, "aboveAppetite": 5, "medianDaysToSignOff": 14 },
-      { "name": "Health benefits", "projects": 11, "openRisks": 61, "aboveAppetite": 2, "medianDaysToSignOff": 6 },
-      { "name": "Retail stores", "projects": 8, "openRisks": 57, "aboveAppetite": 3, "medianDaysToSignOff": 9 },
-      { "name": "Telecom networks", "projects": 12, "openRisks": 52, "aboveAppetite": 2, "medianDaysToSignOff": 12 },
-      { "name": "Field services", "projects": 10, "openRisks": 40, "aboveAppetite": 0, "medianDaysToSignOff": 5 }
+      {
+        "name": "Consumer banking",
+        "projects": 14,
+        "openRisks": 118,
+        "aboveAppetite": 7,
+        "medianDaysToSignOff": 11
+      },
+      {
+        "name": "Insurance claims",
+        "projects": 9,
+        "openRisks": 84,
+        "aboveAppetite": 5,
+        "medianDaysToSignOff": 14
+      },
+      {
+        "name": "Health benefits",
+        "projects": 11,
+        "openRisks": 61,
+        "aboveAppetite": 2,
+        "medianDaysToSignOff": 6
+      },
+      {
+        "name": "Retail stores",
+        "projects": 8,
+        "openRisks": 57,
+        "aboveAppetite": 3,
+        "medianDaysToSignOff": 9
+      },
+      {
+        "name": "Telecom networks",
+        "projects": 12,
+        "openRisks": 52,
+        "aboveAppetite": 2,
+        "medianDaysToSignOff": 12
+      },
+      {
+        "name": "Field services",
+        "projects": 10,
+        "openRisks": 40,
+        "aboveAppetite": 0,
+        "medianDaysToSignOff": 5
+      }
     ],
     "categories": [
-      { "name": "Data and privacy", "high": 21, "medium": 38, "low": 24, "total": 83 },
-      { "name": "Process and execution", "high": 9, "medium": 44, "low": 37, "total": 90 },
-      { "name": "Third party", "high": 14, "medium": 31, "low": 26, "total": 71 },
-      { "name": "Model", "high": 8, "medium": 27, "low": 22, "total": 57 },
-      { "name": "Technology and cyber", "high": 4, "medium": 19, "low": 41, "total": 64 },
-      { "name": "Conduct and fair treatment", "high": 2, "medium": 12, "low": 33, "total": 47 }
+      {
+        "name": "Data and privacy",
+        "high": 21,
+        "medium": 38,
+        "low": 24,
+        "total": 83
+      },
+      {
+        "name": "Process and execution",
+        "high": 9,
+        "medium": 44,
+        "low": 37,
+        "total": 90
+      },
+      {
+        "name": "Third party",
+        "high": 14,
+        "medium": 31,
+        "low": 26,
+        "total": 71
+      },
+      {
+        "name": "Model",
+        "high": 8,
+        "medium": 27,
+        "low": 22,
+        "total": 57
+      },
+      {
+        "name": "Technology and cyber",
+        "high": 4,
+        "medium": 19,
+        "low": 41,
+        "total": 64
+      },
+      {
+        "name": "Conduct and fair treatment",
+        "high": 2,
+        "medium": 12,
+        "low": 33,
+        "total": 47
+      }
     ],
     "attention": [
-      { "kind": "mitigation_overdue", "title": "Mitigation overdue 12 days", "projectId": "prj_crew_scheduler", "detail": "Field technician scheduler · Accessibility C3", "owner": "Sam Ortiz" },
-      { "kind": "above_appetite_no_plan", "title": "Above appetite, no plan", "projectId": "prj_claims_copilot", "detail": "Claims triage copilot · Claims closed in bulk", "owner": "Lena Park" },
-      { "kind": "exception_expiring", "title": "Exception expires in 9 days", "projectId": "prj_atlas", "detail": "Atlas virtual assistant · Vendor model change notice (TPRA Q3.2)", "owner": "Kofi Mensah" },
-      { "kind": "waiting_on_project", "title": "Waiting on the project team 14 days", "projectId": "prj_returns_rules", "detail": "Store returns fraud rules · Fraud evidence", "owner": "Omar Haddad" }
+      {
+        "kind": "mitigation_overdue",
+        "title": "Mitigation overdue 12 days",
+        "projectId": "prj_crew_scheduler",
+        "detail": "Field technician scheduler · Accessibility C3",
+        "owner": "Sam Ortiz"
+      },
+      {
+        "kind": "above_appetite_no_plan",
+        "title": "Above appetite, no plan",
+        "projectId": "prj_claims_copilot",
+        "detail": "Claims triage copilot · Claims closed in bulk",
+        "owner": "Lena Park"
+      },
+      {
+        "kind": "exception_expiring",
+        "title": "Exception expires in 9 days",
+        "projectId": "prj_atlas",
+        "detail": "Atlas virtual assistant · Vendor model change notice (TPRA Q3.2)",
+        "owner": "Kofi Mensah"
+      },
+      {
+        "kind": "waiting_on_project",
+        "title": "Waiting on the project team 14 days",
+        "projectId": "prj_returns_rules",
+        "detail": "Store returns fraud rules · Fraud evidence",
+        "owner": "Omar Haddad"
+      }
     ]
   },
   "sources": [
-    { "name": "Company policies", "items": 38, "weight": "authoritative" },
-    { "name": "Risk taxonomy 2026", "items": 1, "weight": "authoritative" },
-    { "name": "Model risk and outsourcing standards", "items": 2, "weight": "regulation" },
-    { "name": "Approved assessments", "items": 412, "weight": "reference" },
-    { "name": "Committee minutes", "items": 64, "weight": "reference" }
+    {
+      "name": "Company policies",
+      "items": 38,
+      "weight": "authoritative"
+    },
+    {
+      "name": "Risk taxonomy 2026",
+      "items": 1,
+      "weight": "authoritative"
+    },
+    {
+      "name": "Model risk and outsourcing standards",
+      "items": 2,
+      "weight": "regulation"
+    },
+    {
+      "name": "Approved assessments",
+      "items": 412,
+      "weight": "reference"
+    },
+    {
+      "name": "Committee minutes",
+      "items": 64,
+      "weight": "reference"
+    }
   ],
   "projects": [
     {
@@ -80,26 +257,91 @@
       "openQuestions": 6,
       "questionsWaitingOnProject": 3,
       "categories": [
-        { "name": "Third party", "risks": 6, "residual": "high" },
-        { "name": "Data and privacy", "risks": 5, "residual": "high" },
-        { "name": "Model", "risks": 4, "residual": "medium" },
-        { "name": "Process and execution", "risks": 3, "residual": "medium" },
-        { "name": "Conduct and fair treatment", "risks": 2, "residual": "low" }
+        {
+          "name": "Third party",
+          "risks": 6,
+          "residual": "high"
+        },
+        {
+          "name": "Data and privacy",
+          "risks": 5,
+          "residual": "high"
+        },
+        {
+          "name": "Model",
+          "risks": 4,
+          "residual": "medium"
+        },
+        {
+          "name": "Process and execution",
+          "risks": 3,
+          "residual": "medium"
+        },
+        {
+          "name": "Conduct and fair treatment",
+          "risks": 2,
+          "residual": "low"
+        }
       ],
       "documentGroups": [
-        { "trigger": "Every project", "approved": 9, "required": 13 },
-        { "trigger": "Personal data", "approved": 1, "required": 4 },
-        { "trigger": "Vendor and cloud", "approved": 2, "required": 3 },
-        { "trigger": "AI and models", "approved": 2, "required": 6 }
+        {
+          "trigger": "Every project",
+          "approved": 9,
+          "required": 13
+        },
+        {
+          "trigger": "Personal data",
+          "approved": 1,
+          "required": 4
+        },
+        {
+          "trigger": "Vendor and cloud",
+          "approved": 2,
+          "required": 3
+        },
+        {
+          "trigger": "AI and models",
+          "approved": 2,
+          "required": 6
+        }
       ],
       "activity": [
-        { "person": "Ana Ruiz", "text": "confirmed Lumen Assist is the platform provider. CRA C23 updated.", "at": "2026-11-13T10:20:00Z", "channel": "chat" },
-        { "person": "Priya Sharma", "text": "asked for an outage drill as a mitigation.", "at": "2026-11-21T14:05:00Z", "channel": "ops_ai" },
-        { "person": "Kofi Mensah", "text": "will send the vendor's model provider list by Thursday.", "at": "2026-11-28T09:40:00Z", "channel": "chat" }
+        {
+          "person": "Ana Ruiz",
+          "text": "confirmed Lumen Assist is the platform provider. CRA C23 updated.",
+          "at": "2026-11-13T10:20:00Z",
+          "channel": "chat"
+        },
+        {
+          "person": "Priya Sharma",
+          "text": "asked for an outage drill as a mitigation.",
+          "at": "2026-11-21T14:05:00Z",
+          "channel": "ops_ai"
+        },
+        {
+          "person": "Kofi Mensah",
+          "text": "will send the vendor's model provider list by Thursday.",
+          "at": "2026-11-28T09:40:00Z",
+          "channel": "chat"
+        }
       ],
       "assessments": [
-        { "id": "asm_atlas_cra", "kind": "CRA", "title": "Control risk assessment", "status": "in_review", "answered": 31, "total": 38 },
-        { "id": "asm_atlas_tpra", "kind": "TPRA", "title": "Third party risk assessment", "status": "drafting", "answered": 18, "total": 29 }
+        {
+          "id": "asm_atlas_cra",
+          "kind": "CRA",
+          "title": "Control risk assessment",
+          "status": "in_review",
+          "answered": 31,
+          "total": 38
+        },
+        {
+          "id": "asm_atlas_tpra",
+          "kind": "TPRA",
+          "title": "Third party risk assessment",
+          "status": "drafting",
+          "answered": 18,
+          "total": 29
+        }
       ]
     },
     {
@@ -119,22 +361,67 @@
       "openQuestions": 9,
       "questionsWaitingOnProject": 5,
       "categories": [
-        { "name": "Conduct and fair treatment", "risks": 4, "residual": "high" },
-        { "name": "Model", "risks": 4, "residual": "medium" },
-        { "name": "Data and privacy", "risks": 3, "residual": "medium" },
-        { "name": "Third party", "risks": 2, "residual": "low" }
+        {
+          "name": "Conduct and fair treatment",
+          "risks": 4,
+          "residual": "high"
+        },
+        {
+          "name": "Model",
+          "risks": 4,
+          "residual": "medium"
+        },
+        {
+          "name": "Data and privacy",
+          "risks": 3,
+          "residual": "medium"
+        },
+        {
+          "name": "Third party",
+          "risks": 2,
+          "residual": "low"
+        }
       ],
       "documentGroups": [
-        { "trigger": "Every project", "approved": 5, "required": 13 },
-        { "trigger": "Personal data", "approved": 1, "required": 4 },
-        { "trigger": "AI and models", "approved": 0, "required": 7 }
+        {
+          "trigger": "Every project",
+          "approved": 5,
+          "required": 13
+        },
+        {
+          "trigger": "Personal data",
+          "approved": 1,
+          "required": 4
+        },
+        {
+          "trigger": "AI and models",
+          "approved": 0,
+          "required": 7
+        }
       ],
       "activity": [
-        { "person": "Lena Park", "text": "flagged that claims below the threshold close without a human look.", "at": "2026-11-24T16:10:00Z", "channel": "ops_ai" },
-        { "person": "Marco Bellini", "text": "shared the adjuster override log for October.", "at": "2026-11-26T11:30:00Z", "channel": "email" }
+        {
+          "person": "Lena Park",
+          "text": "flagged that claims below the threshold close without a human look.",
+          "at": "2026-11-24T16:10:00Z",
+          "channel": "ops_ai"
+        },
+        {
+          "person": "Marco Bellini",
+          "text": "shared the adjuster override log for October.",
+          "at": "2026-11-26T11:30:00Z",
+          "channel": "email"
+        }
       ],
       "assessments": [
-        { "id": "asm_claims_mra", "kind": "MRA", "title": "Model risk assessment", "status": "drafting", "answered": 12, "total": 34 }
+        {
+          "id": "asm_claims_mra",
+          "kind": "MRA",
+          "title": "Model risk assessment",
+          "status": "drafting",
+          "answered": 12,
+          "total": 34
+        }
       ]
     },
     {
@@ -154,16 +441,41 @@
       "openQuestions": 4,
       "questionsWaitingOnProject": 2,
       "categories": [
-        { "name": "Data and privacy", "risks": 4, "residual": "high" },
-        { "name": "Model", "risks": 3, "residual": "medium" }
+        {
+          "name": "Data and privacy",
+          "risks": 4,
+          "residual": "high"
+        },
+        {
+          "name": "Model",
+          "risks": 3,
+          "residual": "medium"
+        }
       ],
       "documentGroups": [
-        { "trigger": "Every project", "approved": 2, "required": 13 },
-        { "trigger": "Personal data", "approved": 0, "required": 5 },
-        { "trigger": "AI and models", "approved": 0, "required": 4 }
+        {
+          "trigger": "Every project",
+          "approved": 2,
+          "required": 13
+        },
+        {
+          "trigger": "Personal data",
+          "approved": 0,
+          "required": 5
+        },
+        {
+          "trigger": "AI and models",
+          "approved": 0,
+          "required": 4
+        }
       ],
       "activity": [
-        { "person": "Grace Okafor", "text": "opened the intake; the summaries read member health records.", "at": "2026-11-30T08:15:00Z", "channel": "ops_ai" }
+        {
+          "person": "Grace Okafor",
+          "text": "opened the intake; the summaries read member health records.",
+          "at": "2026-11-30T08:15:00Z",
+          "channel": "ops_ai"
+        }
       ],
       "assessments": []
     },
@@ -184,15 +496,36 @@
       "openQuestions": 3,
       "questionsWaitingOnProject": 3,
       "categories": [
-        { "name": "Process and execution", "risks": 3, "residual": "medium" },
-        { "name": "Conduct and fair treatment", "risks": 3, "residual": "low" }
+        {
+          "name": "Process and execution",
+          "risks": 3,
+          "residual": "medium"
+        },
+        {
+          "name": "Conduct and fair treatment",
+          "risks": 3,
+          "residual": "low"
+        }
       ],
       "documentGroups": [
-        { "trigger": "Every project", "approved": 9, "required": 13 },
-        { "trigger": "Personal data", "approved": 0, "required": 1 }
+        {
+          "trigger": "Every project",
+          "approved": 9,
+          "required": 13
+        },
+        {
+          "trigger": "Personal data",
+          "approved": 0,
+          "required": 1
+        }
       ],
       "activity": [
-        { "person": "Omar Haddad", "text": "is still waiting on the refund exception report from the stores team.", "at": "2026-11-18T13:00:00Z", "channel": "email" }
+        {
+          "person": "Omar Haddad",
+          "text": "is still waiting on the refund exception report from the stores team.",
+          "at": "2026-11-18T13:00:00Z",
+          "channel": "email"
+        }
       ],
       "assessments": []
     },
@@ -213,17 +546,46 @@
       "openQuestions": 0,
       "questionsWaitingOnProject": 0,
       "categories": [
-        { "name": "Technology and cyber", "risks": 4, "residual": "medium" },
-        { "name": "Model", "risks": 3, "residual": "low" },
-        { "name": "Third party", "risks": 1, "residual": "low" }
+        {
+          "name": "Technology and cyber",
+          "risks": 4,
+          "residual": "medium"
+        },
+        {
+          "name": "Model",
+          "risks": 3,
+          "residual": "low"
+        },
+        {
+          "name": "Third party",
+          "risks": 1,
+          "residual": "low"
+        }
       ],
       "documentGroups": [
-        { "trigger": "Every project", "approved": 13, "required": 13 },
-        { "trigger": "AI and models", "approved": 6, "required": 6 },
-        { "trigger": "Vendor and cloud", "approved": 3, "required": 3 }
+        {
+          "trigger": "Every project",
+          "approved": 13,
+          "required": 13
+        },
+        {
+          "trigger": "AI and models",
+          "approved": 6,
+          "required": 6
+        },
+        {
+          "trigger": "Vendor and cloud",
+          "approved": 3,
+          "required": 3
+        }
       ],
       "activity": [
-        { "person": "Hana Sato", "text": "signed off the committee pack.", "at": "2026-11-20T17:45:00Z", "channel": "ops_ai" }
+        {
+          "person": "Hana Sato",
+          "text": "signed off the committee pack.",
+          "at": "2026-11-20T17:45:00Z",
+          "channel": "ops_ai"
+        }
       ],
       "assessments": []
     },
@@ -244,15 +606,36 @@
       "openQuestions": 1,
       "questionsWaitingOnProject": 0,
       "categories": [
-        { "name": "Conduct and fair treatment", "risks": 3, "residual": "low" },
-        { "name": "Third party", "risks": 2, "residual": "low" }
+        {
+          "name": "Conduct and fair treatment",
+          "risks": 3,
+          "residual": "low"
+        },
+        {
+          "name": "Third party",
+          "risks": 2,
+          "residual": "low"
+        }
       ],
       "documentGroups": [
-        { "trigger": "Every project", "approved": 13, "required": 13 },
-        { "trigger": "Vendor and cloud", "approved": 2, "required": 3 }
+        {
+          "trigger": "Every project",
+          "approved": 13,
+          "required": 13
+        },
+        {
+          "trigger": "Vendor and cloud",
+          "approved": 2,
+          "required": 3
+        }
       ],
       "activity": [
-        { "person": "Sam Ortiz", "text": "moved the accessibility fix to the January release.", "at": "2026-11-19T10:00:00Z", "channel": "chat" }
+        {
+          "person": "Sam Ortiz",
+          "text": "moved the accessibility fix to the January release.",
+          "at": "2026-11-19T10:00:00Z",
+          "channel": "chat"
+        }
       ],
       "assessments": []
     },
@@ -273,15 +656,36 @@
       "openQuestions": 0,
       "questionsWaitingOnProject": 0,
       "categories": [
-        { "name": "Process and execution", "risks": 3, "residual": "low" },
-        { "name": "Data and privacy", "risks": 2, "residual": "low" }
+        {
+          "name": "Process and execution",
+          "risks": 3,
+          "residual": "low"
+        },
+        {
+          "name": "Data and privacy",
+          "risks": 2,
+          "residual": "low"
+        }
       ],
       "documentGroups": [
-        { "trigger": "Every project", "approved": 13, "required": 13 },
-        { "trigger": "Personal data", "approved": 4, "required": 4 }
+        {
+          "trigger": "Every project",
+          "approved": 13,
+          "required": 13
+        },
+        {
+          "trigger": "Personal data",
+          "approved": 4,
+          "required": 4
+        }
       ],
       "activity": [
-        { "person": "Dana Whitfield", "text": "attested the identity checks.", "at": "2026-11-10T15:20:00Z", "channel": "ops_ai" }
+        {
+          "person": "Dana Whitfield",
+          "text": "attested the identity checks.",
+          "at": "2026-11-10T15:20:00Z",
+          "channel": "ops_ai"
+        }
       ],
       "assessments": []
     }
@@ -297,25 +701,240 @@
       "total": 38,
       "documentsRead": 1047,
       "questions": [
-        { "id": "C20", "title": "Handoff to an agent", "status": "approved" },
-        { "id": "C21", "title": "Customer data access", "status": "approved" },
-        { "id": "C22", "title": "Change control", "status": "in_review" },
-        { "id": "C23", "title": "Third party risk", "status": "drafting" },
-        { "id": "C24", "title": "Business continuity", "status": "drafting" },
-        { "id": "C25", "title": "Complaints", "status": "not_started" }
+        {
+          "id": "C20",
+          "title": "Handoff to an agent",
+          "status": "approved"
+        },
+        {
+          "id": "C21",
+          "title": "Customer data access",
+          "status": "approved"
+        },
+        {
+          "id": "C22",
+          "title": "Change control",
+          "status": "in_review"
+        },
+        {
+          "id": "C23",
+          "title": "Third party risk",
+          "status": "drafting"
+        },
+        {
+          "id": "C24",
+          "title": "Business continuity",
+          "status": "drafting"
+        },
+        {
+          "id": "C25",
+          "title": "Complaints",
+          "status": "not_started"
+        }
       ],
       "currentQuestionId": "C23",
       "risks": [
-        { "id": "r1", "risk": "Risk of answers changing without our re-test", "cause": "due to the vendor changing its model provider without notice", "consequence": "resulting in wrong answers to customers", "citations": ["SOW §7.2", "Ticket RISK-388"], "evidence": "supported" },
-        { "id": "r2", "risk": "Risk of self-service stopping", "cause": "due to a vendor platform outage", "consequence": "resulting in a call spike at the contact centre", "citations": ["BIA p.4", "Vendor SLA §3"], "evidence": "supported" },
-        { "id": "r3", "risk": "Risk of transcripts kept too long", "cause": "due to no retention rule at the vendor", "consequence": "resulting in a records-schedule breach", "citations": ["Data flows wiki"], "evidence": "conflict" },
-        { "id": "r4", "risk": "Risk of the vendor reselling chat data", "cause": "due to unclear data-use terms", "consequence": "resulting in a privacy breach", "citations": [], "evidence": "none" }
+        {
+          "id": "r1",
+          "risk": "Risk of answers changing without our re-test",
+          "cause": "due to the vendor changing its model provider without notice",
+          "consequence": "resulting in wrong answers to customers",
+          "citations": [
+            {
+              "n": 1,
+              "documentId": "doc_sow_7_2",
+              "title": "SOW §7.2",
+              "section": "Uploaded · vendor statement of work",
+              "page": null,
+              "version": "v1",
+              "snippet": "Lumen Assist may change underlying model providers at its discretion with 30 days' notice."
+            },
+            {
+              "n": 2,
+              "documentId": "doc_ticket_risk_388",
+              "title": "Ticket RISK-388",
+              "section": "Ticket tracker · 4 Oct",
+              "page": null,
+              "version": "v1",
+              "snippet": "Regression suite runs only on our releases, not on vendor changes."
+            }
+          ],
+          "evidence": "supported"
+        },
+        {
+          "id": "r2",
+          "risk": "Risk of self-service stopping",
+          "cause": "due to a vendor platform outage",
+          "consequence": "resulting in a call spike at the contact centre",
+          "citations": [
+            {
+              "n": 3,
+              "documentId": "doc_bia_p_4",
+              "title": "BIA p.4",
+              "section": "Document store · business impact analysis",
+              "page": 4,
+              "version": "v1",
+              "snippet": "Self-service outage over 2 hours raises call volume about 40%."
+            },
+            {
+              "n": 4,
+              "documentId": "doc_vendor_sla_3",
+              "title": "Vendor SLA §3",
+              "section": "Uploaded · vendor service levels",
+              "page": null,
+              "version": "v1",
+              "snippet": "Monthly availability of 99.5%, measured outside planned maintenance."
+            }
+          ],
+          "evidence": "supported"
+        },
+        {
+          "id": "r3",
+          "risk": "Risk of transcripts kept too long",
+          "cause": "due to no retention rule at the vendor",
+          "consequence": "resulting in a records-schedule breach",
+          "citations": [
+            {
+              "n": 5,
+              "documentId": "doc_data_flows_wiki",
+              "title": "Data flows wiki",
+              "section": "Wiki · data flows page",
+              "page": null,
+              "version": "v1",
+              "snippet": "Chat transcripts are stored in the vendor's region; the page sets no retention period for them."
+            }
+          ],
+          "evidence": "conflict"
+        },
+        {
+          "id": "r4",
+          "risk": "Risk of the vendor reselling chat data",
+          "cause": "due to unclear data-use terms",
+          "consequence": "resulting in a privacy breach",
+          "citations": [],
+          "evidence": "none"
+        }
       ],
       "evidence": [
-        { "citation": "SOW §7.2", "passage": "Lumen Assist may change underlying model providers at its discretion with 30 days' notice.", "origin": "Uploaded · vendor statement of work" },
-        { "citation": "Ticket RISK-388", "passage": "Regression suite runs only on our releases, not on vendor changes.", "origin": "Ticket tracker · 4 Oct" },
-        { "citation": "BIA p.4", "passage": "Self-service outage over 2 hours raises call volume about 40%.", "origin": "Document store · business impact analysis" },
-        { "citation": "Vendor SLA §3", "passage": "Monthly availability of 99.5%, measured outside planned maintenance.", "origin": "Uploaded · vendor service levels" }
+        {
+          "n": 1,
+          "documentId": "doc_sow_7_2",
+          "title": "SOW §7.2",
+          "section": "Uploaded · vendor statement of work",
+          "page": null,
+          "version": "v1",
+          "snippet": "Lumen Assist may change underlying model providers at its discretion with 30 days' notice."
+        },
+        {
+          "n": 2,
+          "documentId": "doc_ticket_risk_388",
+          "title": "Ticket RISK-388",
+          "section": "Ticket tracker · 4 Oct",
+          "page": null,
+          "version": "v1",
+          "snippet": "Regression suite runs only on our releases, not on vendor changes."
+        },
+        {
+          "n": 3,
+          "documentId": "doc_bia_p_4",
+          "title": "BIA p.4",
+          "section": "Document store · business impact analysis",
+          "page": 4,
+          "version": "v1",
+          "snippet": "Self-service outage over 2 hours raises call volume about 40%."
+        },
+        {
+          "n": 4,
+          "documentId": "doc_vendor_sla_3",
+          "title": "Vendor SLA §3",
+          "section": "Uploaded · vendor service levels",
+          "page": null,
+          "version": "v1",
+          "snippet": "Monthly availability of 99.5%, measured outside planned maintenance."
+        },
+        {
+          "n": 5,
+          "documentId": "doc_data_flows_wiki",
+          "title": "Data flows wiki",
+          "section": "Wiki · data flows page",
+          "page": null,
+          "version": "v1",
+          "snippet": "Chat transcripts are stored in the vendor's region; the page sets no retention period for them."
+        }
+      ],
+      "revisions": [
+        {
+          "id": "r1",
+          "risk": "Risk of customer answers changing without our re-test",
+          "cause": "due to Lumen Assist switching model providers on 30 days' notice",
+          "consequence": "resulting in wrong answers reaching customers before the regression suite runs",
+          "citations": [
+            {
+              "n": 1,
+              "documentId": "doc_sow_7_2",
+              "title": "SOW §7.2",
+              "section": "Uploaded · vendor statement of work",
+              "page": null,
+              "version": "v1",
+              "snippet": "Lumen Assist may change underlying model providers at its discretion with 30 days' notice."
+            },
+            {
+              "n": 2,
+              "documentId": "doc_ticket_risk_388",
+              "title": "Ticket RISK-388",
+              "section": "Ticket tracker · 4 Oct",
+              "page": null,
+              "version": "v1",
+              "snippet": "Regression suite runs only on our releases, not on vendor changes."
+            }
+          ],
+          "evidence": "supported"
+        },
+        {
+          "id": "r2",
+          "risk": "Risk of self-service stopping for more than two hours",
+          "cause": "due to a vendor platform outage outside planned maintenance",
+          "consequence": "resulting in about 40% more calls at the contact centre",
+          "citations": [
+            {
+              "n": 3,
+              "documentId": "doc_bia_p_4",
+              "title": "BIA p.4",
+              "section": "Document store · business impact analysis",
+              "page": 4,
+              "version": "v1",
+              "snippet": "Self-service outage over 2 hours raises call volume about 40%."
+            },
+            {
+              "n": 4,
+              "documentId": "doc_vendor_sla_3",
+              "title": "Vendor SLA §3",
+              "section": "Uploaded · vendor service levels",
+              "page": null,
+              "version": "v1",
+              "snippet": "Monthly availability of 99.5%, measured outside planned maintenance."
+            }
+          ],
+          "evidence": "supported"
+        },
+        {
+          "id": "r3",
+          "risk": "Risk of chat transcripts kept with no end date",
+          "cause": "due to no retention period set for the vendor's region",
+          "consequence": "resulting in a breach of the records schedule",
+          "citations": [
+            {
+              "n": 5,
+              "documentId": "doc_data_flows_wiki",
+              "title": "Data flows wiki",
+              "section": "Wiki · data flows page",
+              "page": null,
+              "version": "v1",
+              "snippet": "Chat transcripts are stored in the vendor's region; the page sets no retention period for them."
+            }
+          ],
+          "evidence": "conflict"
+        }
       ]
     },
     {
@@ -328,18 +947,66 @@
       "total": 29,
       "documentsRead": 1047,
       "questions": [
-        { "id": "Q1.4", "title": "Vendor tier", "status": "approved" },
-        { "id": "Q1.5", "title": "Concentration", "status": "in_review" },
-        { "id": "Q3.2", "title": "Fourth parties: model providers", "status": "drafting" },
-        { "id": "Q6.1", "title": "Exit plan", "status": "not_started" }
+        {
+          "id": "Q1.4",
+          "title": "Vendor tier",
+          "status": "approved"
+        },
+        {
+          "id": "Q1.5",
+          "title": "Concentration",
+          "status": "in_review"
+        },
+        {
+          "id": "Q3.2",
+          "title": "Fourth parties: model providers",
+          "status": "drafting"
+        },
+        {
+          "id": "Q6.1",
+          "title": "Exit plan",
+          "status": "not_started"
+        }
       ],
       "currentQuestionId": "Q3.2",
       "risks": [
-        { "id": "r1", "risk": "Risk of an unreviewed model provider handling customer chats", "cause": "due to the vendor adding providers on 30 days' notice", "consequence": "resulting in data leaving the approved processing locations", "citations": ["SOW §7.2"], "evidence": "supported" },
-        { "id": "r2", "risk": "Risk of no way out of the platform", "cause": "due to no exit plan in the contract", "consequence": "resulting in a long outage if the vendor fails", "citations": [], "evidence": "none" }
+        {
+          "id": "r1",
+          "risk": "Risk of an unreviewed model provider handling customer chats",
+          "cause": "due to the vendor adding providers on 30 days' notice",
+          "consequence": "resulting in data leaving the approved processing locations",
+          "citations": [
+            {
+              "n": 1,
+              "documentId": "doc_sow_7_2",
+              "title": "SOW §7.2",
+              "section": "Uploaded · vendor statement of work",
+              "page": null,
+              "version": "v1",
+              "snippet": "Lumen Assist may change underlying model providers at its discretion with 30 days' notice."
+            }
+          ],
+          "evidence": "supported"
+        },
+        {
+          "id": "r2",
+          "risk": "Risk of no way out of the platform",
+          "cause": "due to no exit plan in the contract",
+          "consequence": "resulting in a long outage if the vendor fails",
+          "citations": [],
+          "evidence": "none"
+        }
       ],
       "evidence": [
-        { "citation": "SOW §7.2", "passage": "Lumen Assist may change underlying model providers at its discretion with 30 days' notice.", "origin": "Uploaded · vendor statement of work" }
+        {
+          "n": 1,
+          "documentId": "doc_sow_7_2",
+          "title": "SOW §7.2",
+          "section": "Uploaded · vendor statement of work",
+          "page": null,
+          "version": "v1",
+          "snippet": "Lumen Assist may change underlying model providers at its discretion with 30 days' notice."
+        }
       ]
     },
     {
@@ -352,19 +1019,284 @@
       "total": 34,
       "documentsRead": 312,
       "questions": [
-        { "id": "Q2.1", "title": "Intended use", "status": "approved" },
-        { "id": "Q4.1", "title": "Decline accuracy", "status": "drafting" },
-        { "id": "Q4.3", "title": "Fairness across claimant groups", "status": "drafting" },
-        { "id": "Q7.2", "title": "Human override", "status": "not_started" }
+        {
+          "id": "Q2.1",
+          "title": "Intended use",
+          "status": "approved"
+        },
+        {
+          "id": "Q4.1",
+          "title": "Decline accuracy",
+          "status": "drafting"
+        },
+        {
+          "id": "Q4.3",
+          "title": "Fairness across claimant groups",
+          "status": "drafting"
+        },
+        {
+          "id": "Q7.2",
+          "title": "Human override",
+          "status": "not_started"
+        }
       ],
       "currentQuestionId": "Q4.1",
       "risks": [
-        { "id": "r1", "risk": "Risk of valid claims declined", "cause": "due to the triage model under-scoring water damage photos", "consequence": "resulting in unfair outcomes for claimants", "citations": ["Validation report §5", "Override log Oct"], "evidence": "supported" },
-        { "id": "r2", "risk": "Risk of bulk closes without review", "cause": "due to an auto-close rule below the payout threshold", "consequence": "resulting in complaints and regulatory findings", "citations": ["Override log Oct"], "evidence": "conflict" }
+        {
+          "id": "r1",
+          "risk": "Risk of valid claims declined",
+          "cause": "due to the triage model under-scoring water damage photos",
+          "consequence": "resulting in unfair outcomes for claimants",
+          "citations": [
+            {
+              "n": 1,
+              "documentId": "doc_validation_report_5",
+              "title": "Validation report §5",
+              "section": "Uploaded · model validation report",
+              "page": null,
+              "version": "v1",
+              "snippet": "Recall on water damage claims is 0.81 against 0.93 for other perils."
+            },
+            {
+              "n": 2,
+              "documentId": "doc_override_log_oct",
+              "title": "Override log Oct",
+              "section": "Claims system export · 26 Nov",
+              "page": null,
+              "version": "v1",
+              "snippet": "Adjusters reopened 6% of auto-closed claims in October."
+            }
+          ],
+          "evidence": "supported"
+        },
+        {
+          "id": "r2",
+          "risk": "Risk of bulk closes without review",
+          "cause": "due to an auto-close rule below the payout threshold",
+          "consequence": "resulting in complaints and regulatory findings",
+          "citations": [
+            {
+              "n": 2,
+              "documentId": "doc_override_log_oct",
+              "title": "Override log Oct",
+              "section": "Claims system export · 26 Nov",
+              "page": null,
+              "version": "v1",
+              "snippet": "Adjusters reopened 6% of auto-closed claims in October."
+            }
+          ],
+          "evidence": "conflict"
+        }
       ],
       "evidence": [
-        { "citation": "Validation report §5", "passage": "Recall on water damage claims is 0.81 against 0.93 for other perils.", "origin": "Uploaded · model validation report" },
-        { "citation": "Override log Oct", "passage": "Adjusters reopened 6% of auto-closed claims in October.", "origin": "Claims system export · 26 Nov" }
+        {
+          "n": 1,
+          "documentId": "doc_validation_report_5",
+          "title": "Validation report §5",
+          "section": "Uploaded · model validation report",
+          "page": null,
+          "version": "v1",
+          "snippet": "Recall on water damage claims is 0.81 against 0.93 for other perils."
+        },
+        {
+          "n": 2,
+          "documentId": "doc_override_log_oct",
+          "title": "Override log Oct",
+          "section": "Claims system export · 26 Nov",
+          "page": null,
+          "version": "v1",
+          "snippet": "Adjusters reopened 6% of auto-closed claims in October."
+        }
+      ]
+    }
+  ],
+  "overview": {
+    "heatMaps": {
+      "open": [
+        [
+          21,
+          18,
+          9,
+          4,
+          1
+        ],
+        [
+          26,
+          31,
+          22,
+          9,
+          3
+        ],
+        [
+          14,
+          29,
+          38,
+          17,
+          6
+        ],
+        [
+          6,
+          15,
+          24,
+          19,
+          8
+        ],
+        [
+          2,
+          5,
+          11,
+          9,
+          5
+        ]
+      ],
+      "above_appetite": [
+        [
+          0,
+          0,
+          0,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          2,
+          3,
+          2
+        ],
+        [
+          0,
+          1,
+          4,
+          6,
+          4
+        ],
+        [
+          0,
+          2,
+          5,
+          7,
+          5
+        ],
+        [
+          0,
+          1,
+          3,
+          5,
+          4
+        ]
+      ],
+      "overdue": [
+        [
+          1,
+          0,
+          0,
+          0,
+          0
+        ],
+        [
+          2,
+          1,
+          1,
+          0,
+          0
+        ],
+        [
+          1,
+          2,
+          3,
+          1,
+          0
+        ],
+        [
+          0,
+          1,
+          2,
+          2,
+          1
+        ],
+        [
+          0,
+          0,
+          1,
+          1,
+          1
+        ]
+      ]
+    }
+  },
+  "answers": [
+    {
+      "keywords": [
+        "model provider",
+        "vendor change",
+        "provider",
+        "notice"
+      ],
+      "answer": "A vendor that changes the model behind a customer-facing assistant needs a re-test before the change reaches customers [1]. Outsourcing contracts must give at least 60 days' notice of a material change to how a service is delivered [2], so a 30-day clause is an exception the committee approves.",
+      "citations": [
+        {
+          "n": 1,
+          "documentId": "doc_model_risk_policy",
+          "title": "Model risk policy",
+          "section": "4.3 Changes to third-party models",
+          "page": 12,
+          "version": "2026.2",
+          "snippet": "A change to a third-party model used with customers is re-validated before release."
+        },
+        {
+          "n": 2,
+          "documentId": "doc_outsourcing_standard",
+          "title": "Outsourcing and third party standard",
+          "section": "7.1 Notice of material change",
+          "page": 21,
+          "version": "2026.1",
+          "snippet": "Contracts require at least 60 days' notice of any material change to service delivery."
+        }
+      ]
+    },
+    {
+      "keywords": [
+        "retention",
+        "transcript",
+        "records",
+        "keep"
+      ],
+      "answer": "Customer chat transcripts are kept for seven years from the last contact [1], and a vendor holding them must apply the same period and delete on request [2].",
+      "citations": [
+        {
+          "n": 1,
+          "documentId": "doc_records_schedule",
+          "title": "Records retention schedule",
+          "section": "Customer communications",
+          "page": 3,
+          "version": "2026.1",
+          "snippet": "Chat and email with customers: seven years from the last contact."
+        },
+        {
+          "n": 2,
+          "documentId": "doc_outsourcing_standard",
+          "title": "Outsourcing and third party standard",
+          "section": "9.4 Data held by vendors",
+          "page": 27,
+          "version": "2026.1",
+          "snippet": "Vendors apply our retention periods and delete data on our request within 30 days."
+        }
+      ]
+    },
+    {
+      "keywords": [],
+      "answer": "The closest guidance is the risk taxonomy: each risk is written as risk, cause and consequence, and rated for likelihood and impact before controls [1]. Ask about a policy, a vendor or a control for a more specific answer.",
+      "citations": [
+        {
+          "n": 1,
+          "documentId": "doc_risk_taxonomy",
+          "title": "Risk taxonomy 2026",
+          "section": "2 Writing a risk",
+          "page": 4,
+          "version": "2026",
+          "snippet": "State the risk, its cause and its consequence; rate likelihood and impact before controls."
+        }
       ]
     }
   ]
