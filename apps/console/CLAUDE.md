@@ -68,6 +68,7 @@ because the route returns it is fixed in the service, never in the hook or compo
 - In a lane worktree the pre-commit `tsc` reports a generated SDK name missing after `make openapi` => the lane's `node_modules` is one link to the main checkout's, which resolves the main SDK: `rm -f` those links, run `bash scripts/lane.sh --link <worktree>`, then `pnpm run build` in `sdk/typescript`
 - `next dev` exits on an agent-detection security nudge when `AI_AGENT`, `CLAUDECODE` or `CLAUDE_CODE_ENTRYPOINT` are set => unset them for the dev server
 - A record page split into tabs that are routes, with `LeaveGuard` on its form => pass `within` the record's path, or every tab link with unsaved text asks to leave
+- In a worktree, `tsc` or the commit hook misses a field the regenerated SDK has, and the console's node_modules folder is one link to the main checkout => the console reads the main checkout's SDK; remove the node_modules links and run `bash scripts/lane.sh --link <worktree>`, then `sh scripts/ensure-sdk-ts-built.sh`
 
 ## Reference docs
 

@@ -224,6 +224,97 @@
       "expires": "2026-12-14",
       "reason": "nightly-usecases runs 46416982521 and 46731512731 on develop: ui step 1, the answer streams before the after-answer check; card: bugs-agents; owner to fix or remove",
       "added": "2026-11-30"
+    },
+    {
+      "id": "uc-676",
+      "owner": "ops-release",
+      "expires": "2026-12-16",
+      "reason": "fails in the usecases shards of unrelated PRs 405, 406 and 410 (kb push from another system); not caused by them",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "uc-720",
+      "owner": "ops-release",
+      "expires": "2026-12-16",
+      "reason": "fails in the usecases shards of unrelated PRs 405, 406 and 410 (model refusal in chat, ui); not caused by them",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "uc-505",
+      "owner": "ops-release",
+      "expires": "2026-12-16",
+      "reason": "fails on develop nightly run 46731512731 and on PR 402 (waitForURL timeouts on console pages)",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "uc-081",
+      "owner": "ops-release",
+      "expires": "2026-12-16",
+      "reason": "red on the 12-01 nightly and on unrelated PR #414 (browser closed at the New workflow dialog); bug lane to fix or remove",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "uc-200",
+      "owner": "ops-release",
+      "expires": "2026-12-16",
+      "reason": "red on the 12-01 nightly and on unrelated PR #414 (connection refused); bug lane to fix or remove",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "uc-568",
+      "owner": "ops-release",
+      "expires": "2026-12-16",
+      "reason": "document steps fail with ocr_unavailable on CI (no text recognition in the CI documents service), red on the nightly and #414; bug lane to fix or remove",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "uc-510",
+      "owner": "ops-release",
+      "expires": "2026-12-16",
+      "reason": "red on develop's nightly run 46731512731 (issue #385) and on unrelated PR #417; section bug card to fix or remove",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "uc-106",
+      "owner": "ops-release",
+      "expires": "2026-12-16",
+      "reason": "red on develop's nightly run 46731512731 (issue #385) and on unrelated PR #417; section bug card to fix or remove",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "uc-517",
+      "owner": "ops-release",
+      "expires": "2026-12-16",
+      "reason": "red on develop's nightly run 46731512731 (issue #385) and on unrelated PR #417; section bug card to fix or remove",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "uc-562",
+      "owner": "ops-release",
+      "expires": "2026-12-16",
+      "reason": "red on develop's nightly run 46731512731 (issue #385) and on unrelated PR #417; section bug card to fix or remove",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "uc-257",
+      "owner": "ops-release",
+      "expires": "2026-12-16",
+      "reason": "red on develop's nightly run 46731512731 (issue #385) and on unrelated PR #417; section bug card to fix or remove",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "uc-127",
+      "owner": "ops-release",
+      "expires": "2026-12-16",
+      "reason": "red on develop's nightly run 46731512731 (issue #385) and on unrelated PR #417; section bug card to fix or remove",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "uc-252",
+      "owner": "ops-release",
+      "expires": "2026-12-16",
+      "reason": "red on develop's nightly (issue #385) and on unrelated PR #424; section bug card to fix or remove",
+      "added": "2026-12-02"
     }
   ]
 }

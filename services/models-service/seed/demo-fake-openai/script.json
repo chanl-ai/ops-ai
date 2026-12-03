@@ -292,6 +292,9 @@
   {"when": "charged twice this month", "tool": "final_result", "arguments": {"category": "billing", "confidence": 0.92, "reason": "The customer reports a duplicate charge."}},
   {"when": "lobby plants", "tool": "final_result", "arguments": {"category": "billing", "confidence": 0.31, "reason": "The text does not clearly name a queue."}},
   {"when": "Order 44 is late", "tool": "final_result", "arguments": {"intent": "order_late", "reference": "44", "summary": "Order 44 is late."}},
-  {"when": "fee is wrong", "tool": "final_result", "arguments": {"category": "complaint", "confidence": 0.95, "reason": "The customer disputes a fee.", "summary": "The fee is wrong.", "subject": "Re: Complaint", "body": "We are looking into the fee."}}
-  ]
+  {"when": "fee is wrong", "tool": "final_result", "arguments": {"category": "complaint", "confidence": 0.95, "reason": "The customer disputes a fee.", "summary": "The fee is wrong.", "subject": "Re: Complaint", "body": "We are looking into the fee."}},
+  {"when": "(?=[\\s\\S]*\\[(?P<n>\\d+)\\] (?:(?!\\n\\[\\d+\\] )[\\s\\S])*?(?P<fee>An outgoing international wire costs \\d+ dollars\\.))^<knowledge>[\\s\\S]*\\nQuestion: what does an international wire cost", "tool": "final_result", "arguments": {"answer": "{fee} [{n}]"}},
+  {"when": "^<knowledge>[\\s\\S]*\\nQuestion: who signs off an international wire", "tool": "final_result", "arguments": {"answer": "A branch manager signs off every international wire."}},
+  {"when": "^<knowledge>\\n\\[(?P<n>\\d+)\\] [^\\n]*?\\): (?:#+[^\\n]*\\n+)?(?P<first>[^\\n]{1,200}?[.!?])(?=\\s|$)[\\s\\S]*\\n</knowledge>\\n\\nQuestion: ", "tool": "final_result", "arguments": {"answer": "{first} [{n}]"}}
+ ]
 }
