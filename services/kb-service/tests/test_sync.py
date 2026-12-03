@@ -5,6 +5,7 @@ the same file indexed twice, and a document page that cannot show what was index
 from __future__ import annotations
 
 import asyncio
+import re
 import shutil
 from typing import Any
 
@@ -21,13 +22,17 @@ from .test_bases_and_sources import data
 PDF = {"Content-Type": "application/pdf"}
 # Whether this machine reads scans: where it cannot, a scanned page fails with the fixed words below.
 OCR = shutil.which("tesseract") is not None
-NO_OCR = "no_text_layer: Pages with no text layer need OCR, and OCR is not installed on this server."
+NO_OCR = "Pages with no text layer need OCR, and OCR is not installed on this server."
+# An internal code such as `no_text_layer`: a word joined by underscores.
+CODE = re.compile(r"\b[a-z]+_[a-z_]+\b")
 
 
 def shown_reason(error: str, name: str) -> bool:
-    """A failed item's reason is fixed words: neither the reader's own text nor the file's name or a path."""
-    expected = error.startswith("no_text_layer: ") if OCR else error == NO_OCR
-    return expected and name not in error and "/" not in error and "tesseract" not in error
+    """A failed item's reason is fixed plain words: no internal code, neither the reader's own text nor the file's
+    name or a path, and with OCR it says what to upload instead."""
+    expected = "Upload a copy" in error if OCR else error == NO_OCR
+    plain = not CODE.search(error) and name not in error and "/" not in error and "tesseract" not in error
+    return expected and plain
 
 
 async def file_source(client: httpx.AsyncClient) -> dict[str, Any]:

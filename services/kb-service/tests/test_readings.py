@@ -148,7 +148,7 @@ async def waiting_scan(client: httpx.AsyncClient, readings: LocalReadings) -> tu
 
 def failed_for_want_of_ocr(item: dict[str, Any]) -> bool:
     error = str(item.get("error") or "")
-    return item["status"] == "failed" and error.startswith("no_text_layer") and "OCR is not installed" in error
+    return item["status"] == "failed" and "OCR is not installed" in error and "no_text_layer" not in error
 
 
 async def test_a_failed_reading_event_fails_its_item_with_the_reason_and_asks_nothing_again(
