@@ -7,7 +7,7 @@
  * console holds no risk data of its own. The routes answer only while the install turns risk_area on, so each read
  * waits for the flag.
  */
-import { useMutation } from '@tanstack/react-query';
+import { keepPreviousData, useMutation } from '@tanstack/react-query';
 
 import { sdk } from '@/lib/api/ops-sdk';
 import type { OpsAI } from '@chanl-ai/ops-ai';
@@ -69,6 +69,8 @@ export const useRiskOverview = (range: { from?: string; to?: string }, metric: R
     queryKey: [...RISK, 'overview', range.from ?? '', range.to ?? '', metric],
     queryFn: () => sdk((ops) => ops.raw.platform.risk_overview({ query: { from: range.from, to: range.to, metric } })),
     enabled: on,
+    // Switching the range or metric keeps the page on screen while the new answer loads.
+    placeholderData: keepPreviousData,
   });
 };
 

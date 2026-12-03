@@ -159,7 +159,8 @@ function DraftRiskItem({ assessmentId, risk }: { assessmentId: string; risk: Dra
   const rewrite = useRewriteRisk(assessmentId);
   const regenerate = useRegenerateRisk(assessmentId);
   const [rewriting, setRewriting] = useState(false);
-  const changed = regenerate.data ?? rewrite.data;
+  // Whichever of rewrite and regenerate was sent last is the version shown.
+  const changed = regenerate.submittedAt >= rewrite.submittedAt ? (regenerate.data ?? rewrite.data) : (rewrite.data ?? regenerate.data);
   const shown = changed?.risk ?? risk;
   const e = EVIDENCE[shown.evidence];
   const sample = [accept.data?.source, rewrite.data?.source, regenerate.data?.source].includes('sample');

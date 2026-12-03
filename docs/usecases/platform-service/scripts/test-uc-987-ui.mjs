@@ -121,8 +121,8 @@ await withUiStack(
 
       await step('7 the overview shows a 5x5 heat map that follows its metric', async () => {
         await admin.setViewportSize({ width: 1440, height: 1000 });
-        const row = admin.getByRole('link', { name: 'Overview', exact: true });
-        await row.first().click();
+        // The workspace has its own Overview row, so the link is found by its address.
+        await admin.locator('a[href="/risk/overview"]').first().click();
         await admin.waitForURL(/\/risk\/overview$/, { timeout: 60_000 });
         await admin.getByTestId('risk-heat-map').waitFor({ timeout: 60_000 });
         const cells = await admin.locator('[data-testid^="risk-heat-"][role="cell"]').count();
@@ -162,7 +162,9 @@ await withUiStack(
         await admin.getByTestId('risk-rewrite-instruction').fill('Name the vendor and the notice period');
         await admin.getByTestId('risk-rewrite-submit').click();
         await admin.getByTestId('risk-rewrite-instruction').waitFor({ state: 'detached', timeout: 30_000 });
+        const rewritten = await first.locator('p').first().innerText();
         await admin.getByTestId(`risk-regenerate-${id}`).click();
+        await admin.waitForFunction((t) => !document.querySelector(`[data-testid="${t}"]`)?.hasAttribute('disabled'), `risk-regenerate-${id}`, { timeout: 30_000 });
         await admin.getByTestId(`risk-not-saved-${id}`).waitFor({ timeout: 30_000 });
         await admin.getByTestId('risk-draft-ask-input').fill('Which sources say the vendor can change its model?');
         await admin.getByTestId('risk-draft-ask-submit').click();
@@ -172,7 +174,7 @@ await withUiStack(
         await admin.getByTestId('risk-draft').waitFor({ timeout: 60_000 });
         const reloaded = await admin.getByTestId(`risk-draft-risk-${id}`).locator('p').first().innerText();
         const stillAccepted = await admin.getByTestId(`risk-accepted-${id}`).count();
-        check('9 the draft accepts, rewrites, regenerates and asks, and keeps nothing', reloaded === original && stillAccepted === 0, { id, reloaded, original, stillAccepted });
+        check('9 the draft accepts, rewrites, regenerates and asks, and keeps nothing', rewritten !== original && reloaded === original && stillAccepted === 0, { id, rewritten, reloaded, original, stillAccepted });
       }, admin);
 
       check('6 no page scrolls sideways at 390', sideways.length === 0, sideways);

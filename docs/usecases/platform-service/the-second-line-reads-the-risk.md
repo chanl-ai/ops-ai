@@ -66,7 +66,7 @@ flag is off.
 
 | Layer | Script | State |
 |---|---|---|
-| ui | `platform-service/scripts/test-uc-987-ui.mjs` | passing, `make usecase-test UC=uc-987 LAYER=ui` (2026-12-02, 8 checks; viewer at 1440 and 390, light and dark; admin at 1440 and 390) |
+| ui | `platform-service/scripts/test-uc-987-ui.mjs` | steps 1 to 6 passing (2026-12-02, 8 checks); steps 4b and 7 to 9 written, not yet run, `make usecase-test UC=uc-987 LAYER=ui` |
 
 ## Non-vacuous check
 
