@@ -74,7 +74,7 @@ async def run(d: Any, ports: EnginePorts, thread: str, body: Any = "I never paid
     return (await g.aget_state(config(thread))).values[channel("ai")]
 
 
-def ports(prompts: Prompts, types: DocumentTypes | None = None) -> EnginePorts:
+def ports(prompts: Prompts | Named, types: DocumentTypes | None = None) -> EnginePorts:
     return EnginePorts(tools=FakeTools(), reviews=FakeReviews(), prompts=prompts, document_types=types)
 
 
@@ -130,3 +130,29 @@ async def test_a_draft_returns_its_text_and_reads_the_steps_instructions() -> No
     step = await run(flow(step_def, ["ok", "error"]), ports(prompts), "d-1")
     assert step["port"] == "ok" and step["out"]["body"].startswith("We have opened a dispute"), step
     assert "say a dispute is open" in prompts.requests[0].instructions
+
+
+class Named:
+    """Answers once, naming the model that wrote the answer, as the agents port does."""
+
+    def __init__(self, result: AgentResult) -> None:
+        self.result = result
+
+    async def prompt(self, request: PromptRequest) -> AgentResult:
+        return self.result
+
+
+@pytest.mark.parametrize(
+    ("result", "port"),
+    [
+        (AgentResult(True, {"summary": "Two accounts."}), "ok"),
+        (AgentResult(False, error="The reply was cut off.", code="reply_cut_off"), "error"),
+    ],
+)
+async def test_an_ai_steps_record_names_the_model_that_answered(result: AgentResult, port: str) -> None:
+    """A failed step on staging could not say which model had answered, so a fake model looked like a broken one."""
+    used: dict[str, Any] = {"alias": "bank-reasoning", "model": "bank-reasoning-fallback"}
+    step_def = {"id": "ai", "type": "ops.ai.summarise", "typeVersion": 1, "parameters": {"text": "$.input.body"}}
+    named = Named(AgentResult(result.ok, result.output, error=result.error, code=result.code, model=used))
+    step = await run(flow(step_def, ["ok", "error"]), ports(named), f"m-{port}")
+    assert (step["port"], step["out"]["modelUsed"]) == (port, used), step
