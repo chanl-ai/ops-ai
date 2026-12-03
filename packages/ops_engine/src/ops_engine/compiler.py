@@ -903,13 +903,15 @@ def plan_text(plan: Json) -> str:
 
 
 def _agent_outcome(request: AgentRequest, result: AgentResult) -> Outcome:
+    # A failure names the model that answered, as the AI steps' do (ai_steps.run); an answer stays the answer alone.
+    used: Json = {"model": result.model} if result.model is not None else {}
     if result.ok and request.output_schema is not None and result.output is None:
         # The step asked for structured output and got none: its error port, whatever the port called the turn.
         why = result.text or "The agent gave no answer matching the step's output schema."
-        return Outcome("error", {"error": why, "code": "no_output"})
+        return Outcome("error", {"error": why, "code": "no_output", **used})
     if result.ok:
         return Outcome("ok", result.output if request.output_schema is not None else {"text": result.text})
-    return Outcome("error", {"error": result.error, "code": result.code})
+    return Outcome("error", {"error": result.error, "code": result.code, **used})
 
 
 async def ai_prompt(call: NodeCall) -> Outcome:

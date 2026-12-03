@@ -78,11 +78,12 @@ class TurnStopped(Exception):
 
 
 class ReplyEnded(Exception):
-    """The provider ended a reply with no whole answer: `length` (its length limit) or `content_filter`."""
+    """The provider ended a reply with no whole answer: `length` (its length limit), `content_filter`, or `empty` (a
+    turn that asked for structured output got no text: the model declined, or sent nothing)."""
 
-    def __init__(self, reason: Literal["length", "content_filter"]) -> None:
+    def __init__(self, reason: Literal["length", "content_filter", "empty"]) -> None:
         super().__init__(f"reply ended: {reason}")
-        self.reason: Literal["length", "content_filter"] = reason
+        self.reason: Literal["length", "content_filter", "empty"] = reason
 
 
 class LoopRefused(Exception):
