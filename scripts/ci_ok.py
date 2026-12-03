@@ -12,9 +12,15 @@ belong to another workflow.
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import sys
+from pathlib import Path
 from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ci_usecases
+import quarantine
 
 RED = {"failure", "cancelled", "timed_out"}
 # ci-ok is still running when it reads the list.
@@ -50,7 +56,20 @@ def self_test() -> int:
             ("docs", "skipped"),
         ]
     ]
+    # A shard exits red when a use case fails that config/quarantine.json does not cover (ci_usecases.classify), so its
+    # job conclusion follows that list: the nightly's red uc-040 and uc-390 are covered, a new red uc-999 is not.
+    held = quarantine.active(quarantine.load(), dt.date(2026, 12, 4))
+    shard_red = {
+        uid: any(r["status"] == "failed" for r in ci_usecases.classify([{"id": uid, "code": 1}], held))
+        for uid in ("uc-040", "uc-390", "uc-999")
+    }
+    quarantined = [
+        {"name": "usecases (1)", "conclusion": "failure" if shard_red["uc-040"] or shard_red["uc-390"] else "success"}
+    ]
+    uncovered = [{"name": "usecases (2)", "conclusion": "failure" if shard_red["uc-999"] else "success"}]
     cases = [
+        ("only quarantined use cases failed", problems(masked_needs, quarantined), False),
+        ("a use case outside the quarantine failed", problems(masked_needs, uncovered), True),
         ("recorded red use case shards", problems(masked_needs, recorded), True),
         ("a passing pull request", problems(masked_needs, green), False),
         (
