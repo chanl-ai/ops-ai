@@ -4,6 +4,8 @@ the run found it."""
 
 from __future__ import annotations
 
+import io
+import signal
 import sys
 from contextlib import nullcontext
 from pathlib import Path
@@ -133,3 +135,81 @@ def test_the_page_profile_carries_the_refresh_token_so_a_stale_token_renews(monk
         "builder", {"Authorization": "Bearer t1", "X-Team-Id": TEAM}, {"platform": "https://x"}
     )
     assert profile["accessToken"] == "t1" and profile["refreshToken"] == "r1"
+
+
+def test_a_listing_the_route_refuses_stops_the_run_instead_of_reading_empty() -> None:
+    class Refused:
+        def get(self, path: str, **_: Any) -> Reply:
+            return Reply({"code": "permissions_changed"}, 401)
+
+    with pytest.raises(SystemExit):
+        page_staging._listing("uc12345678", Refused(), Refused())  # pyright: ignore[reportPrivateUsage]
+
+
+def test_the_sweep_signs_in_again_before_it_lists(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The restore's own PUT moves the permission version, so the sweep may not reuse the token the page ran on."""
+    order: list[str] = []
+    keys = type("Keys", (), {"key": "STG_ROLE_BUILDER_2"})
+    accounts = type(
+        "Accounts",
+        (),
+        {"read_env": staticmethod(lambda _p: {}), "roles_file": staticmethod(lambda: "x"), "TEAMS": {1: keys}},
+    )
+    monkeypatch.setattr(page_staging.h, "BASE_URL", "https://ops-stg.fly.dev")
+    monkeypatch.setattr(page_staging.h, "OPS_ENV", "staging")
+    monkeypatch.setenv(page_staging.h.STAGING_HOST_VAR, "ops-stg.fly.dev")
+    monkeypatch.setattr(page_staging.h, "role_accounts", lambda: accounts)
+    monkeypatch.setattr(page_staging.h, "sign_in_again", lambda role, team=1: order.append(f"sign in {role} {team}"))
+    monkeypatch.setattr(page_staging, "_sweep_team", lambda prefix, n: order.append(f"sweep {n}"))
+    page_staging.sweep("uc12345678")
+    assert order == ["sign in builder 1", "sweep 1"]
+
+
+def test_a_refused_restore_still_runs_the_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
+    swept: list[str] = []
+    monkeypatch.setattr(page_staging, "sweep", swept.append)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    platform = Platform({"aiSteps": {}})
+    reads = {"n": 0}
+    listed = platform.get
+
+    def get(path: str, **kw: Any) -> Reply:
+        reads["n"] += 1
+        if reads["n"] == 2:  # the read after the page: it turned AI steps on
+            platform.values["aiSteps"][TEAM] = True
+        return listed(path, **kw)
+
+    platform.get = get  # type: ignore[method-assign]
+    platform.put = lambda path, json, **_: Reply({"code": "policy_value"}, 400)  # type: ignore[method-assign]
+    with pytest.raises(SystemExit):
+        page_staging.keep_and_sweep("uc12345678", lambda: nullcontext(platform))
+    assert swept == ["uc12345678"]
+
+
+def test_sigterm_ends_the_run_through_its_finally() -> None:
+    before = signal.getsignal(signal.SIGTERM)
+    try:
+        page_staging.exit_on_sigterm()
+        handler = signal.getsignal(signal.SIGTERM)
+        assert callable(handler)
+        with pytest.raises(SystemExit):
+            handler(signal.SIGTERM, None)
+    finally:
+        signal.signal(signal.SIGTERM, before)
+
+
+def test_an_object_policy_the_page_changed_is_put_back_as_the_team_had_it() -> None:
+    asking = {"ask": True, "answer": "person"}
+    platform = Platform({"appChanges": {TEAM: {"ask": False, "answer": "person"}}, "appChangesByApp": {}})
+
+    def put(path: str, json: Any, **kw: Any) -> Reply:
+        key = path.rsplit("/", 1)[1]
+        platform.values[key][TEAM] = json["value"]
+        return Reply({})
+
+    platform.put = put  # type: ignore[method-assign]
+    with page_staging.policies_kept(lambda: nullcontext(platform)):
+        platform.put("/v1/policies/appChanges", {"value": asking})
+        platform.put("/v1/policies/appChangesByApp", {"value": {"salesforce": {"answer": "person"}}})
+    assert platform.values["appChanges"][TEAM] == {"ask": False, "answer": "person"}
+    assert platform.values["appChangesByApp"][TEAM] == {}

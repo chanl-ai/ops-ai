@@ -943,6 +943,12 @@ def as_role(api: httpx.Client, role: str, team: str | None = None, *, roles_team
 _STAGING_SESSIONS: dict[tuple[int, str], dict[str, Any]] = {}
 
 
+def sign_in_again(role: str, roles_team: int = 1) -> None:
+    """Forgets the role's staging sign-in, so the next client of that role signs in anew. A policy change moves the team's
+    permission version, which makes the token a run signed in with before it stale (401 permissions_changed)."""
+    _STAGING_SESSIONS.pop((roles_team, role), None)
+
+
 def _staging_role(api: httpx.Client, role: str, team: str | None, roles_team: int = 1) -> dict[str, str]:
     """The role's staging account (STG_ROLE_<ROLE>_* in staging-roles.env, by deploy/fly/role_accounts.py) signed in
     once per run; its session token is the only credential sent. A role with no account is a FAIL, never a fallback

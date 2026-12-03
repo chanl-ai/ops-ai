@@ -189,7 +189,7 @@ export function pythonProgram(page: Page, sdkSrc: string, tab: Tab = 'Python'): 
     '        sys.exit(1)',
     '    if is_step:',
     '        print(f"{\'SKIP\' if skipped else \'PASS\'} {label}", flush=True)',
-    '        skipped.clear()',
+    '    skipped.clear()',
     '',
   ].join('\n');
 }
@@ -225,7 +225,8 @@ export function typescriptProgram(page: Page, sdkEntry: string): string {
       body.push(code);
       map[body.length] = u.block.line + k;
     });
-    if (u.step) body.push('console.log(`${skipped ? \'SKIP\' : \'PASS\'} ${step}`); skipped = false;');
+    if (u.step) body.push('console.log(`${skipped ? \'SKIP\' : \'PASS\'} ${step}`);');
+    body.push('skipped = false;');
   }
   const offset = head.length + fixed;
   const lines: Record<number, number> = Object.fromEntries(Object.entries(map).map(([g, p]) => [Number(g) + offset, p]));

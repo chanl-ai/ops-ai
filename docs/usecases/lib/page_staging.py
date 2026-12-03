@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import signal
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
@@ -21,7 +22,11 @@ ROLES = set(h.role_accounts().ROLES)
 
 
 def _rows(res: Any) -> list[dict[str, Any]]:
-    body = res.json().get("data") if res.status_code == 200 else None
+    """The rows of a listing. Any answer but 200 stops the run: read as an empty list, a refused listing (a stale token)
+    would pass for "nothing there" and leave what the run made on the host."""
+    if res.status_code != 200:
+        raise SystemExit(f"FAIL a listing answered {res.status_code}: {res.text[:200]}")
+    body = res.json().get("data")
     if isinstance(body, dict):
         body = body.get("data") or body.get("items") or []
     return [r for r in (body or []) if isinstance(r, dict)]
@@ -40,7 +45,7 @@ def _listing(prefix: str, agents: Any, files: Any) -> tuple[list[dict[str, Any]]
 def fresh_client(role: str) -> AbstractContextManager[Any]:
     """The role's platform-service client on a new sign-in. The harness keeps a role's staging sign-in for the whole run,
     so a client opened after a policy change would reuse the token that change made stale (401 permissions_changed)."""
-    h._STAGING_SESSIONS.pop((1, role), None)  # pyright: ignore[reportPrivateUsage]
+    h.sign_in_again(role)
     return h.client("platform", role)
 
 
@@ -55,6 +60,15 @@ def profile_of(name: str, headers: dict[str, str], services: dict[str, str]) -> 
         "accessToken": headers["Authorization"].split(" ", 1)[1],
         "refreshToken": session["refreshToken"],
     }
+
+
+def _team_value(listed: Any, team: str, other: Any) -> Any:
+    """The acting team's own entry in a per-team policy's map, as listed: a switch (aiSteps) or an object (appChanges).
+    No entry means nothing set: off for a switch, an empty object for an object policy."""
+    held = listed if isinstance(listed, dict) else {}
+    if team in held:
+        return held[team]
+    return {} if isinstance(other, dict) and isinstance(other.get(team), dict) else False
 
 
 def _policy_values(platform: Any) -> dict[str, Any]:
@@ -85,7 +99,7 @@ def policies_kept(signed_in: Callable[[], AbstractContextManager[Any]]) -> Itera
             for key, was in before.items():
                 now = after.get(key)
                 if isinstance(was, dict) or isinstance(now, dict):
-                    was, now = bool((was or {}).get(team, False)), bool((now or {}).get(team, False))
+                    was, now = _team_value(was, team, now), _team_value(now, team, was)
                 if now == was:
                     continue
                 done = platform.put(f"/v1/policies/{key}", json={"value": was})
@@ -108,6 +122,8 @@ def sweep(prefix: str) -> None:
     for n, keys in accounts.TEAMS.items():
         # Each team's own builder: a sign-in acts only in its own team, so no other team's rows are ever listed.
         if n == 1 or configured.get(keys.key):
+            # A policy put back moves the permission version, so the page's token is stale by now.
+            h.sign_in_again("builder", n)
             _sweep_team(prefix, n)
 
 
@@ -137,6 +153,23 @@ def _sweep_team(prefix: str, n: int) -> None:
         h.check("everything the page made is deleted or archived", not left_flows and not left_files, left_flows[:3])
 
 
+def keep_and_sweep(prefix: str, signed_in: Callable[[], AbstractContextManager[Any]]) -> None:
+    """Holds the run open until the runner closes stdin, then puts the policies back and sweeps what the run made. The
+    sweep runs even when the put-back is refused, so a refused policy never leaves the run's workflows and files."""
+    try:
+        with policies_kept(signed_in):
+            print(f"READY {prefix}", flush=True)
+            sys.stdin.read()
+    finally:
+        sweep(prefix)
+
+
+def exit_on_sigterm() -> None:
+    """A cancelled job or a runner killed by a timeout sends SIGTERM, whose default ends the process without running a
+    finally block, so the policies would stay changed and the sweep would not run."""
+    signal.signal(signal.SIGTERM, lambda _signum, _frame: sys.exit(143))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", required=True)
@@ -163,11 +196,11 @@ def main() -> None:
         profiles[name] = profile_of(name, headers, services)
     Path(ns.config).write_text(json.dumps({"profiles": profiles, "current": names[0]}))
     Path(ns.config).chmod(0o600)
-    with policies_kept(lambda: fresh_client("builder")):
-        print(f"READY {run.prefix}", flush=True)
-        sys.stdin.read()
-    sweep(run.prefix)
-    h.os.remove(ns.config)
+    exit_on_sigterm()
+    try:
+        keep_and_sweep(run.prefix, lambda: fresh_client("builder"))
+    finally:
+        h.os.remove(ns.config)
 
 
 if __name__ == "__main__":
