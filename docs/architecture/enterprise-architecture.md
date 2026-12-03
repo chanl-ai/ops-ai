@@ -153,7 +153,7 @@ A refused write answers 403 with the code `role_required` and names the role it 
 | Completions | An OpenAI-compatible completions endpoint | built |
 | Call log | Metadata for every call: alias, key, tokens, cost, latency | built |
 | Default path | Every agent and workflow model call routed through the gateway | built in every shipped layout; a process without `OPS_MODELS_URL` calls the provider directly |
-| Data plane and failover | Portkey OSS behind the gateway, with a second provider per alias | planned |
+| Data plane and failover | A LiteLLM proxy with no database behind the gateway: provider translation, retries, same-model fallback ([design](decisions/ai-gateway-litellm-proxy.md)) | planned |
 
 > [!NOTE]
 > **Why model access goes through a gateway.** Changing provider, adding a self-hosted model or capping a team's spend is then a setting in one place, and every model call is metered and logged the same way whichever agent or workflow made it.

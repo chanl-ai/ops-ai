@@ -1,6 +1,31 @@
 # ADR-0008 AI gateway, and whether it is needed on day one
 
-Status: option, not decided. No ADR had been confirmed as of 2026-10-10; each one records the options, a scoring and a recommendation, and the build keeps a seam open so the choice can differ per enterprise deployment. Formerly DR-8.
+Status: decided 2026-11-30. The data plane behind our own gateway is a LiteLLM proxy run with no database, in its own
+container; this replaces the Portkey recommendation below, which is kept with its scores as the record of what was
+weighed. Formerly DR-8. Design: [model provider proxy](ai-gateway-litellm-proxy.md).
+
+## Decision, 2026-11-30
+
+| Part | Decided |
+|---|---|
+| Data plane | The LiteLLM proxy, with no database: no virtual keys, budgets, spend logs or admin UI of its own |
+| Where it runs | Its own container beside the model gateway (models-service), pinned by image digest. `litellm` is never added as a Python dependency of models-service or any other project |
+| Release | A release after the March 2026 compromise (PyPI 1.82.7 and 1.82.8), from the signed container images, never from PyPI; signature and digest checked in CI, and Dependabot watches the pin |
+| How it is called | models-service calls the proxy's OpenAI-compatible route. Keys, aliases, budgets, replay, the call log and data rules stay in models-service |
+| Retries and fallbacks | In the proxy's committed config |
+| Tests | The scripted model stays the test double behind models-service's same route |
+
+What replaced Portkey, and why:
+
+| Reason | Detail |
+|---|---|
+| Our own gateway already does the front half | Keys, aliases, budgets and the call log were built in models-service (`docs/services/models-service/overview.md`); what is missing is provider translation, retries and failover, which both products give in open source |
+| No vendor control plane | Run with no database, the proxy holds no keys and no state; Portkey's paid features and hybrid control plane are not needed, and its ownership change (Palo Alto Networks, closed 2026-05-29) no longer matters to us |
+| Supply chain handled by how it is run | The March 2026 compromise was on PyPI; the container images were not affected and are signed from 1.83.0 ([LiteLLM][litellm-blog]). Pulling a signed image by digest, never the PyPI package, removes the channel that was attacked |
+| Wider provider coverage | The proxy speaks each provider's own API, so a new provider is a config entry instead of adapter code in models-service |
+
+The "Decision" section below is superseded by this one. The day-one table still holds, except that retries and
+timeouts move into the proxy and failover stays limited to the same model until an alias has evidence for a second.
 
 ## Context
 
@@ -41,7 +66,9 @@ keep running the open-source gateway regardless. LiteLLM loses on supply chain b
 choice. Envoy and Kong are strongest if the bank already standardises on them as API gateways
 ([open question 11](../delivery.md#open-questions)).
 
-## Decision
+## Decision (superseded 2026-11-30)
+
+Superseded by "Decision, 2026-11-30" above. Kept as written.
 
 Portkey's open-source gateway, self-hosted inside the bank as the data plane, behind a thin
 **key-and-budget service** we build (`03` calls it the AI gateway front). That service holds every

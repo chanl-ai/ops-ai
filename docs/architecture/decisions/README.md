@@ -1,6 +1,6 @@
 # Decision records
 
-Status: current, 2026-11-18. ADR-0017 is decided and ADR-0018 is proposed; ADR-0001 to ADR-0016 are options, several
+Status: current, 2026-12-03. ADR-0008 and ADR-0017 are decided and ADR-0018 is proposed; the rest are options, several
 superseded in part. The choice in force for each area is in [platform choices](../platform-choices.md).
 
 Each record keeps the options considered for one question, their scores and a recommendation. A record is not changed
@@ -18,7 +18,7 @@ when the build moves on: its status line says what superseded it, and the curren
 | [ADR-0005](identity-and-entitlement.md) | Identity and entitlement of runs | Option; approver rules moved | [Identity and tenancy](../identity-and-tenancy.md), [roles and permissions](../roles-and-permissions.md) |
 | [ADR-0006](data-stores-and-evidence.md) | Data stores and evidence | Superseded in part: timers and run history in PostgreSQL; MySQL dropped by ADR-0017 | [Data](../data.md) |
 | [ADR-0007](build-vs-adopt.md) | What to build and what to adopt | Superseded in part: LangGraph adopted, Temporal removed | [Platform choices](../platform-choices.md) |
-| [ADR-0008](ai-gateway.md) | An AI gateway, and whether it is needed on day one | Option | models-service ([platform choices](../platform-choices.md#choices-by-area)) |
+| [ADR-0008](ai-gateway.md) | An AI gateway, and whether it is needed on day one | Decided 2026-11-30: LiteLLM proxy with no database behind models-service; Portkey dropped. Design: [model provider proxy](ai-gateway-litellm-proxy.md) | models-service ([platform choices](../platform-choices.md#choices-by-area)) |
 | [ADR-0009](chat-experience.md) | Chat inside the platform | Superseded in part: chat runs on agents-service | [Chat in the console](../../console/chat.md) |
 | [ADR-0010](object-storage.md) | Object storage | Option | [files-service](../../services/files-service/overview.md) |
 | [ADR-0011](prompt-management.md) | Prompt management | Superseded by ADR-0012: shared text is an always-on skill | [Agent guardrails and skills](../agent-guardrails.md) |

@@ -186,8 +186,9 @@ Use case uc-060 drives this path, including the rebind to a closed port and back
 | Item | Where it goes |
 |---|---|
 | agents-service's KeyAdmission adapter (`/v1/models/admit` before a thread opens) and use cases uc-016, uc-017 | Next slice; turns already run through completions (uc-028) |
-| Retries and timeouts, failover with evidence, redaction | Later slices, per the ADR's day-one table |
+| Retries and timeouts | In the data-plane proxy (row below) |
+| Failover with evidence, redaction | Later slices, per the ADR's day-one table |
 | A real call to Bedrock, Gemini and Anthropic, and Gemini's thinking budget field | The adapters follow the providers' published OpenAI-compatible APIs; none has been called with a real key |
 | Azure OpenAI with Entra ID (managed identity) sign-in; a per-connection option to refuse an answer from another region; one call against a real resource | Later; the real call waits for a customer's resource |
-| Data-plane gateway (Portkey) behind this service | Deployment |
+| Data-plane proxy (LiteLLM, no database) behind this service, with retries and same-model fallback | Designed: `docs/architecture/decisions/ai-gateway-litellm-proxy.md` |
 | Budgets: cached tokens, the `models.budget_exhausted` event, the weekly budget sweep and the sweep that releases expired reservations | Next slices of the agents v2 gateway work (`docs/design/agents-v2/model-gateway.md`) |
