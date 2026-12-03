@@ -229,7 +229,8 @@ await withUiStack(
         await page.getByRole('button', { name: /^Sign in/ }).first().click();
         await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
         await page.goto(`${consoleUrl}/workflows/runs/${id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        shown.alert = (await page.getByRole('alert').filter({ hasText: 'The run failed' }).first().innerText({ timeout: 60_000 })).trim();
+        // The heading names the failure's kind, not a fixed sentence, so the alert is found by its test id.
+        shown.alert = (await page.getByTestId('run-failed').innerText({ timeout: 60_000 })).trim();
         shown.result = await page.getByTestId('run-result').getAttribute('data-outcome');
         await page.goto(`${consoleUrl}/workflows/definitions/attachment_record`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await page.locator('[data-testid="definition-node"][data-node-id="failed"]').dblclick({ timeout: 60_000 });

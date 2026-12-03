@@ -112,6 +112,17 @@ assert float(fields["total"]["value"]["amount"] if isinstance(fields["total"]["v
 
 Expected: the step read invoice INV-2291 with a total of 1,284.50.
 
+### 4. A value the step is unsure of is named
+
+```python tab="Python" tab-group="language"
+# A check that asks for a person to look is only useful if it says which field to look at.
+if run["outcome"] == "needs_check":
+    reason = steps["read"]["output"]["reason"]
+    assert any(name in reason for name in ("invoice_number", "supplier", "issued", "total", "due_date")), reason
+```
+
+Expected: when the run ends at `needs_check`, the reason names the field the step is unsure of. When it ends at `read`, nothing more is checked.
+
 ## Gaps
 
 | Product fix | Step | Tab | What is missing | Where |
@@ -121,7 +132,7 @@ Expected: the step read invoice INV-2291 with a total of 1,284.50.
 ## What proves it
 
 > [!IMPORTANT]
-> Step 3 fails when the extract step errors or reads a wrong value. The run still ends cleanly at the Failed end, so a
+> Step 3 fails when the extract step errors or reads a wrong value, and step 4 fails when a needs-check outcome does not name its field. The run still ends cleanly at the Failed end, so a
 > check on the run's status alone passes.
 
 ## Details
