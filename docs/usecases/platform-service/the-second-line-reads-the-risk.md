@@ -1,6 +1,6 @@
 # The second line reads the risk portfolio, a project hub and a draft
 
-Status: written; the added steps 5 and 7 to 13 have not run yet. Id: `uc-987`. Service: `platform-service`. Layers: ui.
+Status: passing on the box (2026-12-02, 15 checks, steps 1 to 13). Id: `uc-987`. Service: `platform-service`. Layers: ui.
 
 Short title: The second line reads the risk portfolio, a project hub and a draft
 
@@ -73,7 +73,7 @@ flag is off.
 
 | Layer | Script | State |
 |---|---|---|
-| ui | `platform-service/scripts/test-uc-987-ui.mjs` | steps 1 to 6 passing (2026-12-02, 8 checks); steps 5 and 7 to 13 written, not yet run, `make usecase-test UC=uc-987 LAYER=ui` |
+| ui | `platform-service/scripts/test-uc-987-ui.mjs` | steps 1 to 13 passing on the box (2026-12-02, 15 checks) |
 
 ## Non-vacuous check
 
