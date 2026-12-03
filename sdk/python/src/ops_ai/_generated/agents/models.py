@@ -2089,6 +2089,10 @@ class Retried(TypedDict, closed=True):
     retried: int
 
 
+class RetryIn(TypedDict, closed=True):
+    runId: NotRequired[str | None]
+
+
 class RetryView(TypedDict, closed=True):
     attempts: int
     backoffSeconds: list[float]

@@ -1677,6 +1677,15 @@ OPERATIONS: dict[str, Operation] = {
         ],
         "stream": False,
     },
+    "threads_messages_retry": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/threads/{thread_id}/messages/{message_id}/retry",
+        "pathParams": ["thread_id", "message_id"],
+        "query": [],
+        "stream": True,
+    },
     "threads_messages_update": {
         "body": "json",
         "headers": [],
@@ -3811,6 +3820,17 @@ class Operations:
             body,
         )  # type: ignore[no-any-return]
 
+    def threads_messages_retry(self, thread_id: str, message_id: str, body: RetryIn) -> Any:
+        "Messages Retry"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["threads_messages_retry"],
+            {"thread_id": thread_id, "message_id": message_id},
+            {},
+            {},
+            body,
+        )  # type: ignore[no-any-return]
+
     def threads_migrate(self, thread_id: str, body: MigrateInput) -> Migrated:
         "Migrate"
         return self._t.call(SERVICE, OPERATIONS["threads_migrate"], {"thread_id": thread_id}, {}, {}, body)  # type: ignore[no-any-return]
@@ -5791,6 +5811,17 @@ class AsyncOperations:
         return await self._t.call(
             SERVICE,
             OPERATIONS["threads_messages_update"],
+            {"thread_id": thread_id, "message_id": message_id},
+            {},
+            {},
+            body,
+        )  # type: ignore[no-any-return]
+
+    async def threads_messages_retry(self, thread_id: str, message_id: str, body: RetryIn) -> Any:
+        "Messages Retry"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["threads_messages_retry"],
             {"thread_id": thread_id, "message_id": message_id},
             {},
             {},
