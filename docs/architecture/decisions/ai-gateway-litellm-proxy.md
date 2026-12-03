@@ -3,6 +3,10 @@
 Status: draft for review, 2026-12-03. Carries out the 2026-11-30 decision in [ADR-0008](ai-gateway.md). Nothing on this
 page is built.
 
+Review verdict, 2026-12-03: **changes**. Six blocking findings, each with file:line, in
+[Review (fresh context)](#review-fresh-context); the tests to write first are in
+[Acceptance criteria and tests](#acceptance-criteria-and-tests).
+
 Every model call already passes through our own gateway, which checks the caller's key, the alias, the budget and the
 data rules, then talks to the provider itself. This design puts a small open-source proxy between our gateway and the
 providers. The proxy holds no data and no keys of its own: it translates each call into the provider's own API and
@@ -257,6 +261,192 @@ real proxy in the CI job.
 3. Bedrock through the proxy with the AWS pair per request is **unverified**: the clientside opt-in list documents `api_base`, `base_url` and `model_id`. If a spike shows the pair cannot travel per request, Bedrock stays on the direct adapter and is listed as a gap.
 4. No real provider call goes through the proxy in phase 1: CI and staging use the fake, and boxes take the dev path. The first real call needs a laptop stack with `OPS_MODEL_GATEWAY=1` and a capped real key (at most 10 calls, with a prior yes), or a staging connection to a real provider.
 5. The repo locks versions at least 30 days old (`.github/dependabot.yml`), and 1.108.0 (2026-11-04) is the only LTS patch that qualifies on 2026-12-04, against 23 later patches. Either pin 1.108.0 and let Dependabot raise it after the cooldown (security updates skip it), or allow the newest LTS patch as an exception for this image.
+
+## Review (fresh context)
+
+Reviewed 2026-12-03 by a session that did not write the design, against models-service on develop at `9e14ac01d`
+(`services/models-service/src/ops_models/`, cited below as `providers.py`, `app.py`, `__main__.py`) and against the
+proxy's own source at tag `v1.108.0`, cited as `litellm:<path>:<line>`. Page lines are cited as `:N`. Where a fact was
+read at one tag only, the row says so: no tag or digest is pinned on this page yet.
+
+**Verdict: changes.** The shape is right: its own container, no database, keys per request, the scripted model
+untouched. Six gaps would let a build pass its tests and still break a call, a bill or a start-up.
+
+### Blocking
+
+| # | Finding | Where | Rule | Change |
+|---|---|---|---|---|
+| B1 | Start-up does not say what happens when the proxy cannot be reached. Refusing to start makes the proxy a start-up dependency of every models-service route, the scripted model and key management included, which contradicts "proxy down is a 502 per call" and test 10. Starting anyway makes "a 401 at call time is always the provider's" false after a master-key change on one side | `:99`, `:223`, `:238`; `__main__.py:51` to `:69` | `CF3`, `OB4`; the 2026-11-30 decision (the proxy is never a dependency of models-service) | Decide it on the page (owner decision 2). Recommended: a wrong key (401) stops start-up; an unreachable proxy logs a warning and starts. A 401 that carries the proxy's own error type is answered `provider_unreachable`, never `provider_auth_failed` |
+| B2 | The status mapping has no row for a provider the proxy could not reach. Today a closed port is 502 `provider_unreachable` with the admin's next step (`providers.py:133` to `:136`), and uc-060 step 5 asserts that code. Through the proxy the same fault comes back as an HTTP answer, which `answered` reads as `provider_error` ("retry in a moment"). "API: none" is not true until this is mapped | `:68`, `:101`; `providers.py:110` to `:116`; `docs/usecases/models-service/scripts/test-uc-060-api.py:121` | `OB3`, `TS5` | Add the mapping from the proxy's error type (read from the body, never on 401 or 403) to `provider_unreachable` and `provider_timeout`, and run uc-060 through the proxy (test 7) |
+| B3 | After this change, staging and every install run the proxy's translation for Azure OpenAI and Bedrock, and no test anywhere exercises it: CI and staging put only the OpenAI-shaped fake behind the proxy, the four use-case shards and the boxes take the direct adapters, and the existing unit tests keep testing adapters that only dev runs. Bedrock's per-request key pair is still an open question, with a fallback ("stays on the direct adapter") that contradicts failure mode 11 | `:55`, `:103`, `:112`, `:132`, `:194`, `:257`, `:258`; `providers.py:432`, `:487`; `.github/workflows/ci.yml:477` to `:488` (the shards are warn-only) | `TS1`, `TS6`, `SC1` | One parity test in the `model-gateway` job (test 4): the same fixtures through the direct adapter and through the proxy, OpenAI and Azure shapes, compared at the fake's `/received` and in the call log. The fake already serves Azure's two paths (`services/models-service/scripts/fake_openai/app.py:471`, `:481`). Settle Bedrock by a spike before approval: either it is in test 4, or it is out of phase 1 and named in failure mode 11 as the one direct connection type |
+| B4 | No failure mode covers token counts lost or reshaped by the proxy. Spend is settled from `usage` on the answer and on the last stream chunk (`providers.py:300` to `:302`, `:388`, `:403` to `:405`). A proxy that drops `stream_options`, renames a field or omits the usage chunk settles the call at zero, and every budget on it passes | `:227` to `:239`; `app.py:2207`, `:2222` | `SC1` (every call metered), `TS1` | Test 4 asserts the call-log row's tokens and cost equal the direct path's, stream and non-stream |
+| B5 | The `model-gateway` job is not added to the `needs` of `ready` and `ci-ok`, so a red run does not hold the merge queue, and a Dependabot bump of the image could merge unverified. Its path filter also omits `packages/ops_service_kit/**`, where both new settings and `PROVIDER_WAIT_S` live | `:112`; `.github/workflows/ci.yml:643`, `:680`; `packages/ops_service_kit/src/ops_service_kit/settings.py:84` | `DL2`, `DL9`, `SC4` | Add the job to both `needs` lists, planned by the `plan` job like the others, and add the kit path |
+| B6 | The page accepts that a rate-limited attempt retried after a long Retry-After can finish after models-service gave up: the provider bills it and no row records it. That is failure mode 7 left open, and models-service already passes a 429 and its Retry-After to the caller, who waits and asks again (`providers.py:341`; `services/models-service/tests/test_provider_failures.py:127` to `:129`) | `:139`, `:175`, `:184` to `:186`, `:235` | `SC1`, `OB6` | Owner decision 3. Recommended: `RateLimitErrorRetries: 0` in phase 1, so the proxy retries a connection error only; the check script refuses any other retry class |
+
+### Should
+
+| # | Finding | Where | Rule | Change |
+|---|---|---|---|---|
+| S1 | The per-request claim cites documentation for later releases. Read from source at `v1.108.0`: `api_base` and `base_url` are refused unless the deployment opts in (`litellm:litellm/proxy/auth/auth_utils.py:465` to `:516`); the opt-in is found for a wildcard route (`litellm:litellm/router.py:11716` to `:11721`); `api_key`, `api_version` and the static AWS pair are not on the refused list (`auth_utils.py`, `_BANNED_REQUEST_BODY_PARAMS`); a request with `api_key` or `api_base` gets its own deployment that is never added to the shared list (`litellm:litellm/router.py:4313` to `:4326`), and when it names `api_base` the config's other credential fields are cleared and only the request's are written back (`litellm:litellm/router_utils/clientside_credential_handler.py:93` to `:140`). The fallback header exists under the believed name (`litellm:litellm/proxy/common_request_processing.py:1512`). Not established at this tag: 408 for a provider timeout, Retry-After passed on, the forwarded region header, and whether a private or loopback `api_base` is refused (`user_url_validation` defaults to true, `litellm:litellm/__init__.py:333`; no call site was found on the chat path). Between 1.108.0 and 1.108.23 the refused list grew by the Azure Entra credential fields, so these lines move inside the LTS line | `:153`, `:165` to `:167`, `:256` | agent-rules "only claims the repository can back" | Replace the docs citation with these source lines at the tag that is pinned, and keep the four unknowns as the first assertions of the CI job. Every test double sits on a loopback, compose or private address, so the address question decides whether the job can run at all |
+| S2 | Test 5 cannot be produced through a real proxy: the proxy sets the fallback header, a provider cannot | `:233`, `:242` | `TS3` | Say it runs against a stub proxy injected as `upstream` (`app.py:645`, `:658`) |
+| S3 | Test 1 scans the proxy's output after a successful call only. A proxy logs most on a failure | `:229` | `TS1` | Scan after a 401, a 500 and a broken stream as well, in the same test |
+| S4 | The tag check for 1.82.7 and 1.82.8 cannot fail usefully: with a digest present the tag is not what is pulled | `:115`, `:237` | `DL9` | Verify the signature against the release workflow's identity and issuer (images are signed from 1.83.0, so an older one fails), and assert the running proxy reports the version the tag names |
+| S5 | `GatewayProvider` extends the OpenAI-compatible adapter, so Azure's annotation filter is not carried over, and the region warning is lost if the header is absent | `:100`, `:102`; `providers.py:469` to `:484` | `LY7` | Say which Azure behaviours are kept, and cover them in test 4 |
+| S6 | On Kubernetes the provider key crosses the pod network in clear text on every call; today it leaves models-service only inside TLS. Mutual TLS is "Later" | `:19`, `:162`, `:215` | `SC3` | Run the proxy as a second container in the models pod (loopback), which is still its own container, or add a NetworkPolicy and say so (owner decision 5) |
+| S7 | The proxy is a new shipped dependency with no licence and network-behaviour entry planned | `:116` | `SC4` | Add `docs/architecture/dependencies.md` to the Docs row |
+| S8 | No test shows one account's key never serves another account's call. The proxy fixed exactly that fault in its own history (`litellm:litellm/router.py:4318` to `:4324`) | `:227` to `:239` | `TN2`, `SC3` | Test 3 |
+| S9 | "holds no data" is close but not exact: the router keeps failure counts in memory. Wildcard routes are exempt from cooldown at `v1.108.0` (`litellm:litellm/router.py:10376` to `:10381`, `litellm:litellm/router_utils/cooldown_handlers.py:393` to `:395`), so one account's failures do not block another's | `:8` | none | Reword, and let test 3 hold the exemption |
+| S10 | "which an account admin already sets today" names a role where the cell is meant | `:168` | `AC1` | "which a holder of `settings.manage` already sets" |
+| S11 | `provider_for` is at `providers.py:571`, not `:567` | `:37`, `:103` | none | Fix the reference |
+| S12 | [ADR-0008](ai-gateway.md) line 25 gives "a new provider is a config entry" as a reason. Phase 1 sends Anthropic and Gemini through their OpenAI-compatible endpoints and leaves Bedrock unverified, so phase 1 delivers one retry of a connection error and the place for later translation | `ai-gateway.md:25`; `:17`, `:104` | none | Say on the ADR that wider coverage is a later phase |
+
+Findings no written rule covers: S4 (a pin check that cannot fail), S9, S11, S12, and the cooldown question below.
+
+### Decisions
+
+| # | Review | Reason |
+|---|---|---|
+| D1 | Agree with A, with a change | CI is not a box: its runners have Docker. The direct adapters may stay as the dev path only if test 4 holds them equal to the proxy path in a required job |
+| D2 | Agree with A | Same shape as `deploy/fly/staging/fake.toml`: no `[[services]]`, so the machine is not stopped when idle and answers on its private address |
+| D3 | Agree with A | A second owner of keys is the thing this design avoids |
+| D4 | Agree with the LTS non-root image; the patch is owner decision 1 | See "Version cooldown" |
+| D5 | Agree | `key_check.py` already limits where a key may go |
+| D6 | Agree | Backed by source at `v1.108.0` (S1); S6 covers the new hop |
+| D7 | Agree | Test 4 asserts our numbers survive |
+
+"Who may": no sentence on this page sets a rule by role name. The one rule (`:212`) names `settings.manage` and adds
+no cell, which matches `app.py:762`, `:771`, `:1046`. S10 is wording.
+
+### Version cooldown
+
+| Fact | Source |
+|---|---|
+| The repository holds every version update back 30 days, docker included | `.github/dependabot.yml:1` to `:4`, `:40` to `:44` |
+| "Security updates skip it" (`:259`) is not known to hold for images: Dependabot's security updates follow advisories for package ecosystems, and no check on this page watches the proxy's own advisories | **Unverified** for the docker ecosystem; confirm before relying on it |
+| The LTS line ships a patch most days (1.108.4 on 2026-11-09 to 1.108.23 on 2026-12-02) and at least one tightens credential handling | release list; S1 |
+| The March 2026 compromise came through the project's own release pipeline. A signature made by that pipeline would have verified. The cooldown is the control that covers that case; the bad releases were withdrawn within hours | [ADR-0008](ai-gateway.md) sources |
+
+Recommendation (owner decision 1): keep the 30-day rule as the default for this image and pin the newest LTS patch that
+is 30 days old. Allow one written exception: a patch whose notes name a security fix that applies to how we run the
+proxy may be taken after 7 days by a person's pull request that links the note, with the signature check green. The
+proxy is reachable only by models-service with the master key, which removes most of the proxy's admin and key-management
+surface from our exposure.
+
+### Decisions the owner must make
+
+| # | Decision | Recommendation |
+|---|---|---|
+| 0 | Container (A) or the package inside models-service (B) | A, because of what a bad release could read; see "Second option" for what would change it |
+| 1 | Which LTS patch, given the 30-day rule | The newest patch 30 days old; a 7-day exception for a named security fix |
+| 2 | Does models-service start when the proxy cannot be reached | Yes, with a warning; only a wrong master key stops it (B1) |
+| 3 | Does the proxy retry a rate limit | No in phase 1; a connection error only (B6) |
+| 4 | D1, D2 and D3 | A, A and A, with test 4 as the condition on D1 |
+| 5 | Kubernetes: a second container in the models pod, or its own Deployment | The second container, so the key stays on loopback (S6) |
+
+### Second option: the package inside models-service
+
+Asked 2026-12-03: weigh the same library as a Python package imported by models-service, with no container. Option A
+is this page; option B is the package. Facts for B were read from the package's source at `v1.108.0` and from a
+resolve of `litellm==1.108.0` on Python 3.12 against this repository's `uv.lock`. Nothing was installed or run: memory,
+import time and installed size are **not measured** here and wait for the prototype's numbers. Deploying to separate
+machines through platform-service is out of scope.
+
+| Question | A: proxy in its own container | B: package inside models-service |
+|---|---|---|
+| What it pulls into models-service | Nothing. Two settings and one adapter | 60 packages resolved; 39 are already in `uv.lock`, 21 are new to the workspace (`litellm`, `aiohttp` and its six helpers, `tokenizers`, `tiktoken`, `huggingface-hub`, `hf-xet`, `fsspec`, `tqdm`, `filelock`, `fastuuid`, `h2` and its two helpers, `importlib-metadata`, `zipp`). `boto3` moves from 1.43.103 to at least 1.43.117 for every project in the workspace, since the lock is shared. Installed size and memory: **not measured**; the staging models machine has 256 MB (`deploy/fly/staging/apps.py:159`) |
+| Supply-chain channel | The signed image, by digest. The March 2026 backdoor was not in the images | PyPI, the channel that was backdoored. `uv.lock` records a sha256 per file and a locked sync refuses any other file, so a swapped file fails; a bad release that is itself locked does not |
+| Pin and cooldown | Digest in one Dockerfile; signature checked in CI; a 30-day hold, with no advisory feed for images (see "Version cooldown") | A version in `uv.lock` with hashes; the lock's cutoff is 2026-09-27 (`pyproject.toml:42`), so 1.108.0 (2026-11-04) needs a named `exclude-newer-package` exception, or an older release is chosen. The 30-day hold would have kept 1.82.7 and 1.82.8 out: they were withdrawn within hours. Advisories for Python packages reach Dependabot and `scripts/deps_audit.py` (`SC4`), which images do not get |
+| What a bad release could read | Keys in the calls that pass through it. No database, no sealing key | Everything the models-service process holds: `OPS_SECRETS_KEY`, so every account's stored provider key, and the database connection (`__main__.py:57` to `:60`). The process also has open outbound access by design |
+| Other surface | One process we do not import; its 59 dependencies stay in its image | 21 more packages inside the gateway process, each a channel of its own. The package reads its price table from the network at import unless `LITELLM_LOCAL_MODEL_COST_MAP=True` (`litellm:litellm/litellm_core_utils/get_model_cost_map.py:392`), which an install with no outside access and `SC6` both need set |
+| Retries | In the proxy's config; models-service cannot see an attempt (B6) | In process, as an argument per call, with the attempt count visible to models-service, so a retried call can be settled and logged as one ask. The same router class the proxy runs |
+| Fallbacks | A per-request key overrides every deployment, so a fallback needs D3 | A fallback entry is a mapping that can carry its own key (`litellm:litellm/main.py:661` to `:663`), read from the sealed store at call time. D3 is no longer a question. Still gated by "evidence per alias" in ADR-0008 |
+| Keys | In the body of a call over a network hop, guarded by a master key; clear text on a Kubernetes pod network (S6) | Passed as function arguments. No hop, no master key, no second secret to rotate |
+| Failures | HTTP statuses mapped back to our codes, with four behaviours unverified (B2, S1) | Typed exceptions mapped once to `PROVIDER_FAILURES`; no proxy-down case, no start-up probe (B1 and B2 do not arise) |
+| Scripted model | Untouched; `provider_for` never builds a gateway provider for it | Untouched in the same way: one new adapter beside `ScriptedProvider` in `ADAPTERS` (`providers.py:563`). The package is imported by models-service's tests whether or not they call it |
+| One path or two | Two: boxes and the CI shards stay on the direct adapters (D1, B3) | One: a box needs no Docker to import a package, so dev, CI, staging and installs run the same code |
+| Deploy cost | One more image, a Fly app (256 MB), a compose service, a Kubernetes container, a master key in each layout, a CI job that pulls and verifies the image | None in any layout. A larger models image and, if the prototype shows it, a larger models machine |
+| The 2026-11-30 decision | Carries it out | Reverses its second row ("never a Python dependency of models-service or any other project") |
+
+**Recommendation: A, the container, with the changes in this review.** The deciding fact is the row "what a bad
+release could read". models-service holds the key that unseals every account's provider keys, and a database
+connection. B puts a package with a recent compromise on its own release channel, and 20 more packages, inside that
+process; A lets the same code see only the keys of calls in flight, with no store behind it. B's hash pin and 30-day
+hold are real controls and would have stopped the March release, but they do not shrink what a later bad release
+reaches. Every other row favours B: one path, no hop, no master key, fallbacks that work, no deploy cost, and four of
+this review's six blocking findings (B1, B2, B3's two paths, B6's unseen retry) do not arise.
+
+What would change the recommendation: if a customer's security review accepts the package inside the gateway process,
+or if phase 2 (native Anthropic, Gemini and Bedrock translation, fallbacks) is wanted soon, B is the smaller design and
+the choice is owner decision 0. A third reading is cheaper than both for phase 1 alone: phase 1 delivers one retry of a
+connection error, which the existing adapter could do in a few lines, leaving the library choice until translation is
+needed. The prototype's memory and size numbers decide only whether B fits the 256 MB machine; they do not change the
+row the recommendation rests on.
+
+### Check output
+
+`make pm-design-check P=docs/architecture/decisions/ai-gateway-litellm-proxy.md`:
+
+```text
+ai-gateway-litellm-proxy.md: 0 finding(s); no mock folder, (b) skipped
+design-page-check: ok, 0 finding(s) on 1 page(s)
+```
+
+## Acceptance criteria and tests
+
+Supersedes the table in "Failure modes and one test each" where the two differ. Tests are written and seen red before
+any product code (`TS3`, `TS7`). Layer `api` means through models-service's public route; "check" is a gate script
+with a self-test (`DL9`), which is not a use-case layer.
+
+### Failure modes
+
+| # | Failure mode | Covers |
+|---|---|---|
+| F1 | A provider key appears in the proxy's output, on a success or a failure | key leakage |
+| F2 | A provider's 401 or 403 body, which can echo the key, reaches the caller or our log | key leakage |
+| F3 | A call goes out with another account's key, or to another connection's host | key leakage, tenancy |
+| F4 | The proxy changes the request the provider gets, or the token counts we settle on | wrong model routed, billing |
+| F5 | The proxy is down and a call fails as a 500, leaks a reservation or writes no row | proxy down |
+| F6 | The proxy is down and the scripted model, the admin routes or start-up stop working | proxy down |
+| F7 | A provider that cannot be reached, times out or rate-limits is reported under the wrong code, or loses Retry-After | proxy down, contract |
+| F8 | An answer from a fallback is accepted as the alias's model | wrong model routed |
+| F9 | The proxy answers a caller without the master key, or a 401 from the proxy itself is reported as the account's key | key leakage |
+| F10 | A retry outlasts models-service's wait, so a billed answer is never settled | billing |
+| F11 | A stream is retried after its first chunk | wrong answer |
+| F12 | The image is unpinned, unsigned or older than 1.83.0, or `litellm` enters a Python lock file | supply chain |
+| F13 | The config gains a cache, a callback, a fallback, a database or proxy-wide client credentials | key leakage, wrong model routed |
+| F14 | An install outside dev starts with no proxy and calls providers directly | policy |
+
+### Tests
+
+Fourteen tests for a large change (budget 15). New use cases take the next free ids in `docs/usecases/README.md`.
+
+| # | Mode | Layer | Use case | Given / When / Then | Revert to see it fail |
+|---|---|---|---|---|---|
+| 1 | F1 | api, `model-gateway` job | new | Given the proxy and the fake, and a canary key on the connection. When one call succeeds, one gets 401, one gets 500 and one stream breaks. Then the proxy's stdout and stderr hold no canary | Set message logging on and the log level to debug |
+| 2 | F2 | api | none (`tests/test_provider_failures.py`) | Given a stub proxy that answers 401 with the canary in its body. When a completion is sent. Then 502 `provider_auth_failed`, and neither the answer nor the log holds the canary | Read the body in `_answered` |
+| 3 | F3 | api, `model-gateway` job | new | Given two accounts, each with its own key and its own base URL on the fake, and a model id that contains a slash. When account A gets five 401s and then both accounts call in turn. Then every request in `/received` carries its own account's key, arrived at its own base, and names the model id without the prefix; B's calls all answer | Build the gateway provider once per process instead of per call |
+| 4 | F4 | api, `model-gateway` job | uc-060, extended | Given the same fixtures (chat, stream, tools, embedding; OpenAI and Azure connections). When each runs through the direct adapter and through the proxy. Then the bodies in `/received` match apart from a listed set of fields, and the call-log rows match on tokens, cost and model. This is the end-to-end path through the real services | Set Azure's `gateway_prefix` to `openai`, or drop `stream_options` in `GatewayProvider.stream` |
+| 5 | F5 | api | none (`tests/test_provider_failures.py`) | Given the gateway URL on a closed port. When a completion is sent. Then 502 `provider_unreachable`, one error row, the reservation released | Let the connect error escape |
+| 6 | F6 | api | new | Given the gateway URL on a closed port. When models-service starts, a scripted alias is called and a connection is listed. Then it starts (owner decision 2), the scripted call answers and the list answers | Build a gateway provider for `scripted`; make start-up exit on a connect error |
+| 7 | F7 | api, `model-gateway` job | uc-060 step 5 | Given the proxy, and the connection rebound to a closed port, then to a fake that sleeps, then to one that answers 429 with Retry-After 20. When each is called. Then `provider_unreachable`, `provider_timeout`, and `provider_rate_limited` with Retry-After 20 | Remove the proxy error-type mapping |
+| 8 | F8 | api | none | Given a stub proxy that sets the fallback header. When a completion and a stream are sent. Then `provider_error`, the row records the reason, the reservation is released | Remove the fallback guard |
+| 9 | F9 | api, `model-gateway` job | new | Given the proxy. When it is called with no key and with a wrong key, when models-service starts with a wrong key, and when the proxy's key changes under a running models-service. Then 401 twice, a start-up exit naming `OPS_MODELS_GATEWAY_KEY`, and `provider_unreachable` for the call, never `provider_auth_failed` | Unset `master_key`; drop the start-up probe |
+| 10 | F10 | api, `model-gateway` job | new | Given a fake that answers 429 with Retry-After 30 once, then 200. When a completion is sent. Then the caller gets 429 inside 5 seconds and the fake saw one request (owner decision 3) | Set `RateLimitErrorRetries: 1` |
+| 11 | F11 | api, `model-gateway` job | new | Given a fake that breaks a stream after one chunk. When a stream is read. Then one error event, one error row, and the fake saw one request | Set `InternalServerErrorRetries: 1` |
+| 12 | F12 | check, plus the job | none | Given the Dockerfile and the lock files. When `check_model_gateway.py` and `cosign verify` run. Then they refuse a missing digest, a signature not from the release workflow's identity, a running version that differs from the tag or is under 1.83.0, and `litellm` in any lock file | Drop the digest; change the tag only |
+| 13 | F13 | check | none | Given `config.yaml`. When the check runs. Then it refuses any key outside a listed set, and by name: a cache, a callback, a fallback, a database URL, `allow_client_side_credentials`, a retry class other than the decided one, and a per-attempt timeout at or over `PROVIDER_WAIT_S` | Add `cache: true` |
+| 14 | F14 | api | none | Given `OPS_ENVIRONMENT=production` and no gateway URL. When models-service starts. Then it exits, naming `OPS_MODELS_GATEWAY_URL` | Remove the check |
+
+### Acceptance criteria
+
+| # | Criterion | Proof |
+|---|---|---|
+| 1 | Every test above was seen red for the stated reason before the code that turns it green | The red line per test in the pull request |
+| 2 | The `model-gateway` job is in the `needs` of `ready` and `ci-ok`, and runs when the kit's settings change | A pull request that breaks the pin shows `ci-ok` red |
+| 3 | A staging chat turn goes from models-service through the proxy to the fake, and its call-log row has the fake's token counts | `make stg-smoke`, and the row |
+| 4 | No public route, error code, OpenAPI document or SDK file changes | `git diff` on `services/models-service/openapi.json` and `sdk/` is empty; uc-060 and uc-028 pass unchanged on the direct path |
+| 5 | The page cites the proxy's source at the pinned tag for each proxy behaviour it relies on, and nothing is left marked unverified | This page |
+| 6 | One real provider call has gone through the proxy before the first customer install, with a capped key and a prior yes | The call-log row, and the proxy's request count |
 
 ## Sources
 
