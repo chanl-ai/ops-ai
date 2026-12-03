@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, cast
 
+from ops_engine.compiler import shown
 from ops_engine.store import RunStore, WorkQueue
 from ops_engine.store.clock import now_iso
 from ops_policy.tokens import HmacSigner
@@ -33,16 +34,21 @@ _log = get_logger("ops_agents.engine_resume")
 
 
 def resume_key(run_id: str, waiting: Json) -> str:
-    return f"resume:{run_id}:{waiting['node']}:{waiting['iteration']}"
+    # An agent step that stops for a second review in one pass names which one, so its decision is a new row.
+    payload = waiting.get("payload")
+    pause = cast(Json, payload).get("pause") if isinstance(payload, dict) else None
+    return f"resume:{run_id}:{waiting['node']}:{waiting['iteration']}" + (f":{pause}" if pause else "")
 
 
 async def enqueue_resume(
     db: AsyncEngine, run_id: str, waiting: dict[str, Any], resume: dict[str, Any]
 ) -> tuple[dict[str, Any], bool]:
     """The pause's one resume row, and whether this call wrote it (False: something resumed it first)."""
+    # The row and the decided review keep no record of writes sent before the pause; the worker reads those from
+    # the run's own wait when it resumes.
     payload = {
-        "resume": resume,
-        "payload": waiting.get("payload"),
+        "resume": shown(resume),
+        "payload": shown(waiting.get("payload")),
         "at": now_iso(),
         "interruptId": waiting.get("interruptId"),
     }
