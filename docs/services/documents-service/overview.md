@@ -272,6 +272,34 @@ it shows the scorer flags each planted mistake and says nothing about a model. T
 model's run under the budget cap. Not measured yet: the kind a classification recognises, which needs the kinds to become product
 document types.
 
+### First real-model baseline
+
+Status: current as of 2026-12-03, one run, set seed 20261203, alias `extract` on gpt-5-nano through an OpenAI-type
+connection, on the local stack. 26 calls (at most 2 per read), 40,564 input and 62,734 output tokens, $0.0271 as
+models-service meters it at the alias price. Counts only; the run's JSON holds page text and stays out of the repo.
+
+| Kind | Correct | Wrong | Missing | Rejected | Unread |
+|---|---|---|---|---|---|
+| invoice | 28/28 | 0 | 0 | 0 | 0 |
+| bank_statement | 24/24 | 0 | 0 | 0 | 0 |
+| pay_slip | 31/32 | 1 | 0 | 0 | 0 |
+| id_document | 21/24 | 2 | 0 | 1 | 0 |
+| application_form | 25/28 | 2 | 0 | 1 | 0 |
+| Overall | 129/136 (94.8% micro, 94.7% across kinds) | 5 | 0 | 2 | 0 |
+| annual_report | 22/22 | 0 | 0 | 0 | 0 |
+| research_chart | 4/12 | 8 | 0 | 0 | 0 |
+| datasheet | 13/17 | 4 | 0 | 0 | 0 |
+| court_order | 0/5 | 4 | 1 | 0 | 0 |
+
+Look-alike checks: the annual report's four column totals, the chart's four year sums and the datasheet's six symbol
+and unit checks pass; the court order's three checks flag (struck text read as current, the struck case number read,
+not marked for review, the last an expected fail). The chart and datasheet checks passed while their values were
+wrong (two series swapped; numbers read from the wrong rows), so those checks catch only their own failure modes.
+Field misses by kind: application_form signed_date 1/4, the weakest field.
+
+gpt-5 models refuse `max_tokens`, and models-service sends it on an OpenAI-compatible connection (its type has no
+catalog), so they run only on an OpenAI-type connection; gpt-4.1-nano is retired at OpenAI.
+
 ## Sample documents as requirements
 
 The restraining-notice samples (transcribed from photographs of synthetic test documents, which stay out of this repo)
