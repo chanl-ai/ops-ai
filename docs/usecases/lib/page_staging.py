@@ -9,6 +9,8 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +35,21 @@ def _listing(prefix: str, agents: Any, files: Any) -> tuple[list[dict[str, Any]]
     flows = _owned(prefix, _rows(agents.get("/v1/workflows/definitions", params={"pageSize": 200})), "workflowId")
     stored = _owned(prefix, _rows(files.get("/v1/files", params={"pageSize": 200})), "name")
     return flows, stored
+
+
+@contextmanager
+def policies_kept(platform: Any) -> Iterator[None]:
+    """Puts back every policy the page changed in the roles team (uc-988 turns on AI steps), even when a step fails,
+    so a page marked safe leaves the team's settings as the run found them."""
+    before = {r["key"]: r.get("value") for r in _rows(platform.get("/v1/policies"))}
+    try:
+        yield
+    finally:
+        after = {r["key"]: r.get("value") for r in _rows(platform.get("/v1/policies"))}
+        for key, value in before.items():
+            if after.get(key) != value:
+                platform.put(f"/v1/policies/{key}", json={"value": value})
+                print(f"SWEEP put the policy {key} back to {value!r}", flush=True)
 
 
 def sweep(prefix: str) -> None:
@@ -100,8 +117,9 @@ def main() -> None:
         }
     Path(ns.config).write_text(json.dumps({"profiles": profiles, "current": names[0]}))
     Path(ns.config).chmod(0o600)
-    print(f"READY {run.prefix}", flush=True)
-    sys.stdin.read()
+    with h.client("platform", "builder") as platform, policies_kept(platform):
+        print(f"READY {run.prefix}", flush=True)
+        sys.stdin.read()
     sweep(run.prefix)
     h.os.remove(ns.config)
 
