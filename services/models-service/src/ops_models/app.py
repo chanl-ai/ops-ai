@@ -82,11 +82,13 @@ from .alias_users import AgentsAliasUsers, AliasUsers, NoAliasUsers
 from .catalog import Catalog, CatalogModel
 from .connection_settings import azure_openai_problem
 from .key_check import EndpointRefused, KeyRefused, azure_host, listed_models
+from .litellm_path import Fallback, LiteLLMProvider
 from .provider_keys import ProviderKeys
 from .providers import (
     ADAPTERS,
     AzureOpenAIProvider,
     Completion,
+    OpenAICompatibleProvider,
     ProviderError,
     StreamUsage,
     completion_chunks,
@@ -783,6 +785,37 @@ def create_models_app(
     calls_guard = Depends(calls_reader)
     offers_shared = shared_default_on(settings)
     shared_audit = SharedAudit(db)
+
+    async def through_litellm(
+        provider: OpenAICompatibleProvider, alias_row: ServingAlias, tenant: str, sensitivity: str
+    ) -> LiteLLMProvider:
+        """Spike: the same connection and key, sent through LiteLLM, with the fallback alias resolved as the calling
+        account and held to the same kind and clearance as the first. A fallback the account cannot use is left out."""
+        fallback: Fallback | None = None
+        name = settings.models_litellm_fallback_alias
+        if name and alias_row.kind == "chat":
+            with isolation.scope(tenant, None):
+                second = await aliases.resolve(name, shared=offers_shared)
+            entry = registry.get(second.type) if second is not None else None
+            if (
+                second is not None
+                and entry is not None
+                and entry.adapter == "openai-compatible"
+                and second.kind == "chat"
+                and cleared(second.cleared_sensitivity, sensitivity)
+                and (base := entry.base_for(second.base_url, second.region))
+            ):
+                held_by = SHARED_SCOPE if second.shared else tenant
+                key = await keys.get(str(second.key_ref), held_by) if second.key_ref else None
+                fallback = Fallback(name, base, second.model_id, key)
+        return LiteLLMProvider(
+            provider.base_url,
+            provider.api_key,
+            http,
+            retries=settings.models_litellm_retries,
+            timeout=PROVIDER_WAIT_S,
+            fallback=fallback,
+        )
 
     def install_scope(p: Principal, scope: Literal["install"] | None) -> str:
         """The tenant a provider, key or alias route acts in, the one place that decides it: the caller's account, or
@@ -2083,6 +2116,8 @@ def create_models_app(
         try:
             secrets_by_ref = {str(ref): provider_key} if ref and provider_key else {}
             gate.provider = provider_for(alias_row, secrets_by_ref, http, registry)
+            if settings.models_call_through_litellm and type(gate.provider) is OpenAICompatibleProvider:
+                gate.provider = await through_litellm(gate.provider, alias_row, tenant, sensitivity)
         except ProviderError as e:
             await gate.log("error", e.code)
             return provider_refused(e)
