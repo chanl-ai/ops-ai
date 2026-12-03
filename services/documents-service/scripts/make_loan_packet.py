@@ -44,7 +44,9 @@ MARGIN = 54.0
 LINE = 13.0
 FAX_DPI = 200
 SPECKLES = 1500
-JPEG_QUALITY = 40
+# The reader refuses a file over 50 MB (ops_ingest MAX_FILE_BYTES); quality 25 keeps 201 dense pages near 48 MB.
+JPEG_QUALITY = 25
+READER_LIMIT = 50 * 1024 * 1024
 # A fixed date: Pillow stamps the current time otherwise, and every rebuild would change the packet.
 FIXED = time.gmtime(1796169600)  # 2026-12-02
 BANNER = "SYNTHETIC TEST DOCUMENT - FICTIONAL BANK, PEOPLE AND ACCOUNTS"
@@ -543,7 +545,10 @@ def fax(pdf: bytes, truth: dict[str, Any]) -> bytes:
         creationDate=FIXED,
         modDate=FIXED,
     )
-    return out.getvalue()
+    data = out.getvalue()
+    if len(data) > READER_LIMIT:
+        raise SystemExit(f"packet is {len(data)} bytes; the reader refuses files over {READER_LIMIT}")
+    return data
 
 
 def truth_text(truth: dict[str, Any]) -> str:

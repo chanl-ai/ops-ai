@@ -4,7 +4,8 @@ prints accuracy per document type and per field (`make docs-accuracy`).
     uv run python services/documents-service/scripts/measure_loan_packet.py [--as admin] [--out FILE] [--small]
         [--allow-fake] [--packet DIR]
 
-It draws the packet (`make_loan_packet.py`), uploads it to files-service as the signed-in person, asks
+It draws the packet (`make_loan_packet.py`), uploads it to files-service as the signed-in person
+(the Security admin reads which model is in use), asks
 documents-service for its reading (OCR, in the background) and waits for it, then runs one extraction per document
 type over the whole file, as the product reads a packet today: there is no split, so the ground truth's page ranges
 are never sent. Each expected field is scored as one of:
@@ -292,9 +293,22 @@ def definitions_for(truth: dict[str, Any], documents: httpx.Client) -> dict[str,
     out: dict[str, list[dict[str, Any]]] = {}
     for kind, spec in truth["types"].items():
         if spec.get("fieldsFrom"):
-            found = _data(documents.get(f"/v1/document-types/{spec['fieldsFrom']}"))
-            version = found.get("latest") or found.get("version") or found
-            out[kind] = list(version.get("fields") or [])
+            r = documents.get(f"/v1/document-types/{spec['fieldsFrom']}")
+            if r.status_code == 404:
+                raise SystemExit(
+                    f"docs-accuracy: document type {spec['fieldsFrom']} is not on this stack; "
+                    "start it with sample data "
+                    "(make up, SAMPLE left on) or run services/documents-service/scripts/seed_document_types.py"
+                )
+            found = _obj(_data(r))
+            versions = [_obj(v) for v in _items(found.get("versions"))]
+            latest = [v for v in versions if v.get("version") == found.get("latestVersion")]
+            fields = [_obj(f) for f in _items(latest[0].get("fields"))] if latest else []
+            if not fields:
+                raise SystemExit(
+                    f"docs-accuracy: document type {spec['fieldsFrom']} has no fields in its latest version"
+                )
+            out[kind] = fields
         else:
             out[kind] = list(spec["fields"])
     return out
@@ -303,6 +317,7 @@ def definitions_for(truth: dict[str, Any], documents: httpx.Client) -> dict[str,
 def main(argv: list[str]) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--as", dest="role", default="admin")
+    p.add_argument("--model-as", dest="model_role", default="security", help="who reads the model connections")
     p.add_argument("--out", type=Path)
     p.add_argument("--small", action="store_true", help="the one-page-per-document packet, for a quick pipeline run")
     p.add_argument("--allow-fake", action="store_true", help="run on a scripted model anyway (exit 0, marked fake)")
@@ -319,7 +334,10 @@ def main(argv: list[str]) -> int:
     headers = {"Authorization": f"Bearer {session['token']}"}
     if session.get("team"):
         headers["X-Team-Id"] = session["team"]
-    with httpx.Client(base_url=urls["models"], headers=headers, timeout=30) as models:
+    # Model connections are read in the Security team, so the check signs in as its admin (--model-as).
+    watcher = api.token("local", a.model_role, urls)
+    model_headers = {"Authorization": f"Bearer {watcher['token']}", "X-Team-Id": str(watcher.get("team") or "")}
+    with httpx.Client(base_url=urls["models"], headers=model_headers, timeout=30) as models:
         model = model_in_use(models)
     print(f"model: {model['line']}")
     if model["fake"] and not a.allow_fake:
@@ -334,6 +352,7 @@ def main(argv: list[str]) -> int:
         httpx.Client(base_url=urls["files"], headers=headers, timeout=300) as files,
         httpx.Client(base_url=urls["documents"], headers=headers, timeout=600) as documents,
     ):
+        definitions = definitions_for(truth, documents)
         file_id = upload(files, f"loan-packet-{stamp}.pdf", pdf)
         print(f"uploaded: {file_id}, {len(pdf) / 1e6:.1f} MB, {truth['pages']} pages")
         _data(documents.post("/v1/documents/readings", json={"fileId": file_id, "ocr": "auto"}))
@@ -344,8 +363,7 @@ def main(argv: list[str]) -> int:
             a.timeout,
             "the reading",
         )
-        print(f"reading: {reading.get('status')} in {time.monotonic() - started:.0f}s")
-        definitions = definitions_for(truth, documents)
+        print(f"reading: {reading.get('status')} in {time.monotonic() - started:.0f}s {reading.get('error') or ''}")
         extractions: dict[str, dict[str, Any]] = {}
         for kind, spec in truth["types"].items():
             body = {"fileId": file_id, "ocr": True, "many": spec["many"], "fields": definitions[kind]}
@@ -364,7 +382,12 @@ def main(argv: list[str]) -> int:
             e = extractions[kind]
             print(
                 f"read {kind}: {e.get('status')} in {time.monotonic() - started:.0f}s, readPages {e.get('readPages')}"
+                + (f", {e['error']}" if e.get("error") else "")
             )
+        if all(e.get("status") == "failed" for e in extractions.values()):
+            # Every read refused (no provider key, no alias, a 4xx): the numbers would measure the stack, not the model.
+            print("docs-accuracy: every extraction failed, so no accuracy was measured")
+            return 4
 
     dated_defs = {k: dated(v, None) for k, v in definitions.items()}
     result = score(truth, reading, extractions, dated_defs, matches)
