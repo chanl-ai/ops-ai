@@ -28,7 +28,7 @@ from ops_service_kit.ids import new_id, now_iso
 from ..store.events import EventLog
 from ..store.leases import LeaseHeldError
 from .auth import Principal, caller_of
-from .chat_threads import chat_row, owned_by, update_meta
+from .chat_threads import REPLY_KINDS, chat_row, owned_by, update_meta
 from .deps import Runtime
 from .runs import config, execute, graph_store, pending, resolve
 
@@ -148,7 +148,7 @@ async def start_answer(rt: Runtime, me: Principal, thread_id: str, body: BudgetA
         await leases.release(thread_id, run_id)
         raise
     # Logged on the run that paused, where the card is drawn, once this answer holds the lease and its run started.
-    runs = [r for r in await store.runs(thread_id) if r.kind in ("input", "resume", "recovery") and r.id != run_id]
+    runs = [r for r in await store.runs(thread_id) if r.kind in REPLY_KINDS and r.id != run_id]
     await EventLog(store.engine).append(
         thread_id=thread_id,
         team_id=row.team_id,

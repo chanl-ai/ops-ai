@@ -95,6 +95,12 @@ CHAT_GRAPH = "agent_wrapper"
 NEW_TITLE = "New chat"
 
 
+# The runs that draw a reply in a conversation. A retry runs a failed reply's stored question again, so it draws a reply
+# with its settings and no second question.
+REPLY_KINDS = ("input", "retry", "resume", "recovery")
+ASKED_KINDS = ("input", "retry")
+
+
 def assistant_id(run_id: str) -> str:
     return f"m_{run_id.removeprefix('run_')}"
 
@@ -565,7 +571,7 @@ async def messages_of(
 async def _thread_messages(
     rt: Runtime, thread_id: str, events: list[EventOut], *, audit: bool = False, me: Principal | None = None
 ) -> list[MessageDraft]:
-    runs = [r for r in await graph_store(rt).runs(thread_id) if r.kind in ("input", "resume", "recovery")]
+    runs = [r for r in await graph_store(rt).runs(thread_id) if r.kind in REPLY_KINDS]
     decisions = await decisions_of(rt, thread_id) if runs else {}
     approvals = await approvals_of(rt, thread_id) if runs else {}
     titles = await tool_titles(rt) if runs else {}
@@ -602,7 +608,7 @@ async def _thread_messages(
                 )
             )
         reply = MessageDraft(id=assistant_id(run.id), role="assistant", content="", at=run.created_at, run_id=run.id)
-        if run.kind == "input" and given.get("settings"):
+        if run.kind in ASKED_KINDS and given.get("settings"):
             reply.settings = EffectiveSettings.model_validate(given["settings"])
         if given.get("agent_id"):
             # Who answered, so a reload after a handover still credits the agent that wrote each reply.
