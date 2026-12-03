@@ -233,7 +233,7 @@ await withUiStack(
           body: JSON.stringify({ instruction: 'Name the vendor' }),
         });
         const code = (await r.json()).error?.code;
-        check('13 a reviewer asks and accepts, and cannot rewrite', editLocked && rewriteOffered === 0 && r.status === 200, { editLocked, rewriteOffered, status: r.status, code });
+        check('13 a reviewer asks and accepts, and cannot rewrite', editLocked && rewriteOffered === 0 && r.status === 403 && code === 'role_required', { editLocked, rewriteOffered, status: r.status, code });
         await reviewer.context().close();
       }, admin);
 

@@ -1,6 +1,6 @@
 # The second line reads the risk portfolio, a project hub and a draft
 
-Status: steps 1 to 12 and 14 passing on the box (2026-12-02); step 13 written. Id: `uc-987`. Service: `platform-service`. Layers: ui.
+Status: passing on the box (2026-12-02, 16 checks, steps 1 to 14). Id: `uc-987`. Service: `platform-service`. Layers: ui.
 
 Short title: The second line reads the risk portfolio, a project hub and a draft
 
@@ -60,7 +60,7 @@ drafts. It assumes the install turns `risk_area` on (`OPS_FLAGS`) and serves the
 | 10 | Priya opens the Atlas CRA draft and looks at r4, which has no evidence | No Accept; Send question fills the question box with "Is there evidence…" |
 | 11 | A script posts an accept with an API key, as X-Api-Key and as a bearer | 401 `person_required` both times |
 | 12 | An admin's session asks for the hub acting in a team she is not in | 403 `team_forbidden` |
-| 13 | Maya, a reviewer, opens the Atlas CRA draft, accepts r1, asks, and her session posts a rewrite | Rewrite and Regenerate locked; the accept and the answer show; the rewrite gets 403 |
+| 13 | Maya, a reviewer, opens the Atlas CRA draft, accepts r1, asks, and her session posts a rewrite | Rewrite and Regenerate locked; the accept and the answer show; the rewrite gets 403 `role_required` |
 | 14 | Every page above, at 390 and in the browser console | No page scrolls sideways and none logs an error |
 
 The flag and team rules have no use-case step: a use case's api layer runs on the shared stack or staging, whose
@@ -75,7 +75,7 @@ flag is off.
 
 | Layer | Script | State |
 |---|---|---|
-| ui | `platform-service/scripts/test-uc-987-ui.mjs` | steps 1 to 13 passing on the box (2026-12-02, 15 checks) |
+| ui | `platform-service/scripts/test-uc-987-ui.mjs` | steps 1 to 14 passing on the box (2026-12-02, 16 checks) |
 
 ## Non-vacuous check
 
