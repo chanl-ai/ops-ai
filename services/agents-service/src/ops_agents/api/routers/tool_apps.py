@@ -28,7 +28,7 @@ from ..agent_registry import registry
 from ..auth import Principal, reader_of
 from ..deps import Runtime, runtime
 from ..envelope import ok
-from ..schemas import AgentToolAppsPage, AppToolsPage
+from ..schemas import AgentToolAppsPage, AppToolIds, AppToolsPage
 from .agents import stale_tool_ids
 from .tool_catalog import (
     SIGN_IN_WORDS,
@@ -214,13 +214,7 @@ async def app_tools(
     """One app's tools the team added, searched by title, name and description, each marked with whether the agent
     holds it; `granted` keeps the held ones (`true`) or the rest (`false`). An app the team has no card or tool of
     answers 404."""
-    groups, held = await _read(rt, p, agent_id)
-    group = groups.get(app_id)
-    if group is None:
-        raise NotFound(f"App {app_id}")
-    q = search.strip().lower()
-    tools = [t for t in group.tools if (not q or q in _text(t)) and (granted is None or (t["id"] in held) == granted)]
-    tools.sort(key=lambda t: (_label(t).lower(), t["id"]))
+    tools, held = await _app_tools(rt, p, agent_id, app_id, search=search, granted=granted)
     rows: list[Json] = [
         {
             "id": t["id"],
@@ -235,3 +229,33 @@ async def app_tools(
     ]
     offset, _ = options_window(cursor, limit)
     return ok(options_page(options_cut(rows, offset, limit), offset, limit))
+
+
+async def _app_tools(
+    rt: Runtime, p: Principal, agent_id: str, app_id: str, *, search: str, granted: bool | None
+) -> tuple[list[ToolEntry], set[str]]:
+    """One app's tools that match `search` and the `granted` filter, by label, with the agent's grants."""
+    groups, held = await _read(rt, p, agent_id)
+    group = groups.get(app_id)
+    if group is None:
+        raise NotFound(f"App {app_id}")
+    q = search.strip().lower()
+    tools = [t for t in group.tools if (not q or q in _text(t)) and (granted is None or (t["id"] in held) == granted)]
+    tools.sort(key=lambda t: (_label(t).lower(), t["id"]))
+    return tools, held
+
+
+# `path`: a group named after its server (`server:<name>`) may hold a slash, which a caller sends encoded.
+@router.get("/{agent_id}/tool-apps/{app_id:path}/tool-ids", response_model=Envelope[AppToolIds])
+async def app_tool_ids(
+    rt: Rt,
+    p: Reader,
+    agent_id: str,
+    app_id: str,
+    *,
+    search: Annotated[str, Query(max_length=200)] = "",
+) -> JSONResponse:
+    """The ids of every one of an app's tools that `search` matches and the agent does not hold yet, unpaged: the
+    picker's Select all ticks the whole answer, including tools on pages it has not drawn."""
+    tools, _ = await _app_tools(rt, p, agent_id, app_id, search=search, granted=False)
+    return ok({"ids": [t["id"] for t in tools]})

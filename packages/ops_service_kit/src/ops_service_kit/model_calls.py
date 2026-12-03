@@ -322,20 +322,30 @@ class IngestModel:
     output_tokens: int = 0
 
     def complete(self, prompt: str, *, alias: str, max_tokens: int) -> str:
-        try:
-            r = self.http.post(
-                CHAT_ROUTE,
-                headers={
-                    **_headers(self.key, self.tenant, self.step, self.sensitivity),
-                    **({"X-Run-Id": self.run_id} if self.run_id else {}),
-                    **({"X-Run-Spend-Cap": self.run_cap} if self.run_id and self.run_cap else {}),
-                },
-                json=_chat_body(alias, [{"role": "user", "content": prompt}], max_completion_tokens=max_tokens),
-            )
-        except httpx.HTTPError as e:
-            raise _unreached(e) from e
-        if r.status_code >= 400:
-            raise refusal(r)
+        """The reply's text from `alias`, else from FALLBACK_ALIAS while models-service has no alias of that name, as
+        `structured` does: a source's step names a model only some installs define."""
+        headers = {
+            **_headers(self.key, self.tenant, self.step, self.sensitivity),
+            **({"X-Run-Id": self.run_id} if self.run_id else {}),
+            **({"X-Run-Spend-Cap": self.run_cap} if self.run_id and self.run_cap else {}),
+        }
+        for name in dict.fromkeys((alias, FALLBACK_ALIAS)):
+            try:
+                r = self.http.post(
+                    CHAT_ROUTE,
+                    headers=headers,
+                    json=_chat_body(name, [{"role": "user", "content": prompt}], max_completion_tokens=max_tokens),
+                )
+            except httpx.HTTPError as e:
+                raise _unreached(e) from e
+            if r.status_code == 404 and "alias_not_found" in r.text and name != FALLBACK_ALIAS:
+                continue
+            if r.status_code >= 400:
+                raise refusal(r)
+            return self._text(r, name)
+        raise ModelCallError(f"models-service has neither {alias} nor {FALLBACK_ALIAS}", code="alias_not_found")
+
+    def _text(self, r: httpx.Response, alias: str) -> str:
         try:
             data = cast(_ChatReply, r.json())
             usage = data.get("usage") or _Counted()

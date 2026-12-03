@@ -67,6 +67,7 @@ because the route returns it is fixed in the service, never in the hook or compo
 - Every page shows "can't reach its services" with no failed request, and a read's error is `ops.raw.<service>.<op> is not a function` => the SDK's dist is older than its generated sources (`make sdk` does not build it); `make restart SVC=console` rebuilds it, or run `sh scripts/ensure-sdk-ts-built.sh`
 - `next dev` exits on an agent-detection security nudge when `AI_AGENT`, `CLAUDECODE` or `CLAUDE_CODE_ENTRYPOINT` are set => unset them for the dev server
 - A record page split into tabs that are routes, with `LeaveGuard` on its form => pass `within` the record's path, or every tab link with unsaved text asks to leave
+- In a worktree, `tsc` or the commit hook misses a field the regenerated SDK has, and the console's node_modules folder is one link to the main checkout => the console reads the main checkout's SDK; remove the node_modules links and run `bash scripts/lane.sh --link <worktree>`, then `sh scripts/ensure-sdk-ts-built.sh`
 
 ## Reference docs
 

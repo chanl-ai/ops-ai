@@ -1,6 +1,0 @@
-{
-  "date": "2026-11-28",
-  "title": "Canvas keys work after closing a step",
-  "description": "After you close a step's settings with Esc, N, S and Enter act on the canvas again instead of doing nothing.",
-  "tag": "fix"
-}

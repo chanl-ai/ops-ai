@@ -15,7 +15,7 @@ a refusal stops the pass and the beat tries again."""
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 from ops_service_kit.logging import get_logger
@@ -40,6 +40,9 @@ class Embedder(Protocol):
 
     model: str
     width: int
+    # Each tenant's last refusal code (alias_not_found, budget_exceeded, ...), cleared when its next call answers: the
+    # reason search and the base's page give while nothing is embedded, rather than that nothing is embedded yet.
+    refused: dict[str, str]
 
     async def embed(self, texts: list[str], *, tenant: str) -> tuple[list[list[float]], int]:
         """One vector per text and the input tokens charged; raises EmbedFailed when the model cannot answer."""
@@ -63,12 +66,15 @@ class ModelsEmbedder:
     alias: str
     width: int
     model: str = ""
+    refused: dict[str, str] = field(default_factory=dict[str, str])
 
     async def embed(self, texts: list[str], *, tenant: str) -> tuple[list[list[float]], int]:
         try:
             done = await self.calls.embed(texts, alias=self.alias, width=self.width, tenant=tenant, step=EMBED_STEP)
         except ModelCallError as e:
+            self.refused[tenant] = e.code
             raise EmbedFailed(e.code, str(e)) from e
+        self.refused.pop(tenant, None)
         self.model = done.model
         return done.vectors, done.input_tokens
 

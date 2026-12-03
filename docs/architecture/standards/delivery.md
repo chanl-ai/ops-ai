@@ -62,7 +62,7 @@ and walks the console headless; a failed smoke stops promotion.
 Why: staging tests the real combination before people do.
 
 Today (`.github/workflows/deploy-staging.yml`): ci.yml's `staging` job calls it after `ci-ok` on every push to
-develop and on every push to a `release/*` or `hotfix/*` branch (`!cancelled()` keeps it from being skipped when the plan skipped a job), and it runs by hand for any ref. A develop push is skipped while any release or hotfix branch exists on origin, so a release under test is not overwritten.
+develop and on every push to a `hotfix/*` branch (`!cancelled()` keeps it from being skipped when the plan skipped a job), and it runs by hand for any ref; `make release-rc` runs it for a candidate's tag. A develop push is skipped while any `rc/*` or hotfix branch exists on origin, so a candidate under test is not overwritten.
 `deploy/fly/stg_deploy.sh` does everything the rule asks; a failed check after the machine changed rolls back to the
 release before. Not yet run on GitHub.
 

@@ -266,6 +266,7 @@
       "kb_id": "<kb>",
       "lane_score": 1.0,
       "page": 1,
+      "position": 0,
       "rank": 6.2,
       "section": "1 Fixed rates",
       "shared": 6,
@@ -285,6 +286,7 @@
       "kb_id": "<kb>",
       "lane_score": 0.333333,
       "page": 1,
+      "position": 0,
       "rank": 2.2,
       "section": "1 Eligibility",
       "shared": 2,
@@ -306,6 +308,7 @@
       "kb_id": "<kb>",
       "lane_score": 0.333333,
       "page": 3,
+      "position": 2,
       "rank": 3.6,
       "section": "Late fees",
       "shared": 2,
@@ -325,6 +328,7 @@
       "kb_id": "<kb>",
       "lane_score": 0.333333,
       "page": 1,
+      "position": 0,
       "rank": 3.2,
       "section": "Reporting a claim late",
       "shared": 2,
@@ -344,6 +348,7 @@
       "kb_id": "<kb>",
       "lane_score": 0.333333,
       "page": 2,
+      "position": 1,
       "rank": 2.6,
       "section": "Early repayment",
       "shared": 2,
@@ -363,6 +368,7 @@
       "kb_id": "<kb>",
       "lane_score": 0.333333,
       "page": 2,
+      "position": 1,
       "rank": 1.8,
       "section": "2 Interest",
       "shared": 2,
@@ -383,6 +389,7 @@
       "item_id": "<itm>",
       "kb_id": "<kb>",
       "page": 2,
+      "position": 1,
       "section": "Early repayment",
       "similarity": 0.862539,
       "text": "You can repay all or part of your loan at any time; an early repayment charge may apply.",
@@ -399,6 +406,7 @@
       "item_id": "<itm>",
       "kb_id": "<kb>",
       "page": 1,
+      "position": 0,
       "section": "1 Fixed rates",
       "similarity": 0.500574,
       "text": "The five-year fixed mortgage rate is 4.89 percent for insured borrowers.",
@@ -415,6 +423,7 @@
       "item_id": "<itm>",
       "kb_id": "<kb>",
       "page": 2,
+      "position": 1,
       "section": "2 Interest",
       "similarity": 0.496846,
       "text": "Deferred interest is capitalised into the loan balance at the end of the deferral.",
@@ -431,6 +440,7 @@
       "item_id": "<itm>",
       "kb_id": "<kb>",
       "page": 1,
+      "position": 0,
       "section": "1 Eligibility",
       "similarity": 0.496172,
       "text": "A borrower who lost their job may defer up to three mortgage payments in a year.",
@@ -447,6 +457,7 @@
       "item_id": "<itm>",
       "kb_id": "<kb>",
       "page": 3,
+      "position": 2,
       "section": "Late fees",
       "similarity": 0.362371,
       "text": "A late fee of four percent applies when a payment is more than fifteen days past due.",
@@ -463,6 +474,7 @@
       "item_id": "<itm>",
       "kb_id": "<kb>",
       "page": 1,
+      "position": 0,
       "section": "Opening hours",
       "similarity": 0.064063,
       "text": "Branches open at nine and close at five on weekdays.",
@@ -479,6 +491,7 @@
       "item_id": "<itm>",
       "kb_id": "<kb>",
       "page": 1,
+      "position": 0,
       "section": "Reporting a claim late",
       "similarity": 0.011938,
       "text": "If you tell us about a claim after the notification window has closed, we can still accept it when you explain the delay.",
@@ -659,6 +672,7 @@
   ],
   "query": {
     "answer": "A borrower who lost their job may defer up to three mortgage payments in a year.",
+    "answerSkipped": "no_query_model",
     "chunks": [
       {
         "chunkId": "<chk>",
@@ -751,6 +765,7 @@
     "matchers": [],
     "passages": [
       {
+        "chunkIndex": 0,
         "fileId": "<fil>",
         "itemId": "Mortgage Hardship Policy",
         "kbId": "Lending",
@@ -758,6 +773,7 @@
           "keyword": 1.0,
           "meaning": 0.992
         },
+        "location": "p. 1, 1 Eligibility",
         "matched": "self",
         "page": 1,
         "score": 0.01639,
@@ -769,12 +785,14 @@
         "version": "v1"
       },
       {
+        "chunkIndex": 1,
         "fileId": "<fil>",
         "itemId": "Mortgage Hardship Policy",
         "kbId": "Lending",
         "lanes": {
           "meaning": 0.99
         },
+        "location": "p. 2, 2 Interest",
         "matched": "self",
         "page": 2,
         "score": 0.00968,
@@ -786,12 +804,14 @@
         "version": "v1"
       },
       {
+        "chunkIndex": 0,
         "fileId": "<fil>",
         "itemId": "Rate Sheet",
         "kbId": "Lending",
         "lanes": {
           "meaning": 0.983
         },
+        "location": "p. 1, 1 Fixed rates",
         "matched": "self",
         "page": 1,
         "score": 0.00952,

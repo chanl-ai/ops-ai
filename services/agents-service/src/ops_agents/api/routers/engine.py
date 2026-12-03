@@ -23,6 +23,7 @@ from ops_agent_kernel.pii import masked
 from ops_contracts.errors import Detail, RunError, run_error
 from ops_documents_client import DocumentNotFound, DocumentsClient
 from ops_engine import default_registry
+from ops_engine.compiler import shown
 from ops_engine.definition import InvalidDefinitionError, WorkflowDefinition, advise, parse, validate
 from ops_engine.diff import diff as definition_diff
 from ops_engine.document_types import pinned, unpinned
@@ -1723,7 +1724,13 @@ def run_view(r: StoredRun) -> RunView:
         "error": r.error,
         "input": r.input,
         "output": r.output,
-        "waiting": RunWaitingView(node=waiting["node"], iteration=waiting["iteration"], payload=waiting["payload"])
+        # The outputs of writes an agent step sent before its review stay with the run for its rerun; anyone who can
+        # read the run would otherwise see what those systems answered.
+        "waiting": RunWaitingView(
+            node=waiting["node"],
+            iteration=waiting["iteration"],
+            payload=shown(waiting["payload"]),
+        )
         if waiting
         else None,
         "createdBy": r.created_by,
