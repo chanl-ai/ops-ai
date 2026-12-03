@@ -1,6 +1,6 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
-"""uc-987 deleting a knowledge base frees its documents, api layer:
+"""uc-990 deleting a knowledge base frees its documents, api layer:
 docs/usecases/kb-service/delete-a-knowledge-base-and-free.md. The knowledge and files services on the target; no model
 is called."""
 

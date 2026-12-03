@@ -345,4 +345,4 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-965 | agents-service | Edit an agent's brief and skills | ui | `agents/edit-an-agents-brief-and-skills.md` |
 | uc-985 | kb-service | A knowledge base writes a cited answer in its test | api | `kb-service/a-knowledge-base-writes-a-cited.md` |
 | uc-986 | kb-service | Delete one document from a knowledge base | api | `kb-service/delete-one-document-from-a-knowledge.md` |
-| uc-987 | kb-service | Delete a knowledge base and free its documents | api | `kb-service/delete-a-knowledge-base-and-free.md` |
+| uc-990 | kb-service | Delete a knowledge base and free its documents | api | `kb-service/delete-a-knowledge-base-and-free.md` |

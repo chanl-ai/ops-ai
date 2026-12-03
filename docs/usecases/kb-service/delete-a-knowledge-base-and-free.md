@@ -1,6 +1,6 @@
 # Delete a knowledge base and free its documents
 
-Status: draft. Id: `uc-987`. Service: `kb-service`. Layers: api.
+Status: draft. Id: `uc-990`. Service: `kb-service`. Layers: api.
 
 Short title: Delete a knowledge base and free its documents
 
@@ -53,7 +53,7 @@ sync open.
 
 | Layer | Script | State |
 |---|---|---|
-| api | `kb-service/scripts/test-uc-987-api.py` | written |
+| api | `kb-service/scripts/test-uc-990-api.py` | written |
 
 ## Non-vacuous check
 

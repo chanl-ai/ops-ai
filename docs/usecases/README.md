@@ -435,4 +435,4 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-965 | agents-service | Edit an agent's brief and skills | sdk, cli, ui | draft |
 | uc-985 | kb-service | A knowledge base writes a cited answer in its test | api | draft |
 | uc-986 | kb-service | Delete one document from a knowledge base | api | draft |
-| uc-987 | kb-service | Delete a knowledge base and free its documents | api | draft |
+| uc-990 | kb-service | Delete a knowledge base and free its documents | api | draft |
