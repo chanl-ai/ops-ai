@@ -40,16 +40,25 @@ def _listing(prefix: str, agents: Any, files: Any) -> tuple[list[dict[str, Any]]
 @contextmanager
 def policies_kept(platform: Any) -> Iterator[None]:
     """Puts back every policy the page changed in the roles team (uc-988 turns on AI steps), even when a step fails,
-    so a page marked safe leaves the team's settings as the run found them."""
+    so a page marked safe leaves the team's settings as the run found them. A per-team policy (aiSteps) is listed as
+    the map of every team's value but PUT takes one bool for the acting team, so only that team's own value is put
+    back and another team's is never touched. A restore the route refuses stops the run."""
+    team = platform.headers["X-Team-Id"]
     before = {r["key"]: r.get("value") for r in _rows(platform.get("/v1/policies"))}
     try:
         yield
     finally:
         after = {r["key"]: r.get("value") for r in _rows(platform.get("/v1/policies"))}
-        for key, value in before.items():
-            if after.get(key) != value:
-                platform.put(f"/v1/policies/{key}", json={"value": value})
-                print(f"SWEEP put the policy {key} back to {value!r}", flush=True)
+        for key, was in before.items():
+            now = after.get(key)
+            if isinstance(was, dict) or isinstance(now, dict):
+                was, now = bool((was or {}).get(team, False)), bool((now or {}).get(team, False))
+            if now == was:
+                continue
+            done = platform.put(f"/v1/policies/{key}", json={"value": was})
+            if done.status_code != 200:
+                raise SystemExit(f"FAIL the policy {key} could not be put back ({done.status_code}): {done.text[:200]}")
+            print(f"SWEEP put the policy {key} back to {was!r}", flush=True)
 
 
 def sweep(prefix: str) -> None:

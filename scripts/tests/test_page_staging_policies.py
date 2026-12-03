@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -14,32 +14,56 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "docs/usecases/lib"
 
 import page_staging
 
+TEAM = "team_roles"
+
 
 class Reply:
-    def __init__(self, data: Any) -> None:
-        self.status_code, self.data = 200, data
+    def __init__(self, data: Any, status: int = 200) -> None:
+        self.status_code, self.data, self.text = status, data, str(data)
 
     def json(self) -> Any:
         return {"success": True, "data": self.data}
 
 
 class Platform:
-    """The policies routes of platform-service, over one team's values."""
+    """The policies routes of platform-service, as the acting team sees them. A per-team policy (aiSteps) is listed as
+    the map of every team's value, and PUT takes one bool for the acting team, refusing anything else with 400
+    policy_value, as ops_access.policies.check_value does."""
+
+    PER_TEAM: ClassVar[set[str]] = {"aiSteps"}
 
     def __init__(self, values: dict[str, Any]) -> None:
-        self.values = dict(values)
+        self.values = {k: dict(v) if isinstance(v, dict) else v for k, v in values.items()}
+        self.headers = {"X-Team-Id": TEAM}
 
     def get(self, path: str, **_: Any) -> Reply:
-        return Reply([{"key": k, "value": v} for k, v in self.values.items()])
+        # A fresh copy each time, as a response body is: a held reply never changes when the policy does.
+        return Reply([{"key": k, "value": dict(v) if isinstance(v, dict) else v} for k, v in self.values.items()])
 
     def put(self, path: str, json: Any, **_: Any) -> Reply:
-        self.values[path.rsplit("/", 1)[1]] = json["value"]
+        key = path.rsplit("/", 1)[1]
+        if key in self.PER_TEAM:
+            if not isinstance(json["value"], bool):
+                return Reply({"code": "policy_value"}, 400)
+            self.values[key][TEAM] = json["value"]
+        else:
+            self.values[key] = json["value"]
         return Reply({})
 
 
 def test_a_policy_the_page_turned_on_is_put_back_after_the_page_fails() -> None:
-    platform = Platform({"aiSteps": False, "chatRetentionDays": 30})
+    platform = Platform({"aiSteps": {"team_other": True}, "chatRetentionDays": 30})
     with pytest.raises(RuntimeError), page_staging.policies_kept(platform):
         platform.put("/v1/policies/aiSteps", {"value": True})
+        platform.put("/v1/policies/chatRetentionDays", {"value": 7})
         raise RuntimeError("a step failed")
-    assert platform.values == {"aiSteps": False, "chatRetentionDays": 30}
+    assert platform.values["chatRetentionDays"] == 30
+    assert not platform.values["aiSteps"].get(TEAM), "the roles team keeps AI steps on"
+    assert platform.values["aiSteps"]["team_other"] is True, "another team's setting is left alone"
+
+
+def test_a_restore_the_route_refuses_fails_the_run() -> None:
+    platform = Platform({"aiSteps": {}})
+    platform.put = lambda path, json, **_: Reply({"code": "policy_value"}, 400)  # type: ignore[method-assign]
+    with pytest.raises(SystemExit), page_staging.policies_kept(platform):
+        platform.values["aiSteps"] = {TEAM: True}
