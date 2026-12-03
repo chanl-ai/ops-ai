@@ -66,3 +66,20 @@ async def test_a_base_whose_pages_source_is_syncing_stays_for_a_retry(
     await store.release(tenant, src, owner="lease_test")
     assert (await client.delete(f"/v1/knowledge-bases/{kb}")).status_code == 204
     assert (await client.get(f"/v1/sources/{src}")).status_code == 404
+
+
+async def test_a_renamed_base_deleted_takes_its_pages_source(client: httpx.AsyncClient) -> None:
+    kb, src = await travel(client)
+    data(await client.patch(f"/v1/knowledge-bases/{kb}", json={"name": "Trips"}))
+    assert (await client.delete(f"/v1/knowledge-bases/{kb}")).status_code == 204
+    assert (await client.get(f"/v1/sources/{src}")).status_code == 404
+
+
+async def test_a_source_from_sources_named_like_the_pages_source_stays(client: httpx.AsyncClient) -> None:
+    """A source someone added from Sources under the name the base's pages source would take is theirs, not the
+    base's; deleting the base keeps it and what it holds."""
+    kb = data(await client.post("/v1/knowledge-bases", json={"name": "Travel", "owner": JAMES}), 201)
+    body = {"type": "text", "name": "Travel pages", "owner": JAMES, "kbIds": [kb["id"]]}
+    src = data(await client.post("/v1/sources", json=body), 201)
+    assert (await client.delete(f"/v1/knowledge-bases/{kb['id']}")).status_code == 204
+    data(await client.get(f"/v1/sources/{src['id']}"))
