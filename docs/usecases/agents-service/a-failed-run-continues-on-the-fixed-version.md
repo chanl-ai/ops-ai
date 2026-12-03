@@ -1,6 +1,6 @@
 # A failed run continues on the fixed workflow version
 
-Status: current. Id: `uc-968`. Service: `agents-service`. Layers: api.
+Status: current. Id: `uc-968`. Service: `agents-service`. Layers: api, ui.
 
 Short title: A failed run continues on the fixed workflow version
 
@@ -28,6 +28,7 @@ runs against the stack `make up` started, with its own data deleted at the end. 
 |---|---|---|---|---|
 | S1 | A run that failed on a fixed version continues on the live version | api | 1, 2, 3 | 3 |
 | S2 | Steps the fix did not change do not run again | api | 4 | 4 |
+| S3 | On the failed run's page, Redrive offers the live version and choosing it ends the run Approved | ui | 1, 2, 3 | 3 |
 
 ## Preconditions
 
@@ -49,13 +50,15 @@ runs against the stack `make up` started, with its own data deleted at the end. 
 | Layer | Script | State |
 |---|---|---|
 | api | `agents-service/scripts/test-uc-968-api.py` | works |
+| ui | `agents-service/scripts/test-uc-968-ui.mjs` | works |
 
 ## Non-vacuous check
 
 Step 3. With the move onto the live version removed from the run's update (`**moved` in `RunStore.retry`,
-`packages/ops_engine/src/ops_engine/store/runs.py`), the run stays on version 1 and fails again.
+`packages/ops_engine/src/ops_engine/store/runs.py`), the run stays on version 1 and fails again. In the ui script, with the live choice sending the pinned version, the badge stays Failed
+and step 3 fails.
 
 ## Not covered
 
-The console's choice between the pinned and the live version, and the refusals when no version is live or the live
+The refusals when no version is live or the live
 version no longer has the failed step (`services/agents-service/tests/api/test_run_redrive.py`).
