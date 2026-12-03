@@ -16,8 +16,10 @@ from __future__ import annotations
 
 import copy
 import time
+from collections.abc import Generator
 from typing import Any, cast
 
+import httpx
 import layout_models
 import measure_extraction_set
 from measure_extraction_set import SCRIPT, Json, Run, reading_of, scripted_run
@@ -324,22 +326,23 @@ def real_side_by_side(a: Any) -> int:
     import os  # noqa: PLC0415
     from datetime import UTC, datetime  # noqa: PLC0415
 
-    import httpx  # noqa: PLC0415
-
     from ops_service_kit.model_calls import ModelCalls  # noqa: PLC0415
 
     api = mes._module("api_as", mes.ROOT / "scripts" / "api_as.py")
     loan = mes.loan
     urls = api.addresses("local")
     session = api.token("local", a.role, urls)
-    headers = {"Authorization": f"Bearer {session['token']}", "X-Team-Id": str(session.get("team") or "")}
+    headers = {"X-Team-Id": str(session.get("team") or "")}
     watcher = api.token("local", a.model_role, urls)
-    model_headers = {"Authorization": f"Bearer {watcher['token']}", "X-Team-Id": str(watcher.get("team") or "")}
-    tenant = str(loan._data(httpx.get(f"{urls['platform']}/v1/me", headers=headers, timeout=30))["tenantId"])
+    model_headers = {"X-Team-Id": str(watcher.get("team") or "")}
+    # The run outlasts a session, so each client signs in again when its token is refused.
+    auth, model_auth = Signed(api, urls, a.role), Signed(api, urls, a.model_role)
+    me = httpx.get(f"{urls['platform']}/v1/me", headers=headers, auth=auth, timeout=30)
+    tenant = str(loan._data(me)["tenantId"])
     built, pages = gen.build_set(), look.build_pages()
     definitions = {k: spec["fields"] for k, spec in gen.KINDS.items()} | {p.truth["id"]: p.definitions for p in pages}
     docs = [(d.truth, d.data) for d in built.documents] + [(p.truth, p.data) for p in pages]
-    with httpx.Client(base_url=urls["models"], headers=model_headers, timeout=30) as models:
+    with httpx.Client(base_url=urls["models"], headers=model_headers, auth=model_auth, timeout=30) as models:
         model = loan.model_in_use(models)
         before = mes._alias_row(models)
     print(f"model: {model['line']}")
@@ -380,9 +383,9 @@ def real_side_by_side(a: Any) -> int:
     current: dict[str, Json] = {}
     layout: dict[str, Json] = {}
     with (
-        httpx.Client(base_url=urls["files"], headers=headers, timeout=300) as files,
-        httpx.Client(base_url=urls["documents"], headers=headers, timeout=600) as documents,
-        httpx.Client(base_url=urls["models"], headers=model_headers, timeout=30) as models,
+        httpx.Client(base_url=urls["files"], headers=headers, auth=auth, timeout=300) as files,
+        httpx.Client(base_url=urls["documents"], headers=headers, auth=auth, timeout=600) as documents,
+        httpx.Client(base_url=urls["models"], headers=model_headers, auth=model_auth, timeout=30) as models,
     ):
         spent = [0.0]
 
@@ -405,7 +408,10 @@ def real_side_by_side(a: Any) -> int:
             rows = [r for r in rows if r.get("stepId") not in STEPS][: len(rows) - n]
             per_doc["current"][truth["id"]] = {"seconds": time.perf_counter() - started, "calls": len(rows),
                                                "costUsd": _cost(rows)}  # fmt: skip
-            print(f"current {truth['id']}: {current[truth['id']].get('status')} {per_doc['current'][truth['id']]}")
+            got = current[truth["id"]]
+            print(
+                f"current {truth['id']}: {got.get('status')} {per_doc['current'][truth['id']]} {got.get('error') or ''}"
+            )
         between = datetime.now(UTC).isoformat()
 
         # The layout pipeline: the pages Docling read, the models through ModelCalls on the extract alias.
@@ -431,7 +437,8 @@ def real_side_by_side(a: Any) -> int:
                 (out_dir / f"{name}.png").write_bytes(png)
             per_doc["layout"][ident] = {"seconds": read_seconds[ident] + time.perf_counter() - started,
                                         "calls": meter.calls - calls}  # fmt: skip
-            print(f"layout {ident}: {layout[ident]['status']} {per_doc['layout'][ident]}")
+            got = layout[ident]
+            print(f"layout {ident}: {got['status']} {per_doc['layout'][ident]} {got.get('error') or ''}")
         loop.run_until_complete(http.aclose())
         loop.close()
         rows_current = _window(models, since)
@@ -467,6 +474,22 @@ def real_side_by_side(a: Any) -> int:
     print(real_report(result, truths))
     print(f"\nresult: {out_dir / 'result.json'} (crops beside it)")
     return 0 if provenance["aliasUnchanged"] else 5
+
+
+class Signed(httpx.Auth):
+    """A role's bearer token on every request, signed in again once when a request is refused with 401."""
+
+    def __init__(self, api: Any, urls: dict[str, str], role: str) -> None:
+        self.api, self.urls, self.role = api, urls, role
+        self.token = str(api.token("local", role, urls)["token"])
+
+    def auth_flow(self, request: httpx.Request) -> Generator[httpx.Request, httpx.Response]:
+        request.headers["Authorization"] = f"Bearer {self.token}"
+        response = yield request
+        if response.status_code == 401:
+            self.token = str(self.api.token("local", self.role, self.urls, fresh=True)["token"])
+            request.headers["Authorization"] = f"Bearer {self.token}"
+            yield request
 
 
 class SimpleDoc:
