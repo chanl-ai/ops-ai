@@ -436,5 +436,5 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-966 | agents-service | A workflow's agent step holds a write for a reviewer, sends it once approved and stops with the reason when rejected | api, ui | draft |
 | uc-985 | kb-service | A knowledge base writes a cited answer in its test | api | draft |
 | uc-986 | kb-service | Delete one document from a knowledge base | api | draft |
-| uc-988 | agents-service | Sort a support email and draft the reply: the category and the draft's text are checked, not only the run's end | sdk | draft |
-| uc-989 | agents-service | Read an invoice file into fields: the values read are checked, not only the run's end | sdk | draft |
+| uc-988 | agents-service | Sort a support email and draft the reply: the category and the draft's text are checked, not only the run's end | sdk | draft | safe |
+| uc-989 | agents-service | Read an invoice file into fields: the values read are checked, not only the run's end | sdk | draft | safe |

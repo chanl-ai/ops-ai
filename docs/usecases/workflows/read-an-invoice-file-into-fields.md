@@ -140,4 +140,5 @@ Expected: when the run ends at `needs_check`, the reason names the field the ste
 | | |
 |---|---|
 | Services the run starts | platform, files and agents services, the workflow worker and the team's model |
+| Names it makes | `read_supplier_invoice`, `northwind-inv-2291.txt` |
 | Test run | Reaches no real system and writes nothing outside the run |

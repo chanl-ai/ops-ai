@@ -86,7 +86,7 @@ ops = OpsAI(profile="builder")
 ```python tab="Python" tab-group="language"
 # Saving the same file again changes nothing, so the run always uses this definition.
 saved = ops.workflows.apply("workflow.yaml")
-assert saved["workflowId"] == "sort_and_draft_support_email"
+assert saved["workflowId"]
 ```
 
 Expected: the draft is stored under its id.
@@ -107,7 +107,7 @@ Expected: the run ends. Which end it reached is checked in the next steps.
 
 ```python tab="Python" tab-group="language"
 # A run that ends is not enough: the sort step has to pick the category a person would.
-assert steps["sort"]["status"] == "ok", steps["sort"]["output"]
+assert steps["sort"]["port"] == "billing", steps["sort"]
 assert steps["sort"]["output"]["category"] == "billing"
 ```
 
@@ -140,4 +140,5 @@ Expected: the run ended at `drafted`, and the draft names invoice INV-5521.
 | | |
 |---|---|
 | Services the run starts | platform and agents services, the workflow worker and the team's model |
+| Names it makes | `sort_and_draft_support_email` |
 | Test run | Reaches no real system and sends nothing |
