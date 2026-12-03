@@ -1657,7 +1657,12 @@ class KnowledgeService:
             # A version its scan refused was never read, so once Files clears it, it is read like a new one.
             unread = existing is not None and (existing.status == "reading" or existing.error_class == "scan")
             same = existing is not None and existing.digest == found.digest and not unread
-            stale = existing is not None and self.built_under_other_settings(s, existing)
+            # A file indexed under its metadata title (before items took their file's name) is split again from its
+            # stored reading on the next sync, so its citations name the file without waiting for its content to change.
+            stale = existing is not None and (
+                self.built_under_other_settings(s, existing)
+                or (s.type == "file" and existing.status == "indexed" and existing.title != PurePosixPath(name).name)
+            )
             if same and existing is not None and not (stale or full or (retry and existing.status == "failed")):
                 counts["unchanged"] += 1
                 settled.add(name)

@@ -1,6 +1,6 @@
 {
   "date": "2026-12-03",
   "title": "Citations name the file you uploaded",
-  "description": "Citations name an uploaded file by its file name, not a title hidden in it such as \"(anonymous)\" or a workbook's first sheet.",
+  "description": "Citations name an uploaded file by its file name, not a title hidden in it. Files already uploaded take their name at the next sync.",
   "tag": "fix"
 }
