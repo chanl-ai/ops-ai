@@ -5,68 +5,134 @@
       "fields": [
         {
           "description": "The 2026 column, in USD thousands",
-          "key": "revenue_fresh_fruit",
+          "key": "revenue_fresh_fruit_2026",
           "label": "Revenue by segment: Fresh fruit, 2026",
           "type": "number"
         },
         {
+          "description": "The 2025 column, in USD thousands",
+          "key": "revenue_fresh_fruit_2025",
+          "label": "Revenue by segment: Fresh fruit, 2025",
+          "type": "number"
+        },
+        {
           "description": "The 2026 column, in USD thousands",
-          "key": "revenue_cider_and_juice",
+          "key": "revenue_cider_and_juice_2026",
           "label": "Revenue by segment: Cider and juice, 2026",
           "type": "number"
         },
         {
+          "description": "The 2025 column, in USD thousands",
+          "key": "revenue_cider_and_juice_2025",
+          "label": "Revenue by segment: Cider and juice, 2025",
+          "type": "number"
+        },
+        {
           "description": "The 2026 column, in USD thousands",
-          "key": "revenue_orchard_tours",
+          "key": "revenue_orchard_tours_2026",
           "label": "Revenue by segment: Orchard tours, 2026",
           "type": "number"
         },
         {
+          "description": "The 2025 column, in USD thousands",
+          "key": "revenue_orchard_tours_2025",
+          "label": "Revenue by segment: Orchard tours, 2025",
+          "type": "number"
+        },
+        {
           "description": "The 2026 column, in USD thousands",
-          "key": "revenue_nursery_stock",
+          "key": "revenue_nursery_stock_2026",
           "label": "Revenue by segment: Nursery stock, 2026",
           "type": "number"
         },
         {
+          "description": "The 2025 column, in USD thousands",
+          "key": "revenue_nursery_stock_2025",
+          "label": "Revenue by segment: Nursery stock, 2025",
+          "type": "number"
+        },
+        {
           "description": "The 2026 total row",
-          "key": "revenue_total",
+          "key": "revenue_total_2026",
           "label": "Revenue by segment: total, 2026",
           "type": "number"
         },
         {
+          "description": "The 2025 total row",
+          "key": "revenue_total_2025",
+          "label": "Revenue by segment: total, 2025",
+          "type": "number"
+        },
+        {
           "description": "The 2026 column, in USD thousands",
-          "key": "expenses_labour",
+          "key": "expenses_labour_2026",
           "label": "Operating expenses: Labour, 2026",
           "type": "number"
         },
         {
+          "description": "The 2025 column, in USD thousands",
+          "key": "expenses_labour_2025",
+          "label": "Operating expenses: Labour, 2025",
+          "type": "number"
+        },
+        {
           "description": "The 2026 column, in USD thousands",
-          "key": "expenses_packaging",
+          "key": "expenses_packaging_2026",
           "label": "Operating expenses: Packaging, 2026",
           "type": "number"
         },
         {
+          "description": "The 2025 column, in USD thousands",
+          "key": "expenses_packaging_2025",
+          "label": "Operating expenses: Packaging, 2025",
+          "type": "number"
+        },
+        {
           "description": "The 2026 column, in USD thousands",
-          "key": "expenses_transport",
+          "key": "expenses_transport_2026",
           "label": "Operating expenses: Transport, 2026",
           "type": "number"
         },
         {
+          "description": "The 2025 column, in USD thousands",
+          "key": "expenses_transport_2025",
+          "label": "Operating expenses: Transport, 2025",
+          "type": "number"
+        },
+        {
           "description": "The 2026 column, in USD thousands",
-          "key": "expenses_equipment_lease",
+          "key": "expenses_equipment_lease_2026",
           "label": "Operating expenses: Equipment lease, 2026",
           "type": "number"
         },
         {
+          "description": "The 2025 column, in USD thousands",
+          "key": "expenses_equipment_lease_2025",
+          "label": "Operating expenses: Equipment lease, 2025",
+          "type": "number"
+        },
+        {
           "description": "The 2026 column, in USD thousands",
-          "key": "expenses_utilities",
+          "key": "expenses_utilities_2026",
           "label": "Operating expenses: Utilities, 2026",
           "type": "number"
         },
         {
+          "description": "The 2025 column, in USD thousands",
+          "key": "expenses_utilities_2025",
+          "label": "Operating expenses: Utilities, 2025",
+          "type": "number"
+        },
+        {
           "description": "The 2026 total row",
-          "key": "expenses_total",
+          "key": "expenses_total_2026",
           "label": "Operating expenses: total, 2026",
+          "type": "number"
+        },
+        {
+          "description": "The 2025 total row",
+          "key": "expenses_total_2025",
+          "label": "Operating expenses: total, 2025",
           "type": "number"
         }
       ]

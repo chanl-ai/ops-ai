@@ -47,7 +47,7 @@ flowchart LR
 | Lint, strict types, tests and the OpenAPI gate | `make -C services/documents-service verify` |
 | Regenerate `openapi.json` | `make -C services/documents-service openapi` |
 | Builders manage document types end to end | `make usecase-test UC=uc-243` |
-| Measure extraction accuracy on the short-document set and look-alike pages (a running stack, a budget) | `make docs-baseline BUDGET=10` ([below](#short-document-test-set)); `SCRIPTED=1` needs no stack |
+| Measure extraction accuracy on the short-document set and look-alike pages (a running stack, a budget) | `make docs-baseline BUDGET=10` ([below](#short-document-test-set)); `SCRIPTED=1` is a wiring check with no stack |
 | Measure extraction accuracy on a long faxed loan packet (history: the first baseline) | `make docs-accuracy` ([below](#accuracy-on-a-long-faxed-packet)) |
 
 ## Rules
@@ -240,10 +240,10 @@ passing a right answer and flagging a hand-made wrong one.
 
 | Page | Fields | Check |
 |---|---|---|
-| `annual_report` | every 2026 row of two tables and each total | each table's read rows sum to its read total; a dropped row flags the total |
+| `annual_report` | every row of two tables in both year columns (2026, 2025), and each column's total | per table and per column, the read rows sum to the read total; a dropped row or a dropped column flags that column's total |
 | `research_chart` | each series' share per year, from a stacked bar chart's value labels | each year sums to 100 within 1 point |
 | `datasheet` | each row's symbol, test conditions and typical (or maximum) value with unit | the blank symbol cell merged with the row above reads as that symbol; µA and °C keep their signs |
-| `court_order` | plaintiff, defendant, case number, title, struck-out text | a struck word is never read into the title and is named as struck; the handwritten case number over the struck one is the value and is marked for review |
+| `court_order` | plaintiff, defendant, case number, title, struck-out text | a struck word is never read into the title and is named as struck; the handwritten case number over the struck one is the value; that handwritten value is marked for review (an expected fail: the decided target is that a handwritten value is always reviewed, and today `needsReview` follows confidence) |
 
 ### Measuring a model on the set
 
@@ -266,8 +266,10 @@ after the run, since an answer does not name its model.
 "Right page" counts correct values cited on the page the truth names; it is tracked, not gated. The report prints a
 table per kind, the kinds side by side, the overall as a micro total and as the average across kinds, then the
 look-alike pages with each check's pass or flag. JSON goes to `.logs/extraction-set/<time>.json`. `SCRIPTED=1` scores
-a scripted model's answers (the truth with one planted mistake per status) through the service's own field checks,
-with no network. Not measured yet: the kind a classification recognises, which needs the kinds to become product
+a scripted model's answers (the truth with planted mistakes, a dropped row and a dropped column among them) through the
+service's own field checks, with no network. Its output is headed WIRING CHECK and prints counts without percentages:
+it shows the scorer flags each planted mistake and says nothing about a model. The first accuracy figure is a real
+model's run under the budget cap. Not measured yet: the kind a classification recognises, which needs the kinds to become product
 document types.
 
 ## Sample documents as requirements

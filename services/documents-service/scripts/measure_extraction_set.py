@@ -186,34 +186,54 @@ def refuse_template(extractions: dict[str, Json]) -> None:
 # ── the report ──
 
 
-def _line(name: str, c: Json, width: int = 34) -> str:
-    return (f"  {name:<{width}} {c['correct']:>3}/{c['total']:<3} {c['accuracy']:>6.1%}  wrong {c['wrong']:<2} "
+def _line(name: str, c: Json, width: int = 34, *, wiring: bool = False) -> str:
+    # A scripted model answers from the truth, so its match rate measures the scorer's wiring, never a model; the
+    # percentage is left out so it cannot be quoted as accuracy.
+    rate = "" if wiring else f" {c['accuracy']:>6.1%}"
+    return (f"  {name:<{width}} {c['correct']:>3}/{c['total']:<3}{rate}  wrong {c['wrong']:<2} "
             f"missing {c['missing']:<2} rejected {c['rejected']:<2} unread {c['unread']:<2} "
             f"right page {c['citedExact']}")  # fmt: skip
 
 
 def report(result: Json) -> str:
     t = result["total"]
-    lines = [f"model: {result['model']['line']}", f"set: seed {result['seed']}, develop {result['commit']}", ""]
+    wiring = bool(result["model"].get("scripted"))
+    head = [f"model: {result['model']['line']}"]
+    if wiring:
+        head = [
+            "WIRING CHECK, not accuracy: a scripted model answers from the truth with planted mistakes, so these",
+            "counts show the scorer flags each planted mistake. The first accuracy figure is a capped real-model run.",
+            *head,
+        ]
+    lines = [*head, f"set: seed {result['seed']}, develop {result['commit']}", ""]
+
+    def line(name: str, c: Json) -> str:
+        return _line(name, c, wiring=wiring)
+
     for kind, c in result["byKind"].items():
         if kind in result.get("lookAlike", {}):
             continue
         lines.append(f"{kind}:")
-        lines += [_line(k.split(".", 1)[1], v) for k, v in result["byField"].items() if k.startswith(f"{kind}.")]
-        lines += [_line("all fields", c), ""]
+        lines += [line(k.split(".", 1)[1], v) for k, v in result["byField"].items() if k.startswith(f"{kind}.")]
+        lines += [line("all fields", c), ""]
     lines.append("kinds:")
-    lines += [_line(k, c) for k, c in result["byKind"].items() if k not in result.get("lookAlike", {})]
-    lines += [
-        "",
-        f"overall: {t['correct']}/{t['total']} correct ({t['accuracy']:.1%}) micro; "
-        f"{result['averageAcrossKinds']:.1%} average across kinds; right page {t['citedExact']}",
-    ]
+    lines += [line(k, c) for k, c in result["byKind"].items() if k not in result.get("lookAlike", {})]
+    if wiring:
+        lines += ["", f"wiring: {t['correct']}/{t['total']} fields matched the truth; right page {t['citedExact']}"]
+    else:
+        lines += [
+            "",
+            f"overall: {t['correct']}/{t['total']} correct ({t['accuracy']:.1%}) micro; "
+            f"{result['averageAcrossKinds']:.1%} average across kinds; right page {t['citedExact']}",
+        ]
     if result.get("lookAlike"):
         lines += ["", "look-alike pages:"]
         for ident, c in result["lookAlike"].items():
-            lines.append(_line(ident, c))
+            lines.append(line(ident, c))
             for chk in (x for x in result["checks"] if x["page"] == ident):
                 mark = "pass" if chk["ok"] else f"FLAG {chk['why']}"
+                if chk.get("expectedFail") and not chk["ok"]:
+                    mark += " (expected fail until handwritten values are always reviewed)"
                 lines.append(f"    {chk['check']}: {mark}")
     for status in ("wrong", "missing", "rejected", "unread"):
         hits = [r for r in result["fields"] if r["status"] == status]
@@ -236,7 +256,9 @@ SCRIPT: dict[tuple[str, str], Json] = {
     ("pay_slip-4", "net_pay"): {"value": None},
     ("id_document-3", "expiry_date"): {"value": "01/01/2001"},
     ("application_form-1", "signed_date"): {"page": 9},
-    ("annual_report", "revenue_orchard_tours"): {"value": None},
+    ("annual_report", "revenue_orchard_tours_2026"): {"value": None},
+    # A whole column dropped: every 2025 expenses cell and its total read as nothing.
+    **{("annual_report", f"expenses_{look._slug(r)}_2025"): {"value": None} for r in [*look.EXPENSES, "total"]},
     ("datasheet", "quiescent_current_no_load_value"): {"unit": "uA"},
     ("court_order", "case_number"): {"struck": True},
 }
@@ -297,7 +319,11 @@ def scripted_run(
         extractions[truth["id"]] = scripted_extraction(
             texts, definitions[truth["type"]], answers, read_pages=READ_PAGES.get(truth["id"])
         )
-    model = {"fake": True, "line": "scripted model (no network, answers from the truth with planted mistakes)"}
+    model = {
+        "fake": True,
+        "scripted": True,
+        "line": "scripted model (no network, answers from the truth with planted mistakes)",
+    }
     return _result(Run([t for t, _ in docs], definitions, readings, extractions), pages, built.seed, model)
 
 

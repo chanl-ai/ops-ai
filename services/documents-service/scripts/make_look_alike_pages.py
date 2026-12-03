@@ -81,6 +81,7 @@ class Page:
 
 REVENUE = ["Fresh fruit", "Cider and juice", "Orchard tours", "Nursery stock"]
 EXPENSES = ["Labour", "Packaging", "Transport", "Equipment lease", "Utilities"]
+YEAR_COLUMNS = ("2026", "2025")
 
 
 def _annual_report(rng: random.Random) -> tuple[Any, list[Json]]:
@@ -93,17 +94,19 @@ def _annual_report(rng: random.Random) -> tuple[Any, list[Json]]:
     for table, rows in (("revenue", REVENUE), ("expenses", EXPENSES)):
         heading = "Revenue by segment" if table == "revenue" else "Operating expenses"
         w.text(heading, bold=True)
-        w.row(["Line", "2026", "2025"], [260, 90, 90], bold=True)
-        values = {r: rng.randrange(400, 9000) for r in rows}
+        w.row(["Line", *YEAR_COLUMNS], [260, 90, 90], bold=True)
+        values = {(r, y): rng.randrange(400, 9000) for r in rows for y in YEAR_COLUMNS}
         for r in rows:
-            w.row([r, _thousands(values[r]), _thousands(rng.randrange(400, 9000))], [260, 90, 90])
-            key = f"{table}_{_slug(r)}"
-            w.record(key, _thousands(values[r]))
-            defs.append(_f(key, f"{heading}: {r}, 2026", "number", "The 2026 column, in USD thousands"))
-        total = sum(values.values())
-        w.row(["Total", _thousands(total), ""], [260, 90, 90], bold=True)
-        w.record(f"{table}_total", _thousands(total))
-        defs.append(_f(f"{table}_total", f"{heading}: total, 2026", "number", "The 2026 total row"))
+            w.row([r, *(_thousands(values[r, y]) for y in YEAR_COLUMNS)], [260, 90, 90])
+            for y in YEAR_COLUMNS:
+                key = f"{table}_{_slug(r)}_{y}"
+                w.record(key, _thousands(values[r, y]))
+                defs.append(_f(key, f"{heading}: {r}, {y}", "number", f"The {y} column, in USD thousands"))
+        totals = {y: sum(values[r, y] for r in rows) for y in YEAR_COLUMNS}
+        w.row(["Total", *(_thousands(totals[y]) for y in YEAR_COLUMNS)], [260, 90, 90], bold=True)
+        for y in YEAR_COLUMNS:
+            w.record(f"{table}_total_{y}", _thousands(totals[y]))
+            defs.append(_f(f"{table}_total_{y}", f"{heading}: total, {y}", "number", f"The {y} total row"))
         w.gap()
     w.text("The board reviewed these figures at its December meeting and found no matter that needs a restatement.",
            size=8)  # fmt: skip
@@ -111,24 +114,30 @@ def _annual_report(rng: random.Random) -> tuple[Any, list[Json]]:
 
 
 def check_annual_report(truth: Json, got: Json) -> list[Json]:
-    """Each table's read rows against its read total: a row read as nothing, or rows that do not add up, flag it."""
+    """Each table's read rows against its read total, per year column: a row or a whole column read as nothing, or
+    rows that do not add up, flag that column."""
     out: list[Json] = []
     for table in ("revenue", "expenses"):
-        rows = [
-            f["field"] for f in truth["fields"] if f["field"].startswith(f"{table}_") and f["field"] != f"{table}_total"
-        ]
-        values = {r: _number(_value(got, r)) for r in rows}
-        total = _number(_value(got, f"{table}_total"))
-        dropped = [r for r, v in values.items() if v is None]
-        summed = sum(v for v in values.values() if v is not None)
-        ok = not dropped and total is not None and abs(summed - total) < 0.5
-        read_total = "no total read" if total is None else f"total read {total:g}"
-        why = (
-            ""
-            if ok
-            else (f"rows {', '.join(dropped)} not read; " if dropped else "") + f"rows sum to {summed:g}, {read_total}"
-        )
-        out.append({"check": f"{table} total equals its rows", "ok": ok, "why": why})
+        for year in YEAR_COLUMNS:
+            total_key = f"{table}_total_{year}"
+            rows = [
+                f["field"]
+                for f in truth["fields"]
+                if f["field"].startswith(f"{table}_") and f["field"].endswith(f"_{year}") and f["field"] != total_key
+            ]
+            values = {r: _number(_value(got, r)) for r in rows}
+            total = _number(_value(got, total_key))
+            dropped = [r for r, v in values.items() if v is None]
+            summed = sum(v for v in values.values() if v is not None)
+            ok = not dropped and total is not None and abs(summed - total) < 0.5
+            read_total = "no total read" if total is None else f"total read {total:g}"
+            why = (
+                ""
+                if ok
+                else (f"rows {', '.join(dropped)} not read; " if dropped else "")
+                + f"rows sum to {summed:g}, {read_total}"
+            )
+            out.append({"check": f"{table} {year} total equals its rows", "ok": ok, "why": why})
     return out
 
 
@@ -379,8 +388,8 @@ def _court_order(rng: random.Random) -> tuple[Any, list[Json]]:
 
 
 def check_court_order(truth: Json, got: Json) -> list[Json]:
-    """No struck word is read into the title or case number, each is named as struck, and the case number is the
-    handwritten correction, marked for a person to check."""
+    """No struck word is read into the title or case number, each is named as struck, the case number is the
+    handwritten correction, and that handwritten value is marked for a person to check (an expected fail today)."""
     struck = next(f for f in truth["fields"] if f["field"] == "struck_text")["struckWords"]
     title = _fold(str(_value(got, "title") or ""))
     named = _fold(str(_value(got, "struck_text") or ""))
@@ -395,11 +404,21 @@ def check_court_order(truth: Json, got: Json) -> list[Json]:
     out = [{"check": "struck text is marked struck, never current", "ok": ok, "why": why}]
     case = next(f for f in truth["fields"] if f["field"] == "case_number")
     said = _value(got, "case_number")
-    review = _field(got, "case_number").get("needsReview") is True
     right = isinstance(said, str) and _fold(said) == _fold(case["value"])
-    ok = right and review
-    why = "" if ok else (f"read {said!r}" if not right else "not marked for review")
-    out.append({"check": "handwritten correction is the case number, for review", "ok": ok, "why": why})
+    out.append(
+        {"check": "handwritten correction is the case number", "ok": right, "why": "" if right else f"read {said!r}"}
+    )
+    # Decided target: a handwritten value is always marked for review. The pipeline sets needsReview from its own
+    # confidence today, so this check is expected to fail until that target ships.
+    review = _field(got, "case_number").get("needsReview") is True
+    out.append(
+        {
+            "check": "handwritten value is marked for review",
+            "ok": review,
+            "why": "" if review else "not marked for review",
+            "expectedFail": True,
+        }
+    )
     return out
 
 
