@@ -47,7 +47,8 @@ flowchart LR
 | Lint, strict types, tests and the OpenAPI gate | `make -C services/documents-service verify` |
 | Regenerate `openapi.json` | `make -C services/documents-service openapi` |
 | Builders manage document types end to end | `make usecase-test UC=uc-243` |
-| Measure extraction accuracy on a long faxed loan packet (a running stack) | `make docs-accuracy` ([below](#accuracy-on-a-long-faxed-packet)) |
+| Measure extraction accuracy on the short-document set and look-alike pages (a running stack, a budget) | `make docs-baseline BUDGET=10` ([below](#short-document-test-set)); `SCRIPTED=1` needs no stack |
+| Measure extraction accuracy on a long faxed loan packet (history: the first baseline) | `make docs-accuracy` ([below](#accuracy-on-a-long-faxed-packet)) |
 
 ## Rules
 
@@ -193,6 +194,9 @@ measured extractions, then the tenant's, then a fixed guess (`basis`).
 
 ## Accuracy on a long faxed packet
 
+Status: historical. The short-document set below replaced this packet as the extraction baseline; its run stays as
+the first measurement.
+
 `make docs-accuracy` measures how well extraction reads a long, faxed loan packet, so every change to splitting,
 OCR or long-file reading shows its gain as a number. It runs against a running stack through the public API, as a
 seeded person (`AS=`, default admin).
@@ -218,7 +222,7 @@ committed truth lives in `tests/fixtures/extraction_set/` (`<kind>/<id>.truth.js
 field definitions, sent inline as `fields`); the files rebuild byte for byte into `.logs/extraction-set/`.
 `tests/test_extraction_set.py` fails when the truth drifts from the generator, a rebuild changes a file, or a page
 lacks the synthetic banner or holds a name, ID number (`ZZ` prefix) or phone number (555-01xx) outside the invented
-lists. The scorer that measures a model on the set is not built yet.
+lists.
 
 | n | Layout | File |
 |---|---|---|
@@ -226,6 +230,45 @@ lists. The scorer that measures a model on the set is not built yet.
 | 2 | labels above values in a two-column grid | text PDF with a fax header |
 | 3 | label and value down the page | image-only faxed scan: grayscale, turned a little, speckled |
 | 4 | two-column grid | one-page phone photo (PNG) for statements, pay slips and ID documents; a Word file for invoices and application forms, which the reader keeps as one page |
+
+### Look-alike pages
+
+`scripts/make_look_alike_pages.py` draws four one-page documents with invented values and wording, shaped like pages
+that reading field by field gets wrong. Truth and field definitions are in `tests/fixtures/look_alike/`. Each page has
+its own check on the answer (`make_look_alike_pages.check`), and `tests/test_extraction_set.py` shows each check
+passing a right answer and flagging a hand-made wrong one.
+
+| Page | Fields | Check |
+|---|---|---|
+| `annual_report` | every 2026 row of two tables and each total | each table's read rows sum to its read total; a dropped row flags the total |
+| `research_chart` | each series' share per year, from a stacked bar chart's value labels | each year sums to 100 within 1 point |
+| `datasheet` | each row's symbol, test conditions and typical (or maximum) value with unit | the blank symbol cell merged with the row above reads as that symbol; µA and °C keep their signs |
+| `court_order` | plaintiff, defendant, case number, title, struck-out text | a struck word is never read into the title and is named as struck; the handwritten case number over the struck one is the value and is marked for review |
+
+### Measuring a model on the set
+
+`make docs-baseline BUDGET=<USD>` (`scripts/measure_extraction_set.py`) uploads each of the 24 files, reads it, and
+runs one extraction with its fields sent inline, as the signed-in person (`AS=`, default admin). It refuses to start
+without `BUDGET`, or with one over 10 dollars. Before any upload it reads the `extract` alias's price and works out the
+most the run can cost (each document at the reader's 8,000-token output cap, asked twice); an unknown price or a worst
+case over the budget stops it. A fake model stops it too (exit 3, `ALLOW_FAKE=1` runs the pipeline). It fails when
+any extraction was answered by a template, and when the alias's model or version changed between the reads before and
+after the run, since an answer does not name its model.
+
+| Status | Meaning |
+|---|---|
+| correct | the value matches (`document_types.matches`), and its cited page, when named, is in the document |
+| wrong | another value, or the right value cited from a page the document does not have (printed with the reason) |
+| missing | no value, though the page was read |
+| rejected | the service refused the value under the field's rules (no value, `rejected` names the rule) |
+| unread | the page never reached the model, or the extraction failed |
+
+"Right page" counts correct values cited on the page the truth names; it is tracked, not gated. The report prints a
+table per kind, the kinds side by side, the overall as a micro total and as the average across kinds, then the
+look-alike pages with each check's pass or flag. JSON goes to `.logs/extraction-set/<time>.json`. `SCRIPTED=1` scores
+a scripted model's answers (the truth with one planted mistake per status) through the service's own field checks,
+with no network. Not measured yet: the kind a classification recognises, which needs the kinds to become product
+document types.
 
 ## Sample documents as requirements
 
