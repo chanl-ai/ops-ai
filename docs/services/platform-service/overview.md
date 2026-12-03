@@ -130,7 +130,9 @@ step-up count together per person in `signin_lockouts` (migration 0019): five in
 fifteen (429 `signin_locked` with `Retry-After`), a right password clears the count and a used reset link ends the
 lock; one person is sent at most three reset links an hour. The limits are `OPS_SIGNIN_MAX_FAILURES`,
 `OPS_SIGNIN_FAILURE_WINDOW_SECONDS`, `OPS_SIGNIN_LOCKOUT_SECONDS`, `OPS_PASSWORD_RESET_MAX_PER_WINDOW` and
-`OPS_PASSWORD_RESET_WINDOW_SECONDS`.
+`OPS_PASSWORD_RESET_WINDOW_SECONDS`. Wrong passwords also count per source address, whichever emails it names:
+`OPS_SIGNIN_ADDRESS_MAX_FAILURES` (default 50) in the window lock that address, and a right password never clears
+its count.
 
 | Step | What happens |
 |---|---|

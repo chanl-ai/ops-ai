@@ -1,6 +1,0 @@
-{
-  "date": "2026-11-29",
-  "title": "Chat runs on the documented thread routes",
-  "description": "The console's chat now sends, reattaches, renames, pins and rates through the public thread routes and the turn stream. Nothing changes on screen.",
-  "tag": "improved"
-}

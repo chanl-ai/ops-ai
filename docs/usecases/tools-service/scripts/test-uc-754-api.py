@@ -1,7 +1,7 @@
 """uc-754 approval fails closed, api layer: docs/usecases/tools-service/approval-fails-closed-when-the-approval.md.
 tools-service starts with no platform client, so it cannot read the team's approval rules (`WriteApprovals.levels`,
 services/tools-service/src/ops_tools/modules/policy.py). A write that needs approval must then be held or refused and
-never run. Expected RED today: policy.py:56 answers empty levels instead of "cannot read", so the write runs unasked.
+never run. The gateway refuses it with 503 approval_rules_unavailable (gateway_calls.py, `levels[0] is None`).
 Mock upstream (lib/fake_bank_https.py) and the scripted model; no model call."""
 
 from __future__ import annotations
