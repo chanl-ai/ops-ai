@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { AREAS, type NavNeed, rowsOfArea, sidebarSections } from './nav.ts';
+import { AREAS, firstPageOf, type NavNeed, rowsOfArea, sidebarSections } from './nav.ts';
 
 const everything = () => true;
 
@@ -28,4 +28,10 @@ test('no sidebar row carries child pages, and a title repeating its section is s
   const items = sidebarSections(everything).flatMap((s) => s.items);
   assert.deepEqual(items.filter((i) => i.children?.length).map((i) => i.title), []);
   assert.ok(items.some((i) => i.title === 'Knowledge') && !items.some((i) => i.title === 'Knowledge bases'));
+});
+
+// My apps is the lead row under New chat, not a person's home: someone who only chats opens on Chat.
+test('a person who only chats opens Work on Chat, not on My apps', () => {
+  const chatOnly = (needs?: NavNeed) => needs?.area === 'chat';
+  assert.equal(firstPageOf('Work', chatOnly), '/chat');
 });
