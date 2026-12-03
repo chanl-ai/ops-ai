@@ -147,7 +147,7 @@ def modules_router(service: ModuleService, directory: Directory) -> APIRouter:
         del view, type, access, approval_state, template_id
         return ok(await service.list(who, q))
 
-    @r.post("/discover", response_model=Envelope[DiscoveryResult])
+    @r.post("/discover", response_model=Envelope[DiscoveryResult], responses=HELD)
     async def discover(  # pyright: ignore[reportUnusedFunction]
         body: DiscoverIn, who: Annotated[Caller, Depends(caller)]
     ) -> JSONResponse:
@@ -259,7 +259,7 @@ def modules_router(service: ModuleService, directory: Directory) -> APIRouter:
         """Adds a Python function to a code module; it runs on runner-service when called."""
         return ok(await service.add_function(who, module_id, body))
 
-    @r.post("/{module_id}/operations/import", response_model=Envelope[ToolModuleDetail])
+    @r.post("/{module_id}/operations/import", response_model=Envelope[ToolModuleDetail], responses=HELD)
     async def import_operations(  # pyright: ignore[reportUnusedFunction]
         module_id: str, body: ImportOperationsIn, who: Annotated[Caller, Depends(caller)]
     ) -> JSONResponse:
