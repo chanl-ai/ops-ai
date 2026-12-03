@@ -15322,7 +15322,7 @@
     },
     "/v1/risk/assessments/{assessment_id}/risks/{risk_id}/decision": {
       "post": {
-        "description": "Accepts a drafted risk. 404 when the team has no such assessment or the draft no such risk.",
+        "description": "Accepts a drafted risk. 400 when it has no supporting evidence; 404 when the team has no such assessment or\nthe draft no such risk.",
         "operationId": "risk_decision",
         "parameters": [
           {

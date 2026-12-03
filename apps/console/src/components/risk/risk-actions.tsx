@@ -65,14 +65,17 @@ export function AskBox({
   placeholder,
   ask,
   testId,
+  initial,
 }: {
   label: string;
   placeholder: string;
   ask: { mutate: (q: string) => void; data?: RiskAnswer; error: unknown; isPending: boolean };
   testId: string;
+  /** Text to start from, focused so the person can edit it before asking. */
+  initial?: string;
 }) {
   const can = useCanInTeam('risk', 'run');
-  const [question, setQuestion] = useState('');
+  const [question, setQuestion] = useState(initial ?? '');
   const trimmed = question.trim();
   const tooLong = question.length > QUESTION_MAX;
   const submit = (e: React.FormEvent) => {
@@ -88,6 +91,7 @@ export function AskBox({
         onChange={(e) => setQuestion(e.target.value)}
         placeholder={placeholder}
         rows={2}
+        autoFocus={Boolean(initial)}
         aria-invalid={tooLong || undefined}
         aria-describedby={`${testId}-count`}
         data-testid={`${testId}-input`}

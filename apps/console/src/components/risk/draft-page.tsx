@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Check, CheckCircle2, CircleHelp, FileText, PenLine, RefreshCw, TriangleAlert } from 'lucide-react';
+import { Check, CheckCircle2, CircleHelp, FileText, MessageCircleQuestion, PenLine, RefreshCw, TriangleAlert } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -18,7 +18,7 @@ import { useCanInTeam } from '@/hooks/me-queries';
 import { type RiskAssessmentDraft, type RiskCitation, useAcceptRisk, useAskDraftQuestion, useRegenerateRisk, useRewriteRisk, useRiskDraft } from '@/hooks/risk-queries';
 import { cn } from '@/lib/utils';
 
-import { AskBox, citedAt, NotSavedNotice, RewriteDialog } from './risk-actions';
+import { AskBox, citedAt, NotSavedNotice, QUESTION_MAX, RewriteDialog } from './risk-actions';
 import { outOf, SampleSourceBadge } from './risk-parts';
 
 const EVIDENCE = {
@@ -65,6 +65,8 @@ export function RiskDraftPage({ assessmentId }: { assessmentId: string }) {
 
 function DraftBody({ d }: { d: RiskAssessmentDraft }) {
   const current = d.questions.find((x) => x.id === d.currentQuestionId);
+  // A risk with no evidence is sent to the question box below; `n` remounts the box with the new text.
+  const [sent, setSent] = useState<{ text: string; n: number } | null>(null);
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,16rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,16rem)_minmax(0,1fr)_minmax(0,20rem)]" data-testid="risk-draft">
       <Card className="min-w-0">
@@ -99,11 +101,11 @@ function DraftBody({ d }: { d: RiskAssessmentDraft }) {
           ) : (
             <ul className="space-y-4" data-testid="risk-draft-risks">
               {d.risks.map((r) => (
-                <DraftRiskItem key={r.id} assessmentId={d.id} risk={r} />
+                <DraftRiskItem key={r.id} assessmentId={d.id} risk={r} onSendAsQuestion={(text) => setSent((s) => ({ text, n: (s?.n ?? 0) + 1 }))} />
               ))}
             </ul>
           )}
-          {current && <QuestionAsk assessmentId={d.id} questionId={current.id} />}
+          {current && <QuestionAsk key={sent?.n ?? 0} assessmentId={d.id} questionId={current.id} initial={sent?.text} />}
         </CardContent>
       </Card>
 
@@ -152,7 +154,8 @@ function CitationBadges({ citations }: { citations: RiskCitation[] }) {
 
 /** A drafted risk with Accept (risk.decide), Rewrite and Regenerate (risk.edit). On sample data a rewrite or
  * regenerate shows its new version here and an accept marks it, each with a Not saved notice; the draft is unchanged. */
-function DraftRiskItem({ assessmentId, risk }: { assessmentId: string; risk: DraftRisk }) {
+function DraftRiskItem({ assessmentId, risk, onSendAsQuestion }: { assessmentId: string; risk: DraftRisk; onSendAsQuestion: (text: string) => void }) {
+  const canRun = useCanInTeam('risk', 'run');
   const canDecide = useCanInTeam('risk', 'decide');
   const canEdit = useCanInTeam('risk', 'edit');
   const accept = useAcceptRisk(assessmentId);
@@ -165,6 +168,8 @@ function DraftRiskItem({ assessmentId, risk }: { assessmentId: string; risk: Dra
   const e = EVIDENCE[shown.evidence];
   const sample = [accept.data?.source, rewrite.data?.source, regenerate.data?.source].includes('sample');
   const busy = accept.isPending || rewrite.isPending || regenerate.isPending;
+  // The service refuses an accept on a risk with no evidence; it goes to the business as a question instead.
+  const unsupported = shown.evidence === 'none';
   return (
     <li className="min-w-0 space-y-3 rounded-lg border p-4" data-testid={`risk-draft-risk-${risk.id}`}>
       <p className="text-sm break-words">
@@ -184,7 +189,23 @@ function DraftRiskItem({ assessmentId, risk }: { assessmentId: string; risk: Dra
         )}
       </div>
       <div className="flex flex-wrap gap-2" data-testid={`risk-actions-${risk.id}`}>
-        {canDecide === false ? (
+        {unsupported ? (
+          canRun === false ? (
+            <LockedReason area="risk" action="run" label="Send question" size="sm" />
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={canRun !== true}
+              onClick={() => onSendAsQuestion(`Is there evidence for this risk: ${shown.risk} ${shown.cause}, ${shown.consequence}?`.slice(0, QUESTION_MAX))}
+              title="Send as a question to the business"
+              data-testid={`risk-send-question-${risk.id}`}
+            >
+              <MessageCircleQuestion className="size-4" />
+              Send question
+            </Button>
+          )
+        ) : canDecide === false ? (
           <LockedReason area="risk" action="decide" label="Accept" size="sm" />
         ) : (
           <LoadingButton size="sm" isLoading={accept.isPending} loadingText="Accepting…" disabled={busy || canDecide !== true || Boolean(accept.data)} onClick={() => accept.mutate(risk.id)} data-testid={`risk-accept-${risk.id}`}>
@@ -192,7 +213,7 @@ function DraftRiskItem({ assessmentId, risk }: { assessmentId: string; risk: Dra
             Accept
           </LoadingButton>
         )}
-        {canEdit === false ? (
+        {unsupported ? null : canEdit === false ? (
           <>
             <LockedReason area="risk" action="edit" label="Rewrite" size="sm" />
             <LockedReason area="risk" action="edit" label="Regenerate" size="sm" />
@@ -228,7 +249,7 @@ function DraftRiskItem({ assessmentId, risk }: { assessmentId: string; risk: Dra
 }
 
 /** A question about the open question, answered with cited passages (risk.run); keeps nothing. */
-function QuestionAsk({ assessmentId, questionId }: { assessmentId: string; questionId: string }) {
+function QuestionAsk({ assessmentId, questionId, initial }: { assessmentId: string; questionId: string; initial?: string }) {
   const ask = useAskDraftQuestion(assessmentId);
   return (
     <div className="mt-6 border-t pt-4">
@@ -237,6 +258,7 @@ function QuestionAsk({ assessmentId, questionId }: { assessmentId: string; quest
         placeholder="Which sources say the vendor can change its model?"
         ask={{ ...ask, mutate: (question: string) => ask.mutate({ questionId, question }) }}
         testId="risk-draft-ask"
+        initial={initial}
       />
     </div>
   );

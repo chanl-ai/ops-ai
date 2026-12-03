@@ -953,7 +953,8 @@ export interface paths {
         put?: never;
         /**
          * Decision
-         * @description Accepts a drafted risk. 404 when the team has no such assessment or the draft no such risk.
+         * @description Accepts a drafted risk. 400 when it has no supporting evidence; 404 when the team has no such assessment or
+         *     the draft no such risk.
          */
         post: operations["risk_decision"];
         delete?: never;

@@ -9,12 +9,14 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { asRole, check, chromium, consoleSignIn, evidenceDir, finish, PLATFORM_PORT, withUiStack } from '@ops-ai/usecase-runner/harness';
 
 const VIEWER = 'r.menon@harborpine.example';
 const ADMIN = 'p.shah@harborpine.example';
 const PASSWORD = 'northfield-demo';
 const SHOTS = evidenceDir('987', 'uc');
+const PLATFORM = `http://127.0.0.1:${PLATFORM_PORT}`;
+const NO_EVIDENCE = { assessment: 'asm_atlas_cra', risk: 'r4' };
 process.env.OPS_FLAGS = JSON.stringify(['risk_area']);
 
 async function step(name, body, page) {
@@ -85,6 +87,7 @@ await withUiStack(
         await shot('draft');
       }, page);
 
+      // Failure mode: a person who only reads can act on a draft.
       await step('4b a viewer sees Accept, Rewrite and Ask locked', async () => {
         const locked = {
           accept: await page.getByTestId('locked-risk-decide').first().isVisible(),
@@ -119,6 +122,7 @@ await withUiStack(
         check('5 an admin reads the same pages', seen.length === 3, seen);
       }, admin);
 
+      // Failure mode: the heat map ignores the metric it is asked to count.
       await step('7 the overview shows a 5x5 heat map that follows its metric', async () => {
         await admin.setViewportSize({ width: 1440, height: 1000 });
         // The workspace has its own Overview row, so the link is found by its address.
@@ -134,6 +138,7 @@ await withUiStack(
         await fits('overview');
       }, admin);
 
+      // Failure mode: an answer cites a passage it does not list.
       await step('8 the hub answers a question with its cited passages', async () => {
         const hub = visited.find(([name]) => name === 'hub')?.[1] ?? '';
         await admin.goto(hub, { waitUntil: 'domcontentloaded', timeout: 60_000 });
@@ -149,6 +154,7 @@ await withUiStack(
         await fits('hub-answer');
       }, admin);
 
+      // Failure mode: a write on sample data is kept, so the draft reads differently after a reload.
       await step('9 the draft accepts, rewrites, regenerates and asks, and keeps nothing', async () => {
         const draft = visited.find(([name]) => name === 'draft')?.[1] ?? '';
         await admin.goto(draft, { waitUntil: 'domcontentloaded', timeout: 60_000 });
@@ -175,6 +181,37 @@ await withUiStack(
         const reloaded = await admin.getByTestId(`risk-draft-risk-${id}`).locator('p').first().innerText();
         const stillAccepted = await admin.getByTestId(`risk-accepted-${id}`).count();
         check('9 the draft accepts, rewrites, regenerates and asks, and keeps nothing', rewritten !== original && reloaded === original && stillAccepted === 0, { id, rewritten, reloaded, original, stillAccepted });
+      }, admin);
+
+      // Failure mode: a risk with no evidence is accepted. It offers Send question instead, which fills the box.
+      await step('10 a risk with no evidence offers Send question, not Accept', async () => {
+        await admin.goto(`${consoleUrl}/risk/assessments/${NO_EVIDENCE.assessment}/draft`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+        await admin.getByTestId(`risk-draft-risk-${NO_EVIDENCE.risk}`).waitFor({ timeout: 60_000 });
+        const accept = await admin.getByTestId(`risk-accept-${NO_EVIDENCE.risk}`).count();
+        await admin.getByTestId(`risk-send-question-${NO_EVIDENCE.risk}`).click();
+        const asked = await admin.getByTestId('risk-draft-ask-input').inputValue();
+        check('10 a risk with no evidence offers Send question, not Accept', accept === 0 && asked.startsWith('Is there evidence'), { accept, asked });
+        await fits('draft-no-evidence');
+      }, admin);
+
+      // Failure mode: a script with an API key writes to the risk area. Both key forms are refused, naming a person's sign-in.
+      await step('11 an API key is refused on a risk write', async () => {
+        const url = `${PLATFORM}/v1/risk/assessments/${NO_EVIDENCE.assessment}/risks/r1/decision`;
+        const seen = [];
+        for (const auth of [{ 'X-Api-Key': 'ok_uc987.notasecret' }, { Authorization: 'Bearer ok_uc987.notasecret' }]) {
+          const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...auth }, body: JSON.stringify({ decision: 'accept' }) });
+          seen.push([r.status, (await r.json()).error?.code]);
+        }
+        check('11 an API key is refused on a risk write', seen.every(([s, c]) => s === 401 && c === 'person_required'), seen);
+      }, admin);
+
+      // Failure mode: a person reads a project while acting in a team they are not in.
+      await step("12 another team's project is refused", async () => {
+        const hub = new URL(visited.find(([name]) => name === 'hub')?.[1] ?? 'http://x/').pathname.split('/').pop();
+        const headers = { ...(await asRole('admin')), 'X-Team-Id': 'team_not_a_member' };
+        const r = await fetch(`${PLATFORM}/v1/risk/projects/${hub}/hub`, { headers });
+        const code = (await r.json()).error?.code;
+        check("12 another team's project is refused", r.status === 403 && code === 'team_forbidden', { hub, status: r.status, code });
       }, admin);
 
       check('6 no page scrolls sideways at 390', sideways.length === 0, sideways);

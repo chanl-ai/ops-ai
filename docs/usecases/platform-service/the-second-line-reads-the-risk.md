@@ -1,6 +1,6 @@
 # The second line reads the risk portfolio, a project hub and a draft
 
-Status: written; the added steps 4b and 7 to 9 have not run yet. Id: `uc-987`. Service: `platform-service`. Layers: ui.
+Status: written; the added steps 4b and 7 to 12 have not run yet. Id: `uc-987`. Service: `platform-service`. Layers: ui.
 
 Short title: The second line reads the risk portfolio, a project hub and a draft
 
@@ -32,6 +32,9 @@ drafts. It assumes the install turns `risk_area` on (`OPS_FLAGS`) and serves the
 | S4 | Priya reads the overview over its range and switches what the heat map counts | ui | 7 | 7 |
 | S5 | Priya asks the hub's risk knowledge and gets an answer that cites its passages | ui | 8 | 8 |
 | S6 | Priya accepts, rewrites, regenerates and asks on a draft; nothing is kept on sample data | ui | 9 | 9 |
+| S7 | A risk with no evidence goes to the business as a question and cannot be accepted | ui | 10 | 10 |
+| S8 | A script with an API key cannot write to the risk area | ui | 11 | 11 |
+| S9 | Nobody reads a project while acting in a team they are not in | ui | 12 | 12 |
 
 ## Preconditions
 
@@ -53,6 +56,9 @@ drafts. It assumes the install turns `risk_area` on (`OPS_FLAGS`) and serves the
 | 7 | Priya opens AI Risk › Overview and picks Above appetite | A 5x5 heat map whose counts change with the metric |
 | 8 | Priya asks the hub: does a vendor that changes its model provider need a re-test? | An answer whose every [n] is a listed passage |
 | 9 | Priya accepts the first risk, rewrites it, regenerates it, asks about the open question, then reloads | Each says Not saved on sample data; after the reload the risk reads as before and is not accepted |
+| 10 | Priya opens the Atlas CRA draft and looks at r4, which has no evidence | No Accept; Send question fills the question box with "Is there evidence…" |
+| 11 | A script posts an accept with an API key, as X-Api-Key and as a bearer | 401 `person_required` both times |
+| 12 | An admin's session asks for the hub acting in a team she is not in | 403 `team_forbidden` |
 
 The flag and team rules have no use-case step: a use case's api layer runs on the shared stack or staging, whose
 flags it cannot switch. `services/platform-service/tests/test_risk.py` proves them instead: with `risk_area` off every
@@ -66,7 +72,7 @@ flag is off.
 
 | Layer | Script | State |
 |---|---|---|
-| ui | `platform-service/scripts/test-uc-987-ui.mjs` | steps 1 to 6 passing (2026-12-02, 8 checks); steps 4b and 7 to 9 written, not yet run, `make usecase-test UC=uc-987 LAYER=ui` |
+| ui | `platform-service/scripts/test-uc-987-ui.mjs` | steps 1 to 6 passing (2026-12-02, 8 checks); steps 4b and 7 to 12 written, not yet run, `make usecase-test UC=uc-987 LAYER=ui` |
 
 ## Non-vacuous check
 

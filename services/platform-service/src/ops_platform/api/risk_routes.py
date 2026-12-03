@@ -8,7 +8,9 @@ in (401), the risk_area flag (404, as a route that does not exist would), then i
 team (403 `role_required`): `risk.view` for every read, `risk.run` for a question, `risk.edit` for a rewrite or
 regenerate, `risk.decide` for an accept. Only then is the body read (400 `validation_failed`). A draft's action reads
 the draft through the source for the acting team first, so another team's draft answers 404. The routes take a
-person's session only: an API key holds no risk cell (ops_access KEY_GRANTS) and is refused with 401. The routes are
+person's session only: an API key holds no risk cell (ops_access KEY_GRANTS) and is refused first with 401
+`person_required`, so a script author knows a different key will not help. An accept on a risk with no supporting
+evidence is refused with 400 `validation_failed`: that risk goes to the business as a question instead. The routes are
 always registered, so the committed OpenAPI document does not depend on the install's flags.
 """
 
@@ -16,15 +18,17 @@ from collections.abc import Awaitable, Callable
 from datetime import date
 from typing import Annotated, Any, Literal
 
-from fastapi import Depends, FastAPI, Path, Query
+from fastapi import Depends, FastAPI, Path, Query, Request
 from pydantic import Field, StringConstraints
 
 from ops_identity.fastapi import Tx
-from ops_service_kit.errors import NotFound
+from ops_service_kit.errors import NotFound, Unauthorized, ValidationFailed
 from ops_service_kit.http import Envelope, In, error_responses, ok
 from ops_service_kit.settings import Settings
 
+from ..auth import KEY_PREFIX
 from ..risk import (
+    DraftRisk,
     Metric,
     RiskAnswer,
     RiskAssessmentDraft,
@@ -68,6 +72,13 @@ def install_risk_routes(
     # Signed in first, so a caller with no credentials gets 401 as on every other route, never a 404 that
     # tells them whether the area is on. Tx comes first so `acting` reads inside the request's one transaction;
     # FastAPI caches both, so the route gets the same transaction and actor.
+    # Before the session is read, so a key gets its own code rather than the bare 401 an unknown session gets.
+    # Headers read from the request, not declared, so the OpenAPI document does not offer a key as a way in.
+    def person_only(request: Request) -> None:
+        bearer = request.headers.get("authorization", "").partition(" ")[2]
+        if request.headers.get("x-api-key") or bearer.startswith(KEY_PREFIX):
+            raise Unauthorized("The AI Risk area takes a person's sign-in, not an API key.", code="person_required")
+
     def area_on(_tx: Tx, _actor: Annotated[Actor, Depends(acting)]) -> None:
         if not settings.feature_flags.on("risk_area"):
             raise NotFound("Not found.")
@@ -80,7 +91,7 @@ def install_risk_routes(
 
         return Depends(holds)
 
-    reads = [Depends(area_on), cell("view")]
+    reads = [Depends(person_only), Depends(area_on), cell("view")]
 
     async def draft_of(source: RiskSource, actor: Actor, assessment_id: str) -> RiskAssessmentDraft:
         found = await source.draft(actor.tenant_id, actor.team_id, assessment_id)
@@ -88,9 +99,11 @@ def install_risk_routes(
             raise NotFound("No risk assessment with that id in this team.")
         return found
 
-    def risk_in(draft: RiskAssessmentDraft, risk_id: str) -> None:
-        if all(r.id != risk_id for r in draft.risks):
+    def risk_in(draft: RiskAssessmentDraft, risk_id: str) -> DraftRisk:
+        found = next((r for r in draft.risks if r.id == risk_id), None)
+        if found is None:
             raise NotFound("No drafted risk with that id in this assessment.")
+        return found
 
     @app.get(
         "/v1/risk/portfolio",
@@ -164,7 +177,7 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[RiskAnswer],
         responses=ERRORS,
-        dependencies=[Depends(area_on), cell("run")],
+        dependencies=[Depends(person_only), Depends(area_on), cell("run")],
     )
     async def knowledge_answer(  # pyright: ignore[reportUnusedFunction]
         _: Tx, actor: Annotated[Actor, Depends(acting)], source: Source, body: RiskQuestionIn
@@ -179,7 +192,7 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[RiskAnswer],
         responses=ERRORS,
-        dependencies=[Depends(area_on), cell("run")],
+        dependencies=[Depends(person_only), Depends(area_on), cell("run")],
     )
     async def question_ask(  # pyright: ignore[reportUnusedFunction]
         _: Tx,
@@ -203,7 +216,7 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[RiskDecision],
         responses=ERRORS,
-        dependencies=[Depends(area_on), cell("decide")],
+        dependencies=[Depends(person_only), Depends(area_on), cell("decide")],
     )
     async def risk_decision(  # pyright: ignore[reportUnusedFunction]
         _: Tx,
@@ -213,10 +226,12 @@ def install_risk_routes(
         risk_id: RecordId,
         body: RiskDecisionIn,
     ) -> Any:
-        """Accepts a drafted risk. 404 when the team has no such assessment or the draft no such risk."""
+        """Accepts a drafted risk. 400 when it has no supporting evidence; 404 when the team has no such assessment or
+        the draft no such risk."""
         del body  # accept is the one decision
         draft = await draft_of(source, actor, assessment_id)
-        risk_in(draft, risk_id)
+        if risk_in(draft, risk_id).evidence == "none":
+            raise ValidationFailed("A risk with no supporting evidence cannot be accepted; send it as a question.")
         return ok((await source.decide(actor.tenant_id, actor.team_id, draft, risk_id)).model_dump(by_alias=True))
 
     @app.post(
@@ -225,7 +240,7 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[RiskDraftChange],
         responses=ERRORS,
-        dependencies=[Depends(area_on), cell("edit")],
+        dependencies=[Depends(person_only), Depends(area_on), cell("edit")],
     )
     async def risk_rewrite(  # pyright: ignore[reportUnusedFunction]
         _: Tx,
@@ -248,7 +263,7 @@ def install_risk_routes(
         tags=["risk"],
         response_model=Envelope[RiskDraftChange],
         responses=ERRORS,
-        dependencies=[Depends(area_on), cell("edit")],
+        dependencies=[Depends(person_only), Depends(area_on), cell("edit")],
     )
     async def risk_regenerate(  # pyright: ignore[reportUnusedFunction]
         _: Tx, actor: Annotated[Actor, Depends(acting)], source: Source, assessment_id: RecordId, risk_id: RecordId
