@@ -1,6 +1,6 @@
 {
   "date": "2026-12-03",
-  "title": "Citations name the file you uploaded",
-  "description": "Citations name an uploaded file by its file name, not a title hidden in it. Files already uploaded take their name at the next sync.",
+  "title": "Untitled files are cited by their file name",
+  "description": "A file with no title of its own, or a placeholder such as \"(anonymous)\", is cited by its file name. Titled documents keep their title.",
   "tag": "fix"
 }

@@ -13,11 +13,11 @@ Status: current. Id: `uc-079`. Service: `console`. Layers: api, ui.
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | Maya asks the Branch Policy agent the outgoing wire fee, the daily ATM limit and how to stop a cheque | each answer cites its document with its page: fee-schedule.pdf p. 1, branch-operations-manual.pdf p. 2 and p. 3 (the uploaded file names) |
+| 1 | Maya asks the Branch Policy agent the outgoing wire fee, the daily ATM limit and how to stop a cheque | each answer cites its document with its page: Fee Schedule p. 1, Branch Operations Manual p. 2 and p. 3 |
 | 2 | She asks about a mortgage prepayment penalty | "That is not in the knowledge base." and no citation |
 | 3 | Read the rate table | a rows widget with the manual's four debit-card limits (the demo rules present() them after the cited answer) |
-| 4 | Priya uploads fee schedule version 2 under the same name and syncs; Maya asks the fee again | the citation names a newer version of fee-schedule.pdf |
-| 5 | Open Changes, Decided view | a row "fee-schedule.pdf changed from vN to vN+1" (a sync's replacement is recorded as decided) |
+| 4 | Priya uploads fee schedule version 2 under the same name and syncs; Maya asks the fee again | the citation names a newer version of the Fee Schedule |
+| 5 | Open Changes, Decided view | a row "Fee Schedule changed from vN to vN+1" (a sync's replacement is recorded as decided) |
 
 ## Acceptance layers
 

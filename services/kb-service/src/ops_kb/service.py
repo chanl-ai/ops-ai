@@ -1657,11 +1657,11 @@ class KnowledgeService:
             # A version its scan refused was never read, so once Files clears it, it is read like a new one.
             unread = existing is not None and (existing.status == "reading" or existing.error_class == "scan")
             same = existing is not None and existing.digest == found.digest and not unread
-            # A file indexed under its metadata title (before items took their file's name) is split again from its
-            # stored reading on the next sync, so its citations name the file without waiting for its content to change.
+            # A file indexed under a placeholder title is split again from its stored reading on the next sync, so its
+            # citations name the file without waiting for its content to change; a titled file is left as it is.
             stale = existing is not None and (
                 self.built_under_other_settings(s, existing)
-                or (s.type == "file" and existing.status == "indexed" and existing.title != PurePosixPath(name).name)
+                or (s.type == "file" and existing.status == "indexed" and placeholder_title(existing.title))
             )
             if same and existing is not None and not (stale or full or (retry and existing.status == "failed")):
                 counts["unchanged"] += 1
@@ -3562,15 +3562,39 @@ def written_bytes(i: ItemInput, title: str) -> tuple[bytes, str]:
 
 
 def item_title(s: SourceRow, name: str, doc: ParsedDocument, given: str | None) -> str:
-    """What an item is cited by: the title its system or the builder gave, else an uploaded file's name, else the title
-    read from it. A file's own metadata title is often junk ("(anonymous)", "Microsoft Word - x.docx") and a workbook's
-    first heading is its first sheet's name, so neither names the file a person knows. The name keeps its extension, as
-    the item is titled while it is read or when it fails."""
+    """What an item is cited by: the title its system or the builder gave, else the document's own title, else an
+    uploaded file's name (with its extension, as the item is titled while it is read or when it fails). A file's
+    placeholder metadata title ("(anonymous)", "Microsoft Word - x.docx") and a workbook's first sheet name are not
+    its title, so those files are cited by their name; the title is never empty."""
     if given:
         return given
     if s.type == "file":
-        return PurePosixPath(name).name or name
+        return own_title(doc) or PurePosixPath(name).name or name
     return doc.title or name
+
+
+# A title a tool writes when the author gave none: "(anonymous)", "Untitled", "Microsoft Word - fees.docx".
+PLACEHOLDER_TITLE = re.compile(
+    r"^\(?\s*(anonymous|untitled|no title)\s*\)?$|^microsoft (word|excel|powerpoint) - ", re.IGNORECASE
+)
+SHEET_MIMES = frozenset({
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.ms-excel", "text/csv",
+})  # fmt: skip
+
+
+def placeholder_title(title: str | None) -> bool:
+    """Whether a title names nothing a person knows the document by: empty or a tool's placeholder."""
+    t = (title or "").strip()
+    return not t or bool(PLACEHOLDER_TITLE.search(t))
+
+
+def own_title(doc: ParsedDocument) -> str | None:
+    """The title the document gives itself, if any: its metadata title or first heading, and for a workbook only its
+    metadata title, since its first heading is its first sheet's name. The file name the reader falls back to is not."""
+    title = doc.source.title if doc.source.mime_type in SHEET_MIMES else doc.title
+    if placeholder_title(title) or (title or "").strip() == doc.source.filename:
+        return None
+    return (title or "").strip()
 
 
 def kind_of(s: SourceRow) -> str:

@@ -93,7 +93,7 @@ async def test_the_seed_indexes_both_bases_for_their_owners_and_clears_the_floor
         # A question no base covers finds nothing; every covered one (the rate, minimum balance and fee too) is cited.
         assert [a["score"] is None for a in answers] == [not covered for _, _, covered in seed.QUESTIONS]
         wire = next(a for a in answers if "wire" in a["question"])
-        assert wire["cites"] and wire["cites"].startswith("fee-schedule.pdf p.")
+        assert wire["cites"] and wire["cites"].startswith("Fee Schedule p.")
         # A second run reuses the bases and sources: nothing new, and the sync says unchanged.
         again = await seed.seed({seed.JAMES: james, seed.PRIYA: priya}, store, pdfs)
         assert (again.retail_kb, again.branch_kb) == (seeded.retail_kb, seeded.branch_kb)
@@ -109,7 +109,7 @@ async def test_the_seed_indexes_both_bases_for_their_owners_and_clears_the_floor
         ).json()["data"]
         assert "35.00" in after["answer"] and "30.00" not in after["answer"], after["answer"]
         changes = (await priya.get("/v1/knowledge-changes")).json()["data"]["data"]
-        assert any("fee-schedule.pdf changed from v1 to v2" in c["summary"] for c in changes), changes
+        assert any("Fee Schedule changed from v1 to v2" in c["summary"] for c in changes), changes
 
 
 async def test_each_question_is_asked_by_the_team_that_owns_its_base() -> None:

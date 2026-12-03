@@ -63,9 +63,9 @@ await withUiStack(
 
       // US3: fee, limit and procedure questions each cite a document with its page.
       const asked = [
-        ['What is the fee for an outgoing wire transfer?', /costs 30\.00/, 'fee-schedule.pdf', 1],
-        ['What is the daily ATM withdrawal limit?', /daily ATM withdrawal limit .* is 1,000/, 'branch-operations-manual.pdf', 2],
-        ['How do I place a stop payment on a cheque?', /record the cheque number/, 'branch-operations-manual.pdf', 3],
+        ['What is the fee for an outgoing wire transfer?', /costs 30\.00/, 'Fee Schedule', 1],
+        ['What is the daily ATM withdrawal limit?', /daily ATM withdrawal limit .* is 1,000/, 'Branch Operations Manual', 2],
+        ['How do I place a stop payment on a cheque?', /record the cheque number/, 'Branch Operations Manual', 3],
       ];
       const results = [];
       let feeV1 = '';
@@ -73,7 +73,7 @@ await withUiStack(
         await send(question);
         const said = await page.getByText(answer).last().waitFor({ timeout: 60_000 }).then(() => true, () => false);
         const where = await cited(doc);
-        if (doc === 'fee-schedule.pdf') feeV1 = where;
+        if (doc === 'Fee Schedule') feeV1 = where;
         results.push({ question, said, doc: where.includes(doc), page: new RegExp(`p\\.\\s?${pageNo}\\b`).test(where) });
       }
       check('fee, limit and procedure answers each cite their document with its page', results.every((r) => r.said && r.doc && r.page), results);
@@ -101,14 +101,14 @@ await withUiStack(
       await json(await fetch(`${kb}/v1/sources/${fee.id}/sync`, { method: 'POST', headers: { ...P, 'Content-Type': 'application/json' }, body: '{}' }));
       await send('What is the fee for an outgoing wire transfer now?');
       await page.getByText(/costs 30\.00/).last().waitFor({ timeout: 60_000 }).catch(() => undefined);
-      const feeV2 = await cited('fee-schedule.pdf');
+      const feeV2 = await cited('Fee Schedule');
       const version = (t) => t.match(/\b(?:v|version )?(\d+)\s*$/m)?.[1] ?? t;
-      check('after the version 2 sync the fee answer cites a newer version of the fee schedule', feeV2.includes('fee-schedule.pdf') && feeV2 !== feeV1, { feeV1: feeV1.slice(0, 160), feeV2: feeV2.slice(0, 160), v1: version(feeV1), v2: version(feeV2) });
+      check('after the version 2 sync the fee answer cites a newer version of the fee schedule', feeV2.includes('Fee Schedule') && feeV2 !== feeV1, { feeV1: feeV1.slice(0, 160), feeV2: feeV2.slice(0, 160), v1: version(feeV1), v2: version(feeV2) });
 
       // A sync's replacement is recorded as already decided (origin source_sync), so it lists under Decided.
       await page.goto(`${consoleUrl}/knowledge/changes`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await page.getByRole('tab', { name: /^Decided/ }).click({ timeout: 60_000 }).catch(() => undefined);
-      const row = page.getByRole('row', { name: /fee-schedule\.pdf changed from v\d+ to v\d+/ }).first();
+      const row = page.getByRole('row', { name: /Fee Schedule changed from v\d+ to v\d+/ }).first();
       const listed = await row.waitFor({ timeout: 30_000 }).then(() => true, () => false);
       check('the Changes page lists the fee schedule replacement', listed);
 
