@@ -6,12 +6,12 @@ nothing in the module changes."""
 
 from __future__ import annotations
 
-from on_staging import as_role, rows
-from usecase_harness import check, data, finish
+from on_staging import rows
+from usecase_harness import check, client, data, finish, scratch
 
 STATES = {"new", "changed", "unchanged"}
 
-with as_role("builder", "tools") as tools:
+with scratch() as run, client("tools", "builder", run) as tools:
     modules = rows(tools.get("/v1/tool-modules", params={"pageSize": 100}))
     banks = [m for m in modules if m.get("system") == "Northfield Core Banking" and m.get("canEdit")]
     check("the builder can edit a test bank module", bool(banks), [m.get("displayName") for m in modules][:10])

@@ -4,8 +4,8 @@ the staging app only, as the roles team's builder; it writes nothing. No model c
 
 from __future__ import annotations
 
-from on_staging import as_role, rows
-from usecase_harness import check, finish
+from on_staging import rows
+from usecase_harness import check, client, finish, scratch
 
 # Each search is how a person says the job; the tool's own description says the same thing in other words.
 JOBS = {
@@ -15,7 +15,7 @@ JOBS = {
     "look up a customer by email": "search_customers",
 }
 
-with as_role("builder", "agents") as tools:
+with scratch() as run, client("agents", "builder", run) as tools:
     for words, tool in JOBS.items():
         found = tools.get("/v1/tools", params={"search": words, "pageSize": 50})
         names = [t.get("name") for t in rows(found)]

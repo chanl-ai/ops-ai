@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from on_staging import as_role, rows
-from usecase_harness import check, data, finish
+from on_staging import rows
+from usecase_harness import check, client, data, finish, scratch
 
 SEARCH_FIELDS = {"query", "q", "search", "text"}
 
@@ -25,9 +25,10 @@ def a_read_tool(directory: Any, app_id: str) -> dict[str, Any] | None:
 
 
 with (
-    as_role("admin", "tools") as tools,
-    as_role("builder", "tools") as builder,
-    as_role("builder", "agents") as directory,
+    scratch() as run,
+    client("tools", "admin", run) as tools,
+    client("tools", "builder", run) as builder,
+    client("agents", "builder", run) as directory,
 ):
     apps = rows(tools.get("/v1/apps", params={"pageSize": 100}))
     check("the team admin sees the team's apps (at least one)", bool(apps), len(apps))

@@ -5,13 +5,12 @@ admin; the request is one per host and reused on each run, and the app is remove
 
 from __future__ import annotations
 
-from on_staging import as_role
-from usecase_harness import check, data, finish
+from usecase_harness import check, client, data, finish, scratch
 
 HOST = "mcp.tools-outcomes.example"  # a reserved name: no allow-list holds it and a request for it harms nothing
 APP = {"name": "Docs search", "authKind": "none", "serverUrl": f"https://{HOST}/mcp"}
 
-with as_role("admin", "tools") as tools, as_role("admin", "agents") as agents:
+with scratch() as run, client("tools", "admin", run) as tools, client("agents", "admin", run) as agents:
     added = tools.post("/v1/apps", json=APP)
     held = data(added) if added.status_code == 202 else {}
     made = data(added).get("id") if added.status_code in (200, 201) else None
