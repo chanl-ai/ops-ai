@@ -533,7 +533,7 @@ jobs:
         run: |
           scripts/ensure-sdk-ts-built.sh
           # shellcheck disable=SC2086
-          python3 scripts/ci_usecases.py run --out "$RUNNER_TEMP/usecases.json" $IDS
+          python3 scripts/ci_usecases.py run --base "$(git merge-base "$BASE_SHA" HEAD)" --out "$RUNNER_TEMP/usecases.json" $IDS
       - if: always() && steps.pick.outputs.ids != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
