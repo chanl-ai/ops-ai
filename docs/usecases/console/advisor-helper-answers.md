@@ -14,7 +14,7 @@ Status: current. Id: `uc-078`. Service: `console`. Layers: api, ui.
 | # | Step | Expected |
 |---|---|---|
 | 1 | James asks the Advisor's Helper "What does Priya Natarajan have with us?" | her record (CUS-1002) draws as fields, her accounts (BUS-7781) as a table, and the summary ("Priya Natarajan holds one … account") follows |
-| 2 | He asks to compare Savings Plus and Money Market | the answer cites the Retail Product Sheet with page 4 |
+| 2 | He asks to compare Savings Plus and Money Market | the answer cites retail-product-sheet.pdf with page 4 |
 | 3 | Read the comparison | a table widget compares the two accounts |
 
 The comparison table comes through the model's present() tool. get_customer's record carries accountIds

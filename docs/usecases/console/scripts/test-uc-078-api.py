@@ -39,10 +39,10 @@ with demo() as stack:
     )
     cited = turn_citations(events)
     check(
-        "the comparison cites the Retail Product Sheet on page 4",
+        "the comparison cites retail-product-sheet.pdf on page 4",
         "[1]" in turn_text(events)
         and bool(cited)
-        and cited[0]["title"] == "Retail Product Sheet"
+        and cited[0]["title"] == "retail-product-sheet.pdf"
         and cited[0].get("page") == 4,
         {"text": turn_text(events)[:200], "citations": cited},
     )

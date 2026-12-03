@@ -128,7 +128,7 @@ await withUiStack(
       const panel = await page.getByRole('dialog').last().innerText().catch(() => '');
       check(
         'the citation shows the PDF passage with page, section and version and opens the document on the cited page',
-        /Branch Operations Manual/.test(popover) && !!citedPage && /·\s*v\d+/.test(popover) && /branch-operations-manual\.pdf/.test(panel) && new RegExp(`p\\. ${citedPage}\\b`).test(where) && /Cited page/.test(where) && inView,
+        /branch-operations-manual\.pdf/.test(popover) && !!citedPage && /·\s*v\d+/.test(popover) && /branch-operations-manual\.pdf/.test(panel) && new RegExp(`p\\. ${citedPage}\\b`).test(where) && /Cited page/.test(where) && inView,
         { popover: popover.slice(0, 240), citedPage, where: where.slice(0, 160), inView },
       );
 

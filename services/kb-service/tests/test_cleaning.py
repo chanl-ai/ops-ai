@@ -90,7 +90,7 @@ async def test_the_same_text_in_two_sources_of_a_base_answers_once(client: httpx
     }, found
     [older] = data(await client.get(f"/v1/sources/{old['id']}/items"))["data"]
     assert older["duplicateOf"] and "same text" in older["warning"], older
-    copy = {"title": "Telling us late", "sourceName": "Policy pages"}
+    copy = {"title": "late.html", "sourceName": "Policy pages"}
     assert older["duplicateCopy"] == copy, older
     assert data(await client.get(f"/v1/items/{older['id']}"))["duplicateCopy"] == copy
     assert data(await client.get(f"/v1/sources/{old['id']}"))["governance"]["duplicates"] == 1
@@ -107,6 +107,6 @@ async def test_skip_keeps_a_second_copy_out_of_search(client: httpx.AsyncClient)
     await html_file(client, new["id"], "late-notice.html", PAGE)
     data(await client.post(f"/v1/sources/{new['id']}/sync"))
     [skipped] = data(await client.get(f"/v1/sources/{new['id']}/items"))["data"]
-    assert skipped["status"] == "skipped" and "already in Telling us late" in skipped["warning"], skipped
+    assert skipped["status"] == "skipped" and "already in late.html" in skipped["warning"], skipped
     [kept] = data(await client.get(f"/v1/sources/{old['id']}/items"))["data"]
     assert kept["status"] == "indexed" and "duplicateOf" not in kept

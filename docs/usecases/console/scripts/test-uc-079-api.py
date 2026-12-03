@@ -11,9 +11,9 @@ NOT_IN_KB = "That is not in the knowledge base."
 
 with demo() as stack:
     asked = {
-        "fee": ("What is the fee for an outgoing wire transfer?", "Fee Schedule", 1),
-        "atm": ("What is the daily ATM withdrawal limit?", "Branch Operations Manual", 2),
-        "stop": ("How do I place a stop payment on a cheque?", "Branch Operations Manual", 3),
+        "fee": ("What is the fee for an outgoing wire transfer?", "fee-schedule.pdf", 1),
+        "atm": ("What is the daily ATM withdrawal limit?", "branch-operations-manual.pdf", 2),
+        "stop": ("How do I place a stop payment on a cheque?", "branch-operations-manual.pdf", 3),
     }
     answers = {}
     for key, (question, title, page) in asked.items():
@@ -46,10 +46,10 @@ with demo() as stack:
     _, events = chat(stack.api, "ag_policy", "What is the fee for an outgoing wire transfer?")
     before, after = turn_citations(fee_v1), turn_citations(events)
     check(
-        "after the re-sync the fee answer quotes 35.00 and cites a newer version of the Fee Schedule",
+        "after the re-sync the fee answer quotes 35.00 and cites a newer version of fee-schedule.pdf",
         "35.00" in turn_text(events)
         and bool(after)
-        and after[0]["title"] == "Fee Schedule"
+        and after[0]["title"] == "fee-schedule.pdf"
         and bool(before)
         and after[0]["version"] != before[0]["version"],
         {"text": turn_text(events)[:200], "before": before[:1], "after": after[:1]},

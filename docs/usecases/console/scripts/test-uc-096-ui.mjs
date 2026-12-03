@@ -111,7 +111,7 @@ await withUiStack(
         }
         await shootBothWidths(page, 'knowledge', 'uc-096-documents', async () => page.waitForTimeout(600));
         await page.setViewportSize({ width: 1440, height: 900 });
-        const manual = page.getByRole('row', { name: /Branch Operations Manual/ });
+        const manual = page.getByRole('row', { name: /branch-operations-manual\.pdf/ });
         if (!(await manual.waitFor({ timeout: 60_000 }).then(() => true, () => false))) {
           throw new Error(`no manual row; rows: ${JSON.stringify(await page.getByRole('row').allInnerTexts())}`);
         }
@@ -154,11 +154,11 @@ await withUiStack(
         const asked = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/query$/.test(r.url()), { timeout: 60_000 }));
         await page.keyboard.press('Enter');
         const res = await asked;
-        const passages = page.getByTestId('search-trace').getByRole('row').filter({ hasText: /Branch Operations Manual · v\d+ · page \d+/ });
+        const passages = page.getByTestId('search-trace').getByRole('row').filter({ hasText: /branch-operations-manual\.pdf · v\d+ · page \d+/ });
         const cited = await passages.first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
         const passage = cited ? (await passages.first().innerText()).replace(/\s+/g, ' ') : '';
         // The first cell is the passage's section, then the document, its version and page.
-        const section = passage.split('Branch Operations Manual')[0].trim();
+        const section = passage.split('branch-operations-manual.pdf')[0].trim();
         check('5 the playground finds the cited passage by page and section', res?.status() === 200 && cited && !!section && unbuilt === 0, { status: res?.status(), passage: passage.slice(0, 200), unbuilt });
         await page.waitForTimeout(800);
         clipMs = Date.now() - clipStart;
