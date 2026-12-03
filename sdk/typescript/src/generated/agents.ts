@@ -37965,9 +37965,9 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
-                "application/json": components["schemas"]["RetryIn"] | null;
+                "application/json": components["schemas"]["RetryIn"];
             };
         };
         responses: {
@@ -37977,7 +37977,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
                     "text/event-stream": string;
                 };
             };

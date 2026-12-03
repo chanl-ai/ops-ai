@@ -203,16 +203,15 @@ async def update_message(  # noqa: PLR0917 - FastAPI reads each parameter from t
     name="messages_retry",
     tags=["threads"],
     response_model=None,
+    response_class=EventSourceResponse,
     responses=SSE_RESPONSE,
 )
-async def retry_message(
-    rt: Rt, me: Me, thread_id: str, message_id: str, body: RetryIn | None = None
-) -> EventSourceResponse:
+async def retry_message(rt: Rt, me: Me, thread_id: str, message_id: str, body: RetryIn) -> EventSourceResponse:
     """Run a failed reply again from the call that failed, streamed as a message's reply is: the checks of sending a
     message (chat.run, the conversation's owner rule), then 409 when the reply is not the latest, did not fail on a
     retryable error, or its run or its queue row is still open. No request transaction: the reply calls models while
     it streams."""
-    run_id = body.run_id if body is not None else None
+    run_id = body.run_id
     return EventSourceResponse(await chat.chat_retry(rt, me, thread_id, message_id, run_id=run_id), sep="\n", ping=15)
 
 
