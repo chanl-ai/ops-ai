@@ -1,0 +1,15 @@
+{
+  "models": ["default"],
+  "rules": [
+    {
+      "when": "(?i)wire limit on account",
+      "tool": "lookup_account",
+      "arguments": { "query": "CHQ-2219" }
+    },
+    {
+      "after": "lookup_account",
+      "refuse": { "status": 429, "times": 1 },
+      "text": "The account lookup is back: here is what it says about the wire limit."
+    }
+  ]
+}
