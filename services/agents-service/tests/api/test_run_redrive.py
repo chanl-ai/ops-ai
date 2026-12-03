@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.tenancy import tenant_scope
 from ops_engine.store import DefinitionStore
-from ops_engine.store.tables import engine_runs
+from ops_engine.store.tables import engine_definitions, engine_runs
 from tests.api.test_action_roles import live_run, stack  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from tests.engine.test_lifecycle import definition
 from tests.engine.test_lifecycle_rights import BUILDER, TENANT, unowned_live
@@ -72,3 +72,18 @@ async def test_a_redrive_onto_live_is_refused_when_the_live_version_dropped_the_
         found = (await conn.execute(sa.select(engine_runs.c.id, engine_runs.c.status, engine_runs.c.version))).all()
     rows = {row.id: (row.status, row.version) for row in found}
     assert (rows[gone], rows[kept]) == (("failed", 1), ("queued", 2)), rows
+
+
+async def test_a_redrive_onto_live_is_refused_while_the_workflow_has_no_live_version(stack: Stack) -> None:  # noqa: F811
+    # Paused, the workflow serves no live version: moving the run onto it is refused and the run stays failed.
+    c, engine = stack
+    await unowned_live(engine, "refunds", by="seed")
+    run_id = await ended(c, engine, 1, "failed", "tool_failed")
+    async with engine.begin() as conn:
+        t = engine_definitions
+        await conn.execute(t.update().where(t.c.workflow_id == "refunds").values(stage="paused"))
+    refused = await c.post(f"/v1/runs/{run_id}/redrive", json={"version": "live"}, headers=BUILDER)
+    assert (refused.status_code, refused.json()["error"]["code"]) == (409, "not_live"), refused.text
+    async with engine.connect() as conn:
+        status = (await conn.execute(sa.select(engine_runs.c.status).where(engine_runs.c.id == run_id))).scalar_one()
+    assert status == "failed"
