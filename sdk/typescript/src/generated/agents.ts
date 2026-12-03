@@ -6924,6 +6924,11 @@ export interface components {
             /** @default null */
             budget: components["schemas"]["BudgetPause"] | null;
             /**
+             * Canretry
+             * @default false
+             */
+            canRetry: boolean;
+            /**
              * Citations
              * @default null
              */

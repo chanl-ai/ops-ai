@@ -6584,6 +6584,7 @@ class ChatMessage(TypedDict, closed=True):
     at: str
     attachments: list[ChatAttachment] | None
     budget: BudgetPause | None
+    canRetry: bool
     citations: list[Citation] | None
     content: str
     error: str | None
