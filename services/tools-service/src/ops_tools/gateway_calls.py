@@ -292,6 +292,21 @@ async def sign_in_details(
     return details
 
 
+def caller_window(caller: Principal, acting_for: ActingForPerson | None, rate_key: str) -> str | None:
+    """The rate window of one caller's calls to one operation: the person a run acts for, the person, or the API key
+    calling. None for a service acting for nobody, which the operation's limit alone holds. The key is hashed to a
+    fixed length that fits the window's operation column, under a prefix no operation name takes."""
+    if acting_for is not None:
+        who = f"person:{acting_for.sub}"
+    elif caller.kind == "person":
+        who = f"person:{caller.sub}"
+    elif caller.kind == "api_key":
+        who = f"key:{caller.key_id or caller.sub}"
+    else:
+        return None
+    return "caller:" + hashlib.sha256(f"{who}\x00{rate_key}".encode()).hexdigest()
+
+
 class GatewayCalls:
     def __init__(
         self,
@@ -306,8 +321,11 @@ class GatewayCalls:
         approvals: WriteApprovals | None = None,
         approver: Callable[[Principal], bool] | None = None,
         requester_may_decide: Callable[[str, str | None], Awaitable[bool]] | None = None,
+        caller_rate_per_min: int = 30,
     ) -> None:
         self.registry = registry
+        # Calls one person or API key may make to one operation in a minute (Settings.tools_rate_per_caller_per_min).
+        self.caller_rate_per_min = caller_rate_per_min
         # The tenant's requesterMayDecide, read live at each call; without it the policy's default (off) holds.
         self.requester_may_decide = requester_may_decide
         self.log = log
@@ -507,16 +525,28 @@ class GatewayCalls:
         }
 
         async def over_rate() -> Refused | None:
-            """Spends one of the operation's calls this minute; past the limit the call is refused and logged. Only a
-            call that passed every other check and is about to run spends one."""
+            """Spends one of the caller's own calls to the operation this minute, then one of the operation's; past
+            either limit the call is refused and logged. The caller's count is spent first, so a caller held at its
+            own limit spends none of the count everyone shares. Only a call that passed every other check and is
+            about to run spends one."""
             if resolved is None or resolved.operation is None:
                 return None
             op = resolved.operation
+            rate_key = str(op.get("rate_key") or op["name"])
             limit = int(op["rate_limit_per_min"])
-            spent = await self.counters.spend(caller.tenant_id, op.get("rate_key") or op["name"], limit)
+            whose = caller_window(caller, req.acting_for, rate_key)
+            own = False
+            if (
+                whose is not None
+                and not (spent := await self.counters.spend(caller.tenant_id, whose, self.caller_rate_per_min)).allowed
+            ):
+                limit, own = self.caller_rate_per_min, True
+            else:
+                spent = await self.counters.spend(caller.tenant_id, rate_key, limit)
             if spent.allowed:
                 return None
-            reason = f"rate limit of {limit} calls a minute reached for {op['name']}"
+            whose_limit = "the caller's own rate limit" if own else "rate limit"
+            reason = f"{whose_limit} of {limit} calls a minute reached for {op['name']}"
             row.update(decision="deny", reasons=[reason])
             error = {"code": "RATE_LIMITED", "message": reason}
             if access in WRITES:
