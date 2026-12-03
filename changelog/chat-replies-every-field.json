@@ -1,6 +1,0 @@
-{
-  "date": "2026-11-29",
-  "title": "Chat replies always carry every field",
-  "description": "A conversation's messages and settings list every field, empty ones as null, so an app reading them never finds one missing.",
-  "tag": "improved"
-}

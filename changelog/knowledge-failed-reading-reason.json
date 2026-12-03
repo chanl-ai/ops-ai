@@ -1,6 +1,0 @@
-{
-  "date": "2026-11-28",
-  "title": "A file that cannot be read shows why",
-  "description": "A knowledge file whose reading fails now stops processing and shows its reason, such as a scan that needs OCR on a server without it.",
-  "tag": "fix"
-}
