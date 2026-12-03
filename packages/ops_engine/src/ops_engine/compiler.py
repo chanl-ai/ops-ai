@@ -799,7 +799,7 @@ async def kernel_turn(call: NodeCall) -> Outcome:
             why = str(decided.get("reason") or ("The plan was rejected." if plan else "The write was rejected."))
             code = "plan_rejected" if plan else "write_rejected"
             return Outcome("error", {"error": why, "code": code, "by": decided.get("by")})
-        ran = tuple(cast(list[Json], decided.get("ran") or [])) or ran
+        ran = tuple(cast(list[Json], decided.get(SENT) or [])) or ran
         if plan:
             # The same turn again with the plan kept, so the agent goes on with it instead of planning again.
             carried = cast(Json | None, decided.get("plan"))
@@ -841,12 +841,23 @@ def _decided() -> int:
 PLAN_REVIEW = "plan_review"
 
 
+SENT = "ran"  # a review's payload key: the writes its agent step sent before the pause, with what each system answered
+
+
+def shown[T](payload: T) -> T:
+    """A wait's payload as anything outside the run reads it (its events, its view, a decision's row): without the
+    writes sent before the review, which only the step's rerun reads, from the run's own wait."""
+    if not isinstance(payload, dict):
+        return payload
+    return cast(T, {k: v for k, v in cast(Json, payload).items() if k != SENT})
+
+
 async def _plan_review(call: NodeCall, result: AgentResult, pause: int = 0) -> Any:
     """Pauses the run with the agent's plan as a review in Human Tasks, as a human step does; returns the decision.
     The payload holds the plan only (title and steps, as the kernel cleaned them): the worker hands it back with the
     decision, so the run stores no model transcript."""
     payload = _step_review(call, pause, f"Approve the plan for {call.node.name or call.node.id}")
-    payload |= {"draft": plan_text(result.plan or {}), "plan": result.plan, "ran": list(result.ran)}
+    payload |= {"draft": plan_text(result.plan or {}), "plan": result.plan, SENT: list(result.ran)}
     payload["review_id"] = await call.ports.reviews.open(call.run_id, call.node.id, call.iteration, payload)
     return interrupt(payload)
 
@@ -861,7 +872,7 @@ async def _write_review(call: NodeCall, result: AgentResult, pause: int) -> Any:
     agent's text so far, never its messages."""
     held = dict(result.call or {})
     payload = _step_review(call, pause, f"Approve {held.get('tool')} for {call.node.name or call.node.id}")
-    payload |= {"draft": result.text or "", "call": held, "ran": list(result.ran)}
+    payload |= {"draft": result.text or "", "call": held, SENT: list(result.ran)}
     payload["review_id"] = await call.ports.reviews.open(call.run_id, call.node.id, call.iteration, payload)
     return interrupt(payload)
 

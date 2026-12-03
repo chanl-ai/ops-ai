@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, cast
 
+from ops_engine.compiler import shown
 from ops_engine.store import RunStore, WorkQueue
 from ops_engine.store.clock import now_iso
 from ops_policy.tokens import HmacSigner
@@ -43,15 +44,11 @@ async def enqueue_resume(
     db: AsyncEngine, run_id: str, waiting: dict[str, Any], resume: dict[str, Any]
 ) -> tuple[dict[str, Any], bool]:
     """The pause's one resume row, and whether this call wrote it (False: something resumed it first)."""
-    held = waiting.get("payload")
-    ran = cast(Json, held).get("ran") if isinstance(held, dict) else None
-    if ran and resume.get("decision") == "approved":
-        # The writes an agent step sent before this pause travel back with the decision, so the rerun answers them
-        # from their records instead of sending them again; every decision route resumes through here.
-        resume = {**resume, "ran": ran}
+    # The row and the decided review keep no record of writes sent before the pause; the worker reads those from
+    # the run's own wait when it resumes.
     payload = {
-        "resume": resume,
-        "payload": waiting.get("payload"),
+        "resume": shown(resume),
+        "payload": shown(waiting.get("payload")),
         "at": now_iso(),
         "interruptId": waiting.get("interruptId"),
     }

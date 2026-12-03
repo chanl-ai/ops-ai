@@ -911,6 +911,14 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
             said = kept.for_model if kept.for_model is not None else _numbered(state, kept.output)
             note = await state.step_result(ctx.run_step, at, kept.output, True)
             return _noted({"note": tool_cache.EARLIER, "result": said}, note)
+        rec = state.record(tool_call_id, grant.name, arguments)
+        if grant.access != "read" and (sent := _already_sent(state.req.ran_calls, rec)) is not None:
+            # Sent by an earlier pass of this turn before it paused: answered from that record, never sent twice. Like
+            # a kept read it reaches no system and spends no budget, and a skill step it targets still moves on.
+            rec.status, rec.output = "ok", sent.output
+            note = await state.step_result(ctx.run_step, at, sent.output, True)
+            said = _numbered(state, sent.output)
+            return said if note is None else _noted({"result": said}, note)
         # The agent's tool-call budget counts the calls that reach a system; the built-in present tool reaches none
         # and is bounded by the step limit instead, so an agent with no tool calls can still answer with a widget.
         cap = state.req.settings.max_tool_calls
@@ -925,10 +933,6 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
                 return {"error": TOOL_BUDGET_SPENT.format(cap=cap)}
             raise ToolLimitExceeded(f"The agent may make {cap} tool calls a reply.")
         rec = state.record(tool_call_id, grant.name, arguments)
-        if grant.access != "read" and (sent := _already_sent(state.req.ran_calls, rec)) is not None:
-            # Sent by an earlier pass of this turn before it paused: answered from that record, never sent twice.
-            rec.status, rec.output = "ok", sent.output
-            return _numbered(state, sent.output)
         state.granted_calls += 1
         done = state.inflight[(grant.name, asked)] = asyncio.Event()
         try:
