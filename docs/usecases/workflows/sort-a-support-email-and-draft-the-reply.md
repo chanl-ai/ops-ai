@@ -53,7 +53,8 @@ nodes:
   type: ops.ai.draft
   typeVersion: 1
   parameters:
-    text: $.input.body
+    # scriptedDraft is empty on a real run; on the scripted model it is the answer the Draft step returns.
+    text: "{$.input.body}\n\n{$.input.scriptedDraft}"
     instructions: Write a short, polite reply that names the invoice number and says a refund is being checked.
 - id: drafted
   type: ops.flow.end
@@ -126,7 +127,8 @@ email = {"subject": "Charged twice for order 5521", "body": "Hello, invoice INV-
          "this week. Please refund the second charge. Thanks, Ada"}
 # Scripted-model hint, not proof the classifier works: the scripted model answers with this line. Step 5 has none.
 hint = 'answer {"category": "billing", "confidence": 0.9, "reason": "A second charge on an invoice"}'
-run = ops.workflows.run("sort_and_draft_support_email", input={**email, "scriptedHint": hint}, mode="test", wait=True)
+draft = 'answer {"subject": "Your refund", "body": "Dear Ada, we are checking the second charge on invoice INV-5521 and will refund it."}'
+run = ops.workflows.run("sort_and_draft_support_email", input={**email, "scriptedHint": hint, "scriptedDraft": draft}, mode="test", wait=True)
 steps = {s["nodeId"]: s for s in ops.workflows.trace(run["id"])["steps"]}
 # The run id and the AI steps are printed so a red can be traced to its run.
 print(run["id"], steps.get("sort"), steps.get("draft"))
@@ -140,8 +142,9 @@ const email = {
 };
 // Scripted-model hint, not proof the classifier works: the scripted model answers with this line. Step 5 has none.
 const hint = 'answer {"category": "billing", "confidence": 0.9, "reason": "A second charge on an invoice"}';
+const draft = 'answer {"subject": "Your refund", "body": "Dear Ada, we are checking the second charge on invoice INV-5521 and will refund it."}';
 const run: any = await ops.workflows.run('sort_and_draft_support_email', {
-  input: { ...email, scriptedHint: hint },
+  input: { ...email, scriptedHint: hint, scriptedDraft: draft },
   mode: 'test',
   wait: true,
 });
