@@ -18,6 +18,8 @@ from tests.unit.test_agent_step_port import _streamed  # pyright: ignore[reportP
 
 from .role_app import ok, role_app
 
+# The alias the workspace answers with, and the model the scripted endpoint names.
+USED = {"alias": "default", "model": "scripted"}
 SETTINGS = {"categories": [{"name": "refund", "description": "Asks for money back"}, {"name": "fraud"}]}
 
 
@@ -50,7 +52,7 @@ async def test_a_builder_gets_the_steps_answer_and_the_port_it_leaves_by(c: Asyn
     got = ok(await c.post("/v1/ai-steps/classify", json=body, headers=BUILDER))
     assert got == {
         "port": "refund",
-        "output": {"category": "refund", "confidence": 0.9, "reason": "Wants the fee back."},
+        "output": {"category": "refund", "confidence": 0.9, "reason": "Wants the fee back.", "modelUsed": USED},
     }
 
 
@@ -114,7 +116,7 @@ async def test_a_document_types_fields_are_read_as_the_callers_team(monkeypatch:
         policies(client, {"aiSteps": {"team_ops": True}})
         body = {"text": "Levy of 3,250.00", "settings": {"documentType": {"id": "levy_notice"}}}
         got = ok(await client.post("/v1/ai-steps/extract-text", json=body, headers=BUILDER))
-    assert (got["output"], Documents.asked) == ({"amount": 3250.0}, ["team_ops"]), got
+    assert (got["output"], Documents.asked) == ({"amount": 3250.0, "modelUsed": USED}, ["team_ops"]), got
 
 
 async def test_a_team_past_its_calls_a_minute_is_refused_before_the_model(monkeypatch: pytest.MonkeyPatch) -> None:

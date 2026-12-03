@@ -20,7 +20,7 @@ from ops_contracts.knowledge_answer import cited_numbers
 from ops_contracts.skill_run import SkillRunState, grant_token
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.ids import action_id, input_hash
-from ops_service_kit.model_calls import CUT_OFF, FILTERED
+from ops_service_kit.model_calls import CUT_OFF, EMPTY, FILTERED
 from ops_service_kit.narrow import json_object
 
 from . import (
@@ -497,6 +497,10 @@ def _response_format(schema: Json | None) -> Json | None:
     }
 
 
+# How much of a reply that is not the asked-for JSON a schema failure keeps.
+REPLY_SHOWN = 200
+
+
 def _schema_check(state: _TurnState, schema: Json | None) -> Callable[[str], str | None] | None:
     """What is wrong with a final answer against the turn's schema, or None when it matches."""
     if schema is None:
@@ -507,7 +511,8 @@ def _schema_check(state: _TurnState, schema: Json | None) -> Callable[[str], str
         try:
             value = json.loads(text)
         except ValueError:
-            state.schema_problem = "the answer: it is not JSON"
+            # The reply's start, so a reader of the failure sees what the model sent instead of JSON.
+            state.schema_problem = f"the answer: it is not JSON. The reply began: {text[:REPLY_SHOWN]}"
             return state.schema_problem
         found: list[Any] = list(validator.iter_errors(value))  # pyright: ignore[reportUnknownMemberType]
         problems = sorted(found, key=lambda e: [str(p) for p in e.absolute_path])
@@ -1247,7 +1252,12 @@ CUT_SHORT_STEPS = "\n\n(Reply cut short: the agent reached its step limit for on
 # never as a complete answer and never with the model library's own wording.
 REPLY_CUT_OFF = "The reply was cut off at the model's length limit. Ask again for a shorter answer."
 REPLY_FILTERED = "The model provider's content filter stopped this reply. Rephrase the question and ask again."
-ENDED = {"length": (CUT_OFF, REPLY_CUT_OFF), "content_filter": (FILTERED, REPLY_FILTERED)}
+REPLY_EMPTY = "The model sent no answer: it declined, or replied with nothing. Ask again or try another model."
+ENDED = {
+    "length": (CUT_OFF, REPLY_CUT_OFF),
+    "content_filter": (FILTERED, REPLY_FILTERED),
+    "empty": (EMPTY, REPLY_EMPTY),
+}
 BUDGET_REACHED = "This conversation reached its budget before I could answer."
 BAR_RETRY = "Your answer does not meet the bar it is checked against: {reason} Answer again, using only what you found."
 

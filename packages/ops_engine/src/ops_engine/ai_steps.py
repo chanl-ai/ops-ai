@@ -189,6 +189,9 @@ async def run(
             run_id=run_id,
         )
     )
+    # Which model wrote the answer, on the step's record either way: `modelUsed`, a name no answer field takes.
+    used: Json = {"modelUsed": result.model} if result.model is not None else {}
     if not result.ok:
-        return ERROR, {"error": result.error or result.text, "code": result.code}
-    return job.route(cast(Json, result.output or {}), params)
+        return ERROR, {"error": result.error or result.text, "code": result.code, **used}
+    port, out = job.route(cast(Json, result.output or {}), params)
+    return port, {**out, **used}

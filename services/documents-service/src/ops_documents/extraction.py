@@ -976,9 +976,11 @@ class Extractor:
                     images=shown,
                 )  # fmt: skip
                 if errors := prompt.schema_errors(answer, schema):
+                    # The alias and the reply's start, so a reader sees which model sent what instead of the fields.
+                    sent = [f"The model alias {usage.alias} replied: {usage.reply}"] if usage.reply is not None else []
                     return await self._fail(
-                        row, "schema_error", "The answer did not match the fields asked for.", {"details": [*errors]},
-                        usage=usage,
+                        row, "schema_error", "The answer did not match the fields asked for.",
+                        {"details": [*errors, *sent]}, usage=usage,
                     )  # fmt: skip
             # With no platform-service configured the catalogue's default applies; a configured one that cannot be
             # read fails the extraction (FloorUnreadError), so a failed read never lowers the bar.

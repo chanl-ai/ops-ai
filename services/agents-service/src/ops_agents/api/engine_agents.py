@@ -42,6 +42,7 @@ from ops_metering import Budget
 from ops_service_kit.errors import NotFound, Unprocessable
 from ops_service_kit.http import Json
 from ops_service_kit.ids import input_hash
+from ops_service_kit.model_calls import CUT_OFF, EMPTY, FILTERED
 from ops_service_kit.settings import Settings
 from ops_store import isolation
 
@@ -63,6 +64,10 @@ AI_STEPS_OFF = (
     f"AI steps are off for this team. {_AI_STEPS_BY[0].upper()}{_AI_STEPS_BY[1:]} can turn them on in Settings, "
     "Policies."
 )
+
+
+# The kernel codes for a reply the model ended without a whole answer.
+REPLY_ENDED = (CUT_OFF, FILTERED, EMPTY)
 
 
 @dataclass(frozen=True)
@@ -96,6 +101,7 @@ class KernelPrompts:
         rules = await self.rules.rules(request.run_id) if self.rules is not None else StepRules(True, True)
         if not rules.allowed:
             return AgentResult(False, error=AI_STEPS_OFF, code="ai_steps_off")
+        alias = request.model_alias or self.model_alias
         with outside_call(), step_calls(request.turn_id):
             result = await kernel_call(
                 self.ports,
@@ -103,16 +109,21 @@ class KernelPrompts:
                 instructions=request.instructions,
                 message=request.message,
                 schema=request.output_schema,
-                model_alias=request.model_alias or self.model_alias,
+                model_alias=alias,
                 agent_id="workflow_step",
                 # Real in the step's output, for the steps after it; masked where people read the run.
                 redact_pii=False,
             )
+        # The alias asked for and the one that answered (another only when the alias fell back); models-service names
+        # its aliases, never the provider's model id, so that is the most the step can record.
+        model: Json = {"alias": alias, "model": result.model_name or alias}
         if result.status == "completed":
-            return AgentResult(True, result.output, result.text)
-        if result.stop_reason in ("schema_error", "no_output"):
-            # As an agent step's: a retry repeats the same call and its spend, so the error port takes it at once.
-            return AgentResult(False, text=result.text, error=result.error, code=result.stop_reason)
+            return AgentResult(True, result.output, result.text, model=model)
+        if result.stop_reason in ("schema_error", "no_output") or result.error_code in REPLY_ENDED:
+            # As an agent step's: a retry repeats the same call and its spend, so the error port takes it at once. A
+            # reply cut off, filtered or declined is the model's answer, not an outage.
+            code = result.error_code if result.error_code in REPLY_ENDED else result.stop_reason
+            return AgentResult(False, text=result.text, error=result.error, code=code, model=model)
         raise AgentUnavailableError(result.error or f"the model call stopped: {result.stop_reason}")
 
 
