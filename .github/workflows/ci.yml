@@ -689,6 +689,9 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
           GH_TOKEN: ${{ github.token }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          # A draft and the rc or hotfix pull request into main plan nothing (release-gate judges the latter).
+          PLAN_MAY_SKIP: ${{ github.base_ref == 'main' && (startsWith(github.head_ref, 'rc/') || startsWith(github.head_ref, 'hotfix/')) }}
         run: |
           # A job's conclusion in this run's job list is red when its check is red. A failed lookup fails the gate: it
           # must not pass a red run.
