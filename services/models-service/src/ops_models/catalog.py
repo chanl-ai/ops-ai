@@ -88,11 +88,21 @@ class Uncatalogued(In):
     takes: list[str]
 
 
+class EmbeddingModel(In):
+    """An embedding model's list price (it has no output tokens) and the width it answers at by default."""
+
+    name: Name
+    input_per_million: float
+    width: int | None = None
+
+
 class CatalogFile(In):
     about: str = ""
     sources: dict[str, str] = Field(default_factory=dict[str, str])
     synced_at: str = ""
     providers: dict[str, dict[str, CatalogModel]]
+    # Embedding models apart from the chat models, so no chat-model picker offers one.
+    embeddings: dict[str, dict[str, EmbeddingModel]] = Field(default_factory=dict[str, dict[str, EmbeddingModel]])
 
 
 class KnobsFile(In):
@@ -114,6 +124,7 @@ _RANGE = ("minimum", "maximum", "default", "enum", "x-minimum-on")
 class Catalog:
     def __init__(self, models: CatalogFile, knobs: KnobsFile) -> None:
         self.models = models.providers
+        self.embeddings = models.embeddings
         self.table = knobs
         self.knobs = knobs.knobs
         self.providers = knobs.providers
@@ -127,6 +138,9 @@ class Catalog:
 
     def model(self, catalog_id: str | None, model_id: str) -> CatalogModel | None:
         return (self.models.get(catalog_id) or {}).get(model_id) if catalog_id else None
+
+    def embedding(self, catalog_id: str | None, model_id: str) -> EmbeddingModel | None:
+        return (self.embeddings.get(catalog_id) or {}).get(model_id) if catalog_id else None
 
     def listed(self, catalog_id: str | None) -> list[tuple[str, CatalogModel]]:
         return sorted((self.models.get(catalog_id) or {}).items()) if catalog_id else []

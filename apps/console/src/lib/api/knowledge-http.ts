@@ -64,6 +64,7 @@ export function createKnowledgeHttp(get: Get, send: Send, qs: (p: ListParams) =>
       verify: (id, verified) => send('POST', `/items/${id}/verify`, { verified }),
       setTags: (id, tags) => send('PUT', `/items/${id}/tags`, { tags }),
       setOwner: (id, owner) => send('PUT', `/items/${id}/owner`, { owner }),
+      remove: (id) => send('DELETE', `/items/${id}`),
       addTag: (ids, tag) => send('POST', '/items/tag', { ids, tag }),
       setMetadata: (id, values) => send('PATCH', `/items/${id}/metadata`, { values }),
     },

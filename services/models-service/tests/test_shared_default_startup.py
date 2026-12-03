@@ -35,8 +35,13 @@ FAKE = "http://127.0.0.1:8746/v1"
 STAGING = {
     "OPENAI_API_BASE": FAKE,
     "OPS_PROVIDER_MODEL_ID": "fake-chat",
+    "OPS_PROVIDER_EMBEDDING_MODEL_ID": "fake-embed",
     "OPS_PRICES": json.dumps(
-        {"default": {"input": "0.5", "output": "1"}, "assistant": {"input": "0.5", "output": "1"}}
+        {
+            "default": {"input": "0.5", "output": "1"},
+            "assistant": {"input": "0.5", "output": "1"},
+            "bank-embed": {"input": "0.02", "output": "0"},
+        }
     ),
 }
 OLD_CONNECTION = (
@@ -149,6 +154,7 @@ async def test_staging_config_writes_the_shared_default_after_the_migration_and_
         assert [(r[1], r[2]) for r in shared] == [(FAKE, None)], f"start-up wrote the install's connection: {shared}"
         assert [(r[0], r[1]) for r in aliases] == [
             ("assistant", "fake-chat"),
+            ("bank-embed", "fake-embed"),
             ("builder", "fake-chat"),
             ("default", "fake-chat"),
         ], aliases

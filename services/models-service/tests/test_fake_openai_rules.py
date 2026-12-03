@@ -386,3 +386,18 @@ async def test_a_change_refused_for_want_of_a_plan_is_planned_then_made_again() 
     ]
     done = await mod.answer(s, "default", {"messages": msgs, "tools": tools})
     assert done.text == "The hold is in place."
+
+
+async def test_embeddings_answer_at_the_asked_width_so_a_stack_on_the_fake_searches_by_meaning() -> None:
+    """A stack whose only model is the fake (staging) embeds its knowledge through it: without the route every embed
+    failed and search never ran by meaning. The same text gives the same vector, so a question finds its passage."""
+    mod = fake()
+    app = mod.create_app(script(mod), "sk-stub")
+    body = {"model": "fake-embed", "input": ["wire transfer fee", "wire transfer fee"], "dimensions": 8}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://fake") as c:
+        got = await c.post("/v1/embeddings", json=body)
+        wrong = await c.post("/v1/embeddings", json=body, headers={"Authorization": "Bearer sk-other"})
+    assert got.status_code == 200, got.text
+    rows = got.json()["data"]
+    assert [len(r["embedding"]) for r in rows] == [8, 8] and rows[0]["embedding"] == rows[1]["embedding"]
+    assert got.json()["usage"]["prompt_tokens"] == 6 and wrong.status_code == 401

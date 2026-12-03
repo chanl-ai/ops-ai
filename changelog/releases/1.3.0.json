@@ -3,6 +3,21 @@
   "date": "2026-12-01",
   "entries": [
     {
+      "title": "Agent steps wait for approval of a write",
+      "description": "An agent step's write that needs approval now waits in Human Tasks, runs once when approved, or stops with the reviewer's reason.",
+      "tag": "new"
+    },
+    {
+      "title": "Delete one document from a knowledge source",
+      "description": "A builder can delete one document from its sheet. It leaves search in every base, and a sync does not bring it back.",
+      "tag": "new"
+    },
+    {
+      "title": "Select all tools of an app for an agent",
+      "description": "The agent tools picker has Select all and Clear. Select all ticks every matching tool of the app, not only the ones shown.",
+      "tag": "new"
+    },
+    {
       "title": "Chat on the thread stream",
       "description": "A conversation can be sent and continued on the documented thread stream, and a dropped reply picks up where it stopped.",
       "tag": "new"
@@ -98,6 +113,11 @@
       "tag": "new"
     },
     {
+      "title": "Search results say where each passage sits",
+      "description": "Each knowledge search result now names its page, section and paragraph, so a citation can open the document at that spot.",
+      "tag": "improved"
+    },
+    {
       "title": "Agent steps can wait for plan approval, behind a flag",
       "description": "Behind the agents_v2 install flag: an agent step whose agent reviews plans waits in Human Tasks for approval. Off, steps run as before.",
       "tag": "improved"
@@ -186,6 +206,16 @@
       "title": "Your own workflow runs wait for your Approve click",
       "description": "A review step in a workflow you started now waits in Human Tasks for an Approve click, so no write runs without someone seeing it.",
       "tag": "improved"
+    },
+    {
+      "title": "Knowledge search by meaning works on a new install",
+      "description": "Start-up adds the embedding model alias knowledge search needs, so a new install embeds its documents and finds passages by meaning.",
+      "tag": "fix"
+    },
+    {
+      "title": "Knowledge tests show the base's written answer",
+      "description": "Testing a knowledge base shows the cited answer it writes from the pieces found. When no model can answer, the pieces show with the reason.",
+      "tag": "fix"
     },
     {
       "title": "A plan review shows the plan's steps",

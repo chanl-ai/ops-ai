@@ -113,11 +113,15 @@ async def test_a_question_in_other_words_is_found_by_meaning_and_both_lanes_say_
 async def test_a_down_model_neither_fails_the_sync_nor_the_search_and_the_beat_embeds_later(
     stack: Stack, engine: AsyncEngine, tenant: str
 ) -> None:
-    stack.embedder.down = "provider_unavailable"
+    stack.embedder.down = "alias_not_found"
     _, kb = await stack.base()
     found = await stack.search(kb["id"], "early repayment charge on my loan")
     assert found["lanes"]["ran"] == ["keyword"] and sections(found)[:1] == ["Early repayment"], found
-    assert found["lanes"]["skipped"] == [{"lane": "meaning", "reason": "no_vectors"}], found["lanes"]
+    # The sync asked the model and was refused: search and the base's page say why, not that nothing is embedded yet.
+    assert found["lanes"]["skipped"] == [{"lane": "meaning", "reason": "embedding_unavailable: alias_not_found"}]
+    coverage = data(await stack.client.get(f"/v1/knowledge-bases/{kb['id']}"))["embedding"]
+    assert coverage["embedded"] == 0 and coverage["refusal"] == "alias_not_found", coverage
+    stack.embedder.down = "provider_unavailable"
     backlog = Backlog()
     store, vectors = KnowledgeStore(engine), PgVectorStore(engine)
     assert await embed_all(store, vectors, stack.embedder, backlog) == 0
@@ -125,6 +129,7 @@ async def test_a_down_model_neither_fails_the_sync_nor_the_search_and_the_beat_e
     stack.embedder.down = None
     assert await embed_all(store, vectors, stack.embedder, backlog) > 0
     assert backlog.pending == 0
+    assert data(await stack.client.get(f"/v1/knowledge-bases/{kb['id']}"))["embedding"]["refusal"] is None
     stack.embedder.down = "provider_unavailable"
     down = await stack.search(kb["id"], "early repayment charge on my loan")
     assert down["lanes"]["skipped"] == [{"lane": "meaning", "reason": "embedding_unavailable: provider_unavailable"}]
@@ -388,7 +393,8 @@ async def test_a_down_model_gives_one_reason_and_one_call_per_search_however_lon
             _, unembedded = await stack.base()
             calls = models.calls
             found = await stack.search(unembedded["id"], PARAPHRASE)
-            assert (found["lanes"]["skipped"], models.calls) == ([{"lane": "meaning", "reason": "no_vectors"}], calls)
+            # Its sync was refused too, so the reason is the refusal, still with no call of its own.
+            assert (found["lanes"]["skipped"], models.calls) == (reason, calls)
 
 
 async def test_a_tenant_the_model_refuses_holds_no_other_tenant_back(engine: AsyncEngine, tmp_path: Path) -> None:
