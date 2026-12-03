@@ -42,12 +42,14 @@ EXTS = (
     "pre-commit",
 )
 
+# Since 2026-12-03 a short release/<version> branch cut from an rc tag is allowed again for fixes after develop moves
+# (.githooks/pre-push), so the name release/X.Y.Z is no longer a removed path; only the old flows below are.
 REMOVED = "the old release flows are gone; docs/deploy/release.md is the one path"
 CI_STALE = "a stale statement about what CI runs; docs/architecture/delivery.md says what runs when"
 BANNED: list[tuple[str, str]] = [
     (
         r"release/current|release-intake|release-cut|release-pr\b|release-main|release-version|hotfix-cut|release-tag"
-        r"|merge-back\.yml|merge-back/|release/X\.Y\.Z|release/\[0-9\]|refs/heads/release/",
+        r"|merge-back\.yml|merge-back/|refs/heads/release/",
         REMOVED,
     ),
     (r"keep-current|sync-prs", REMOVED),
