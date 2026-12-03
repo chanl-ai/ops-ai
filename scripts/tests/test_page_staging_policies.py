@@ -75,3 +75,61 @@ def test_a_policy_read_the_route_refuses_fails_the_run() -> None:
     platform.get = lambda path, **_: Reply({"code": "permissions_changed"}, 401)  # type: ignore[method-assign]
     with pytest.raises(SystemExit), page_staging.policies_kept(lambda: nullcontext(platform)):
         pass
+
+
+class Stale:
+    """Platform-service's permission version: a policy write moves it, and a token issued before is refused with 401
+    permissions_changed. The harness caches a role's staging sign-in, so a second client of the same role reuses the
+    first token unless its cache entry is cleared."""
+
+    def __init__(self) -> None:
+        self.version = 1
+        self.policies = Platform({"aiSteps": {}})
+
+    def view(self, token: int) -> Any:
+        outer = self
+
+        class View:
+            headers = outer.policies.headers
+
+            def get(self, path: str, **kw: Any) -> Reply:
+                return (
+                    outer.policies.get(path, **kw)
+                    if token == outer.version
+                    else Reply({"code": "permissions_changed"}, 401)
+                )
+
+            def put(self, path: str, json: Any, **kw: Any) -> Reply:
+                if token != outer.version:
+                    return Reply({"code": "permissions_changed"}, 401)
+                outer.version += 1
+                return outer.policies.put(path, json, **kw)
+
+        return View()
+
+
+def test_the_restore_after_a_policy_write_signs_in_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    platform = Stale()
+    cache: dict[Any, int] = {}
+
+    def client(service: str, role: str) -> Any:
+        token = cache.setdefault((1, role), platform.version)
+        return nullcontext(platform.view(token))
+
+    monkeypatch.setattr(page_staging.h, "client", client)
+    monkeypatch.setattr(page_staging.h, "_STAGING_SESSIONS", cache)
+    with page_staging.policies_kept(lambda: page_staging.fresh_client("builder")):
+        with page_staging.fresh_client("builder") as page:
+            assert page.put("/v1/policies/aiSteps", {"value": True}).status_code == 200
+        assert page.get("/v1/policies").status_code == 401, "the page's own token is stale after its policy write"
+    assert not platform.policies.values["aiSteps"].get(TEAM), "the roles team keeps AI steps on"
+
+
+def test_the_page_profile_carries_the_refresh_token_so_a_stale_token_renews(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        page_staging.h, "_STAGING_SESSIONS", {(1, "builder"): {"token": "t1", "refreshToken": "r1", "team": TEAM}}
+    )
+    profile = page_staging.profile_of(
+        "builder", {"Authorization": "Bearer t1", "X-Team-Id": TEAM}, {"platform": "https://x"}
+    )
+    assert profile["accessToken"] == "t1" and profile["refreshToken"] == "r1"

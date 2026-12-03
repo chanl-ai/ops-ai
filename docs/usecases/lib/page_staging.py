@@ -37,6 +37,26 @@ def _listing(prefix: str, agents: Any, files: Any) -> tuple[list[dict[str, Any]]
     return flows, stored
 
 
+def fresh_client(role: str) -> AbstractContextManager[Any]:
+    """The role's platform-service client on a new sign-in. The harness keeps a role's staging sign-in for the whole run,
+    so a client opened after a policy change would reuse the token that change made stale (401 permissions_changed)."""
+    h._STAGING_SESSIONS.pop((1, role), None)  # pyright: ignore[reportPrivateUsage]
+    return h.client("platform", role)
+
+
+def profile_of(name: str, headers: dict[str, str], services: dict[str, str]) -> dict[str, Any]:
+    """The saved sign-in the page's SDK and CLI read. It carries the refresh token, so a page that changes a policy (which
+    moves the permission version and stales its access token) renews the session on the next 401 instead of failing."""
+    session = h._STAGING_SESSIONS[(1, name)]  # pyright: ignore[reportPrivateUsage]
+    return {
+        "baseUrl": services["platform"],
+        "team": headers["X-Team-Id"],
+        "services": services,
+        "accessToken": headers["Authorization"].split(" ", 1)[1],
+        "refreshToken": session["refreshToken"],
+    }
+
+
 def _policy_values(platform: Any) -> dict[str, Any]:
     """Every policy's value as the acting team's platform-service lists it; any answer but 200 stops the run, because an
     empty read would pass for "nothing changed"."""
@@ -140,15 +160,10 @@ def main() -> None:
     profiles: dict[str, Any] = {}
     for name in names:
         headers = h._role_headers(name)  # pyright: ignore[reportPrivateUsage]
-        profiles[name] = {
-            "baseUrl": services["platform"],
-            "team": headers["X-Team-Id"],
-            "services": services,
-            "accessToken": headers["Authorization"].split(" ", 1)[1],
-        }
+        profiles[name] = profile_of(name, headers, services)
     Path(ns.config).write_text(json.dumps({"profiles": profiles, "current": names[0]}))
     Path(ns.config).chmod(0o600)
-    with policies_kept(lambda: h.client("platform", "builder")):
+    with policies_kept(lambda: fresh_client("builder")):
         print(f"READY {run.prefix}", flush=True)
         sys.stdin.read()
     sweep(run.prefix)
