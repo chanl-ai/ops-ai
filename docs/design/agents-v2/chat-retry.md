@@ -87,5 +87,6 @@ leaves the failed reply as it was.
 |---|---|
 | A retry after the conversation has gone on | Refused as `not_latest_reply`; later replies depend on the failed one's place |
 | A failure that is not retryable | The cause is not transient; Retry would pay for the same failure |
+| Model calls after a repeated read | A read tool repeated in the same thread by the same person within five minutes is answered from the read cache with a note added (`ops_agent_kernel/tool_cache.py`), so the next model call has a different body and the gateway makes it anew. Calls made before the first read replay; a call after one is paid again. Replaying those needs the cache note left out on a retry, which is a kernel change and is not part of this one |
 | Memory extraction | It runs outside the turn's keys and writes only when a reply ends well, so a retry runs it again: its failed first attempt wrote nothing |
 | A model call that was in flight when the process died | The gateway holds no answer for it; it is made anew, as a worker's takeover does |
