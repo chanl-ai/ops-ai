@@ -108,7 +108,9 @@ file_id = uploaded["id"]
 
 ```ts tab="TypeScript" tab-group="language"
 // The invoice states every field plainly, so a correct read has one right answer.
-const lines = 'INVOICE INV-2291\nSupplier: Northwind Paper Co.\nIssued: 2026-11-28\nTotal due: 1,284.50 CAD\nDue date: 2026-12-28\n';
+// The TypeScript upload keys on the bytes alone, so the same bytes under another name (the Python tab's file) are refused
+// with 409; the note line makes this file's bytes its own.
+const lines = 'INVOICE INV-2291\nSupplier: Northwind Paper Co.\nIssued: 2026-11-28\nTotal due: 1,284.50 CAD\nDue date: 2026-12-28\nNote: sent from the TypeScript tab\n';
 // Scripted-model hint, not proof the reader works: the scripted model answers with this line, which the file carries
 // into the read's prompt. A real model reads the lines above it.
 const hint = 'answer {"invoice_number": {"value": "INV-2291", "quote": "INVOICE INV-2291", "page": 1}, "supplier": {"value": "Northwind Paper Co.", "quote": "Supplier: Northwind Paper Co.", "page": 1}, "total": {"value": "1,284.50 CAD", "quote": "Total due: 1,284.50 CAD", "page": 1}, "due_date": {"value": "2026-12-28", "quote": "Due date: 2026-12-28", "page": 1}}';

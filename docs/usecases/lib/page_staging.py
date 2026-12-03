@@ -135,7 +135,10 @@ def _sweep_team(prefix: str, n: int) -> None:
         for f in flows:
             stored_flow = agents.get(f"/v1/workflows/definitions/{f['workflowId']}").json().get("data") or {}
             if "ops.ai." in json.dumps((stored_flow.get("definition") or {}).get("nodes") or []):
-                h._USED_MODEL_CALLS["count"] += len(_rows(agents.get(f"/v1/workflows/{f['workflowId']}/runs")))  # pyright: ignore[reportPrivateUsage]
+                # Best effort: a draft that never went live has no runs route (404), and that must not stop the delete.
+                made = agents.get(f"/v1/workflows/{f['workflowId']}/runs")
+                if made.status_code == 200:
+                    h._USED_MODEL_CALLS["count"] += len(_rows(made))  # pyright: ignore[reportPrivateUsage]
         print(f"SWEEP before: {len(flows)} workflow(s), {len(stored)} file(s) with prefix {prefix}", flush=True)
         kept = 0
         for f in stored:

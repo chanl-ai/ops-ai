@@ -213,3 +213,32 @@ def test_an_object_policy_the_page_changed_is_put_back_as_the_team_had_it() -> N
         platform.put("/v1/policies/appChangesByApp", {"value": {"salesforce": {"answer": "person"}}})
     assert platform.values["appChanges"][TEAM] == {"ask": False, "answer": "person"}
     assert platform.values["appChangesByApp"][TEAM] == {}
+
+
+def test_a_spend_count_the_route_refuses_does_not_stop_the_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The model-spend count reads a workflow's runs, which a draft that never went live answers 404; the run's
+    workflows and files are deleted all the same."""
+    prefix = "uc12345678"
+    deleted: list[str] = []
+
+    class Agents:
+        def get(self, path: str, **_: Any) -> Reply:
+            if path == "/v1/workflows/definitions":
+                return Reply([{"workflowId": f"{prefix}_sort"}])
+            if path.endswith("/runs"):
+                return Reply({"code": "not_found"}, 404)
+            return Reply({"definition": {"nodes": [{"type": "ops.ai.classify"}]}})
+
+        def delete(self, path: str, **_: Any) -> Reply:
+            deleted.append(path)
+            return Reply({}, 204)
+
+    class Files:
+        def get(self, path: str, **_: Any) -> Reply:
+            return Reply([])
+
+    monkeypatch.setattr(
+        page_staging.h, "client", lambda svc, *a, **k: nullcontext(Agents() if svc == "agents" else Files())
+    )
+    page_staging._sweep_team(prefix, 1)  # pyright: ignore[reportPrivateUsage]
+    assert deleted == [f"/v1/workflows/definitions/{prefix}_sort"]
