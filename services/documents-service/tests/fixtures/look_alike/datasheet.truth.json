@@ -1,0 +1,121 @@
+{
+  "fax": false,
+  "fields": [
+    {
+      "field": "quiescent_current_no_load_symbol",
+      "page": 1,
+      "value": "IQ"
+    },
+    {
+      "field": "quiescent_current_no_load_conditions",
+      "page": 1,
+      "value": "IOUT = 0 mA"
+    },
+    {
+      "cells": [
+        "27",
+        "µA"
+      ],
+      "field": "quiescent_current_no_load_value",
+      "page": 1,
+      "value": "27 µA"
+    },
+    {
+      "field": "quiescent_current_full_load_symbol",
+      "inherited": true,
+      "page": 1,
+      "value": "IQ"
+    },
+    {
+      "field": "quiescent_current_full_load_conditions",
+      "page": 1,
+      "value": "IOUT = 150 mA"
+    },
+    {
+      "cells": [
+        "209",
+        "µA"
+      ],
+      "field": "quiescent_current_full_load_value",
+      "page": 1,
+      "value": "209 µA"
+    },
+    {
+      "field": "shutdown_current_symbol",
+      "page": 1,
+      "value": "ISHDN"
+    },
+    {
+      "field": "shutdown_current_conditions",
+      "page": 1,
+      "value": "EN = 0 V"
+    },
+    {
+      "cells": [
+        "0.1",
+        "µA"
+      ],
+      "field": "shutdown_current_value",
+      "page": 1,
+      "value": "0.1 µA"
+    },
+    {
+      "field": "dropout_voltage_symbol",
+      "page": 1,
+      "value": "VDO"
+    },
+    {
+      "field": "dropout_voltage_conditions",
+      "page": 1,
+      "value": "IOUT = 150 mA"
+    },
+    {
+      "cells": [
+        "139",
+        "mV"
+      ],
+      "field": "dropout_voltage_value",
+      "page": 1,
+      "value": "139 mV"
+    },
+    {
+      "field": "thermal_shutdown_symbol",
+      "page": 1,
+      "value": "TSD"
+    },
+    {
+      "field": "thermal_shutdown_conditions",
+      "page": 1,
+      "value": "Junction temperature rising"
+    },
+    {
+      "cells": [
+        "160",
+        "°C"
+      ],
+      "field": "thermal_shutdown_value",
+      "page": 1,
+      "value": "160 °C"
+    },
+    {
+      "field": "operating_junction_temperature_symbol",
+      "page": 1,
+      "value": "TJ"
+    },
+    {
+      "cells": [
+        "125",
+        "°C"
+      ],
+      "field": "operating_junction_temperature_value",
+      "page": 1,
+      "value": "125 °C"
+    }
+  ],
+  "format": "pdf",
+  "id": "datasheet",
+  "pages": 1,
+  "scan": false,
+  "seed": 20261204,
+  "type": "datasheet"
+}

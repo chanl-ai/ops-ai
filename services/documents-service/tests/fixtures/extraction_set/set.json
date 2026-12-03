@@ -1,0 +1,300 @@
+{
+  "banner": "SYNTHETIC TEST DOCUMENT - FICTIONAL BANK, PEOPLE AND ACCOUNTS",
+  "kinds": {
+    "application_form": {
+      "documents": [
+        "application_form-1",
+        "application_form-2",
+        "application_form-3",
+        "application_form-4"
+      ],
+      "fields": [
+        {
+          "key": "applicant_name",
+          "label": "Applicant name",
+          "type": "text"
+        },
+        {
+          "key": "date_of_birth",
+          "label": "Date of birth",
+          "type": "date"
+        },
+        {
+          "key": "address",
+          "label": "Home address",
+          "type": "text"
+        },
+        {
+          "key": "phone",
+          "label": "Phone number",
+          "type": "text"
+        },
+        {
+          "key": "requested_amount",
+          "label": "Amount requested",
+          "type": "money"
+        },
+        {
+          "key": "employment_status",
+          "label": "Employment status",
+          "type": "text"
+        },
+        {
+          "description": "The date the applicant wrote by hand beside the signature",
+          "key": "signed_date",
+          "label": "Date signed",
+          "type": "date"
+        }
+      ],
+      "label": "Application form"
+    },
+    "bank_statement": {
+      "documents": [
+        "bank_statement-1",
+        "bank_statement-2",
+        "bank_statement-3",
+        "bank_statement-4"
+      ],
+      "fields": [
+        {
+          "clean": [
+            "trimPunctuation"
+          ],
+          "description": "The person or company the account belongs to, the name only",
+          "key": "account_holder",
+          "label": "Account holder",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "clean": [
+            "lastFour"
+          ],
+          "description": "The last four digits of the account number only, never the masked part",
+          "key": "account_last4",
+          "label": "Account last four",
+          "pattern": "\\d{4}",
+          "type": "text"
+        },
+        {
+          "description": "The first day the statement covers",
+          "key": "period_start",
+          "label": "Period start",
+          "type": "date"
+        },
+        {
+          "description": "The last day the statement covers",
+          "key": "period_end",
+          "label": "Period end",
+          "type": "date"
+        },
+        {
+          "description": "The balance at the start of the period",
+          "key": "opening_balance",
+          "label": "Opening balance",
+          "type": "money"
+        },
+        {
+          "description": "The balance at the end of the period",
+          "key": "closing_balance",
+          "label": "Closing balance",
+          "required": true,
+          "type": "money"
+        }
+      ],
+      "label": "Bank statement"
+    },
+    "id_document": {
+      "documents": [
+        "id_document-1",
+        "id_document-2",
+        "id_document-3",
+        "id_document-4"
+      ],
+      "fields": [
+        {
+          "description": "The holder's full name, given names first",
+          "key": "full_name",
+          "label": "Full name",
+          "type": "text"
+        },
+        {
+          "description": "The licence or passport number",
+          "key": "document_number",
+          "label": "Document number",
+          "type": "text"
+        },
+        {
+          "key": "date_of_birth",
+          "label": "Date of birth",
+          "type": "date"
+        },
+        {
+          "key": "issue_date",
+          "label": "Issue date",
+          "type": "date"
+        },
+        {
+          "key": "expiry_date",
+          "label": "Expiry date",
+          "type": "date"
+        },
+        {
+          "key": "issuing_authority",
+          "label": "Issuing authority",
+          "type": "text"
+        }
+      ],
+      "label": "ID document"
+    },
+    "invoice": {
+      "documents": [
+        "invoice-1",
+        "invoice-2",
+        "invoice-3",
+        "invoice-4"
+      ],
+      "fields": [
+        {
+          "clean": [
+            "stripLabel"
+          ],
+          "description": "The invoice's number as printed, without its label",
+          "key": "invoice_no",
+          "keyField": true,
+          "label": "Invoice number",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "clean": [
+            "trimPunctuation"
+          ],
+          "description": "The company that issued the invoice, the name only",
+          "key": "vendor",
+          "label": "Vendor",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "clean": [
+            "trimPunctuation"
+          ],
+          "description": "Who the invoice is billed to, the name only",
+          "key": "bill_to",
+          "label": "Bill to",
+          "type": "text"
+        },
+        {
+          "description": "The date the invoice was issued",
+          "key": "invoice_date",
+          "label": "Invoice date",
+          "type": "date"
+        },
+        {
+          "description": "The date payment is due",
+          "key": "due_date",
+          "label": "Due date",
+          "type": "date"
+        },
+        {
+          "description": "The tax amount, not the total",
+          "key": "tax",
+          "label": "Tax",
+          "type": "money"
+        },
+        {
+          "description": "The total amount due, including tax",
+          "key": "total",
+          "keyField": true,
+          "label": "Total due",
+          "required": true,
+          "type": "money"
+        }
+      ],
+      "label": "Invoice"
+    },
+    "pay_slip": {
+      "documents": [
+        "pay_slip-1",
+        "pay_slip-2",
+        "pay_slip-3",
+        "pay_slip-4"
+      ],
+      "fields": [
+        {
+          "key": "employee_name",
+          "label": "Employee",
+          "type": "text"
+        },
+        {
+          "key": "employer",
+          "label": "Employer",
+          "type": "text"
+        },
+        {
+          "key": "pay_period_end",
+          "label": "Pay period end",
+          "type": "date"
+        },
+        {
+          "key": "pay_date",
+          "label": "Pay date",
+          "type": "date"
+        },
+        {
+          "key": "gross_pay",
+          "label": "Gross pay this period",
+          "type": "money"
+        },
+        {
+          "key": "net_pay",
+          "label": "Net pay this period",
+          "type": "money"
+        },
+        {
+          "key": "ytd_gross",
+          "label": "Year-to-date gross",
+          "type": "money"
+        },
+        {
+          "key": "employee_id",
+          "label": "Employee ID",
+          "type": "text"
+        }
+      ],
+      "label": "Pay slip"
+    }
+  },
+  "mix": [
+    {
+      "fax": false,
+      "format": "pdf",
+      "layout": "lines",
+      "n": 1,
+      "scan": false
+    },
+    {
+      "fax": true,
+      "format": "pdf",
+      "layout": "cells",
+      "n": 2,
+      "scan": false
+    },
+    {
+      "fax": true,
+      "format": "pdf",
+      "layout": "lines",
+      "n": 3,
+      "scan": true
+    },
+    {
+      "fax": false,
+      "format": "png or docx",
+      "layout": "cells",
+      "n": 4,
+      "scan": false
+    }
+  ],
+  "seed": 20261203
+}

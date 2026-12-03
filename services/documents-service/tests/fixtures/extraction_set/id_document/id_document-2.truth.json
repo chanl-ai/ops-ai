@@ -1,0 +1,42 @@
+{
+  "fax": true,
+  "fields": [
+    {
+      "field": "document_number",
+      "page": 1,
+      "value": "ZZ91789319"
+    },
+    {
+      "field": "full_name",
+      "page": 1,
+      "value": "Dariusz Castellane"
+    },
+    {
+      "field": "date_of_birth",
+      "page": 1,
+      "value": "21 MAR 1997"
+    },
+    {
+      "field": "issue_date",
+      "page": 1,
+      "value": "28 MAY 2024"
+    },
+    {
+      "field": "expiry_date",
+      "page": 1,
+      "value": "28 MAY 2034"
+    },
+    {
+      "field": "issuing_authority",
+      "page": 1,
+      "value": "Passport Office of the Republic of Arventa"
+    }
+  ],
+  "format": "pdf",
+  "id": "id_document-2",
+  "layout": "cells",
+  "pages": 5,
+  "scan": false,
+  "seed": 2026120332,
+  "type": "id_document"
+}

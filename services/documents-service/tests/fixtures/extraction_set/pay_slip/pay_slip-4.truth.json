@@ -1,0 +1,52 @@
+{
+  "fax": false,
+  "fields": [
+    {
+      "field": "employer",
+      "page": 1,
+      "value": "Brindlewood Freight Ltd"
+    },
+    {
+      "field": "employee_name",
+      "page": 1,
+      "value": "Oluwaseun Merriwick"
+    },
+    {
+      "field": "employee_id",
+      "page": 1,
+      "value": "ZZ-E-7858"
+    },
+    {
+      "field": "pay_period_end",
+      "page": 1,
+      "value": "07/12/2026"
+    },
+    {
+      "field": "pay_date",
+      "page": 1,
+      "value": "07/17/2026"
+    },
+    {
+      "field": "gross_pay",
+      "page": 1,
+      "value": "$3,460.36"
+    },
+    {
+      "field": "net_pay",
+      "page": 1,
+      "value": "$2,641.99"
+    },
+    {
+      "field": "ytd_gross",
+      "page": 1,
+      "value": "$65,746.84"
+    }
+  ],
+  "format": "png",
+  "id": "pay_slip-4",
+  "layout": "cells",
+  "pages": 1,
+  "scan": false,
+  "seed": 2026120324,
+  "type": "pay_slip"
+}

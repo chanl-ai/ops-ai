@@ -1,0 +1,47 @@
+{
+  "fax": true,
+  "fields": [
+    {
+      "field": "invoice_no",
+      "page": 1,
+      "value": "ZZ-INV-31595"
+    },
+    {
+      "field": "vendor",
+      "page": 1,
+      "value": "Ostrander Facilities Ltd"
+    },
+    {
+      "field": "invoice_date",
+      "page": 1,
+      "value": "09/01/2026"
+    },
+    {
+      "field": "due_date",
+      "page": 1,
+      "value": "10/01/2026"
+    },
+    {
+      "field": "bill_to",
+      "page": 1,
+      "value": "Thistlecombe Data Services"
+    },
+    {
+      "field": "tax",
+      "page": 2,
+      "value": "$1,916.76"
+    },
+    {
+      "field": "total",
+      "page": 2,
+      "value": "$25,150.16"
+    }
+  ],
+  "format": "pdf",
+  "id": "invoice-3",
+  "layout": "lines",
+  "pages": 2,
+  "scan": true,
+  "seed": 2026120303,
+  "type": "invoice"
+}

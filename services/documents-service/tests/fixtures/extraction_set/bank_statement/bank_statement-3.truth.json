@@ -1,0 +1,42 @@
+{
+  "fax": true,
+  "fields": [
+    {
+      "field": "account_holder",
+      "page": 1,
+      "value": "Marguerite Quillfeather"
+    },
+    {
+      "field": "account_last4",
+      "page": 1,
+      "value": "5982"
+    },
+    {
+      "field": "period_start",
+      "page": 1,
+      "value": "01/01/2026"
+    },
+    {
+      "field": "period_end",
+      "page": 1,
+      "value": "01/31/2026"
+    },
+    {
+      "field": "opening_balance",
+      "page": 1,
+      "value": "$5,920.96"
+    },
+    {
+      "field": "closing_balance",
+      "page": 4,
+      "value": "$20,868.48"
+    }
+  ],
+  "format": "pdf",
+  "id": "bank_statement-3",
+  "layout": "lines",
+  "pages": 4,
+  "scan": true,
+  "seed": 2026120313,
+  "type": "bank_statement"
+}
