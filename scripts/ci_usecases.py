@@ -115,6 +115,13 @@ def shard(items: list[str], spec: str) -> list[str]:
     return items[int(i) - 1 :: int(n)]
 
 
+def without_own(held: set[str], own: list[str]) -> set[str]:
+    """The quarantine minus the use cases the diff itself adds or changes: a pull request's own use case gates it even
+    while the nightly's red list holds it (every layer entry of that id goes)."""
+    mine = {quarantine.norm(uc) for uc in own}
+    return {h for h in held if quarantine.norm(h).partition(":")[0] not in mine}
+
+
 def classify(results: list[dict[str, Any]], held: set[str]) -> list[dict[str, Any]]:
     for r in results:
         r["status"] = "passed" if r["code"] == 0 else ("quarantined" if quarantine.covers(held, r["id"]) else "failed")
@@ -174,12 +181,12 @@ def run_ids(
 QUARANTINE_FILE = "config/quarantine.json"
 
 
-def quarantine_data(ref: str, base: str) -> dict[str, Any]:
+def quarantine_data(ref: str, base: str | None) -> dict[str, Any]:
     """The quarantine list a pull request run honours: develop's copy, so a quarantine merged on develop helps open
     pull requests without a merge. The branch's own copy is used when the diff since `base` changes the file (a
     quarantine PR proves itself), when no `ref` is given (merge queue and develop runs are develop-based already), or
     when the ref cannot supply the file."""
-    if not ref:
+    if not ref or not base:
         return quarantine.load(ROOT / QUARANTINE_FILE)
     changed = subprocess.run(
         ["git", "diff", "--name-only", base, "HEAD", "--", QUARANTINE_FILE],
@@ -229,12 +236,20 @@ def _quarantine_cases() -> list[bool]:
         try:
             checked_out = ids(quarantine_data("", fork))  # merge queue and develop runs: the tree is develop-based
             from_develop = ids(quarantine_data("develop", fork))  # pull request: develop's list
+            seen: list[set[str]] = []
+            real_run_ids = run_ids
+            globals()["run_ids"] = lambda _ids, _slots, _timeout, held, out: seen.append(held) or []
+            try:
+                main(["run", "--quarantine-ref", "develop", "--base", fork, "uc-1"])  # the real entry point
+            finally:
+                globals()["run_ids"] = real_run_ids
+            through_main = seen == [{"uc-9"}]
             write(qf, "uc-7")
             g(tmp, "commit", "-q", "-am", "feature quarantines uc-7")
             own = ids(quarantine_data("develop", fork))  # the diff changes the file: its own list
         finally:
             ROOT = real_root
-    return [checked_out == [], from_develop == ["uc-9"], own == ["uc-7"]]
+    return [checked_out == [], from_develop == ["uc-9"], own == ["uc-7"], through_main]
 
 
 def self_test() -> int:
@@ -363,7 +378,7 @@ def main(argv: list[str]) -> int:
     r.add_argument("--timeout", type=int, default=900)
     r.add_argument("--out")
     r.add_argument("--quarantine-ref", default="", help="read the quarantine list from this ref (a pull request run)")
-    r.add_argument("--base", default="origin/develop", help="with --quarantine-ref: the fork point of the diff")
+    r.add_argument("--base", help="the pull request's base: use cases its diff adds or changes are never quarantined")
     r.add_argument(
         "--no-gate", action="store_true", help="exit 0 whatever failed (the nightly records, it does not gate)"
     )
@@ -403,6 +418,8 @@ def main(argv: list[str]) -> int:
         write_results(args.out, [])
         return 0
     held = quarantine.active(quarantine_data(args.quarantine_ref, args.base), dt.date.today())
+    if args.base:
+        held = without_own(held, own_cases(git_changed(args.base, "HEAD"), known))
     results = run_ids(ids, args.slots, args.timeout, held=held, out=args.out)
     failed = [x for x in results if x["status"] == "failed"]
     print(
