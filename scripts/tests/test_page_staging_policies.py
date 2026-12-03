@@ -5,6 +5,7 @@ the run found it."""
 from __future__ import annotations
 
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -53,7 +54,7 @@ class Platform:
 
 def test_a_policy_the_page_turned_on_is_put_back_after_the_page_fails() -> None:
     platform = Platform({"aiSteps": {"team_other": True}, "chatRetentionDays": 30})
-    with pytest.raises(RuntimeError), page_staging.policies_kept(platform):
+    with pytest.raises(RuntimeError), page_staging.policies_kept(lambda: nullcontext(platform)):
         platform.put("/v1/policies/aiSteps", {"value": True})
         platform.put("/v1/policies/chatRetentionDays", {"value": 7})
         raise RuntimeError("a step failed")
@@ -65,5 +66,12 @@ def test_a_policy_the_page_turned_on_is_put_back_after_the_page_fails() -> None:
 def test_a_restore_the_route_refuses_fails_the_run() -> None:
     platform = Platform({"aiSteps": {}})
     platform.put = lambda path, json, **_: Reply({"code": "policy_value"}, 400)  # type: ignore[method-assign]
-    with pytest.raises(SystemExit), page_staging.policies_kept(platform):
+    with pytest.raises(SystemExit), page_staging.policies_kept(lambda: nullcontext(platform)):
         platform.values["aiSteps"] = {TEAM: True}
+
+
+def test_a_policy_read_the_route_refuses_fails_the_run() -> None:
+    platform = Platform({"aiSteps": {}})
+    platform.get = lambda path, **_: Reply({"code": "permissions_changed"}, 401)  # type: ignore[method-assign]
+    with pytest.raises(SystemExit), page_staging.policies_kept(lambda: nullcontext(platform)):
+        pass

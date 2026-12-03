@@ -9,8 +9,8 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -37,28 +37,41 @@ def _listing(prefix: str, agents: Any, files: Any) -> tuple[list[dict[str, Any]]
     return flows, stored
 
 
+def _policy_values(platform: Any) -> dict[str, Any]:
+    """Every policy's value as the acting team's platform-service lists it; any answer but 200 stops the run, because an
+    empty read would pass for "nothing changed"."""
+    listed = platform.get("/v1/policies")
+    if listed.status_code != 200:
+        raise SystemExit(f"FAIL the policies could not be read ({listed.status_code}): {listed.text[:200]}")
+    return {r["key"]: r.get("value") for r in _rows(listed)}
+
+
 @contextmanager
-def policies_kept(platform: Any) -> Iterator[None]:
+def policies_kept(signed_in: Callable[[], AbstractContextManager[Any]]) -> Iterator[None]:
     """Puts back every policy the page changed in the roles team (uc-988 turns on AI steps), even when a step fails,
     so a page marked safe leaves the team's settings as the run found them. A per-team policy (aiSteps) is listed as
     the map of every team's value but PUT takes one bool for the acting team, so only that team's own value is put
-    back and another team's is never touched. A restore the route refuses stops the run."""
-    team = platform.headers["X-Team-Id"]
-    before = {r["key"]: r.get("value") for r in _rows(platform.get("/v1/policies"))}
+    back and another team's is never touched. A change moves the team's permission version, which makes the first
+    sign-in's token stale (401 permissions_changed), so the restore signs in again. A read or restore the route
+    refuses stops the run."""
+    with signed_in() as platform:
+        team = platform.headers["X-Team-Id"]
+        before = _policy_values(platform)
     try:
         yield
     finally:
-        after = {r["key"]: r.get("value") for r in _rows(platform.get("/v1/policies"))}
-        for key, was in before.items():
-            now = after.get(key)
-            if isinstance(was, dict) or isinstance(now, dict):
-                was, now = bool((was or {}).get(team, False)), bool((now or {}).get(team, False))
-            if now == was:
-                continue
-            done = platform.put(f"/v1/policies/{key}", json={"value": was})
-            if done.status_code != 200:
-                raise SystemExit(f"FAIL the policy {key} could not be put back ({done.status_code}): {done.text[:200]}")
-            print(f"SWEEP put the policy {key} back to {was!r}", flush=True)
+        with signed_in() as platform:
+            after = _policy_values(platform)
+            for key, was in before.items():
+                now = after.get(key)
+                if isinstance(was, dict) or isinstance(now, dict):
+                    was, now = bool((was or {}).get(team, False)), bool((now or {}).get(team, False))
+                if now == was:
+                    continue
+                done = platform.put(f"/v1/policies/{key}", json={"value": was})
+                if done.status_code != 200:
+                    raise SystemExit(f"FAIL the policy {key} could not be put back ({done.status_code}): {done.text[:200]}")
+                print(f"SWEEP put the policy {key} back to {was!r}", flush=True)
 
 
 def sweep(prefix: str) -> None:
@@ -135,7 +148,7 @@ def main() -> None:
         }
     Path(ns.config).write_text(json.dumps({"profiles": profiles, "current": names[0]}))
     Path(ns.config).chmod(0o600)
-    with h.client("platform", "builder") as platform, policies_kept(platform):
+    with policies_kept(lambda: h.client("platform", "builder")):
         print(f"READY {run.prefix}", flush=True)
         sys.stdin.read()
     sweep(run.prefix)
