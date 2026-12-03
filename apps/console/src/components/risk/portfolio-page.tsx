@@ -107,56 +107,11 @@ function PortfolioBody({ p }: { p: RiskPortfolio }) {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          {p.weeks.length === 0 ? (
-            <EmptyState icon={Gauge} title="No weeks yet" description="The trend appears once assessments open risks." testId="risk-trend-empty" />
-          ) : (
-            <ChartContainer config={TREND} className="aspect-auto h-64 w-full" data-testid="risk-trend-chart">
-              <BarChart data={p.weeks} margin={{ left: 0, right: 8, top: 8 }}>
-                <CartesianGrid vertical={false} />
-                <XAxis dataKey="weekOf" tickLine={false} axisLine={false} tickMargin={8} tickFormatter={week} minTickGap={24} />
-                <YAxis tickLine={false} axisLine={false} width={32} />
-                <ChartTooltip content={<ChartTooltipContent indicator="dot" labelFormatter={(l) => `Week of ${week(String(l))}`} />} />
-                <ChartLegend content={<ChartLegendContent />} />
-                <Bar dataKey="opened" fill="var(--color-opened)" radius={4} />
-                <Bar dataKey="closed" fill="var(--color-closed)" radius={4} />
-              </BarChart>
-            </ChartContainer>
-          )}
+          <WeeksChart weeks={p.weeks} />
         </CardContent>
       </Card>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card className="min-w-0">
-          <CardHeader>
-            <CardTitle className="text-base font-medium">By business line</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div data-testid="risk-business-lines">
-              <DataTableWithViews columns={lineColumns} data={p.businessLines} getRowId={(b) => b.name} hideToolbar hideViewSwitcher hidePaginationOnOnePage rowNoun="business line" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="min-w-0">
-          <CardHeader>
-            <CardTitle className="text-base font-medium">Residual risk by category</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ChartContainer config={MIX} className="aspect-auto h-64 w-full" data-testid="risk-category-chart">
-              <BarChart data={p.categories} layout="vertical" margin={{ left: 8, right: 8 }}>
-                <CartesianGrid horizontal={false} />
-                <XAxis type="number" tickLine={false} axisLine={false} />
-                <YAxis type="category" dataKey="name" tickLine={false} axisLine={false} width={112} />
-                <ChartTooltip content={<ChartTooltipContent indicator="dot" />} />
-                <ChartLegend content={<ChartLegendContent />} />
-                <Bar dataKey="high" stackId="r" fill="var(--color-high)" />
-                <Bar dataKey="medium" stackId="r" fill="var(--color-medium)" />
-                <Bar dataKey="low" stackId="r" fill="var(--color-low)" radius={[0, 4, 4, 0]} />
-              </BarChart>
-            </ChartContainer>
-          </CardContent>
-        </Card>
-      </div>
+      <LinesAndCategories businessLines={p.businessLines} categories={p.categories} />
 
       <Card>
         <CardHeader>
@@ -211,6 +166,63 @@ function PortfolioBody({ p }: { p: RiskPortfolio }) {
               />
             </div>
           )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+/** Risks opened and closed by week, or an empty state when there are no weeks. Shared with the overview. */
+export function WeeksChart({ weeks }: { weeks: RiskPortfolio['weeks'] }) {
+  return weeks.length === 0 ? (
+    <EmptyState icon={Gauge} title="No weeks yet" description="The trend appears once assessments open risks." testId="risk-trend-empty" />
+  ) : (
+    <ChartContainer config={TREND} className="aspect-auto h-64 w-full" data-testid="risk-trend-chart">
+      <BarChart data={weeks} margin={{ left: 0, right: 8, top: 8 }}>
+        <CartesianGrid vertical={false} />
+        <XAxis dataKey="weekOf" tickLine={false} axisLine={false} tickMargin={8} tickFormatter={week} minTickGap={24} />
+        <YAxis tickLine={false} axisLine={false} width={32} />
+        <ChartTooltip content={<ChartTooltipContent indicator="dot" labelFormatter={(l) => `Week of ${week(String(l))}`} />} />
+        <ChartLegend content={<ChartLegendContent />} />
+        <Bar dataKey="opened" fill="var(--color-opened)" radius={4} />
+        <Bar dataKey="closed" fill="var(--color-closed)" radius={4} />
+      </BarChart>
+    </ChartContainer>
+  );
+}
+
+/** Risk by business line beside residual risk by category. Shared with the overview. */
+export function LinesAndCategories({ businessLines, categories }: { businessLines: RiskPortfolio['businessLines']; categories: RiskPortfolio['categories'] }) {
+  return (
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <Card className="min-w-0">
+        <CardHeader>
+          <CardTitle className="text-base font-medium">By business line</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div data-testid="risk-business-lines">
+            <DataTableWithViews columns={lineColumns} data={businessLines} getRowId={(b) => b.name} hideToolbar hideViewSwitcher hidePaginationOnOnePage rowNoun="business line" />
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card className="min-w-0">
+        <CardHeader>
+          <CardTitle className="text-base font-medium">Residual risk by category</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ChartContainer config={MIX} className="aspect-auto h-64 w-full" data-testid="risk-category-chart">
+            <BarChart data={categories} layout="vertical" margin={{ left: 8, right: 8 }}>
+              <CartesianGrid horizontal={false} />
+              <XAxis type="number" tickLine={false} axisLine={false} />
+              <YAxis type="category" dataKey="name" tickLine={false} axisLine={false} width={112} />
+              <ChartTooltip content={<ChartTooltipContent indicator="dot" />} />
+              <ChartLegend content={<ChartLegendContent />} />
+              <Bar dataKey="high" stackId="r" fill="var(--color-high)" />
+              <Bar dataKey="medium" stackId="r" fill="var(--color-medium)" />
+              <Bar dataKey="low" stackId="r" fill="var(--color-low)" radius={[0, 4, 4, 0]} />
+            </BarChart>
+          </ChartContainer>
         </CardContent>
       </Card>
     </div>

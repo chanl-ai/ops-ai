@@ -2,7 +2,10 @@
 // docs/usecases/platform-service/the-second-line-reads-the-risk.md. The stack with risk_area on. Rhea, a viewer, finds
 // AI Risk in the sidebar, reads the portfolio marked Sample data, opens the highest-risk project's hub from the projects
 // table, then one assessment's draft, and follows a citation to its passage. Each page is shot at 1440 and 390 wide,
-// light and dark, and must not scroll sideways at 390. Priya, an admin, then reads the same three pages at 1440 and 390. Screenshots go to evidenceDir('987', 'uc').
+// light and dark, and must not scroll sideways at 390. On the draft Rhea's Accept, Rewrite and Ask are locked. Priya, an
+// admin, then reads the same three pages at 1440 and 390, opens the overview and switches its heat map's metric, asks
+// the hub's risk knowledge and gets a cited answer, and on the draft accepts, rewrites, regenerates and asks; each says
+// Not saved on sample data and a reload shows the draft unchanged. Screenshots go to evidenceDir('987', 'uc').
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -82,8 +85,25 @@ await withUiStack(
         await shot('draft');
       }, page);
 
+      await step('4b a viewer sees Accept, Rewrite and Ask locked', async () => {
+        const locked = {
+          accept: await page.getByTestId('locked-risk-decide').first().isVisible(),
+          rewrite: await page.getByTestId('locked-risk-edit').first().isVisible(),
+          ask: await page.getByTestId('locked-risk-run').first().isVisible(),
+        };
+        check('4b a viewer sees Accept, Rewrite and Ask locked', locked.accept && locked.rewrite && locked.ask, locked);
+      }, page);
+
+      const admin = await consoleSignIn(browser, consoleUrl, ADMIN, PASSWORD, errors);
+      const fits = async (name) => {
+        await admin.setViewportSize({ width: 390, height: 844 });
+        await admin.waitForTimeout(600);
+        await admin.screenshot({ path: join(SHOTS, `admin-${name}-390-light.png`), fullPage: true });
+        if (await admin.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) sideways.push(`admin ${name} at 390`);
+        await admin.setViewportSize({ width: 1440, height: 1000 });
+        await admin.screenshot({ path: join(SHOTS, `admin-${name}-1440-light.png`), fullPage: true });
+      };
       await step('5 an admin reads the same pages', async () => {
-        const admin = await consoleSignIn(browser, consoleUrl, ADMIN, PASSWORD, errors);
         const seen = [];
         for (const [name, url] of visited) {
           await admin.goto(url, { waitUntil: 'domcontentloaded', timeout: 60_000 });
@@ -97,7 +117,63 @@ await withUiStack(
           seen.push(name);
         }
         check('5 an admin reads the same pages', seen.length === 3, seen);
-      }, page);
+      }, admin);
+
+      await step('7 the overview shows a 5x5 heat map that follows its metric', async () => {
+        await admin.setViewportSize({ width: 1440, height: 1000 });
+        const row = admin.getByRole('link', { name: 'Overview', exact: true });
+        await row.first().click();
+        await admin.waitForURL(/\/risk\/overview$/, { timeout: 60_000 });
+        await admin.getByTestId('risk-heat-map').waitFor({ timeout: 60_000 });
+        const cells = await admin.locator('[data-testid^="risk-heat-"][role="cell"]').count();
+        const before = await admin.getByTestId('risk-heat-3-3').innerText();
+        await admin.getByTestId('risk-metric-above_appetite').click();
+        await admin.getByTestId('risk-heat-3-3').filter({ hasNotText: new RegExp(`^${before}$`) }).waitFor({ timeout: 30_000 });
+        const after = await admin.getByTestId('risk-heat-3-3').innerText();
+        check('7 the overview shows a 5x5 heat map that follows its metric', cells === 25 && before !== after, { cells, before, after });
+        await fits('overview');
+      }, admin);
+
+      await step('8 the hub answers a question with its cited passages', async () => {
+        const hub = visited.find(([name]) => name === 'hub')?.[1] ?? '';
+        await admin.goto(hub, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+        await admin.getByTestId('risk-hub-ask-input').fill('Does a vendor that changes its model provider need a re-test?');
+        await admin.getByTestId('risk-hub-ask-submit').click();
+        const answer = admin.getByTestId('risk-hub-ask-answer');
+        await answer.waitFor({ timeout: 60_000 });
+        const text = await answer.locator('p').first().innerText();
+        const cited = [...text.matchAll(/\[(\d+)\]/g)].map((m) => m[1]);
+        const listed = await admin.getByTestId('risk-hub-ask-answer-citations').locator('li').allInnerTexts();
+        const numbers = listed.map((l) => l.trim().split(/\s/)[0]);
+        check('8 the hub answers a question with its cited passages', cited.length > 0 && cited.every((n) => numbers.includes(n)), { cited, numbers });
+        await fits('hub-answer');
+      }, admin);
+
+      await step('9 the draft accepts, rewrites, regenerates and asks, and keeps nothing', async () => {
+        const draft = visited.find(([name]) => name === 'draft')?.[1] ?? '';
+        await admin.goto(draft, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+        await admin.getByTestId('risk-draft').waitFor({ timeout: 60_000 });
+        const first = admin.getByTestId('risk-draft-risks').locator('li[data-testid^="risk-draft-risk-"]').first();
+        const id = ((await first.getAttribute('data-testid')) ?? '').replace('risk-draft-risk-', '');
+        const original = await first.locator('p').first().innerText();
+        await admin.getByTestId(`risk-accept-${id}`).click();
+        await admin.getByTestId(`risk-accepted-${id}`).waitFor({ timeout: 30_000 });
+        await admin.getByTestId(`risk-rewrite-${id}`).click();
+        await admin.getByTestId('risk-rewrite-instruction').fill('Name the vendor and the notice period');
+        await admin.getByTestId('risk-rewrite-submit').click();
+        await admin.getByTestId('risk-rewrite-instruction').waitFor({ state: 'detached', timeout: 30_000 });
+        await admin.getByTestId(`risk-regenerate-${id}`).click();
+        await admin.getByTestId(`risk-not-saved-${id}`).waitFor({ timeout: 30_000 });
+        await admin.getByTestId('risk-draft-ask-input').fill('Which sources say the vendor can change its model?');
+        await admin.getByTestId('risk-draft-ask-submit').click();
+        await admin.getByTestId('risk-draft-ask-answer').waitFor({ timeout: 60_000 });
+        await fits('draft-actions');
+        await admin.reload({ waitUntil: 'domcontentloaded' });
+        await admin.getByTestId('risk-draft').waitFor({ timeout: 60_000 });
+        const reloaded = await admin.getByTestId(`risk-draft-risk-${id}`).locator('p').first().innerText();
+        const stillAccepted = await admin.getByTestId(`risk-accepted-${id}`).count();
+        check('9 the draft accepts, rewrites, regenerates and asks, and keeps nothing', reloaded === original && stillAccepted === 0, { id, reloaded, original, stillAccepted });
+      }, admin);
 
       check('6 no page scrolls sideways at 390', sideways.length === 0, sideways);
       check('6 no page error', errors.length === 0, errors.slice(0, 3));

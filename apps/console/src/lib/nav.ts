@@ -1,7 +1,7 @@
 import type { Icon } from '@tabler/icons-react';
 import type { FlagName } from './types/flags.ts';
 import { PERSONAL_SETTINGS, SETTINGS_NAV } from './settings-tree.ts';
-import { IconChecklist, IconCpu, IconGauge, IconGavel, IconDatabase, IconFileSearch, IconFileText, IconFolder, IconFolderSearch, IconHeartbeat, IconHistory, IconHome, IconInbox, IconKey, IconLayoutDashboard, IconList, IconListDetails, IconMail, IconMessage, IconMessages, IconPlayerPlay, IconPlugConnected, IconRobot, IconRoute, IconSettings, IconShield, IconShieldCheck, IconShieldLock, IconSparkles, IconTool, IconUserCheck, IconUsers, IconUserShield } from '@tabler/icons-react';
+import { IconChartDots, IconChecklist, IconCpu, IconGauge, IconGavel, IconDatabase, IconFileSearch, IconFileText, IconFolder, IconFolderSearch, IconHeartbeat, IconHistory, IconHome, IconInbox, IconKey, IconLayoutDashboard, IconList, IconListDetails, IconMail, IconMessage, IconMessages, IconPlayerPlay, IconPlugConnected, IconRobot, IconRoute, IconSettings, IconShield, IconShieldCheck, IconShieldLock, IconSparkles, IconTool, IconUserCheck, IconUsers, IconUserShield } from '@tabler/icons-react';
 
 /** A page under its parent item: an indented row in the sidebar and an entry in the page-title switcher. */
 export interface NavChild {
@@ -138,11 +138,13 @@ export const NAV: NavGroup[] = [
       { title: 'Settings', url: '/settings', icon: IconSettings, needs: SETTINGS_VIEW, or: [cell('access', 'manage')], also: ['/account'] },
     ],
   },
-  // The second line's view of risk across projects (flag risk_area). Any member of the team reads it: platform-service
-  // checks no cell for it yet, so the row names none.
+  // The second line's view of risk across projects (flag risk_area), read with risk.view as platform-service checks it.
   {
     label: 'Risk',
-    items: [{ title: 'Portfolio', url: '/risk', icon: IconGauge, flag: 'risk_area' }],
+    items: [
+      { title: 'Portfolio', url: '/risk', icon: IconGauge, flag: 'risk_area', needs: cell('risk', 'view') },
+      { title: 'Overview', url: '/risk/overview', icon: IconChartDots, flag: 'risk_area', needs: cell('risk', 'view') },
+    ],
   },
 ];
 

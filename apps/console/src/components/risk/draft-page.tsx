@@ -1,17 +1,24 @@
 'use client';
 
-import { CheckCircle2, CircleHelp, FileText, TriangleAlert } from 'lucide-react';
+import { useState } from 'react';
+import { Check, CheckCircle2, CircleHelp, FileText, PenLine, RefreshCw, TriangleAlert } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { PageLayout } from '@/components/page-layout';
 import { EmptyState } from '@/components/shared/empty-state';
 import { PageSkeleton } from '@/components/shared/page-skeleton';
+import { LoadingButton } from '@/components/shared/loading-button';
+import { LockedReason } from '@/components/shared/locked-reason';
 import { QueryError } from '@/components/shared/query-states';
+import { SaveProblem } from '@/components/shared/save-problem';
 import { RiskReviewStatusBadge } from '@/components/status-badges';
-import { type RiskAssessmentDraft, useRiskDraft } from '@/hooks/risk-queries';
+import { useCanInTeam } from '@/hooks/me-queries';
+import { type RiskAssessmentDraft, type RiskCitation, useAcceptRisk, useAskDraftQuestion, useRegenerateRisk, useRewriteRisk, useRiskDraft } from '@/hooks/risk-queries';
 import { cn } from '@/lib/utils';
 
+import { AskBox, citedAt, NotSavedNotice, RewriteDialog } from './risk-actions';
 import { outOf, SampleSourceBadge } from './risk-parts';
 
 const EVIDENCE = {
@@ -21,10 +28,13 @@ const EVIDENCE = {
 } as const;
 
 /** The citation's anchor on the page, so a citation badge scrolls to its passage. */
-const anchor = (citation: string) => `evidence-${citation.replace(/[^A-Za-z0-9]+/g, '-')}`;
+const anchor = (n: number) => `evidence-${n}`;
 
-/** One assessment's draft: its questions, the drafted risks of the open question with their citations, and the cited
- * passages. Everything comes from GET /v1/risk/assessments/{id}/draft. */
+type DraftRisk = RiskAssessmentDraft['risks'][number];
+
+/** One assessment's draft: its questions, the drafted risks of the open question with their citations and actions
+ * (accept, rewrite, regenerate), a question box about the open question, and the cited passages. Reads GET
+ * /v1/risk/assessments/{id}/draft; each action holds its own risk cell in the acting team. */
 export function RiskDraftPage({ assessmentId }: { assessmentId: string }) {
   const q = useRiskDraft(assessmentId);
   if (q.isPending) return <PageLayout icon={FileText} title="Draft" backHref="/risk"><PageSkeleton statCards={0} tableRows={6} showToolbar={false} /></PageLayout>;
@@ -88,31 +98,12 @@ function DraftBody({ d }: { d: RiskAssessmentDraft }) {
             <EmptyState icon={FileText} title="Nothing drafted yet" description="Risks appear here once the drafting run reads the project's documents." testId="risk-draft-empty" />
           ) : (
             <ul className="space-y-4" data-testid="risk-draft-risks">
-              {d.risks.map((r) => {
-                const e = EVIDENCE[r.evidence];
-                return (
-                  <li key={r.id} className="space-y-2 rounded-lg border p-4">
-                    <p className="text-sm">
-                      <span className="font-medium">{r.risk}</span> {r.cause}, {r.consequence}.
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {r.citations.map((c) => (
-                        <Badge key={c} variant="outline" asChild>
-                          <a href={`#${anchor(c)}`} className="focus-visible:ring-2 focus-visible:ring-ring">
-                            {c}
-                          </a>
-                        </Badge>
-                      ))}
-                      <span className={cn('inline-flex items-center gap-1 text-xs', e.className)}>
-                        <e.icon className="h-3.5 w-3.5" aria-hidden />
-                        {e.words}
-                      </span>
-                    </div>
-                  </li>
-                );
-              })}
+              {d.risks.map((r) => (
+                <DraftRiskItem key={r.id} assessmentId={d.id} risk={r} />
+              ))}
             </ul>
           )}
+          {current && <QuestionAsk assessmentId={d.id} questionId={current.id} />}
         </CardContent>
       </Card>
 
@@ -124,15 +115,128 @@ function DraftBody({ d }: { d: RiskAssessmentDraft }) {
         <CardContent>
           <dl className="space-y-4" data-testid="risk-draft-evidence">
             {d.evidence.map((x) => (
-              <div key={x.citation} id={anchor(x.citation)} className="scroll-mt-24 space-y-1">
-                <dt className="text-sm font-medium">{x.citation}</dt>
-                <dd className="text-sm">{x.passage}</dd>
-                <dd className="text-xs text-muted-foreground">{x.origin}</dd>
+              <div key={x.n} id={anchor(x.n)} className="scroll-mt-24 space-y-1">
+                <dt className="flex items-start gap-2 text-sm font-medium">
+                  <Badge variant="outline" className="h-5 shrink-0 tabular-nums">
+                    {x.n}
+                  </Badge>
+                  <span className="min-w-0 break-words">{x.title}</span>
+                </dt>
+                <dd className="text-sm break-words">{x.snippet}</dd>
+                <dd className="text-xs text-muted-foreground">
+                  {x.section}
+                  {x.page ? ` · p.${x.page}` : ''}
+                </dd>
               </div>
             ))}
           </dl>
         </CardContent>
       </Card>
+    </div>
+  );
+}
+
+function CitationBadges({ citations }: { citations: RiskCitation[] }) {
+  return (
+    <>
+      {citations.map((c) => (
+        <Badge key={c.n} variant="outline" asChild>
+          <a href={`#${anchor(c.n)}`} title={citedAt(c)} className="max-w-full truncate focus-visible:ring-2 focus-visible:ring-ring">
+            {c.title}
+          </a>
+        </Badge>
+      ))}
+    </>
+  );
+}
+
+/** A drafted risk with Accept (risk.decide), Rewrite and Regenerate (risk.edit). On sample data a rewrite or
+ * regenerate shows its new version here and an accept marks it, each with a Not saved notice; the draft is unchanged. */
+function DraftRiskItem({ assessmentId, risk }: { assessmentId: string; risk: DraftRisk }) {
+  const canDecide = useCanInTeam('risk', 'decide');
+  const canEdit = useCanInTeam('risk', 'edit');
+  const accept = useAcceptRisk(assessmentId);
+  const rewrite = useRewriteRisk(assessmentId);
+  const regenerate = useRegenerateRisk(assessmentId);
+  const [rewriting, setRewriting] = useState(false);
+  const changed = regenerate.data ?? rewrite.data;
+  const shown = changed?.risk ?? risk;
+  const e = EVIDENCE[shown.evidence];
+  const sample = [accept.data?.source, rewrite.data?.source, regenerate.data?.source].includes('sample');
+  const busy = accept.isPending || rewrite.isPending || regenerate.isPending;
+  return (
+    <li className="min-w-0 space-y-3 rounded-lg border p-4" data-testid={`risk-draft-risk-${risk.id}`}>
+      <p className="text-sm break-words">
+        <span className="font-medium">{shown.risk}</span> {shown.cause}, {shown.consequence}.
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <CitationBadges citations={shown.citations} />
+        <span className={cn('inline-flex items-center gap-1 text-xs', e.className)}>
+          <e.icon className="h-3.5 w-3.5" aria-hidden />
+          {e.words}
+        </span>
+        {accept.data && (
+          <Badge variant="secondary" data-testid={`risk-accepted-${risk.id}`}>
+            <Check className="size-3" aria-hidden />
+            Accepted
+          </Badge>
+        )}
+      </div>
+      <div className="flex flex-wrap gap-2" data-testid={`risk-actions-${risk.id}`}>
+        {canDecide === false ? (
+          <LockedReason area="risk" action="decide" label="Accept" size="sm" />
+        ) : (
+          <LoadingButton size="sm" isLoading={accept.isPending} loadingText="Accepting…" disabled={busy || canDecide !== true || Boolean(accept.data)} onClick={() => accept.mutate(risk.id)} data-testid={`risk-accept-${risk.id}`}>
+            <Check className="size-4" />
+            Accept
+          </LoadingButton>
+        )}
+        {canEdit === false ? (
+          <>
+            <LockedReason area="risk" action="edit" label="Rewrite" size="sm" />
+            <LockedReason area="risk" action="edit" label="Regenerate" size="sm" />
+          </>
+        ) : (
+          <>
+            <Button size="sm" variant="outline" disabled={busy || canEdit !== true} onClick={() => setRewriting(true)} data-testid={`risk-rewrite-${risk.id}`}>
+              <PenLine className="size-4" />
+              Rewrite
+            </Button>
+            <LoadingButton size="sm" variant="outline" isLoading={regenerate.isPending} loadingText="Regenerating…" disabled={busy || canEdit !== true} onClick={() => regenerate.mutate(risk.id)} data-testid={`risk-regenerate-${risk.id}`}>
+              <RefreshCw className="size-4" />
+              Regenerate
+            </LoadingButton>
+          </>
+        )}
+      </div>
+      <SaveProblem error={accept.error ?? regenerate.error} />
+      {sample && <NotSavedNotice testId={`risk-not-saved-${risk.id}`} />}
+      <RewriteDialog
+        open={rewriting}
+        onOpenChange={(open) => {
+          setRewriting(open);
+          if (!open && rewrite.isError) rewrite.reset();
+        }}
+        riskTitle={risk.risk}
+        pending={rewrite.isPending}
+        error={rewrite.error}
+        onRewrite={(instruction) => rewrite.mutate({ riskId: risk.id, instruction }, { onSuccess: () => setRewriting(false) })}
+      />
+    </li>
+  );
+}
+
+/** A question about the open question, answered with cited passages (risk.run); keeps nothing. */
+function QuestionAsk({ assessmentId, questionId }: { assessmentId: string; questionId: string }) {
+  const ask = useAskDraftQuestion(assessmentId);
+  return (
+    <div className="mt-6 border-t pt-4">
+      <AskBox
+        label={`Ask about ${questionId}`}
+        placeholder="Which sources say the vendor can change its model?"
+        ask={{ ...ask, mutate: (question: string) => ask.mutate({ questionId, question }) }}
+        testId="risk-draft-ask"
+      />
     </div>
   );
 }

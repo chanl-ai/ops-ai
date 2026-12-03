@@ -36,5 +36,5 @@ test('the Risk area is offered only while its flag is on', () => {
   assert.ok(!sidebarSections(flagOff).some((s) => s.label === 'AI Risk'));
   assert.ok(!offeredAreas(flagOff).includes('Risk'));
   assert.deepEqual(rowsOfArea('Risk', flagOff), []);
-  assert.deepEqual(rowsOfArea('Risk', everything).map((i) => i.url), ['/risk']);
+  assert.deepEqual(rowsOfArea('Risk', everything).map((i) => i.url), ['/risk', '/risk/overview']);
 });

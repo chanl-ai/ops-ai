@@ -14,8 +14,9 @@ import { PageSkeleton } from '@/components/shared/page-skeleton';
 import { QueryError } from '@/components/shared/query-states';
 import { StatCard, StatCardGrid } from '@/components/shared/stat-card';
 import { RiskBadge, RiskReviewStatusBadge } from '@/components/status-badges';
-import { type RiskProjectHub, useRiskProjectHub } from '@/hooks/risk-queries';
+import { type RiskProjectHub, useAskRiskKnowledge, useRiskProjectHub } from '@/hooks/risk-queries';
 
+import { AskBox } from './risk-actions';
 import { outOf, SampleSourceBadge } from './risk-parts';
 
 const CHANNEL_WORDS = { chat: 'Chat', email: 'Email', ops_ai: 'Assistant' } as const;
@@ -168,6 +169,8 @@ function HubBody({ h }: { h: RiskProjectHub }) {
         </Card>
       </div>
 
+      <KnowledgeAsk />
+
       <Card>
         <CardHeader>
           <CardTitle className="text-base font-medium">Knowledge the drafts answer from</CardTitle>
@@ -180,5 +183,21 @@ function HubBody({ h }: { h: RiskProjectHub }) {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+/** Asks the team's risk knowledge in plain words (risk.run); every line of the answer cites its passage. */
+function KnowledgeAsk() {
+  const ask = useAskRiskKnowledge();
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base font-medium">Ask the risk knowledge</CardTitle>
+        <CardDescription>Answers cite the policy, standard or past assessment they come from</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <AskBox label="Question" placeholder="Does a vendor that changes its model provider need a new assessment?" ask={ask} testId="risk-hub-ask" />
+      </CardContent>
+    </Card>
   );
 }
