@@ -315,13 +315,13 @@ To run it: `make docs-baseline PIPELINE=layout SCRIPTED=1`. It prints both pipel
 
 | Measured 2026-12-03, scripted, on a Mac CPU | Current | Layout |
 |---|---|---|
-| Set fields matched (wiring) | 129/136 | 132/136 |
+| Set fields matched (wiring, same plants) | 129/136 | 129/136 |
 | Court-order page checks passed | 1/3 | 2/3 |
-| Seconds per page, mean | 0.05 (text layer only) | 0.49 (slowest 1.8) |
+| Seconds per page, mean | 0.04 (text layer only) | 0.45 (slowest 1.7) |
 
-Docling takes about 38 s to load its models cold, and about 3 s once they are cached. The look-alike pages read in 4.4 s (annual report), 1.0 s (court order), 1.7 s (datasheet) and 0.5 s (research chart).
+These counts show the guards, not accuracy: the court order's planted struck case number is refused as struck rather than returned. Docling takes about 38 s to load its models cold, and about 2 s once they are cached. The application forms' signature pages raise a handwriting region, which is a vision call in a real run.
 
-Docling reads the annual report's two statements as one 15-row table. The reader splits it at the section-title rows and records a `tables_merged` problem. Docling keeps no drawn lines, so strike lines come from pdfplumber, and a scanned page's strikes are not flagged.
+Docling reads the annual report's two statements as one 15-row table. The reader splits it at the section-title rows and records a `tables_merged` problem. Docling keeps no drawn lines, so strike lines and legend swatch colours come from pdfplumber. A scanned page's strikes are not flagged, and its legend has no colours to check a series against. A table row that has lost all its values looks like a section title and is cut out, so it fails no sum.
 
 ## Sample documents as requirements
 

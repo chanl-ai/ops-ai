@@ -140,12 +140,18 @@ def layout_run(reader: Reader) -> tuple[Json, Json]:
         readings[truth["id"]] = reading_of(texts)
         read = reader.read(source, f"{truth['id']}.{truth['format']}")
         seen["seconds"] += [p.seconds for p in read]
-        docling_tables = len(read[0].tables)
+        docling_tables = read[0].source_tables
+        # The same planted stop as the current pipeline's: a read that never reached the later pages.
+        if (stop := mes.READ_PAGES.get(truth["id"])) is not None:
+            read = read[:stop]
         defs = _definitions(truth, definitions[truth["type"]])
         answers = {f["field"]: mes._scripted_answer(truth, f, SCRIPT) for f in truth["fields"]}
         vision = ScriptedVision(truth)
         out = pipeline.run(read, defs, vision, ScriptedLanguage(truth, answers), floor=FLOOR)
         seen["visionCalls"] += vision.asked
+        flagged = [f"{r.kind} p{r.page}" for page in read for r in page.regions]
+        if flagged and truth["id"] not in EXPECTED_TABLES:
+            seen.setdefault("setRegions", {})[truth["id"]] = flagged
         if truth["id"] in EXPECTED_TABLES:
             seen["pages"][truth["id"]] = {
                 "tables": docling_tables, "expectedTables": EXPECTED_TABLES[truth["id"]],
@@ -154,6 +160,8 @@ def layout_run(reader: Reader) -> tuple[Json, Json]:
             }  # fmt: skip
         fields = {d["key"]: _service_shaped(d, out.fields[d["key"]], texts, read) for d in defs}
         extractions[truth["id"]] = {"status": "done", "path": "layout", "fields": fields}
+        if stop is not None:
+            extractions[truth["id"]]["readPages"] = stop
     model = {"fake": True, "scripted": True, "line": "layout pipeline, scripted vision and language models"}
     result = mes._result(Run([t for t, _ in docs], definitions, readings, extractions), pages, built.seed, model)
     return result, seen
@@ -212,8 +220,16 @@ def report(current: Json, layout: Json, seen: Json, current_seconds: float) -> s
         "what the reader found on the look-alike pages:",
     ]
     for page, s in seen["pages"].items():
-        note = f"tables {s['tables']} of {s['expectedTables']}, regions {', '.join(s['regions']) or 'none'}"
+        merged = (
+            " (read as one, split at section titles)"
+            if s["tables"] < s["expectedTables"] and any(p.startswith("tables_merged") for p in s["problems"])
+            else ""
+        )
+        kinds = ", ".join(s["regions"]) or "none"
+        note = f"Docling tables {s['tables']} of {s['expectedTables']}{merged}, regions {kinds}"
         if s["problems"]:
             note += f", problems {', '.join(s['problems'])}"
         lines.append(f"  {page:<20} {note}")
+    for ident, flagged in seen.get("setRegions", {}).items():
+        lines.append(f"  {ident:<20} (standard set) regions {', '.join(flagged)}")
     return "\n".join(lines)

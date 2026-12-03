@@ -61,4 +61,6 @@ class Page:
     # False when neither the text layer nor OCR gave any words: every field on it is unread, never guessed.
     readable: bool = True
     seconds: float = 0.0
+    # Tables as Docling read them, before stacked statements were split apart.
+    source_tables: int = 0
     problems: list[dict[str, str]] = field(default_factory=list[dict[str, str]])

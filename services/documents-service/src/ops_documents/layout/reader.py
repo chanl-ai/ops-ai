@@ -18,7 +18,7 @@ from __future__ import annotations
 import io
 import itertools
 import time
-from typing import Any
+from typing import Any, cast
 
 import pdfplumber
 
@@ -54,10 +54,14 @@ class Reader:
         started = time.perf_counter()
         result = self._converter.convert(DocumentStream(name=name, stream=io.BytesIO(data)))
         lines: dict[int, list[tuple[float, float, float]]] = {}
+        swatches: dict[int, list[tuple[float, float, float, str]]] = {}
         if name.lower().endswith(".pdf"):
             with pdfplumber.open(io.BytesIO(data)) as pdf:
                 lines = {n: _lines(p) for n, p in enumerate(pdf.pages, start=1)}
+                swatches = {n: _swatches(p) for n, p in enumerate(pdf.pages, start=1)}
         pages = [_page(p, lines.get(p.page_no, [])) for p in result.pages]
+        for page in pages:
+            _colour_legend(page, swatches.get(page.number, []))
         if not pages:
             pages = [_flowing(result.document)]
         by_number = {p.number: p for p in pages}
@@ -66,6 +70,7 @@ class Reader:
             if item.prov and (page := by_number.get(item.prov[0].page_no)):
                 whole = _table(f"p{page.number}t{t}", item, page, _height(result, page.number))
                 page.tables += split(whole, page)
+                page.source_tables += 1
         for c, item in enumerate(doc.pictures):
             if item.prov and (page := by_number.get(item.prov[0].page_no)):
                 box = _box(item.prov[0].bbox, _height(result, page.number))
@@ -95,6 +100,45 @@ def _lines(page: Any) -> list[tuple[float, float, float]]:
     out += [(float(r["x0"]), float(r["x1"]), (float(r["top"]) + float(r["bottom"])) / 2) for r in page.rects
             if float(r["bottom"]) - float(r["top"]) < 2]  # fmt: skip
     return out
+
+
+def _swatches(page: Any) -> list[tuple[float, float, float, str]]:
+    """Small filled squares, a chart legend's swatches, as (right edge, top, bottom, fill colour)."""
+    out = list[tuple[float, float, float, str]]()
+    for r in page.rects:
+        w, h, fill = float(r["x1"]) - float(r["x0"]), float(r["bottom"]) - float(r["top"]), r.get("non_stroking_color")
+        if 3 <= w <= 20 and 3 <= h <= 20 and fill is not None:
+            out.append((float(r["x1"]), float(r["top"]), float(r["bottom"]), _hex(fill)))
+    return out
+
+
+def _hex(colour: Any) -> str:
+    """pdfplumber's fill colour (grey, RGB or CMYK components from 0 to 1) as #rrggbb."""
+    parts: list[Any] = list(cast(list[Any], colour)) if isinstance(colour, list | tuple) else [colour]
+    c = [float(v) for v in parts]
+    if len(c) == 1:
+        c = c * 3
+    elif len(c) == 4:
+        k = c[3]
+        c = [(1 - v) * (1 - k) for v in c[:3]]
+    return "#" + "".join(f"{round(v * 255):02x}" for v in c[:3])
+
+
+def _colour_legend(page: Page, swatches: list[tuple[float, float, float, str]]) -> None:
+    """A word starting just right of a swatch, on its line, is a legend entry: it and the words after it on that line
+    up to the next swatch take the swatch's colour, so a series read from another colour can be caught."""
+    for right, top, bottom, fill in swatches:
+
+        def on_line(w: Word, right: float = right, top: float = top, bottom: float = bottom) -> bool:
+            return 0 <= w.box.x0 - right <= 160 and top - 4 <= (w.box.y0 + w.box.y1) / 2 <= bottom + 4
+
+        line = sorted((w for w in page.words if on_line(w)), key=lambda w: w.box.x0)
+        nexts = [r for r, t, b, _ in swatches if r > right and t - 4 <= (top + bottom) / 2 <= b + 4]
+        stop = min(nexts) if nexts else float("inf")
+        if line and line[0].box.x0 - right <= 12:
+            for w in line:
+                if w.box.x0 < stop:
+                    w.colour = fill
 
 
 def _page(p: Any, lines: list[tuple[float, float, float]]) -> Page:
