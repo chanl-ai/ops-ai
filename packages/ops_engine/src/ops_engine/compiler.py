@@ -903,13 +903,16 @@ def plan_text(plan: Json) -> str:
 
 
 def _agent_outcome(request: AgentRequest, result: AgentResult) -> Outcome:
+    # Which model wrote the answer, on the step's record either way, as the AI steps record it (ai_steps.run).
+    used: Json = {"modelUsed": result.model} if result.model is not None else {}
     if result.ok and request.output_schema is not None and result.output is None:
         # The step asked for structured output and got none: its error port, whatever the port called the turn.
         why = result.text or "The agent gave no answer matching the step's output schema."
-        return Outcome("error", {"error": why, "code": "no_output"})
+        return Outcome("error", {"error": why, "code": "no_output", **used})
     if result.ok:
-        return Outcome("ok", result.output if request.output_schema is not None else {"text": result.text})
-    return Outcome("error", {"error": result.error, "code": result.code})
+        answer = result.output if request.output_schema is not None else {"text": result.text}
+        return Outcome("ok", {**answer, **used} if isinstance(answer, dict) else answer)
+    return Outcome("error", {"error": result.error, "code": result.code, **used})
 
 
 async def ai_prompt(call: NodeCall) -> Outcome:

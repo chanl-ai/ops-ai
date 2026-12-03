@@ -1950,10 +1950,14 @@ async def for_people(rt: Runtime, run: StoredRun, body: Any) -> Any:
 
 
 def _values_masked(body: Any) -> Any:
-    """The run as people read it with masking on: every value under _VALUE_KEYS, wherever it sits. The stored
-    run keeps the real values the steps after them use."""
+    """The run as people read it with masking on: every value under _VALUE_KEYS, wherever it sits, and a failure's
+    message, which repeats the failed step's error (a schema failure quotes the model's reply). The stored run keeps
+    the real values the steps after them use."""
     if isinstance(body, dict):
-        return {k: masked(v) if k in _VALUE_KEYS else _values_masked(v) for k, v in cast(Json, body).items()}
+        shown = {k: masked(v) if k in _VALUE_KEYS else _values_masked(v) for k, v in cast(Json, body).items()}
+        if isinstance(failure := shown.get("failure"), dict) and "message" in failure:
+            shown["failure"] = {**cast(Json, failure), "message": masked(cast(Json, failure)["message"])}
+        return shown
     if isinstance(body, list):
         return [_values_masked(v) for v in cast(JsonList, body)]
     return body

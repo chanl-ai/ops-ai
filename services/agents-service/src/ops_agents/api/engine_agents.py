@@ -306,12 +306,15 @@ class KernelAgents:
                 if isinstance(event, TurnFinished):
                     result = event.result
         assert result is not None, "run_turn always ends with TurnFinished"
+        model: Json = {"alias": settings.model_alias, "model": result.model_name or settings.model_alias}
         if result.status == "completed":
-            return AgentResult(True, result.output, result.text)
-        if result.stop_reason in ("schema_error", "no_output"):
-            # The answer is wrong, or the turn ended without one (a tool limit, a refusal, no knowledge): a retry
-            # repeats the same turn and its spend, so the step's error port takes it at once, with the reason.
-            return AgentResult(False, text=result.text, error=result.error, code=result.stop_reason)
+            return AgentResult(True, result.output, result.text, model=model)
+        if result.stop_reason in ("schema_error", "no_output") or result.error_code in REPLY_ENDED:
+            # The answer is wrong, or the turn ended without one (a tool limit, a refusal, no knowledge, a reply cut
+            # off, filtered or declined): a retry repeats the same turn and its spend, so the step's error port takes
+            # it at once, with the reason.
+            code = result.error_code if result.error_code in REPLY_ENDED else result.stop_reason
+            return AgentResult(False, text=result.text, error=result.error, code=code, model=model)
         if result.status == "interrupted" and result.interrupt is not None:
             return _paused(result)
         # Anything else (no model, a refused call) is a failed attempt: the wrapper retries it, then takes the error
@@ -359,8 +362,9 @@ class KernelModels:
             )
         if result.status == "completed":
             return result.output
-        if result.stop_reason == "schema_error":
-            # The step checks the answer itself and asks again once; an answer it cannot read counts as empty.
+        if result.stop_reason == "schema_error" or result.error_code == EMPTY:
+            # The step checks the answer itself and asks again once; an answer it cannot read, or none, counts as
+            # empty.
             return result.output if result.output is not None else {}
         raise AgentUnavailableError(result.error or f"the model call stopped: {result.stop_reason}")
 

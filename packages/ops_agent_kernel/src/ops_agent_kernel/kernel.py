@@ -125,6 +125,8 @@ class _TurnState:
     granted_calls: int = 0
     # The last way the answer failed its output schema, for the error when the retries run out.
     schema_problem: str = ""
+    # The start of the reply the schema check failed, for the failure people read; never sent back to the model.
+    schema_reply: str = ""
     # Skills in this turn, always-on first, and what each was loaded for (spec 11 5.3).
     loaded: list[Skill] = field(default_factory=list[Skill])
     # What a guardrail kept from the person, for the audit record (TurnResult.withheld).
@@ -508,11 +510,11 @@ def _schema_check(state: _TurnState, schema: Json | None) -> Callable[[str], str
     validator = Draft202012Validator(schema)
 
     def check(text: str) -> str | None:
+        state.schema_reply = text[:REPLY_SHOWN]
         try:
             value = json.loads(text)
         except ValueError:
-            # The reply's start, so a reader of the failure sees what the model sent instead of JSON.
-            state.schema_problem = f"the answer: it is not JSON. The reply began: {text[:REPLY_SHOWN]}"
+            state.schema_problem = "the answer: it is not JSON"
             return state.schema_problem
         found: list[Any] = list(validator.iter_errors(value))  # pyright: ignore[reportUnknownMemberType]
         problems = sorted(found, key=lambda e: [str(p) for p in e.absolute_path])
@@ -1848,7 +1850,8 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
         yield finish(
             "failed",
             "schema_error",
-            error=f"The answer did not match the step's output schema: {state.schema_problem or e}",
+            error=f"The answer did not match the step's output schema: {state.schema_problem or e}. "
+            f"The reply began: {state.schema_reply}",
             error_code="schema_error",
         )
         return
