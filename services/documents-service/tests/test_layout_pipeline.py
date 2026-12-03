@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ops_documents.layout import checks, mapping, regions, tables
+from ops_documents.layout import checks, mapping, pipeline, regions, tables
 from ops_documents.layout.words import Box, Page, Region, Table, Word
 
 FLOOR = 0.6
@@ -57,6 +57,29 @@ def test_a_dropped_row_fails_its_column_sum() -> None:
     problems = checks.column_sums(page)
     assert [p["check"] for p in problems] == ["sum:t1:2026"], problems
     assert "Tours" in problems[0]["why"]
+
+
+# 1b. Two statements read as one table are split at their section titles, but a row that lost all its values is
+#     still a row: it stays in its statement and fails the column sum, never cut out as a title.
+def test_a_row_that_lost_its_values_fails_its_sum_and_is_not_a_section_title() -> None:
+    rows = [["Revenue by segment"], ["Line", "2026", "2025"], ["Rooms", "100", "90"], ["Tours", "", ""],
+            ["Total", "150", "140"], ["Operating expenses"], ["Line", "2026", "2025"], ["Staff", "30", "20"],
+            ["Total", "30", "20"]]  # fmt: skip
+    words, grid = list[Word](), list[list[list[str]]]()
+    for r, row in enumerate(rows):
+        grid.append([])
+        for c in range(3):
+            text = row[c] if c < len(row) else ""
+            if text:
+                words.append(word(f"r{r}c{c}", text))
+            grid[-1].append([f"r{r}c{c}"] if text else [])
+    page = Page(number=1, words=words, tables=[Table(id="t1", page=1, grid=grid)], regions=[])
+    read = pipeline.run([page], [], FakeVision({}), FakeLanguage({}), floor=FLOOR)
+    found = {p["check"]: p["why"] for p in read.problems}
+    assert len(page.tables) == 2, [t.id for t in page.tables]
+    assert {"sum:t1.0:2026", "sum:t1.0:2025"} <= set(found), found
+    assert "Tours" in found["sum:t1.0:2026"]
+    assert not any(k.startswith("sum:t1.1") for k in found), found
 
 
 # 2. A dropped column: a cell under no header is never given a column, and the table says so.
