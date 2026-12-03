@@ -18,7 +18,7 @@ On one machine, the install script does every step and checks the result. On a c
 | Item | What you need | Details |
 |---|---|---|
 | A host | One Linux machine with Docker Engine 24 or newer, Docker Compose 2.22 or newer, `curl` and `tar`, 4 GB of memory for the containers and 15 GB of free disk | [Sizing](deployment-options.md#sizing) |
-| A DNS name and TLS | A name such as `ops.example.com` on your load balancer or reverse proxy, forwarding to the port the script asks for | [The network](deployment-options.md#the-network) |
+| A DNS name and TLS | A name such as `ops.example.com` on your load balancer or reverse proxy, forwarding to the port the script asks for. Its address goes in `OPS_FORMS_TRUSTED_PROXIES` | [The network](deployment-options.md#the-network) |
 | PostgreSQL | For a trial, the script's built-in database. For real use, your own PostgreSQL 15 or newer with the `vector` extension: either a login that may change the schema, or DBA mode, where your DBA applies the scripts the install writes | [Data and database](data-and-database.md) |
 | A model endpoint | Any OpenAI-compatible endpoint and its key. The built-in test model is enough for a first look | [Models](models.md) |
 | The first admin | A name and email address for the person who signs in first and invites everyone else | |

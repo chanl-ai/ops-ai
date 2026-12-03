@@ -15,7 +15,7 @@ Compose and your DBA's scripts. The full guide (architecture, security, operatin
 | A host | Linux with Docker Engine 24 or newer, Docker Compose 2.22 or newer, `tar` and `curl`; 4 GB of memory for the containers and 15 GB of free disk |
 | PostgreSQL | 15 or newer with the `vector` extension (pgvector 0.5 or newer), and an admin login your DBA controls. Azure Database for PostgreSQL Flexible Server works. SQL Server and Azure SQL are not supported for an install yet; `db/azure-sql/` is for review |
 | A model endpoint | Any OpenAI-compatible endpoint and its key |
-| A DNS name and TLS | A name on your load balancer or reverse proxy, forwarding to the one port Ops AI publishes. There is no TLS inside |
+| A DNS name and TLS | A name on your load balancer or reverse proxy, forwarding to the one port Ops AI publishes. There is no TLS inside, and the proxy's address goes in `OPS_FORMS_TRUSTED_PROXIES` ([Compose limits](compose.md#limits)) |
 
 ## 1. Check the files
 

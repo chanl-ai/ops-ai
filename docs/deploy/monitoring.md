@@ -62,6 +62,7 @@ when someone reports that work is slow.
 | Overdue human tasks | People are not keeping up with the queue | Within the deadlines your workflows set |
 | Model spend against budgets | A key that has reached its cap stops new work | Below each key's cap |
 | Database size and write load | Saved run state grows with open work | Steady, with vacuum running on a schedule |
+| Sign-in refusals (429 `signin_locked`) | Several people refused at once from one network means the address limit counts a shared address, or your load balancer is missing from `OPS_FORMS_TRUSTED_PROXIES` ([Sign-in behind a load balancer](../security/identity-and-sign-in.md#sign-in-behind-a-load-balancer)) | A few, each for one email |
 | Clock | Leases and timers use the database's clock | Hosts within a few seconds of it |
 
 ## Add capacity

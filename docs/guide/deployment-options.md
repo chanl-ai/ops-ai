@@ -72,7 +72,7 @@ flowchart TB
 | Outbound | Ops AI | S3 or Azure Blob, when configured | 443 | File bytes |
 | Outbound | the host | `ghcr.io` (or your own registry), unless images are loaded from the offline image file | 443 | Install and upgrade only |
 
-The table lists every connection Ops AI makes, so your firewall needs no others. Put your TLS terminator in front of the proxy, because the containers talk to each other over plain HTTP on the private network.
+The table lists every connection Ops AI makes, so your firewall needs no others. Put your TLS terminator in front of the proxy, because the containers talk to each other over plain HTTP on the private network. Add the terminator's address, as Ops AI sees it, to `OPS_FORMS_TRUSTED_PROXIES`, so sign-in limits count each caller instead of counting the terminator ([Sign-in behind a load balancer](../security/identity-and-sign-in.md#sign-in-behind-a-load-balancer)).
 
 ## Sizing
 

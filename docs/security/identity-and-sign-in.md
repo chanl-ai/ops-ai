@@ -54,7 +54,29 @@ Without a provider, people sign in with a password stored in Ops AI, and a leave
 
 ## Passwords
 
-Passwords work where the workspace has no sign-in provider, or where a password provider is enabled. Each password must be at least 12 characters and is stored as a salted PBKDF2-SHA256 hash with 600,000 iterations. After five wrong passwords in 15 minutes the person is locked out for 15 minutes, and the right password is refused during that time. Wrong passwords at sign-in and at step-up count together. A reset link is emailed only to a person who could sign in with a password, is valid for an hour, and ends every session the person had when it is used.
+Passwords work where the workspace has no sign-in provider, or where a password provider is enabled. Each password must be at least 12 characters and is stored as a salted PBKDF2-SHA256 hash with 600,000 iterations. After five wrong passwords for one email in 15 minutes, that email is locked for 15 minutes, and the right password is refused during that time. Wrong passwords at sign-in and at step-up count together. Sign-in also counts wrong passwords from each source address, whichever emails it tries: 50 in 15 minutes lock password sign-in from that address for 15 minutes. A right password clears the email's count and never the address's count. The refusal is a 429 with the code `signin_locked`, and it says how many minutes to wait. A reset link is emailed only to a person who could sign in with a password, is valid for an hour, and ends every session the person had when it is used.
+
+## Sign-in behind a load balancer
+
+If you put a load balancer or reverse proxy in front of Ops AI, the address limit counts the callers the proxy reports. Set it up like this:
+
+1. Find the address your load balancer or reverse proxy has when it reaches Ops AI. This is the address the services see, which can differ from its public address.
+2. Add that address, as a range that holds only the proxy, to `OPS_FORMS_TRUSTED_PROXIES`. The value is a JSON list, for example `["10.0.0.0/8", "127.0.0.1/32"]`. The Compose install trusts `172.16.0.0/12` and loopback, and the Kubernetes base trusts `10.0.0.0/8`, `172.16.0.0/12` and loopback.
+3. Make the proxy add the caller to the `X-Forwarded-For` header.
+4. Restart the services.
+
+Ops AI reads the caller from `X-Forwarded-For` only when the request comes from a trusted address, and takes the right-most entry that is not itself trusted. A request from any other address is counted as that address, whatever header it sends. Two results follow:
+
+| Situation | What happens |
+|---|---|
+| Your proxy is missing from the list | Every caller counts as the proxy. After 50 wrong passwords from anyone, password sign-in is refused for everyone for 15 minutes |
+| The range you trust is wider than your proxy | A caller inside that range can choose the address it is counted as, so list only the proxy's own range |
+| Your proxy cannot pass the caller's address on, such as a plain TCP forwarder | Set `OPS_SIGNIN_ADDRESS_MAX_FAILURES` to `0`. Sign-in then counts per email only, and a locked address is let through at once |
+| An office shares one outbound address | The office counts as one caller, so 50 wrong passwords across the whole office lock it. Raise `OPS_SIGNIN_ADDRESS_MAX_FAILURES` for a large site |
+
+An IPv6 caller counts by its /64 block, which is the block one subscriber receives, so changing the last digits of the address does not give a caller a fresh count. An IPv4 address written in IPv6 form counts as the IPv4 address. A trial on one machine with `OPS_ENVIRONMENT=dev` set leaves local callers out of the address count, so wrong passwords from scripts on that machine do not lock the address for everyone else. An install that does not set `OPS_ENVIRONMENT=dev` counts them like any other caller. Counts for addresses whose window and lock have passed are removed when a new window starts.
+
+The same list serves the limits on hosted forms and assistant sign-in starts.
 
 ## Sign-in settings and their defaults
 
@@ -65,6 +87,7 @@ Passwords work where the workspace has no sign-in provider, or where a password 
 | Company sign-in required | People on a verified domain sign in only through the provider. Up to three named Security admins keep a password as a break-glass way in. Each use is audited and the Security admins are told | Off | A Security admin, in Governance › Policies. Naming the break-glass admins is done through the API |
 | Step-up on every approval | Every approver signs in again before deciding | Off: only operations that ask for it | A Security admin, in Governance › Policies |
 | Invitations | Invite people by email with a single-use link | Not applicable | A team admin, in Governance › Access |
+| Password lockout | `OPS_SIGNIN_MAX_FAILURES` wrong passwords per email and `OPS_SIGNIN_ADDRESS_MAX_FAILURES` per source address (`0` turns the address count off), within `OPS_SIGNIN_FAILURE_WINDOW_SECONDS`, lock sign-in for `OPS_SIGNIN_LOCKOUT_SECONDS` | 5 and 50, in 900 seconds, locked for 900 seconds | Whoever runs the install, in its settings |
 
 ## Gaps to plan around
 
