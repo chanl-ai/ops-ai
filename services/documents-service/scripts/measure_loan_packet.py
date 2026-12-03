@@ -231,7 +231,10 @@ def _rows(r: httpx.Response) -> list[Json]:
 
 def _catalogued(models: httpx.Client) -> set[str]:
     """The provider types the models service catalogues; none when it cannot be read, so the check stays closed."""
-    return {str(t.get("id")) for t in _rows(models.get("/v1/models/provider-types")) if t.get("catalogued") is True}
+    r = models.get("/v1/models/provider-types")
+    # The route answers a plain list under data, not a page.
+    types = _items(_obj(r.json()).get("data")) if r.status_code == 200 else []
+    return {str(_obj(t).get("id")) for t in types if _obj(t).get("catalogued") is True}
 
 
 def model_in_use(models: httpx.Client) -> dict[str, Any]:
