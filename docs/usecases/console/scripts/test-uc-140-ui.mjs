@@ -79,13 +79,13 @@ try {
     // The skill's load stays in the call log; the reply shows no skill line.
     const skillLines = await reply.getByTestId('loaded-skills').count();
     const text = await reply.innerText();
-    check('a the comparison cites the product sheet, with no skill line in the reply', skillLines === 0 && /retail-product-sheet\.pdf/.test(text), { skillLines, tail: text.slice(-400) });
+    check('a the comparison cites the product sheet, with no skill line in the reply', skillLines === 0 && /Retail Product Sheet/.test(text), { skillLines, tail: text.slice(-400) });
   });
 
   await step('b the Savings Plus rate against Money Market, each cited', async () => {
     const reply = await ask(james, "Advisor's Helper", 'What is the interest rate on Savings Plus, and how does it compare with Money Market?');
     const text = await reply.innerText();
-    check('b the Savings Plus rate against Money Market, each cited', /3\.10/.test(text) && /3\.65|3\.90/.test(text) && /retail-product-sheet\.pdf/.test(text), text.slice(-400));
+    check('b the Savings Plus rate against Money Market, each cited', /3\.10/.test(text) && /3\.65|3\.90/.test(text) && /Retail Product Sheet/.test(text), text.slice(-400));
   });
 
   await step('b a guardrail refuses an investment question and names itself', async () => {

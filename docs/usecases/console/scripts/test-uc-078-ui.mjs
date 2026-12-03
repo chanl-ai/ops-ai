@@ -52,10 +52,10 @@ await withUiStack(
       // US2: the comparison cites the product sheet by page.
       await send('Compare Savings Plus and Money Market for her');
       const compared = await page.getByText(/Savings Plus suits a customer saving for a goal/).last().waitFor({ timeout: 60_000 }).then(() => true, () => false);
-      const marker = page.getByRole('button', { name: /^Citation 1: .*retail-product-sheet\.pdf/ }).last();
+      const marker = page.getByRole('button', { name: /^Citation 1: .*Retail Product Sheet/ }).last();
       await marker.click({ timeout: 15_000 }).catch(() => undefined);
       const where = await page.getByRole('dialog').innerText().catch(() => '');
-      check('the comparison cites the Retail Product Sheet with its page', compared && /retail-product-sheet\.pdf/.test(where) && /p\.\s?4/.test(where), { compared, where: where.slice(0, 200) });
+      check('the comparison cites the Retail Product Sheet with its page', compared && /Retail Product Sheet/.test(where) && /p\.\s?4/.test(where), { compared, where: where.slice(0, 200) });
       await page.keyboard.press('Escape');
 
       // US2's table: the model returns the comparison as rows through the structured-result tool.
