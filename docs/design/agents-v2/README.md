@@ -45,6 +45,7 @@ parts of the build start. An engineer who has read only this folder should be ab
 | [Sprites](sandbox-backend-sprites.md), [Docker](sandbox-backend-docker.md), [Kubernetes](sandbox-backend-kubernetes.md) | One page per place a sandbox runs | 1.5.0 |
 | [Teams and human tasks](workflow-teams-and-human-tasks.md) | Connection kinds, groups, shared notes, tasks, deadlines, undo | 1.6.0 |
 | [Workflow durability](workflow-durability.md) | Rebuild from the journal, run budgets, an agent step that pauses, SQL Server statements | 1.6.0 |
+| [Chat retry](chat-retry.md) | Retry on a failed chat reply under the same turn identity | Not scheduled |
 | [API](api.md), [OpenAPI draft](openapi-draft.yaml) | Every route added, changed or removed | all |
 | [SDK](sdk.md), [CLI](cli.md) | Methods and commands in both languages | all |
 | [Console screens](console-screens.md) | Nine screens, their states and components | all |

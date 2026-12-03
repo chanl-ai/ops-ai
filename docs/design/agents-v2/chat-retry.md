@@ -1,0 +1,77 @@
+# Chat retry from the failed call
+
+Status: proposed design. Nothing on this page is built until its branch merges.
+
+A chat reply that stops part-way on a retryable error (a model refusal that clears, a tool that was unreachable) has
+no retry today except Regenerate, which runs the whole reply again and pays for every model call again. This page adds
+Retry on the failed reply: the reply runs again under the same turn identity, so each model call already answered is
+read back from its record, each tool write already sent returns its record, and only the call that failed is made anew.
+
+## What exists
+
+| Part | Where it stands |
+|---|---|
+| Model calls | The gateway keeps a record per tenant, thread, replay key and request hash, and answers a repeat from it (`X-Replay-Key`, `turn:<thread>:<task>`, `api/budgets.py`). Inside a chat turn the task part is the turn's id, set by `step_calls` (`graphs/metering.py`) |
+| Tool writes | A write's key is built from the turn's ids (`turn_ids`), and tools-service answers a repeated key with the first result and logs a `replayed` row ([durability](../../architecture/durability-failure-and-audit.md)) |
+| A worker taking over a dead reply | Runs the thread from its last checkpoint under the same turn id (`api/chat_turns.py`). This is the path Retry reuses |
+| The failed reply | A `turn` event with status `failed` and an error code. The stream ends with an `error` frame whose `retryable` comes from the one error table. The console shows Retry on it, which today sends Regenerate |
+
+## What makes the keys match
+
+The turn id of a reply is its first run's id. A retry is a new run (its own id, lease, events and frames) that carries
+the failed reply's turn id as the key of its model calls and writes. Two things must then be equal on the second attempt:
+
+| Part | How it stays equal |
+|---|---|
+| Replay key | `step_calls(<turn id>)` wraps the retry, so every call names `turn:<thread>:<turn id>` as the first attempt did |
+| Request hash | The retry sends the failed run's stored input as it was (history, message, settings, files), never one rebuilt from the thread, so a call answered before the failure hashes the same |
+| Write keys | `turn_ids` reads the same turn id, so a write sent before the failure has the key it had and is answered from its record |
+| A retry that fails again | Its run records the turn id it inherited, so Retry on that reply still keys on the first attempt's id |
+
+If the turn id could not be carried, a retry would be a Regenerate. The id is carried in the run's stored input (`turn`)
+and in the turn's queue row (`turnId`, which a worker already reads), so no table changes.
+
+## Route
+
+`POST /v1/threads/{thread_id}/messages/{message_id}/retry`, no body, answered as a server-sent stream of the same
+`chat.*` envelopes as a message. `message_id` is the failed reply. The route runs the same checks as sending a message
+(the conversation is read by its team rule, the agent is still live), then the checks below, then starts the retry.
+
+## Refusals
+
+| Case | Answer |
+|---|---|
+| The message does not exist, or is not a reply | 404 |
+| It is not the latest reply of the conversation | 409 `not_latest_reply`: a later reply has gone on from it |
+| It did not fail, or its error is not retryable (an internal fault, a refused key) | 409 `not_failed` or `not_retryable`; the person sends the message again |
+| The conversation's reply is still running | 409 `run_active`, from the lease the run holds |
+| The failed turn's queue row is still open | 409 `turn_unfinished`: its process is still closing, or a worker has yet to take it over, and a tool write may be in flight. Retry is possible once the row is done |
+| The conversation waits on an approval or a spent budget | The refusals a message gets (`run_waiting`, `budget_paused`) |
+
+## The failed reply's events
+
+The failed reply's events stay in the log, as every superseded reply's do. When the retry has started, the failed
+reply's message id is recorded as superseded by the retry's run, so the conversation shows the question once, then the
+retry's reply where the failed one was. The retry's own message id is new, so feedback on the failed reply is not
+carried over. A reload reads the same list as the stream.
+
+## Who may retry
+
+The same `can()` cells as sending a message, through the same thread checks (`chat.run` in the conversation's team,
+the conversation's owner rule). No role is named in code, and an API key is refused as it is for a message.
+
+## Console
+
+The failed reply's Retry button (composed from the existing `Alert` and `Button` of the reply's error block) calls the
+retry route instead of sending Regenerate. Regenerate stays on a finished reply. The button shows only when the reply is
+the latest and retryable, as it does now. The live reply draws as a regenerate does: the question is not drawn twice
+and the replaced reply is hidden while the retry streams. A 409 from the route shows its sentence in a toast and
+leaves the failed reply as it was.
+
+## Limits
+
+| Not covered | Why |
+|---|---|
+| A retry after the conversation has gone on | Refused as `not_latest_reply`; later replies depend on the failed one's place |
+| A failure that is not retryable | The cause is not transient; Retry would pay for the same failure |
+| A model call that was in flight when the process died | The gateway holds no answer for it; it is made anew, as a worker's takeover does |
