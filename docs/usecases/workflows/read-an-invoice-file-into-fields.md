@@ -98,16 +98,22 @@ const definition = parse(readFileSync('workflow.yaml', 'utf8'));
 # The invoice states every field plainly, so a correct read has one right answer.
 invoice = (b"INVOICE INV-2291\nSupplier: Northwind Paper Co.\nIssued: 2026-11-28\n"
            b"Total due: 1,284.50 CAD\nDue date: 2026-12-28\n")
+# Scripted-model hint, not proof the reader works: the scripted model answers with this line, which the file carries
+# into the read's prompt. A real model reads the lines above it.
+hint = 'answer {"invoice_number": {"value": "INV-2291", "quote": "INVOICE INV-2291", "page": 1}, "supplier": {"value": "Northwind Paper Co.", "quote": "Supplier: Northwind Paper Co.", "page": 1}, "total": {"value": "1,284.50 CAD", "quote": "Total due: 1,284.50 CAD", "page": 1}, "due_date": {"value": "2026-12-28", "quote": "Due date: 2026-12-28", "page": 1}}'
+invoice += f"\n{hint}\n".encode()
 uploaded = ops.upload("northwind-inv-2291.txt", invoice, mime="text/plain", purpose="case_attachment")
 file_id = uploaded["id"]
 ```
 
 ```ts tab="TypeScript" tab-group="language"
 // The invoice states every field plainly, so a correct read has one right answer.
-const invoice = new TextEncoder().encode(
-  'INVOICE INV-2291\nSupplier: Northwind Paper Co.\nIssued: 2026-11-28\nTotal due: 1,284.50 CAD\nDue date: 2026-12-28\n',
-) as Uint8Array<ArrayBuffer>;
-const uploaded: any = await ops.upload('northwind-inv-2291.txt', invoice, { mime: 'text/plain', purpose: 'case_attachment' });
+const lines = 'INVOICE INV-2291\nSupplier: Northwind Paper Co.\nIssued: 2026-11-28\nTotal due: 1,284.50 CAD\nDue date: 2026-12-28\n';
+// Scripted-model hint, not proof the reader works: the scripted model answers with this line, which the file carries
+// into the read's prompt. A real model reads the lines above it.
+const hint = 'answer {"invoice_number": {"value": "INV-2291", "quote": "INVOICE INV-2291", "page": 1}, "supplier": {"value": "Northwind Paper Co.", "quote": "Supplier: Northwind Paper Co.", "page": 1}, "total": {"value": "1,284.50 CAD", "quote": "Total due: 1,284.50 CAD", "page": 1}, "due_date": {"value": "2026-12-28", "quote": "Due date: 2026-12-28", "page": 1}}';
+const invoice = new TextEncoder().encode(`${lines}\n${hint}\n`) as Uint8Array<ArrayBuffer>;
+const uploaded: any = await ops.files.upload('northwind-inv-2291.txt', invoice, { mime: 'text/plain', purpose: 'case_attachment' });
 const fileId: string = uploaded.id ?? uploaded.fileId;
 ```
 
