@@ -14,7 +14,7 @@ import { LockedReason } from '@/components/shared/locked-reason';
 import { QueryError } from '@/components/shared/query-states';
 import { SaveProblem } from '@/components/shared/save-problem';
 import { RiskReviewStatusBadge } from '@/components/status-badges';
-import { useCanInTeam } from '@/hooks/me-queries';
+import { useCan } from '@/hooks/me-queries';
 import { type RiskAssessmentDraft, type RiskCitation, useAcceptRisk, useAskDraftQuestion, useRegenerateRisk, useRewriteRisk, useRiskDraft } from '@/hooks/risk-queries';
 import { cn } from '@/lib/utils';
 
@@ -155,9 +155,9 @@ function CitationBadges({ citations }: { citations: RiskCitation[] }) {
 /** A drafted risk with Accept (risk.decide), Rewrite and Regenerate (risk.edit). On sample data a rewrite or
  * regenerate shows its new version here and an accept marks it, each with a Not saved notice; the draft is unchanged. */
 function DraftRiskItem({ assessmentId, risk, onSendAsQuestion }: { assessmentId: string; risk: DraftRisk; onSendAsQuestion: (text: string) => void }) {
-  const canRun = useCanInTeam('risk', 'run');
-  const canDecide = useCanInTeam('risk', 'decide');
-  const canEdit = useCanInTeam('risk', 'edit');
+  const canRun = useCan('risk', 'run');
+  const canDecide = useCan('risk', 'decide');
+  const canEdit = useCan('risk', 'edit');
   const accept = useAcceptRisk(assessmentId);
   const rewrite = useRewriteRisk(assessmentId);
   const regenerate = useRegenerateRisk(assessmentId);

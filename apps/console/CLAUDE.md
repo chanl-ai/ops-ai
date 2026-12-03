@@ -63,6 +63,7 @@ because the route returns it is fixed in the service, never in the hook or compo
 
 - A settings page with no route of its own in `AREAS` (`src/lib/api/index.ts`) falls to the unserved `/settings` entry and shows the sample banner above real data => pass `sample={false}` (or `sample`) on `SettingsPageLayout`; `src/app/settings/live-pages.test.ts` fails otherwise
 - A link built from stored or model-written data => pass it through `safeHref` or `consolePath` (`src/lib/safe-href.ts`); CodeQL does not recognise them as a sanitizer and may still flag the sink, so write no second link check to quiet it and say so on the pull request
+- A control gated on an ordinary area action uses `useCanInTeam` => it reads only Security-team cells (`heldInTeam`), so every role sees the control locked; use `useCan` and keep `useCanInTeam` for Security-team actions
 - A chat client call to a `/v1/...` route written as `/threads/...` => the chat client's base is the service root (its `/chat/...` paths carry no prefix), so the call 404s; write the `/v1` in the path as the other area clients do
 - Every page shows "can't reach its services" with no failed request, and a read's error is `ops.raw.<service>.<op> is not a function` => the SDK's dist is older than its generated sources (`make sdk` does not build it); `make restart SVC=console` rebuilds it, or run `sh scripts/ensure-sdk-ts-built.sh`
 - `next dev` exits on an agent-detection security nudge when `AI_AGENT`, `CLAUDECODE` or `CLAUDE_CODE_ENTRYPOINT` are set => unset them for the dev server

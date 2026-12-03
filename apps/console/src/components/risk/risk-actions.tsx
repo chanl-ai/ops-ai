@@ -12,7 +12,7 @@ import { DialogShell } from '@/components/shared/dialog-shell';
 import { LoadingButton } from '@/components/shared/loading-button';
 import { LockedReason } from '@/components/shared/locked-reason';
 import { SaveProblem } from '@/components/shared/save-problem';
-import { useCanInTeam } from '@/hooks/me-queries';
+import { useCan } from '@/hooks/me-queries';
 import type { RiskAnswer, RiskCitation } from '@/hooks/risk-queries';
 
 export const QUESTION_MAX = 500;
@@ -74,7 +74,7 @@ export function AskBox({
   /** Text to start from, focused so the person can edit it before asking. */
   initial?: string;
 }) {
-  const can = useCanInTeam('risk', 'run');
+  const can = useCan('risk', 'run');
   const [question, setQuestion] = useState(initial ?? '');
   const trimmed = question.trim();
   const tooLong = question.length > QUESTION_MAX;
