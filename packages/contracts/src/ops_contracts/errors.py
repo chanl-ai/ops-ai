@@ -144,6 +144,14 @@ class FailedStep(WireModel):
     name: str | None = None
 
 
+class ModelUsed(WireModel):
+    """The model alias a failed AI or agent step called, and the model that answered (the alias when the provider's
+    own id is not known)."""
+
+    alias: str
+    model: str
+
+
 class RunError(WireModel):
     """What failed, in one shape everywhere. `message` is for the builder; `user_message` is the only part an end user
     reads. `retry_after_seconds` is set when the caller should wait before trying again (a provider's retry-after, a
@@ -160,6 +168,7 @@ class RunError(WireModel):
     of: int | None = None
     trace_id: str | None = None
     details: dict[str, Detail] = Field(default_factory=dict)
+    model: ModelUsed | None = None
 
 
 def run_error(
@@ -173,6 +182,7 @@ def run_error(
     retry_after_seconds: float | None = None,
     trace_id: str | None = None,
     details: dict[str, Detail] | None = None,
+    model: ModelUsed | None = None,
 ) -> RunError:
     """A RunError for `code`, its kind, retryable and customer sentence from `CODES`; an unknown code becomes
     `internal_error` with the given code kept in `details.reported` for the builder."""
@@ -193,4 +203,5 @@ def run_error(
         of=of,
         trace_id=trace_id,
         details=extra,
+        model=model,
     )

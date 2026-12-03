@@ -27,7 +27,7 @@ from typing import Any, cast
 from langgraph.types import Command
 
 from ops_checkpointer import LeaseSupersededError
-from ops_contracts.errors import CODES, RunError, code_of, run_error
+from ops_contracts.errors import CODES, ModelUsed, RunError, code_of, run_error
 from ops_service_kit.http import Json
 from ops_service_kit.logging import get_logger
 from ops_store import background
@@ -730,6 +730,7 @@ class Worker:
         attempts = f" after {tries} attempts" if tries > 1 else ""
         text = f"{name} failed{attempts}: {said}. The run ended at {end}."
         code = str(out.get("code") or "").lower()
+        used = out.get("model")
         err = run_error(
             code if code in CODES else PORT_CODES[step.port or "error"],
             text,
@@ -737,6 +738,7 @@ class Worker:
             step_name=name if name != step.node_id else None,
             attempt=tries,
             details={"end": end},
+            model=ModelUsed.model_validate(used) if isinstance(used, dict) else None,
         )
         return text, err
 

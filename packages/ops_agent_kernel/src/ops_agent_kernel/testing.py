@@ -42,6 +42,10 @@ class Reply:
     output_tokens: int = 5
     status: int = 200
     error: Json | None = None
+    # How the reply ended when not as the calls imply (`length` for a reply cut off at the output limit), and the
+    # words of a model that declined, sent as OpenAI sends them (`refusal` on the message).
+    finish: str | None = None
+    refusal: str | None = None
 
 
 @dataclass(frozen=True)
@@ -105,6 +109,10 @@ def _usage(reply: Reply) -> Json:
     }
 
 
+def _finish(reply: Reply, calls: list[Json]) -> str:
+    return reply.finish or ("tool_calls" if calls else "stop")
+
+
 class ScriptedModel(httpx2.AsyncBaseTransport):
     """Answers `POST .../chat/completions` from `script(messages, tools)`. Each request body is kept in `requests`
     and its headers in `headers`, so a test reads what the loop sent. Text streams in `chunk`-character pieces."""
@@ -136,6 +144,8 @@ class ScriptedModel(httpx2.AsyncBaseTransport):
         message: Json = {"role": "assistant", "content": reply.text or None}
         if calls:
             message["tool_calls"] = list[JsonValue](calls)
+        if reply.refusal:
+            message["refusal"] = reply.refusal
         return httpx2.Response(
             200,
             json={
@@ -143,7 +153,7 @@ class ScriptedModel(httpx2.AsyncBaseTransport):
                 "object": "chat.completion",
                 "created": 0,
                 "model": self.model,
-                "choices": [{"index": 0, "message": message, "finish_reason": "tool_calls" if calls else "stop"}],
+                "choices": [{"index": 0, "message": message, "finish_reason": _finish(reply, calls)}],
                 "usage": _usage(reply),
             },
         )
@@ -161,8 +171,10 @@ class ScriptedModel(httpx2.AsyncBaseTransport):
         chunks: list[Json] = [self._chunk({"role": "assistant", "content": ""})]
         text = reply.text
         chunks += [self._chunk({"content": text[k : k + self.chunk]}) for k in range(0, len(text), self.chunk)]
+        if reply.refusal:
+            chunks.append(self._chunk({"refusal": reply.refusal}))
         chunks += [self._chunk({"tool_calls": [{"index": i, **c}]}) for i, c in enumerate(calls)]
-        chunks.append(self._chunk({}, "tool_calls" if calls else "stop"))
+        chunks.append(self._chunk({}, _finish(reply, calls)))
         chunks.append({**self._chunk({}), "choices": [], "usage": _usage(reply)})
         sse = "".join(f"data: {json.dumps(c)}\n\n" for c in chunks) + "data: [DONE]\n\n"
         return httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=sse.encode())
