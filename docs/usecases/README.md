@@ -436,3 +436,4 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-966 | agents-service | A workflow's agent step holds a write for a reviewer, sends it once approved and stops with the reason when rejected | api, ui | draft |
 | uc-985 | kb-service | A knowledge base writes a cited answer in its test | api | draft |
 | uc-986 | kb-service | Delete one document from a knowledge base | api | draft |
+| uc-agents-4 | agents-service | A person retries a chat reply that failed on a busy model | api, ui | draft |
