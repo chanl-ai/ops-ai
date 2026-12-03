@@ -226,6 +226,26 @@ def test_a_real_run_needs_a_budget_within_the_cap(monkeypatch: pytest.MonkeyPatc
     assert not measure.within_budget(None, 10.0), "an unknown price is never within budget"
 
 
+def test_a_real_run_stops_before_the_document_that_could_cross_the_budget() -> None:
+    """The key has no cap of its own: the spend metered so far plus the next document's worst case decides each read."""
+    log = {"calls": 0, "inputTokens": 0, "outputTokens": 0, "costUsd": 0.0}
+    read: list[str] = []
+
+    def one(truth: dict[str, Any], _data: bytes) -> tuple[dict[str, Any], dict[str, Any]]:
+        read.append(truth["id"])
+        log.update(calls=log["calls"] + 2, costUsd=log["costUsd"] + 3.0)  # each read bills $3
+        return {}, {"status": "succeeded"}
+
+    def worst_of(_truth: dict[str, Any], _data: bytes) -> float:
+        return 2.0
+
+    docs: list[tuple[dict[str, Any], bytes]] = [({"id": f"d{i}"}, b"") for i in range(5)]
+    done, stopped = measure.read_within_budget(docs, one, lambda: dict(log), worst_of, 10.0)
+    # After three reads $9 is spent; the fourth could reach $11, so it is never sent.
+    assert read == ["d0", "d1", "d2"] and list(done) == ["d0", "d1", "d2"]
+    assert stopped is not None and stopped.startswith("stopped before d3: $9.00 spent"), stopped
+
+
 # ── the look-alike pages' own checks: each is passed a right answer and a hand-made wrong one ──
 
 

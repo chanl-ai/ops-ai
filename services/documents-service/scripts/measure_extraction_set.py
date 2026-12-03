@@ -41,6 +41,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 import httpx
@@ -205,7 +206,15 @@ def report(result: Json) -> str:
             "counts show the scorer flags each planted mistake. The first accuracy figure is a capped real-model run.",
             *head,
         ]
-    lines = [*head, f"set: seed {result['seed']}, develop {result['commit']}", ""]
+    lines = [*head, f"set: seed {result['seed']}, develop {result['commit']}"]
+    if spend := result["model"].get("spend"):
+        lines.append(
+            f"spend: {spend['calls']} calls, {spend['inputTokens']} input and {spend['outputTokens']} output tokens, "
+            f"${spend['costUsd']:.4f} at the alias price; at most {spend['mostCallsPerRead']} calls per read"
+        )
+    if result["model"].get("stopped"):
+        lines.append(f"stopped: {result['model']['stopped']}")
+    lines.append("")
 
     def line(name: str, c: Json) -> str:
         return _line(name, c, wiring=wiring)
@@ -396,6 +405,51 @@ def within_budget(worst: float | None, budget: float) -> bool:
 # ── the real run ──
 
 
+def read_within_budget(
+    docs: list[tuple[Json, bytes]],
+    read: Callable[[Json, bytes], tuple[Json, Json]],
+    spent: Callable[[], Json],
+    worst_of: Callable[[Json, bytes], float],
+    budget: float,
+) -> tuple[dict[str, tuple[Json, Json]], str | None]:
+    """Reads each document while the spend metered so far plus that document's worst case stays within the budget.
+    The key has no cap of its own, so this is the only stop; it never sends a read that could cross it."""
+    done: dict[str, tuple[Json, Json]] = {}
+    for truth, data in docs:
+        so_far = float(spent()["costUsd"])
+        worst = worst_of(truth, data)
+        if so_far + worst > budget:
+            return done, (
+                f"stopped before {truth['id']}: ${so_far:.2f} spent, its worst case ${worst:.2f} "
+                f"could pass the ${budget:g} budget"
+            )
+        done[truth["id"]] = read(truth, data)
+    return done, None
+
+
+def calls_since(models: httpx.Client, since: str) -> Json:
+    """The extract alias's calls metered since `since` (ISO time), from models-service's call log: count, tokens and
+    cost at the alias's price. Every call in the window counts, another session's included, so the stop is never
+    late."""
+    total: Json = {"calls": 0, "inputTokens": 0, "outputTokens": 0, "costUsd": 0.0, "runs": {}}
+    page = 1
+    while True:
+        r = models.get("/v1/models/calls", params={"alias": "extract", "pageSize": 100, "page": page})
+        r.raise_for_status()
+        body = r.json()["data"]
+        rows = [c for c in body["data"] if c["createdAt"] >= since]
+        for c in rows:
+            total["calls"] += 1
+            total["inputTokens"] += int(c["inputTokens"] or 0)
+            total["outputTokens"] += int(c["outputTokens"] or 0)
+            total["costUsd"] += float(Decimal(str(c["cost"] or "0")))
+            runs = cast(dict[str, int], total["runs"])
+            runs[str(c["runId"])] = runs.get(str(c["runId"]), 0) + 1
+        if len(rows) < len(body["data"]) or not body["pagination"]["hasNext"]:
+            return total
+        page += 1
+
+
 def _alias_row(models: httpx.Client) -> Json:
     for alias in (loan.EXTRACT_ALIAS, "default"):
         rows = loan._rows(models.get("/v1/models/aliases", params={"ids": alias}))
@@ -492,19 +546,37 @@ def _real_run(a: argparse.Namespace) -> Json | int:
     docs = [(d.truth, d.data) for d in built.documents] + [(p.truth, p.data) for p in pages]
     readings: dict[str, Json] = {}
     extractions: dict[str, Json] = {}
+    price = _price(before)
+    since = datetime.now(UTC).isoformat()
     with (
         httpx.Client(base_url=urls["files"], headers=headers, timeout=300) as files,
         httpx.Client(base_url=urls["documents"], headers=headers, timeout=600) as documents,
+        httpx.Client(base_url=urls["models"], headers=model_headers, timeout=30) as models,
     ):
-        for truth, data in docs:
+
+        def one(truth: Json, data: bytes) -> tuple[Json, Json]:
             started = time.monotonic()
-            readings[truth["id"]], extractions[truth["id"]] = _read_one(
-                (files, documents), truth, data, definitions[truth["type"]], a.timeout
-            )
-            e = extractions[truth["id"]]
-            took = time.monotonic() - started
+            got = _read_one((files, documents), truth, data, definitions[truth["type"]], a.timeout)
+            e = got[1]
             error = f", {e['error']}" if e.get("error") else ""
-            print(f"read {truth['id']}: {e.get('status')} {e.get('path') or ''} in {took:.0f}s{error}")
+            print(f"read {truth['id']}: {e.get('status')} {e.get('path') or ''} in {time.monotonic() - started:.0f}s"
+                  f"{error}")  # fmt: skip
+            return got
+
+        def worst_of(truth: Json, data: bytes) -> float:
+            doc = SimpleNamespace(truth={**truth, "format": truth.get("format", "pdf")}, data=data)
+            return worst_case_usd([doc], [], price=price) or a.budget_usd
+
+        done, stopped = read_within_budget(docs, one, lambda: calls_since(models, since), worst_of, a.budget_usd)
+        spend = calls_since(models, since)
+    for ident, (reading, extraction) in done.items():
+        readings[ident], extractions[ident] = reading, extraction
+    runs = cast(dict[str, int], spend.pop("runs"))
+    spend["mostCallsPerRead"] = max(runs.values(), default=0)
+    print(f"spend: {spend['calls']} calls, ${spend['costUsd']:.4f} metered at the alias price")
+    if stopped:
+        print(f"docs-baseline: {stopped}")
+        docs = [(t, d) for t, d in docs if t["id"] in done]
     refuse_template(extractions)
     with httpx.Client(base_url=urls["models"], headers=model_headers, timeout=30) as models:
         after = _alias_row(models)
@@ -516,7 +588,12 @@ def _real_run(a: argparse.Namespace) -> Json | int:
         print("docs-baseline: every extraction failed, so no accuracy was measured")
         return 4
     truths = [t for t, _ in docs]
-    return _result(Run(truths, definitions, readings, extractions), pages, built.seed, model | {"worstCaseUsd": worst})
+    return _result(
+        Run(truths, definitions, readings, extractions),
+        pages,
+        built.seed,
+        model | {"worstCaseUsd": worst, "spend": spend, "stopped": stopped},
+    )
 
 
 if __name__ == "__main__":
