@@ -254,8 +254,8 @@ await withUiStack(
         await maya.getByTestId('locked-why').hover();
         const tip = maya.getByTestId('locked-why-text').first();
         await tip.waitFor({ timeout: 15_000 });
-        // The reason is read from the server; wait for its roles to arrive.
-        for (let i = 0; i < 20 && !/have it/.test(await tip.innerText()); i++) await maya.waitForTimeout(500);
+        // The reason is the permission check's own; until it arrives the tip names the permission alone, so wait for who to ask.
+        for (let i = 0; i < 20 && !/Ask /.test(await tip.innerText()); i++) await maya.waitForTimeout(500);
         const said = (await tip.innerText()).replace(/\s+/g, ' ');
         // Each shot hovers again: resizing or the wait above can close the tooltip.
         for (const width of [1280, 400]) {
@@ -282,7 +282,7 @@ await withUiStack(
         }
         check(
           '5 A button the person may not use is shown locked, and its ⓘ says why and who can grant it',
-          disabled && /Publish on Agents/.test(said) && /the Admin and Builder roles have it/.test(said) && /Ask /.test(said),
+          disabled && /cannot publish/.test(said) && /Builder/.test(said) && /Admin/.test(said) && /Ask /.test(said),
           { disabled, said },
         );
       });
@@ -320,10 +320,10 @@ await withUiStack(
         await maya.getByTestId('locked-why').focus();
         const tip = maya.getByTestId('locked-why-text').first();
         await tip.waitFor({ timeout: 15_000 });
-        for (let i = 0; i < 20 && !/have it|has it/.test(await tip.innerText()); i++) await maya.waitForTimeout(500);
+        for (let i = 0; i < 20 && !/Ask /.test(await tip.innerText()); i++) await maya.waitForTimeout(500);
         const said = (await tip.innerText()).replace(/\s+/g, ' ');
         await maya.screenshot({ path: join(SHOTS, 'locked-workflow-publish-1280.png') });
-        check('6 A draft workflow the person may not publish shows Publish locked, with the same reason', disabled && /Publish on Workflows/.test(said) && /Ask /.test(said), { disabled, said });
+        check('6 A draft workflow the person may not publish shows Publish locked, with the same reason', disabled && /cannot publish/.test(said) && /Builder/.test(said) && /Ask /.test(said), { disabled, said });
       });
 
       check('no page errors', errors.length === 0, errors.slice(0, 3));
