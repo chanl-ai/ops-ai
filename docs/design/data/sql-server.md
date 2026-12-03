@@ -85,6 +85,7 @@ show. Each was checked by compiling statements with SQLAlchemy's SQL Server dial
 | `ON CONFLICT` | `MERGE … WITH (HOLDLOCK)` for update; `INSERT … WHERE NOT EXISTS (… WITH (UPDLOCK, HOLDLOCK))` for do-nothing | `upsert` and `insert_ignore` ports |
 | `RETURNING` | `OUTPUT inserted.*` | No change |
 | `FOR UPDATE SKIP LOCKED` | `SELECT TOP (1) … WITH (UPDLOCK, READPAST, ROWLOCK)` in a CTE, then `UPDATE … OUTPUT` | `claim` port |
+| `DELETE … WHERE ctid IN (SELECT … FOR UPDATE SKIP LOCKED)` | `DELETE … WITH (UPDLOCK, ROWLOCK, READPAST)` | `delete_unheld` port: a sweep inside a transaction that holds a row skips rows others hold, so two such sweeps never deadlock |
 | `FOR UPDATE` | `WITH (UPDLOCK, ROWLOCK)` | `locked` port at every site |
 | Advisory transaction lock | `sp_getapplock` with a transaction owner | `lock_key` port |
 | `now()`, epoch, intervals | `SYSDATETIMEOFFSET()`, `DATEDIFF_BIG`, `DATEADD` | `db_now`, `db_epoch`, `db_after` ports |
@@ -215,7 +216,7 @@ the ports in the slice that owns them, and the portability baseline only falls.
 | Stop | Use instead |
 |---|---|
 | `postgresql.insert(...).on_conflict_*` | `upsert`, `insert_ignore` |
-| `.with_for_update()`, `skip_locked`, advisory locks | `locked`, `claim`, `lock_key` |
+| `.with_for_update()`, `skip_locked`, advisory locks | `locked`, `claim`, `delete_unheld`, `lock_key` |
 | `func.now()`, `extract('epoch')`, `date_trunc`, `make_interval`, `interval '…'` | `db_now`, `db_epoch`, `db_after` |
 | JSONB, JSON operators, arrays, `ANY(:list)` | `sa.JSON` read whole; promoted columns; `in_()` through the chunking helper |
 | `postgresql_where` alone, GIN, expression indexes | An `mssql_where` twin, or a plain index over a column |

@@ -12,7 +12,9 @@ or not one went out. Using the link sets the password and ends every session the
 
 Wrong passwords at sign-in and step-up count together per person: reaching the limit in the window locks the
 person for the lockout time, during which even the right password is refused with 429 `signin_locked`. A right
-password clears the count, and a used reset link ends a lock. One person is sent at most the limit of reset links per
+password clears the count, and a used reset link ends a lock. Sign-in also counts wrong passwords per email and per
+source address, whichever emails that address names; a right password never clears the address's count, or one
+account of a guesser's own would reset it between guesses. One person is sent at most the limit of reset links per
 window; past it the request is answered the same and nothing is sent.
 """
 
@@ -143,26 +145,43 @@ class Passwords:
     def _email_hash(self, email: str) -> str:
         return hmac.new(self.email_key, email.strip().lower().encode(), hashlib.sha256).hexdigest()
 
-    async def screen_email(self, email: str, password: str) -> None:
-        """Refuses a sign-in for an address locked by wrong passwords, known or not, after the same hashing work a
-        check costs: sign-in counts per address so an unknown one locks exactly as a known one does."""
-        now = _now()
-        until = await self.store.email_locked_until(self._email_hash(email), now=_iso(now))
-        if until is not None:
-            await self._verify(password, self._dummy)
-            raise _locked(until, now)
+    def _source_hash(self, source: str) -> str:
+        """A source address's row in the same table as the emails' counts, under its own prefix: no email holds a
+        NUL, so the two never share a row."""
+        return hmac.new(self.email_key, b"\x00source\x00" + source.encode(), hashlib.sha256).hexdigest()
 
-    async def count_email_failure(self, email: str) -> None:
-        """Counts a wrong password for the address; raises 429 `signin_locked` when it reaches the limit."""
+    def _counted(self, source: str | None) -> str | None:
+        """The source to count, or None when the install turned the per-address count off (limit 0): then an address
+        that was locked is let through again too."""
+        return source if source and self.limits.address_max_failures > 0 else None
+
+    async def screen_email(self, email: str, password: str, *, source: str | None = None) -> None:
+        """Refuses a sign-in for an email, or a source address, locked by wrong passwords, known or not, after the
+        same hashing work a check costs: sign-in counts per email so an unknown one locks exactly as a known one
+        does, and per source so one address cannot try many emails."""
+        now = _now()
+        source = self._counted(source)
+        for key in (self._email_hash(email), *((self._source_hash(source),) if source else ())):
+            until = await self.store.email_locked_until(key, now=_iso(now))
+            if until is not None:
+                await self._verify(password, self._dummy)
+                raise _locked(until, now)
+
+    async def count_email_failure(self, email: str, *, source: str | None = None) -> None:
+        """Counts a wrong password for the email and for the source address it came from; raises 429
+        `signin_locked` when either reaches its limit."""
         now = _now()
         lock_until = _iso(now + timedelta(seconds=self.limits.lockout_s))
-        locked = await self.store.count_email_failure(
-            self._email_hash(email),
-            at=_iso(now),
-            window_start=_iso(now - timedelta(seconds=self.limits.failure_window_s)),
-            max_failures=self.limits.max_failures,
-            lock_until=lock_until,
-        )
+        counts = [(self._email_hash(email), self.limits.max_failures)]
+        source = self._counted(source)
+        if source:
+            counts.append((self._source_hash(source), self.limits.address_max_failures))
+        locked = False
+        window_start = _iso(now - timedelta(seconds=self.limits.failure_window_s))
+        for key, most in counts:
+            locked |= await self.store.count_email_failure(
+                key, at=_iso(now), window_start=window_start, max_failures=most, lock_until=lock_until
+            )
         if locked:
             raise _locked(lock_until, now)
 
