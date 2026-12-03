@@ -181,10 +181,13 @@ await withUiStack(async (consoleUrl, stack) => {
       await member.goto(`${consoleUrl}/settings/approvals`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       const lock = member.getByTestId('setting-lock').first();
       await lock.waitFor();
-      const text = ((await lock.textContent()) ?? '').replace(/\s+/g, ' ').trim();
+      // The lock shows the permission alone until GET /v1/me/why answers, so read it again once the reason has arrived.
+      const reasonOf = async () => ((await lock.textContent()) ?? '').replace(/\s+/g, ' ').trim();
       // The reason is the permission check's own (GET /v1/me/why for approvals.manage), so the page names no role itself.
       const why = await json(await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/me/why?area=approvals&action=manage`, { headers: await as('r.menon@harborpine.example', 'team_ops') }));
       const reason = why.refusedBy?.reason ?? '';
+      for (let i = 0; i < 20 && reason && !(await reasonOf()).includes(reason); i++) await member.waitForTimeout(500);
+      const text = await reasonOf();
       check('6 the lock gives the reason the permission check gives, and names no role of its own', reason.length > 0 && text.includes(reason) && !/^Only an? /i.test(text), { text, reason });
     });
 
