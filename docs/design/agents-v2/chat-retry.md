@@ -29,11 +29,24 @@ the failed reply's turn id as the key of its model calls and writes. Two things 
 | A retry that fails again | Its run records the turn id it inherited, so Retry on that reply still keys on the first attempt's id |
 
 If the turn id could not be carried, a retry would be a Regenerate. The id is carried in the run's stored input (`turn`)
-and in the turn's queue row (`turnId`, which a worker already reads), so no table changes.
+and in the retry's queue row. The row is keyed by the retry's own run id (a row per run, queued once) and names the
+inherited id in its payload (`turnId`, which a worker already reads), so a worker that takes the retry over keys its
+calls on the first attempt's id and pays nothing twice. No table changes.
 
+## What kind of run a retry is
+
+A retry is a run of kind `retry`, whose stored input is the failed run's input plus `retries` (the failed run's id) and
+`turn`. The conversation read draws a reply for it as it does for a message, but draws no question: the stored input
+names the question's message id, and a second run with the same input would show the question twice. The read of
+replies and the budget answer's search for the paused run both list `retry` beside `input`, `resume` and `recovery`.
+
+Only a failed reply of an `input` or `retry` run is retried. A reply written by a `resume` (an approval decided, a
+budget answered) or a `recovery` run has no stored question to run again under its own turn identity, so Retry is
+refused with `not_retryable` and the console offers Regenerate there, as before.
 ## Route
 
-`POST /v1/threads/{thread_id}/messages/{message_id}/retry`, no body, answered as a server-sent stream of the same
+`POST /v1/threads/{thread_id}/messages/{message_id}/retry` in the thread routes (`routers/conversations.py`), with an
+optional `runId` so a dropped stream reattaches as a message's does, answered as a server-sent stream of the same
 `chat.*` envelopes as a message. `message_id` is the failed reply. The route runs the same checks as sending a message
 (the conversation is read by its team rule, the agent is still live), then the checks below, then starts the retry.
 
@@ -74,4 +87,5 @@ leaves the failed reply as it was.
 |---|---|
 | A retry after the conversation has gone on | Refused as `not_latest_reply`; later replies depend on the failed one's place |
 | A failure that is not retryable | The cause is not transient; Retry would pay for the same failure |
+| Memory extraction | It runs outside the turn's keys and writes only when a reply ends well, so a retry runs it again: its failed first attempt wrote nothing |
 | A model call that was in flight when the process died | The gateway holds no answer for it; it is made anew, as a worker's takeover does |
