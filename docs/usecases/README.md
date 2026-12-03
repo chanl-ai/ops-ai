@@ -438,3 +438,4 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-985 | kb-service | A knowledge base writes a cited answer in its test | api | draft |
 | uc-986 | kb-service | Delete one document from a knowledge base | api | draft |
 | uc-987 | platform-service | A person of another team cannot read this team's knowledge or tools | api | draft | safe |
+| uc-991 | platform-service | The second line reads the risk portfolio, a project hub and a draft | ui | draft |
