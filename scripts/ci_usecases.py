@@ -3,7 +3,7 @@
 
     ci_usecases.py pick [--base REF] [--head REF]        use case ids the changed files affect, one per line
     ci_usecases.py all [--shard I/N]                     every runnable use case, or the Ith of N slices of them
-    ci_usecases.py run [--shard I/N] [--slots N] [--out FILE] [--no-gate] [--quarantine-ref REF --base SHA] ID...
+    ci_usecases.py run [--shard I/N] [--slots N] [--out FILE] [--no-gate] [--quarantine-ref REF] [--base SHA] ID...
     ci_usecases.py --self-test
 
 `pick` is scripts/agents/affected_usecases.py (the file-to-use-case map `make agent-affected-usecases` prints) cut down
@@ -181,30 +181,23 @@ def run_ids(
 QUARANTINE_FILE = "config/quarantine.json"
 
 
-def quarantine_data(ref: str, base: str | None) -> dict[str, Any]:
-    """The quarantine list a pull request run honours: develop's copy, so a quarantine merged on develop helps open
-    pull requests without a merge. The branch's own copy is used when the diff since `base` changes the file (a
-    quarantine PR proves itself), when no `ref` is given (merge queue and develop runs are develop-based already), or
-    when the ref cannot supply the file."""
-    if not ref or not base:
+def quarantine_data(ref: str) -> dict[str, Any]:
+    """The quarantine list a run honours. A pull request run names `ref` (its base branch) and reads only that branch's
+    list, so a quarantine merged there helps open pull requests without a merge, and a pull request's own additions
+    take effect after it merges. With no `ref` (merge queue and develop runs, whose tree is develop-based) the
+    checked-out list is read. A ref that cannot supply the file stops the run."""
+    if not ref:
         return quarantine.load(ROOT / QUARANTINE_FILE)
-    changed = subprocess.run(
-        ["git", "diff", "--name-only", base, "HEAD", "--", QUARANTINE_FILE],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
     shown = subprocess.run(
         ["git", "show", f"{ref}:{QUARANTINE_FILE}"], cwd=ROOT, capture_output=True, text=True, check=False
     )
-    if changed.returncode != 0 or changed.stdout.strip() or shown.returncode != 0:
-        return quarantine.load(ROOT / QUARANTINE_FILE)
+    if shown.returncode != 0:
+        raise SystemExit(f"ci_usecases: cannot read {QUARANTINE_FILE} from {ref}: {shown.stderr.strip()}")
     return json.loads(shown.stdout)
 
 
 def _quarantine_cases() -> list[bool]:
-    """develop gains a quarantine after the branch forked; the branch's own copy stays stale."""
+    """develop gains a quarantine after the branch forked, and the branch adds one of its own."""
 
     def g(tmp: str, *a: str) -> str:
         cmd = ["git", "-c", "user.name=t", "-c", "user.email=t@t", *a]
@@ -234,8 +227,11 @@ def _quarantine_cases() -> list[bool]:
         g(tmp, "commit", "-q", "-m", "feature work")
         ROOT = Path(tmp)
         try:
-            checked_out = ids(quarantine_data("", fork))  # merge queue and develop runs: the tree is develop-based
-            from_develop = ids(quarantine_data("develop", fork))  # pull request: develop's list
+            checked_out = ids(quarantine_data(""))  # merge queue and develop runs: the tree is develop-based
+            from_develop = ids(quarantine_data("develop"))  # pull request: develop's list
+            write(qf, "uc-7")
+            g(tmp, "commit", "-q", "-am", "feature quarantines uc-7")
+            own = ids(quarantine_data("develop"))  # the branch's own additions are never read
             seen: list[set[str]] = []
             real_run_ids = run_ids
             globals()["run_ids"] = lambda _ids, _slots, _timeout, held, out: seen.append(held) or []
@@ -243,13 +239,10 @@ def _quarantine_cases() -> list[bool]:
                 main(["run", "--quarantine-ref", "develop", "--base", fork, "uc-1"])  # the real entry point
             finally:
                 globals()["run_ids"] = real_run_ids
-            through_main = seen == [{"uc-9"}]
-            write(qf, "uc-7")
-            g(tmp, "commit", "-q", "-am", "feature quarantines uc-7")
-            own = ids(quarantine_data("develop", fork))  # the diff changes the file: its own list
+            own_through_main = [r["status"] for r in classify([{"id": "uc-7", "code": 1}], seen[0])] == ["failed"]
         finally:
             ROOT = real_root
-    return [checked_out == [], from_develop == ["uc-9"], own == ["uc-7"], through_main]
+    return [checked_out == [], from_develop == ["uc-9"], own == ["uc-9"], own_through_main]
 
 
 def self_test() -> int:
@@ -417,7 +410,7 @@ def main(argv: list[str]) -> int:
         print("ci_usecases: no use cases to run")
         write_results(args.out, [])
         return 0
-    held = quarantine.active(quarantine_data(args.quarantine_ref, args.base), dt.date.today())
+    held = quarantine.active(quarantine_data(args.quarantine_ref), dt.date.today())
     if args.base:
         held = without_own(held, own_cases(git_changed(args.base, "HEAD"), known))
     results = run_ids(ids, args.slots, args.timeout, held=held, out=args.out)
