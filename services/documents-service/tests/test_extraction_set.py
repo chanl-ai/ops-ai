@@ -76,12 +76,12 @@ def test_1_truth_is_what_the_generator_draws_on_each_page() -> None:
             if not f.get("handwritten") and fold(f["value"]) not in texts.get(f["page"], "")
         ]
     assert not absent, absent
-    # The look-alike pages: the same, with each struck word on the page rather than the list of them.
+    # The look-alike pages: the same, with each struck word, and a value's number and unit, found apart.
     assert look.committed() == look.files(PAGES), "run make_look_alike_pages.py --write-truth and commit the result"
     for page in PAGES:
         text = fold(page_texts_pdf(page.data)[1])
         for f in page.truth["fields"]:
-            wanted = f.get("struckWords") or ([] if f.get("handwritten") else [f["value"]])
+            wanted = f.get("struckWords") or f.get("cells") or ([] if f.get("handwritten") else [f["value"]])
             assert all(fold(v) in text for v in wanted), f"{page.truth['id']}.{f['field']} not on the page"
 
 
