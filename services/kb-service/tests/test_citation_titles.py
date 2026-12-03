@@ -94,3 +94,20 @@ async def test_a_rebuild_retitles_a_file_indexed_under_its_metadata_title(
     rebuilt = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
     top = (await ask(client, kb["id"], "What is the late payment fee?"))["citations"][0]
     assert (rebuilt["title"], top["title"]) == ("Fee schedule 2026.pdf", "Fee schedule 2026.pdf"), (rebuilt, top)
+
+
+async def test_a_sync_retitles_an_unchanged_file_indexed_under_its_metadata_title(
+    client: httpx.AsyncClient, engine: AsyncEngine, tenant: str
+) -> None:
+    src, kb = await base_of(client, ("Fee schedule 2026.pdf", anonymous_pdf(), "application/pdf"))
+    item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
+    with isolation.scope(tenant, DEV_TEAM):
+        await KnowledgeStore(engine).update_item(tenant, item["id"], {"title": "(anonymous)"})
+    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    synced = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
+    top = (await ask(client, kb["id"], "What is the late payment fee?"))["citations"][0]
+    assert (synced["title"], synced["version"], top["title"]) == (
+        "Fee schedule 2026.pdf",
+        item["version"],
+        "Fee schedule 2026.pdf",
+    ), (synced, top)
