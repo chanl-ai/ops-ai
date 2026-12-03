@@ -78,7 +78,13 @@ async def serve(settings: Settings) -> None:
     servers = [
         uvicorn.Server(
             uvicorn.Config(
-                public, host=settings.bind_host, port=settings.platform_port, log_config=None, access_log=False
+                public,
+                host=settings.bind_host,
+                port=settings.platform_port,
+                log_config=None,
+                access_log=False,
+                # The caller's address is read only through the install's own proxies (client_address).
+                proxy_headers=False,
             )
         ),
         uvicorn.Server(
