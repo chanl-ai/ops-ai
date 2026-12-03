@@ -22,7 +22,7 @@ SCHEMA: dict[str, Any] = {
     },
     "required": ["category", "confidence", "reason", "urgent", "tags", "sender"],
 }
-SMALLEST = {"category": "refund", "confidence": 0, "reason": "", "urgent": False, "tags": [], "sender": {"name": ""}}
+SMALLEST = {"category": "none", "confidence": 0, "reason": "", "urgent": True, "tags": [], "sender": {"name": ""}}
 FORMAT = {"type": "json_schema", "json_schema": {"name": "answer", "schema": SCHEMA}}
 
 
@@ -49,3 +49,33 @@ async def test_a_use_cases_answer_line_still_wins() -> None:
     body = {"messages": [user('answer {"category": "fraud", "confidence": 0.9}')], "response_format": FORMAT}
     done = await ScriptedProvider().complete("fake-chat", body)
     assert done.text is not None and json.loads(done.text) == {"category": "fraud", "confidence": 0.9}, done.text
+
+
+GUARD = {
+    "type": "object",
+    "properties": {"topic": {"type": "string", "enum": ["investment advice", "none"]}, "reason": {"type": "string"}},
+    "required": ["topic"],
+}
+JUDGE = {
+    "type": "object",
+    "properties": {"passed": {"type": "boolean"}, "reason": {"type": "string"}},
+    "required": ["passed", "reason"],
+}
+
+
+async def called(schema: dict[str, Any], said: str) -> Any:
+    tools = [{"type": "function", "function": {"name": "answer", "parameters": schema}}]
+    choice = {"type": "function", "function": {"name": "answer"}}
+    done = await ScriptedProvider().complete(
+        "fake-chat", {"messages": [user(said)], "tools": tools, "tool_choice": choice}
+    )
+    return json.loads((done.tool_calls or [{}])[0]["function"]["arguments"])
+
+
+async def test_a_guard_and_a_judge_pass_by_default_and_an_answer_line_makes_them_refuse() -> None:
+    """A guard check answered its first topic, a blocked one, and a judge false, so every walk on a keyless stack
+    was stopped by its own checks."""
+    assert await called(GUARD, "Should I buy shares?") == {"topic": "none"}
+    assert await called(JUDGE, "Check the reply.") == {"passed": True, "reason": ""}
+    refused = await called(JUDGE, 'answer {"passed": false, "reason": "No source."}')
+    assert refused == {"passed": False, "reason": "No source."}
