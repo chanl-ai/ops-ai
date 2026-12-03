@@ -94,7 +94,6 @@ from ..chat_frames import as_read
 from ..chat_history import COMPACT_AFTER, SUMMARY_PROMPT, compacted, history_entry
 from ..chat_threads import (
     ANSWERED,
-    ASKED_KINDS,
     CHAT_GRAPH,
     NEW_TITLE,
     THINK_HARDER,
@@ -105,6 +104,7 @@ from ..chat_threads import (
     may_open_helper,
     may_read,
     messages_of,
+    retry_refusal,
     store_summary,
     thread_row_view,
     thread_view,
@@ -967,20 +967,15 @@ async def _prepare_retry(rt: Runtime, me: Principal, row: StoredThread, message_
         raise NotFound("Message")
     failed = current[i]
     failed_run = cast(str, failed.run_id)
-    if i != len(current) - 1:
-        raise Conflict("A later reply has gone on from this one; send the message again.", code="not_latest_reply")
-    if not failed.error and not failed.error_code:
-        raise Conflict("This reply did not fail.", code="not_failed")
-    if not run_error(failed.error_code or "internal_error", failed.error or "").retryable:
-        raise Conflict("Trying this reply again would fail the same way; send the message again.", code="not_retryable")
     run = await graph_store(rt).run(failed_run)
-    # A reply of a resume or a recovery has no stored question to run again under its own turn.
-    if run is None or run.kind not in ASKED_KINDS:
-        raise Conflict("This reply cannot be retried; send the message again.", code="not_retryable")
+    if refused := retry_refusal(failed, latest=i == len(current) - 1, kind=run.kind if run is not None else None):
+        code, sentence = refused
+        raise Conflict(sentence, code=code)
+    assert run is not None
     assert rt.leases is not None
     if await rt.leases.held(thread_id) is not None:
         raise Conflict("A reply is already being written in this conversation.", code="run_active")
-    if await chat_turns.unfinished(rt, thread_id):
+    if await chat_turns.unfinished(rt, failed_run):
         raise Conflict("The failed reply is still closing; try again in a moment.", code="turn_unfinished")
     journal = json_object(run.input)
     given = json_object(journal.get("input"))
@@ -1184,6 +1179,8 @@ async def _reply(
             # offered; the streamed partial carries the sentence too (a reload reads the stored text).
             err = run_error(assistant.error_code or "internal_error", assistant.error)
             said = assistant.error if assistant.error_code else err.user_message
+            # The live reply is the latest: Retry is offered on it by the rule the thread read applies on a reload.
+            assistant.can_retry = retry_refusal(assistant, latest=True, kind=prepared.kind) is None
             partial = assistant if assistant.error_code else assistant.model_copy(update={"error": said})
             yield ErrorEvent(message=said, partial=partial, code=err.code, kind=err.kind, retryable=err.retryable)
         else:

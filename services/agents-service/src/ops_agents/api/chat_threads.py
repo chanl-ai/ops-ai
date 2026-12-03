@@ -68,6 +68,7 @@ from ops_contracts.chat import (
     WidgetEvent,
     WidgetPart,
 )
+from ops_contracts.errors import run_error
 from ops_contracts.skill_run import AGENT_TOOL_PREFIX, SkillRunState, hands_to_agent
 from ops_metering import Totals
 from ops_service_kit.errors import Forbidden
@@ -99,6 +100,22 @@ NEW_TITLE = "New chat"
 # with its settings and no second question.
 REPLY_KINDS = ("input", "retry", "resume", "recovery")
 ASKED_KINDS = ("input", "retry")
+
+
+def retry_refusal(message: ChatMessage, *, latest: bool, kind: str | None) -> tuple[str, str] | None:
+    """Why Retry may not run `message` again, as (code, sentence), or None when it may: the rules that read the reply
+    alone. The retry route refuses with them and the thread read's `canRetry` is their None, so the two agree; a run
+    still writing, an open queue row and a wait are the route's own refusals."""
+    if not latest:
+        return "not_latest_reply", "A later reply has gone on from this one; send the message again."
+    if not message.error and not message.error_code:
+        return "not_failed", "This reply did not fail."
+    if not run_error(message.error_code or "internal_error", message.error or "").retryable:
+        return "not_retryable", "Trying this reply again would fail the same way; send the message again."
+    # A reply of a resume or a recovery has no stored question to run again under its own turn.
+    if kind not in ASKED_KINDS:
+        return "not_retryable", "This reply cannot be retried; send the message again."
+    return None
 
 
 def assistant_id(run_id: str) -> str:
@@ -657,7 +674,12 @@ async def _thread_messages(
                 for w in m.widgets
             ]
     await _with_usage(rt, thread_id, runs, messages)
-    return [m for m in messages if m.id not in superseded]
+    shown = [m for m in messages if m.id not in superseded]
+    last = shown[-1] if shown else None
+    if last is not None and last.role == "assistant" and last.run_id is not None:
+        kinds = {r.id: r.kind for r in runs}
+        last.can_retry = retry_refusal(last, latest=True, kind=kinds.get(last.run_id)) is None
+    return shown
 
 
 async def _with_usage(rt: Runtime, thread_id: str, runs: list[RunRow], messages: list[MessageDraft]) -> None:

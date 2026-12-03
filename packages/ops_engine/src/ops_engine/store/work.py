@@ -131,6 +131,16 @@ class WorkQueue:
         async with self.tx.system_tx(CLAIM_WORK) as c:
             return (await c.execute(q.limit(1))).first() is not None
 
+    async def open_key(self, dedupe_key: str) -> bool:
+        """Whether the acting tenant's row under `dedupe_key` is still queued or claimed: a chat reply's row while its
+        process is still closing or a worker has yet to take it over."""
+        w = engine_work
+        q = sa.select(w.c.id).where(
+            w.c.tenant_id == self.tx.tenant(), w.c.dedupe_key == dedupe_key, w.c.status.in_(("queued", "claimed"))
+        )
+        async with self.tx.tenant_tx() as c:
+            return (await c.execute(q.limit(1))).first() is not None
+
     async def _first(self, c: Any, q: sa.Select[Any], now: Any, full: list[tuple[str, str]]) -> Any:
         """The first row of `q` this claim may take, locked: with a cap, one whose key is under it and not in
         `full`. The first CANDIDATES ids are read without a lock, and only they are locked: SQL Server keeps an

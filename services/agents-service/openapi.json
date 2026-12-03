@@ -7317,6 +7317,11 @@
             ],
             "default": null
           },
+          "canRetry": {
+            "default": false,
+            "title": "Canretry",
+            "type": "boolean"
+          },
           "citations": {
             "anyOf": [
               {
@@ -7669,7 +7674,8 @@
           "followUps",
           "skillRun",
           "turn",
-          "runId"
+          "runId",
+          "canRetry"
         ],
         "title": "ChatMessage",
         "type": "object"
