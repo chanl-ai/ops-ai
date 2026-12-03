@@ -60,11 +60,12 @@ The agent is a file you apply and publish. Its tools are operations your team ha
 in your program, and you grant them to the agent by id. Run
 [Define an agent in a file](agents.md#define-an-agent-in-a-file), then [Open a case](agents.md#open-a-case).
 
-In Python you can also write a tool as one function. Mark it with `@tool`, then upload it with `ops.tools.publish(fn)`
-or `opsai tools publish file.py:fn`. Its inputs are read from the function's type hints, and it runs in the platform's
-sandbox with the standard library only: no network, no files and no secrets. A function that uses an import the sandbox
-lacks is refused, naming the import. TypeScript has no upload verb. Other tools are a REST operation, an MCP tool or a
-plugin tool, as [Build your first tool](../build-your-first-tool.md) explains.
+In Python you can also write a tool as a single function. Mark it with `@tool` and upload it with `ops.tools.publish(fn)`
+or `opsai tools publish file.py:fn`. Ops AI reads the tool's inputs from the function's type hints. The function runs in
+the platform's sandbox with only the standard library, so it has no network, file or secret access. If it imports
+something the sandbox does not have, the upload is refused and the message names that import. TypeScript cannot upload
+functions yet. Every other tool is a REST operation, an MCP tool or a plugin tool, as
+[Build your first tool](../build-your-first-tool.md) explains.
 
 ## 2. Tool loop with limits
 
@@ -112,8 +113,8 @@ a number. In chat, the team's default agent is offered the specialists the perso
 | `handoffs=[agent]` | OpenAI Agents SDK |
 | `handoff_to_agent` in a `Swarm` | Strands |
 
-Give an agent the **Hand-overs** loop, in the file as `loop: {kind: swarm}`, and list the agents it may hand the
-conversation to. The receiving agent starts its own turn from the conversation's shared notes and the hand-over
+Ops AI calls this loop **Hand-overs**, and in the agent file it is `loop: {kind: swarm}`. Give an agent that loop, in the file as `loop: {kind: swarm}`, and list the agents it may hand the
+conversation to. The receiving agent starts its own turn from the notes the agents have shared during this message and the hand-over
 message, and answers the person directly. An agent hands over at most `maxHandoffs` times for each message (1 to 10),
 never to itself, and never back to an agent that already had this message. A specialist that only answers one question
 and lets the first agent carry on is the [Agents as tools](#6-agents-as-tools) pattern. See
@@ -146,8 +147,8 @@ A workflow takes the place of the graph. Agent steps are its nodes, with branche
 and child workflows around them, and every step is recorded. Start from
 [Call an agent from a step](workflows.md#call-an-agent-from-a-step).
 
-A team of agents that pass work between themselves, where the model chooses the order, is the Hand-overs loop from
-[Handoffs](#5-handoffs): each agent adds notes that the next one reads. A supervisor that plans and asks its
+A team of agents that pass work between themselves, where the model chooses the order, is the Hand-overs loop described
+under [Handoffs](#5-handoffs). Each agent adds notes, and the next agent reads them. A supervisor that plans and asks its
 helpers, each answering on its own thread, is the Supervisor loop.
 
 ## 8. Plan, then carry out
@@ -185,9 +186,9 @@ steps, human review, tool calls and child workflows. Run [Workflow examples](wor
 You do not write the pause. A workflow's review step stops the run until a person decides, as you can see
 by running [Hold a refund for approval](workflows.md#hold-a-refund-for-approval). In
 chat, when your team's policy says that changes must wait for approval, a tool that changes something pauses the reply
-until a person approves it. A team can turn on a two-person rule so that someone other than the person who asked decides. A workflow's agent step
-that needs a write approved waits in Human Tasks the same way, runs the write once when it is approved, and stops with
-the reviewer's reason when it is refused.
+until a person approves it. A team can turn on a two-person rule so that someone other than the person who asked decides. Workflows work the same way.
+When an agent step needs a write approved, it waits in Human Tasks. Once a person approves, the write runs once. If they
+refuse, the step stops and shows their reason.
 
 ## 11. Conversation memory and sessions
 
@@ -270,8 +271,8 @@ A chat reply streams its text, tool calls and citations as events, and a workflo
 too. See the modes in [Run a reply in the background](agents.md#run-a-reply-in-the-background), and `ops.chat.say` in
 [Pick a skill for one reply](skills.md#pick-a-skill-for-one-reply), which returns a reply's events.
 
-You can stop a reply while it runs with `opsai chat stop <thread> <run>` or the SDK's `chat`. It makes no further tool
-call and shows as stopped. The TypeScript SDK gets run modes in an upcoming release. Today TypeScript reads a reply's
+You can stop a reply while it runs with `opsai chat stop <thread> <run>` or `ops.chat.stop(thread, run)`. A stopped
+reply makes no more tool calls and shows as stopped. The TypeScript SDK gets run modes in an upcoming release. Today TypeScript reads a reply's
 events through `ops.chat`.
 
 ## 17. MCP tools

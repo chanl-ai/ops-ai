@@ -14,7 +14,7 @@ The Python SDK, the TypeScript SDK and `opsai` carry the product's version numbe
 
 **Highlights**
 
-- A new agent starts from a chat. You describe the job, accept or change each drafted part, try it once and create it. **Draft part** drafts one part again, and the chat builder works on every install.
+- A new agent starts from a chat. You describe the job, accept or change each drafted part, try it once and create it. **Draft part** redrafts a single part, and the chat builder works on every install.
 - An agent page opens on Instructions, with tabs for the rest. The **Loop** tab picks how the agent works through a request: automatically, in one step, plan then carry out, with a supervisor, by handing the conversation over, or with a checked answer. The **Helpers** tab names the agents it may call or hand the chat to.
 - An agent can be kept as one file. You check it, preview the change and save a draft, and a file that breaks a rule is refused with every mistake named. `POST /v1/agents` creates an agent from a whole file in one call.
 - The test chat shows each reply's mode, its plan with each step's status, the helper asked and where the chat was handed over. **Run trace** opens every step of the reply.
@@ -23,16 +23,17 @@ The Python SDK, the TypeScript SDK and `opsai` carry the product's version numbe
 - An agent step in a workflow waits in Human Tasks when its write needs approval, runs the write once when it is approved, and stops with the reviewer's reason when it is refused.
 - Agents answer on Strands Agents. A reply waiting for approval resumes on any server without asking the model again, and each conversation keeps to its budget.
 - Chat works on the documented thread routes and the thread stream. A dropped reply picks up where it stopped.
-- Only the tool gateway issues approvals, after it checks the change again.
+- Approvals now come only from the tool gateway, which checks the change again before it approves.
 - A Python function is published as a tool with `ops.tools.publish` or `opsai tools publish file.py:fn`.
-- Knowledge: a test shows the base's written, cited answer; each search result names where its passage sits; one document can be deleted from a source; and Word files and decks open as pages beside their text.
+- A knowledge base test shows the base's own written answer with citations, and each search result says where its passage sits.
+- You can delete one document from a source, and Word files and slide decks open as pages beside their text.
 - Builders add their own team's secrets, and the agent tools picker has Select all and Clear.
-- SDK and command line: `opsai agents draft`, `validate`, `apply`, `export` and `loops`, `opsai chat stop` and `opsai tools publish`, with matching SDK verbs.
+- SDK and command line: `opsai agents draft`, `validate`, `apply`, `export` and `loops`, `opsai chat stop` and `opsai tools publish`, with matching Python SDK verbs.
 
 **Breaking changes and required actions**
 
 - Installs: set `OPS_SESSION_TOKEN_KEY`. The agents service and its worker refuse to start without it.
-- Installs: the upgrade deletes model-call and budget history, which the model gateway records from this release on.
+- Installs: export your model-call and budget history before you upgrade if you need it. The upgrade deletes it, and from this release the model gateway keeps that history.
 - API callers: a conversation's messages and settings list every field, with `null` for an empty one, so read `null` where a field used to be missing.
 
 **Upgrade steps**: [Upgrade to 1.3.0](upgrading.md#upgrade-to-130).
@@ -45,10 +46,10 @@ The Python SDK, the TypeScript SDK and `opsai` carry the product's version numbe
 - A knowledge file that cannot be read shows why.
 - A picture-only PDF page, such as a diagram, is described and cited like any page, and Word notes with bold lines keep their sections.
 - Chat answers questions that use a code tool.
-- A held tool call reads as waiting.
+- A tool call held for approval shows as waiting.
 - A set spending cap holds against calls in flight.
 - Importing an OpenAPI document by operation name works again in the SDKs and `opsai tools import`.
-- Every role that can chat can rename and hide its own conversations in older workspaces.
+- In workspaces created before this release, every role that can chat can rename and hide its own conversations.
 - Withdrawing an agent no longer fails when two changes set up the same event workflow at once.
 - The embedded chat loads less code.
 

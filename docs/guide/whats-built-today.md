@@ -15,15 +15,15 @@ code. Read the area your use case touches, then start with the [Quickstart](quic
 | Chat with an agent: streamed answers, citations, tables and charts in the conversation | Built |
 | Tool calls from chat, with a person approving each write and a fresh sign-in for payments | Built |
 | Knowledge bases with answers cited by page and section | Built: search by meaning and keywords together, each result saying which ran and where its passage sits (page and section), on PostgreSQL with pgvector only; not built on SQL Server |
-| A base's own written answer in the Test sheet and on the query route | Built for bases whose answer shape is answer with citations (Balanced and Precise); when no model can write it, the passages come back with the reason |
-| Deleting one document from a knowledge source | Built: a builder or admin of the team; the document leaves search in every base the source feeds |
+| A base's own written answer in the Test sheet and on the query route | Built for bases on the Balanced or Precise preset. When no model can write the answer, the passages come back with the reason |
+| Deleting one document from a knowledge source | Built. A builder or admin of the team can do it, and the document leaves search in every base the source feeds |
 | Skills: versioned instructions an agent loads when they match, published through review | Built |
 | Guardrails: blocked topics with a written scope, checked before and after each answer, failing closed | Partial: blocked topics; other kinds, such as required citations or an output shape, planned |
 | Personal data masked in what people see | Built: emails, national ID, card, phone and account numbers; names planned |
 | Agent memories, with a retention setting | Built |
 | Testing a draft agent on its own page before publishing | Built: the Test panel shows the mode, the plan with each step's status, the helper asked and any hand-over, and a Run trace of the reply's steps |
 | How an agent works through a request: automatic, single step, plan then carry out, supervisor, hand-overs and checked answer | Built: Fixed workflow and Long running are listed on the Loop tab and cannot be chosen yet |
-| Helper agents: called as tools, or given the conversation with shared notes | Built: up to 12 helpers for an agent; a hand-over stops after the limit set for each message |
+| Helper agents: called as tools, or given the conversation with shared notes | Built. An agent names up to 12 helpers, and hand-overs stop at the limit set for each message |
 | An agent as one file: check, preview, save a draft, apply, export | Built |
 | Eval cases saved on an agent, run before it publishes | Built |
 | Stopping a reply while it runs | Built: SDKs and command line |

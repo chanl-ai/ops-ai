@@ -50,9 +50,10 @@ skipped. Passages are indexed by meaning and by keywords together, and every sea
 found it.
 
 Search by meaning needs an embedding model. A new install creates the alias for it when it starts, using the model
-named in `OPS_PROVIDER_EMBEDDING_MODEL_ID`, so its documents are embedded without a setup step. Until the model
-answers, search uses keywords alone, and the base's **Settings** tab says why under **Search uses keywords only**. If
-your provider is not OpenAI, see [Set the embedding model](../deploy/install.md#set-the-embedding-model).
+named in `OPS_PROVIDER_EMBEDDING_MODEL_ID`, or `text-embedding-3-small` on OpenAI, so its documents are embedded
+without a setup step. On other providers, set the variable or no alias is created. Until the model answers, search uses
+keywords alone, and the base's **Settings** tab says why under **Search uses keywords only**. See
+[Set the embedding model](../deploy/install.md#set-the-embedding-model).
 
 In the Balanced and Precise presets, an answer without a citation is withheld by default. An agent searches only the
 bases it has been given, unless its **All team knowledge bases** option is turned on. Each base belongs to a team, so
@@ -60,20 +61,19 @@ people and agents outside that team cannot search it.
 
 ## Read an answer and its passages
 
-A base whose answer setting is answer with citations, which is the Balanced and Precise presets, writes an answer from
-the passages it finds. The **Test** sheet shows it under **Answer · written by this base**, with the passages it cited
-by number. `opsai kb search` prints it, and so does the query route, `POST /v1/knowledge-bases/{id}/query`, in
-`answer`, with the passages in `chunks` and `citations`. With an uncited answer withheld, an answer that cites
-nothing is replaced by the base's no-answer message.
+Bases set to the Balanced or Precise preset write an answer from the passages they find and cite those passages by
+number. In the **Test** sheet the answer appears under **Answer · written by this base**, and `opsai kb search` prints
+it too. From code, the query route `POST /v1/knowledge-bases/{id}/query` returns it in `answer`, with the passages in
+`chunks` and `citations`. If an answer cites nothing, the base shows its no-answer message instead.
 
-When no model can write the answer, the passages come back as they are and `answerSkipped` says why: no model service
-for the knowledge service, a model that took longer than a search may wait, an answer that could not be read, or a
-model that did not answer. The **Test** sheet shows the same reason above the passages. A base set to Search only
-returns passages and writes no answer.
+When no model can write the answer, you get the passages on their own, and `answerSkipped` gives the reason. The
+knowledge service may have no model service, the model may have taken too long, its answer may have been unreadable,
+or it may not have answered at all. The **Test** sheet shows the same reason above the passages. A base set to Search
+only never writes an answer and returns passages alone.
 
 Each passage in a search result names where it sits. `location` holds the page and section, such as `p. 3, Fees`, and
-`chunkIndex` is the passage's place in the document's reading order, which is the number its **Pieces** tab shows. A
-citation can use the two to open the document at that paragraph.
+`chunkIndex` is the passage's place in the document's reading order, which is the number its **Pieces** tab shows. Your
+own app can use these two fields to open the document at the cited paragraph.
 
 ## Delete one document
 
@@ -89,8 +89,8 @@ the source:
 
 | Source | After the delete |
 |---|---|
-| File | The source no longer holds the file, in any version. Upload the file again to bring it back |
-| Website, SharePoint, Confluence | The next sync skips the document until you lift it under **Removed addresses** on the source's **Sync history** tab |
+| File | The file is gone from the source, including its earlier versions. Upload it again to bring it back |
+| Website, SharePoint, Confluence | The next sync skips the document until you allow it again under **Removed addresses** on the source's **Sync history** tab |
 
 A delete is refused with 409 `sync_running` while the source is syncing or rebuilding, so retry when the run ends.
 From code, call `DELETE /v1/items/{id}`, which answers 204, or `ops.raw.kb.items_delete(item_id)` in Python.

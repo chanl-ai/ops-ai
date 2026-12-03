@@ -45,7 +45,7 @@ opsai kb search "$KB" "how late can money leave"
 opsai kb delete "$KB"
 ```
 
-Each `search` prints the answer the base writes, then the passages, plus a `rerank` or `rewrite` entry when that setting ran. `--query-model` names the
+Each `search` prints the answer the base writes, then one line per passage. With `--json` it also prints a `rerank` or `rewrite` entry when that setting ran. `--query-model` names the
 model alias, and `default` uses your installation's default. `--rewrite rewrite` turns on the one rewrite mode. A mode
 that doesn't exist, such as `expand`, is refused with `invalid_retrieval`.
 

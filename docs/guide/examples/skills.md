@@ -147,8 +147,8 @@ await ops.agents.addReference(agent.id, 'skill', skill.id);
 opsai agents add-reference <agent-id> skill "$SKILL"
 ```
 
-It answers `added: []` and saves nothing when the agent already holds the skill, and it refuses a skill that is not
-published, with 422 `not_published`.
+If the agent already holds the skill, the call returns `added: []` and saves nothing. If the skill is not published, the
+call is refused with 422 `not_published`.
 
 ## Pick a skill for one reply
 
@@ -221,7 +221,7 @@ an answer.
 On a team that requires a review, `publishedVersion` stays empty until the publish is approved, so wait for that before you attach the skill. A reviewer approves it, as the `reviewer` profile from
 [Connect once](README.md#connect-once).
 
-If you skip the version pin, the agent keeps whatever version it was last attached to, and a reviewer cannot tell which one that is.
+If you leave out the version, the agent is pinned to the skill's current published version. Pass `version` to pin an older one.
 
 ## Next
 
