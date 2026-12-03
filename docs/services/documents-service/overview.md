@@ -300,6 +300,29 @@ Field misses by kind: application_form signed_date 1/4, the weakest field.
 gpt-5 models refuse `max_tokens`, and models-service sends it on an OpenAI-compatible connection (its type has no
 catalog), so they run only on an OpenAI-type connection; gpt-4.1-nano is retired at OpenAI.
 
+### Layout-first pipeline (standalone, scripted only)
+
+`ops_documents/layout/` is a second way to read a document. It is not on any route.
+
+| Step | Module | What it does |
+|---|---|---|
+| Read | `layout/reader.py` | Docling, with RapidOCR on scans and CPU only, gives every word an id and a page box, and every table as cells. It flags chart, struck and handwriting regions |
+| Look | `layout/regions.py` | A vision model sees only the flagged regions. A chart series is kept only under a name printed on the page; a series under a made-up name, or under the wrong legend colour, is a problem |
+| Map | `layout/mapping.py` | A language model answers word ids per field, and the value is built from those words. A value naming an unknown id or a struck word is refused |
+| Check | `layout/checks.py` | Column sums against the Total row, real dates, and the unit printed on a datasheet row |
+
+To run it: `make docs-baseline PIPELINE=layout SCRIPTED=1`. It prints both pipelines side by side under WIRING CHECK, using the same scripted model and planted mistakes. It installs the `layout` extra into its own `.venv-layout` (about 1.1 GB, plus about 500 MB of models on first use). A real-model comparison is a separate run and needs its own approval.
+
+| Measured 2026-12-03, scripted, on a Mac CPU | Current | Layout |
+|---|---|---|
+| Set fields matched (wiring) | 129/136 | 132/136 |
+| Court-order page checks passed | 1/3 | 2/3 |
+| Seconds per page, mean | 0.05 (text layer only) | 0.49 (slowest 1.8) |
+
+Docling takes about 38 s to load its models cold, and about 3 s once they are cached. The look-alike pages read in 4.4 s (annual report), 1.0 s (court order), 1.7 s (datasheet) and 0.5 s (research chart).
+
+Docling reads the annual report's two statements as one 15-row table. The reader splits it at the section-title rows and records a `tables_merged` problem. Docling keeps no drawn lines, so strike lines come from pdfplumber, and a scanned page's strikes are not flagged.
+
 ## Sample documents as requirements
 
 The restraining-notice samples (transcribed from photographs of synthetic test documents, which stay out of this repo)
