@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-02",
-  "title": "Knowledge search by meaning works on a new install",
-  "description": "Start-up adds the embedding model alias knowledge search needs, so a new install embeds its documents and finds passages by meaning.",
-  "tag": "fix"
-}

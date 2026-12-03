@@ -44,9 +44,8 @@ async def test_discovery_maps_the_document_and_presets_access_from_the_method(ba
     assert all("headers" not in o for o in found["operations"]), "secret references stay on the service"
 
 
-async def test_a_document_on_an_unlisted_host_or_over_http_is_never_fetched(bank_api: Api, received: list[Any]) -> None:
-    r = await bank_api.call("POST", "/discover", json=SOURCE)
-    assert r.status_code == 400 and r.json()["error"]["code"] == "egress_denied"
+async def test_a_document_over_http_is_never_fetched(bank_api: Api, received: list[Any]) -> None:
+    # An unlisted host is decided before the fetch (test_egress_refusals_ask_security); plain http is refused after.
     await _listed(bank_api)
     r = await bank_api.call("POST", "/discover", json={"kind": "openapi", "specUrl": f"http://{HOST}/v1/openapi.json"})
     assert r.status_code == 400 and r.json()["error"]["code"] == "egress_denied"
@@ -165,7 +164,7 @@ async def test_an_imported_write_answers_from_its_example_response(bank_api: Api
     m = await ModuleStore(engine).get(bank_api.tenant, "mod_document_service")
     assert m is not None
     stored = next(o for o in m["operations"] if o["name"] == "place_hold")
-    assert stored["stub"] == {"holdId": "HLD-900", "status": "placed"}
+    assert stored.get("stub") == {"holdId": "HLD-900", "status": "placed"}
 
 
 async def test_a_module_is_created_from_its_source_without_a_connection_record(
