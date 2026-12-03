@@ -123,9 +123,10 @@ TYPES: dict[str, dict[str, Any]] = {
         "label": "Closing disclosure",
         "many": False,
         "fields": [
-            _f("loan_number", "Loan number"),
+            # The disclosure prints "Loan Number: ..." in a table cell, and the model copies the label with the value.
+            {**_f("loan_number", "Loan number"), "clean": ["stripLabel"]},
             _f("loan_amount", "Loan amount", "money"),
-            _f("interest_rate", "Interest rate"),
+            {**_f("interest_rate", "Interest rate"), "clean": ["stripLabel"]},
             _f("monthly_principal_interest", "Monthly principal and interest", "money"),
             _f("closing_date", "Closing date", "date"),
             _f("cash_to_close", "Cash to close", "money"),

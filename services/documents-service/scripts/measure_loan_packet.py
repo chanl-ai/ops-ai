@@ -217,7 +217,8 @@ def report(result: dict[str, Any]) -> str:
             lines += ["", f"{status} ({len(hits)}):"]
             for r in hits:
                 got = f" got {r['got']!r}" if status == "wrong" else ""
-                lines.append(f"  {r['document']}.{r['field']} p{r['page']}: want {r['expected']!r}{got}")
+                why = f" ({r['why']})" if r.get("why") else ""
+                lines.append(f"  {r['document']}.{r['field']} p{r['page']}: want {r['expected']!r}{got}{why}")
     return "\n".join(lines)
 
 
@@ -226,6 +227,11 @@ def report(result: dict[str, Any]) -> str:
 
 def _rows(r: httpx.Response) -> list[Json]:
     return [_obj(x) for x in _items(_obj(_obj(r.json()).get("data")).get("data"))] if r.status_code == 200 else []
+
+
+def _catalogued(models: httpx.Client) -> set[str]:
+    """The provider types the models service catalogues; none when it cannot be read, so the check stays closed."""
+    return {str(t.get("id")) for t in _rows(models.get("/v1/models/provider-types")) if t.get("catalogued") is True}
 
 
 def model_in_use(models: httpx.Client) -> dict[str, Any]:
@@ -241,14 +247,18 @@ def model_in_use(models: httpx.Client) -> dict[str, Any]:
         return {"fake": True, "line": "fake model (no extract or default alias found)"}
     a = rows[0]
     base: object = None
+    kind: object = None
     if a.get("providerId"):
         found = _rows(models.get("/v1/models/providers", params={"ids": str(a["providerId"])}))
-        base = found[0].get("baseUrl") if found else None
-    if base is None and a.get("shared"):
+        base, kind = (found[0].get("baseUrl"), found[0].get("type")) if found else (None, None)
+    if base is None and kind is None and a.get("shared"):
         s = models.get("/v1/models/providers/shared")
         base = _obj(_obj(s.json()).get("data")).get("baseUrl") if s.status_code == 200 else None
     model = a.get("modelId")
     host = urlparse(base).hostname if isinstance(base, str) else None
+    if host is None and isinstance(kind, str) and kind in _catalogued(models):
+        # A catalogued provider's own connection (OpenAI, Anthropic, ...) has no base URL: it calls that provider.
+        host = kind
     real = bool(host) and host not in LOOPBACK and model not in (alias, EXTRACT_ALIAS, "default", "fake")
     where = f"{model} on {host or 'an unseen connection'} (alias {alias} v{a.get('version')})"
     return {

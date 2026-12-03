@@ -837,6 +837,9 @@
     "closing_disclosure": {
       "fields": [
         {
+          "clean": [
+            "stripLabel"
+          ],
           "key": "loan_number",
           "label": "Loan number",
           "type": "text"
@@ -847,6 +850,9 @@
           "type": "money"
         },
         {
+          "clean": [
+            "stripLabel"
+          ],
           "key": "interest_rate",
           "label": "Interest rate",
           "type": "text"
