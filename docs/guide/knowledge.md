@@ -72,8 +72,29 @@ or it may not have answered at all. The **Test** sheet shows the same reason abo
 only never writes an answer and returns passages alone.
 
 Each passage in a search result names where it sits. `location` holds the page and section, such as `p. 3, Fees`, and
-`chunkIndex` is the passage's place in the document's reading order, which is the number its **Pieces** tab shows. Your
-own app can use these two fields to open the document at the cited paragraph.
+`chunkIndex` is the passage's place in the document's reading order, counted from 0. The **Pieces** tab numbers the
+same passages from 1, so a passage with `chunkIndex` 4 is piece #5 there. Your own app can use these two fields to open
+the document at the cited paragraph.
+
+## Open a document beside its text
+
+When you open a document from a base's **Documents** tab or a source's **Items** tab, you see the text that was
+indexed. For a PDF, you also see its pages. Choose a paragraph to highlight its lines on the page, or choose a highlight
+to find its paragraph.
+
+A page with no text layer, such as a diagram, goes to a model that writes out its words and describes it. This happens
+only when a security admin has turned on **Page images to the model** for your team under **Governance › Policies**
+([Data handling and masking](../security/data-handling-and-masking.md)). Otherwise the page keeps what text recognition
+read. The paragraphs a model wrote are marked **Read by a model**, so check them against the page before you rely on
+them.
+
+Word files and slide decks open as pages as well, when your operator has set up the
+[converter worker](../deploy/converter.md). A slide is a page, and a paragraph of a Word file sits on the page it is
+drawn on. Choosing a paragraph highlights its whole slide or page. Without the converter, a Word file or deck shows its
+text only, and a slide that is only a picture is not described.
+
+A file that cannot be read stops processing and shows the reason on the document, such as a scan on a server that has
+no OCR.
 
 ## Delete one document
 
@@ -89,7 +110,7 @@ the source:
 
 | Source | After the delete |
 |---|---|
-| File | The file is gone from the source, including its earlier versions. Upload it again to bring it back |
+| File, Text, Push | The document is gone from the source, including its earlier versions. Upload the file, write the page or push the item again to bring it back |
 | Website, SharePoint, Confluence | The next sync skips the document until you allow it again under **Removed addresses** on the source's **Sync history** tab |
 
 A delete is refused with 409 `sync_running` while the source is syncing or rebuilding, so retry when the run ends.

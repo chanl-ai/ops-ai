@@ -54,6 +54,19 @@ publishing, a live run stops at the Human review and shows in **Human Tasks** wi
 When the reviewer decides, the run page shows which steps passed, failed or were skipped, with each step's input and
 output one click away.
 
+## Writes inside the agent step
+
+When the agent in a step reaches a tool that changes data, and your team has turned on **Ask before an agent changes
+anything in an app** ([Hold a write for approval](approve-a-write.md)), the step stops and the write appears in **Human
+Tasks** with what the agent had said so far. This needs the `agents_v2` feature flag, which makes the step run the
+agent's own loop. When a reviewer approves, the step runs the agent's turn again and the write is sent once, even if
+the agent had already made other writes before the pause. When a reviewer rejects, the step leaves by its error path with the
+reviewer's reason, and the agent is not asked again. A step may stop for up to 20 reviews.
+
+A run that waits on a review, its events and the decided review do not show what an app answered to writes that were
+already sent. A helper agent's own held write cannot be decided from the step, so it takes the error path and tells you
+to turn approval off for that helper's tools or run it from a chat.
+
 ## Without the review
 
 Without the review step, the branch that the agent's answer picks runs to its end with no person involved. A wrong

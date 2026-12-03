@@ -89,7 +89,7 @@ and no `usage.every`. `workflows` has no `resume`, `batch`, `schedule` or `test`
 
 | Attribute | Notes |
 |---|---|
-| `agents` | `apply` of a plain definition creates a new agent each time in TypeScript, so call it once and keep the id, then change a draft with `update(id, fields)`. A definition with `apiVersion: ops.ai/v2` is created, or saved on the agent with the same id or name |
+| `agents` | `apply` of a plain definition creates a new agent each time in TypeScript, so call it once and keep the id, then change a draft with `update(id, fields)`. A `brief` in `fields` with one field per heading (`purpose`, `goal`, `howToAnswer`, `handOff`, `examples`, `never`, `success`) is saved as the spec's sections. A definition with `apiVersion: ops.ai/v2` is created, or saved on the agent with the same id or name |
 | `caseTypes`, `taskTypes` | The Python names are `case_types` and `task_types` |
 | `knowledge.push(sourceId, name, { title, text })` | The item goes in as an object |
 | `workflows.run(id, { input, mode, wait })` | Defaults to a test run; `wait: true` waits for the run |
