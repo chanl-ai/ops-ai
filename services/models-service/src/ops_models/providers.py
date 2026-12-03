@@ -196,14 +196,20 @@ def _call_arguments(rest: str) -> Json | None:
     return parsed if isinstance(found, dict) else None
 
 
+# Enum values the scripted model picks first, so a guardrail check finds no blocked topic and a check passes: a walk
+# on a keyless stack is never stopped by its own checks. A use case that needs a refusal says so with `answer {...}`.
+_PASSING = ("none", "allowed", "allow", "pass", "passed")
+
+
 def smallest(schema: JsonValue) -> JsonValue:
-    """The smallest value a JSON Schema accepts, as the scripted model answers one: required keys only, the first enum
-    value where there is one, "" for a string, 0 for a number, false for a boolean, [] for an array, an object built
-    the same way, and null for anything else."""
+    """The smallest value a JSON Schema accepts that lets a check pass, as the scripted model answers one: required
+    keys only, "none" (or an allowing value) where an enum has one and its first value otherwise, "" for a string, 0
+    for a number, true for a boolean (a judge's `passed`), [] for an array, an object built the same way, and null
+    for anything else."""
     if not isinstance(schema, dict):
         return None
     if isinstance(enum := schema.get("enum"), list) and enum:
-        return cast(JsonValue, enum[0])
+        return cast(JsonValue, next((v for v in _PASSING if v in enum), enum[0]))
     kind = schema.get("type")
     if isinstance(kind, list):
         kind = next((k for k in kind if k != "null"), None)
@@ -212,7 +218,7 @@ def smallest(schema: JsonValue) -> JsonValue:
         props = props if isinstance(props, dict) else {}
         required = schema.get("required")
         return {str(k): smallest(props.get(str(k))) for k in (required if isinstance(required, list) else [])}
-    return {"string": "", "number": 0, "integer": 0, "boolean": False, "array": []}.get(str(kind))
+    return {"string": "", "number": 0, "integer": 0, "boolean": True, "array": []}.get(str(kind))
 
 
 def _forced(body: Json, functions: list[Json]) -> Json | None:
@@ -267,13 +273,14 @@ class ScriptedProvider:
             }
             return Completion(None, prompt_tokens, 1, [call])
         if (forced := _forced(body, functions)) is not None:
+            # A use case's `answer {...}` line is the call's arguments, as it is the text of a schema answer.
+            told = _ANSWER.search(content) if last.get("role") == "user" else None
+            given = _call_arguments(content[told.end() :]) if told else None
+            arguments = given if given else smallest(forced.get("parameters"))
             call = {
                 "id": "call_scripted_1",
                 "type": "function",
-                "function": {
-                    "name": str(forced.get("name")),
-                    "arguments": json.dumps(smallest(forced.get("parameters"))),
-                },
+                "function": {"name": str(forced.get("name")), "arguments": json.dumps(arguments)},
             }
             return Completion(None, prompt_tokens, 1, [call])
         if (schema := _schema_of(body)) is not None:
