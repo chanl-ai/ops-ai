@@ -536,7 +536,14 @@ jobs:
         run: |
           scripts/ensure-sdk-ts-built.sh
           # shellcheck disable=SC2086
-          python3 scripts/ci_usecases.py run --out "$RUNNER_TEMP/usecases.json" $IDS
+          # A pull request honours develop's quarantine list (its own when the diff changes it); the merge queue and
+          # develop runs already check out a develop-based tree.
+          extra=""
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            extra="--quarantine-ref origin/develop --base $(git merge-base "$BASE_SHA" HEAD)"
+          fi
+          # shellcheck disable=SC2086
+          python3 scripts/ci_usecases.py run --out "$RUNNER_TEMP/usecases.json" $extra $IDS
       - if: always() && steps.pick.outputs.ids != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

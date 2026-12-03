@@ -3,7 +3,7 @@
 
     ci_usecases.py pick [--base REF] [--head REF]        use case ids the changed files affect, one per line
     ci_usecases.py all [--shard I/N]                     every runnable use case, or the Ith of N slices of them
-    ci_usecases.py run [--shard I/N] [--slots N] [--out FILE] [--no-gate] ID...
+    ci_usecases.py run [--shard I/N] [--slots N] [--out FILE] [--no-gate] [--quarantine-ref REF --base SHA] ID...
     ci_usecases.py --self-test
 
 `pick` is scripts/agents/affected_usecases.py (the file-to-use-case map `make agent-affected-usecases` prints) cut down
@@ -171,6 +171,72 @@ def run_ids(
     return done
 
 
+QUARANTINE_FILE = "config/quarantine.json"
+
+
+def quarantine_data(ref: str, base: str) -> dict[str, Any]:
+    """The quarantine list a pull request run honours: develop's copy, so a quarantine merged on develop helps open
+    pull requests without a merge. The branch's own copy is used when the diff since `base` changes the file (a
+    quarantine PR proves itself), when no `ref` is given (merge queue and develop runs are develop-based already), or
+    when the ref cannot supply the file."""
+    if not ref:
+        return quarantine.load(ROOT / QUARANTINE_FILE)
+    changed = subprocess.run(
+        ["git", "diff", "--name-only", base, "HEAD", "--", QUARANTINE_FILE],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    shown = subprocess.run(
+        ["git", "show", f"{ref}:{QUARANTINE_FILE}"], cwd=ROOT, capture_output=True, text=True, check=False
+    )
+    if changed.returncode != 0 or changed.stdout.strip() or shown.returncode != 0:
+        return quarantine.load(ROOT / QUARANTINE_FILE)
+    return json.loads(shown.stdout)
+
+
+def _quarantine_cases() -> list[bool]:
+    """develop gains a quarantine after the branch forked; the branch's own copy stays stale."""
+
+    def g(tmp: str, *a: str) -> str:
+        cmd = ["git", "-c", "user.name=t", "-c", "user.email=t@t", *a]
+        return subprocess.run(cmd, cwd=tmp, capture_output=True, text=True, check=True).stdout.strip()
+
+    def ids(d: dict[str, Any]) -> list[str]:
+        return [e["id"] for e in d["entries"]]
+
+    def write(path: Path, *uids: str) -> None:
+        path.write_text(json.dumps({"entries": [{"id": u, "owner": "a", "expires": "2026-12-20"} for u in uids]}))
+
+    global ROOT  # noqa: PLW0603 (the temp repo stands in for the checkout)
+    real_root = ROOT
+    with tempfile.TemporaryDirectory() as tmp:
+        qf = Path(tmp) / QUARANTINE_FILE
+        qf.parent.mkdir()
+        write(qf)
+        g(tmp, "init", "-q", "-b", "develop")
+        g(tmp, "add", ".")
+        g(tmp, "commit", "-q", "-m", "base")
+        fork = g(tmp, "rev-parse", "HEAD")
+        write(qf, "uc-9")
+        g(tmp, "commit", "-q", "-am", "develop quarantines uc-9")
+        g(tmp, "checkout", "-q", "-b", "feature", fork)
+        (Path(tmp) / "x.txt").write_text("x")
+        g(tmp, "add", ".")
+        g(tmp, "commit", "-q", "-m", "feature work")
+        ROOT = Path(tmp)
+        try:
+            checked_out = ids(quarantine_data("", fork))  # merge queue and develop runs: the tree is develop-based
+            from_develop = ids(quarantine_data("develop", fork))  # pull request: develop's list
+            write(qf, "uc-7")
+            g(tmp, "commit", "-q", "-am", "feature quarantines uc-7")
+            own = ids(quarantine_data("develop", fork))  # the diff changes the file: its own list
+        finally:
+            ROOT = real_root
+    return [checked_out == [], from_develop == ["uc-9"], own == ["uc-7"]]
+
+
 def self_test() -> int:
     registry = (
         "| uc-001 | s | A | api | passing |\n| uc-002 | s | B | api, ui | draft |\n| uc-010 | s | C | ui | failing |\n"
@@ -223,6 +289,7 @@ def self_test() -> int:
     ]
     rep = report_md(results, 1, 2)
     ok.append(rep.count("FAILED uc-") == 2 and "quarantined uc-010:ui" in rep and "FAILED shards: only 1 of 2" in rep)
+    ok += _quarantine_cases()
     ok.append("FAILED" not in report_md([{"id": "uc-1", "status": "passed", "log": ""}], 2, 2))
     try:
         shard(["a"], "4/3")
@@ -295,6 +362,8 @@ def main(argv: list[str]) -> int:
     r.add_argument("--slots", type=int, default=3)
     r.add_argument("--timeout", type=int, default=900)
     r.add_argument("--out")
+    r.add_argument("--quarantine-ref", default="", help="read the quarantine list from this ref (a pull request run)")
+    r.add_argument("--base", default="origin/develop", help="with --quarantine-ref: the fork point of the diff")
     r.add_argument(
         "--no-gate", action="store_true", help="exit 0 whatever failed (the nightly records, it does not gate)"
     )
@@ -333,7 +402,7 @@ def main(argv: list[str]) -> int:
         print("ci_usecases: no use cases to run")
         write_results(args.out, [])
         return 0
-    held = quarantine.active(quarantine.load(), dt.date.today())
+    held = quarantine.active(quarantine_data(args.quarantine_ref, args.base), dt.date.today())
     results = run_ids(ids, args.slots, args.timeout, held=held, out=args.out)
     failed = [x for x in results if x["status"] == "failed"]
     print(
