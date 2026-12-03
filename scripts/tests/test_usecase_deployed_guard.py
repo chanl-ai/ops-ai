@@ -243,3 +243,77 @@ def test_deployed_report_fails_on_a_row_marked_safe_that_is_not(tmp_path: Path) 
         check=False,
     )
     assert done.returncode == 1 and "marked safe but not safe: uc-901 api" in done.stdout, done.stdout + done.stderr
+
+
+# The staging host behind the sweep: rows per team (the X-Team-Id a call carries); each delete is kept with its team.
+SWEEP_SCRIPT = """
+import json, sys
+sys.path.insert(0, {lib!r})
+import httpx
+rows = {{
+    "team_a": {{"flows": ["uc1234abcd-a", "uc9999ffff-a"], "files": ["uc1234abcd-a.txt"]}},
+    "team_b": {{"flows": ["uc1234abcd-b"], "files": ["uc1234abcd-b.txt"]}},
+    "team_c": {{"flows": ["uc1234abcd-c"], "files": ["uc1234abcd-c.txt"]}},
+}}
+deleted = []
+def handle(req):
+    team, path = req.headers.get("x-team-id", ""), req.url.path
+    if path.endswith("/v1/auth/sign-in"):
+        return httpx.Response(200, json={{"data": {{"token": "t"}}}})
+    held = rows.get(team, {{"flows": [], "files": []}})
+    if req.method == "DELETE":
+        name = path.rsplit("/", 1)[1]
+        deleted.append([team, name])
+        for kind in held.values():
+            if name in kind:
+                kind.remove(name)
+        return httpx.Response(204)
+    if path.endswith("/v1/workflows/definitions"):
+        return httpx.Response(200, json={{"data": [{{"workflowId": f}} for f in held["flows"]]}})
+    if path.endswith("/v1/files"):
+        return httpx.Response(200, json={{"data": [{{"id": f, "name": f}} for f in held["files"]]}})
+    return httpx.Response(200, json={{"data": {{"definition": {{"nodes": []}}}}}})
+real = httpx.Client.__init__
+def init(self, *a, **kw):
+    kw["transport"] = httpx.MockTransport(handle)
+    real(self, *a, **kw)
+httpx.Client.__init__ = init
+import usecase_harness as h
+h._GUARDED = True
+from page_staging import sweep
+sweep("uc1234abcd")
+print("DELETED", json.dumps(sorted(deleted)))
+"""
+
+
+def test_the_sweep_deletes_the_runs_rows_in_each_roles_team_and_nothing_in_any_other(tmp_path: Path) -> None:
+    """The second roles team's writes were never swept; the sweep must still leave every other team's rows, and
+    another run's, alone."""
+    accounts = "STG_ROLES_TEAM=team_a\nSTG_ROLES_TEAM_2=team_b\n" + "".join(
+        f"STG_ROLE{n}_BUILDER_EMAIL=b{n}@x\nSTG_ROLE{n}_BUILDER_PASSWORD=pw\n" for n in ("", "2")
+    )
+    (tmp_path / "staging-roles.env").write_text(accounts)
+    script = tmp_path / "sweep.py"
+    script.write_text(textwrap.dedent(SWEEP_SCRIPT).format(lib=str(LIB)))
+    done = subprocess.run(
+        [sys.executable, str(script)],
+        capture_output=True,
+        text=True,
+        env={
+            "PATH": "",
+            "OPS_ENV": "staging",
+            "OPS_USECASE_BASE_URL": STAGING,
+            "OPS_USECASE_STAGING_HOST": "acme-web.fly.dev",
+            "OPS_STAGING_CONFIG": str(tmp_path),
+            "OPS_EVIDENCE_DIR": str(tmp_path / "evidence"),
+        },
+        cwd=LIB,
+        check=False,
+    )
+    deleted = next((json.loads(line[8:]) for line in done.stdout.splitlines() if line.startswith("DELETED ")), None)
+    assert deleted == [
+        ["team_a", "uc1234abcd-a"],
+        ["team_a", "uc1234abcd-a.txt"],
+        ["team_b", "uc1234abcd-b"],
+        ["team_b", "uc1234abcd-b.txt"],
+    ], done.stdout + done.stderr
