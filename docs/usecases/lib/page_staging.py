@@ -53,7 +53,7 @@ def policies_kept(platform: Any) -> Iterator[None]:
 
 
 def sweep(prefix: str) -> None:
-    """Counts, deletes and counts again what the run made in the roles team: workflows, then files. Only on the staging
+    """Counts, deletes and counts again what the run made in each roles team: workflows, then files. Only on the staging
     host and only for a run's own prefix: an empty or other prefix would match, and delete, every row in the team."""
     if not h.RUN_PREFIX.fullmatch(prefix):
         raise SystemExit(f"FAIL the sweep refuses the prefix {prefix!r}; a run's prefix looks like uc1234abcd")
@@ -61,7 +61,16 @@ def sweep(prefix: str) -> None:
         None if h.OPS_ENV == "staging" else "OPS_ENV is not staging"
     ):
         raise SystemExit(f"FAIL refused by the deployed-host guard: {reason}")
-    with h.client("agents", "builder") as agents, h.client("files", "builder") as files:
+    accounts = h.role_accounts()
+    configured = accounts.read_env(accounts.roles_file())
+    for n, keys in accounts.TEAMS.items():
+        # Each team's own builder: a sign-in acts only in its own team, so no other team's rows are ever listed.
+        if n == 1 or configured.get(keys.key):
+            _sweep_team(prefix, n)
+
+
+def _sweep_team(prefix: str, n: int) -> None:
+    with h.client("agents", "builder", team=n) as agents, h.client("files", "builder", team=n) as files:
         flows, stored = _listing(prefix, agents, files)
         # The tabs run in other processes, so their model spend is read from what they made: each run of a workflow with an
         # AI step is one model call or more.
@@ -108,7 +117,7 @@ def main() -> None:
     services = {s: h.service_url(s) for s in sorted(h.ROUTED)}
     profiles: dict[str, Any] = {}
     for name in names:
-        headers = h._role_headers(name, None)  # pyright: ignore[reportPrivateUsage]
+        headers = h._role_headers(name)  # pyright: ignore[reportPrivateUsage]
         profiles[name] = {
             "baseUrl": services["platform"],
             "team": headers["X-Team-Id"],

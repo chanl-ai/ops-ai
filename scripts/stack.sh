@@ -67,6 +67,9 @@ DATA_DIR=${OPS_DATA_DIR:-$STATE_HOME/.data}
 export OPS_FILES_DIR=${OPS_FILES_DIR:-$DATA_DIR/files} OPS_KB_FILES_DIR=${OPS_KB_FILES_DIR:-$DATA_DIR/kb-files} \
   OPS_RUNNER_CACHE_DIR=${OPS_RUNNER_CACHE_DIR:-$DATA_DIR/runner} OPS_PLUGINS_DIR=${OPS_PLUGINS_DIR:-$STATE_HOME/plugins} \
   OPS_MAIL_FAKE_OUT_DIR=${OPS_MAIL_FAKE_OUT_DIR:-$RUN_DIR/fake-mail-out}
+# Named rather than left to the setting's default: a service that reads it only when set (sign-in's local caller)
+# treats an unset one as an install.
+export OPS_ENVIRONMENT=${OPS_ENVIRONMENT:-dev}
 AUTH=${OPS_STACK_AUTH:-$(cat ".run/stack.auth" 2>/dev/null || echo dev)}
 # Dev-only exception: models-service reads a connection's key from the account's provider keys
 # (Settings > Model providers) first and falls back to these settings in dev; outside dev it refuses them.

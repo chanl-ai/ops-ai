@@ -125,7 +125,9 @@ export function renamed(page: Page, prefix: string): Page {
   const rule = new RegExp(`(?<![A-Za-z0-9_-])(${names.map(escapeRegExp).join('|')})(?![A-Za-z0-9_])`, 'g');
   const code = (text: string) => text.replace(rule, (name) => `${prefix}${/^[a-z0-9_]+$/.test(name) ? '_' : '-'}${name}`);
   const blocks = (list: Block[]) => list.map((b) => ({ ...b, code: code(b.code) }));
-  return { ...page, setup: blocks(page.setup), steps: page.steps.map((st) => ({ ...st, blocks: blocks(st.blocks) })) };
+  // A file the page writes (a workflow file) names the same ids as the code that runs it, so it carries the prefix too.
+  const files = page.files.map((f) => ({ ...f, text: code(f.text) }));
+  return { ...page, files, setup: blocks(page.setup), steps: page.steps.map((st) => ({ ...st, blocks: blocks(st.blocks) })) };
 }
 
 /** The page whose use case table names `id` (`| Id | \`uc-676\` |`), searched one folder deep under docs/usecases. */
@@ -336,7 +338,10 @@ export async function runPage(root: string, path: string, layer: Layer, env: Nod
       continue;
     }
     try {
-      const ran = await runTab(root, stack.prefix ? renamed(page, stack.prefix) : page, tab, dir, work, { ...tabEnv, OPS_CONFIG: config }, say);
+      const named = stack.prefix ? renamed(page, stack.prefix) : page;
+      // The prefix is known only once the stack is up, so a deployed run writes the files again with their ids prefixed.
+      for (const f of named.files) writeFileSync(join(work, f.name), f.text);
+      const ran = await runTab(root, named, tab, dir, work, { ...tabEnv, OPS_CONFIG: config }, say);
       output += ran.output;
       for (const line of stepVerdicts(page, tab, ran.code, ran.output)) say(line);
       if (ran.code !== 0) code = ran.code;

@@ -115,6 +115,13 @@ def shard(items: list[str], spec: str) -> list[str]:
     return items[int(i) - 1 :: int(n)]
 
 
+def without_own(held: set[str], own: list[str]) -> set[str]:
+    """The quarantine minus the use cases the diff itself adds or changes: a pull request's own use case gates it even
+    while the nightly's red list holds it (every layer entry of that id goes)."""
+    mine = {quarantine.norm(uc) for uc in own}
+    return {h for h in held if quarantine.norm(h).partition(":")[0] not in mine}
+
+
 def classify(results: list[dict[str, Any]], held: set[str]) -> list[dict[str, Any]]:
     for r in results:
         r["status"] = "passed" if r["code"] == 0 else ("quarantined" if quarantine.covers(held, r["id"]) else "failed")
@@ -295,6 +302,7 @@ def main(argv: list[str]) -> int:
     r.add_argument("--slots", type=int, default=3)
     r.add_argument("--timeout", type=int, default=900)
     r.add_argument("--out")
+    r.add_argument("--base", help="the pull request's base: use cases its diff adds or changes are never quarantined")
     r.add_argument(
         "--no-gate", action="store_true", help="exit 0 whatever failed (the nightly records, it does not gate)"
     )
@@ -334,6 +342,8 @@ def main(argv: list[str]) -> int:
         write_results(args.out, [])
         return 0
     held = quarantine.active(quarantine.load(), dt.date.today())
+    if args.base:
+        held = without_own(held, own_cases(git_changed(args.base, "HEAD"), known))
     results = run_ids(ids, args.slots, args.timeout, held=held, out=args.out)
     failed = [x for x in results if x["status"] == "failed"]
     print(
