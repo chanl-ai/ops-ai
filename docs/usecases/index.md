@@ -344,6 +344,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-964 | agents-service | A workflow step waits for its plan to be approved | api, ui | `agents-service/a-workflow-step-waits-for-its.md` |
 | uc-965 | agents-service | Edit an agent's brief and skills | ui | `agents/edit-an-agents-brief-and-skills.md` |
 | uc-966 | agents-service | A workflow's agent step holds a write for a reviewer, sends it once approved and stops with the reason when rejected | api, ui | `workflows/an-agent-step-holds-a-write-for-approval.md` |
+| uc-967 | platform-service | One caller cannot spend everyone's limits | none | `platform-service/one-caller-cannot-spend-everyone-s.md` |
 | uc-985 | kb-service | A knowledge base writes a cited answer in its test | api | `kb-service/a-knowledge-base-writes-a-cited.md` |
 | uc-986 | kb-service | Delete one document from a knowledge base | api | `kb-service/delete-one-document-from-a-knowledge.md` |
 | uc-987 | platform-service | A person of another team cannot read this team's knowledge or tools | api | `platform-service/a-person-of-another-team-cannot.md` |

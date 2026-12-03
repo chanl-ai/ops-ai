@@ -1,6 +1,0 @@
-{
-  "date": "2026-11-28",
-  "title": "Every agent tab saves the agent's spec",
-  "description": "Agent tabs now save the whole agent spec, so a brief keeps its How to answer and Hand off sections.",
-  "tag": "improved"
-}

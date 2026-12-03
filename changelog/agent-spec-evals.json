@@ -1,1 +1,0 @@
-{"date": "2026-11-28", "title": "Eval cases from the agent spec", "description": "Eval runs score the cases written in an agent file, and publishing runs them first and stops when they fail.", "tag": "new"}

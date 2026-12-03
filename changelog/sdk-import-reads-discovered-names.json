@@ -1,6 +1,0 @@
-{
-  "date": "2026-11-29",
-  "title": "Importing an OpenAPI document by operation name works again",
-  "description": "The Python and TypeScript SDKs and opsai tools import now read the operations from the stored discovery, so naming operations to import no longer fails.",
-  "tag": "fix"
-}

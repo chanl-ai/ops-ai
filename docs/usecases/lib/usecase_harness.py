@@ -275,6 +275,8 @@ def _env() -> dict[str, str]:
     env["OPS_PLATFORM_INTERNAL_URL"] = f"http://127.0.0.1:{PLATFORM_INTERNAL_PORT}"
     # A service signs callers in unless told otherwise; a run that names no sign-in gets the fixed dev user.
     env.setdefault("OPS_AUTH_MODE", "dev")
+    # Named for the same reason: sign-in leaves a local caller uncounted only where dev is set, not defaulted.
+    env.setdefault("OPS_ENVIRONMENT", "dev")
     return env
 
 
