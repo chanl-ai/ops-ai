@@ -873,7 +873,8 @@ class KnowledgeService:
         }
         await self.store.create_base(row, source_ids)
         made = BaseRow.model_validate(
-            {k: v for k, v in row.items() if k != "tenant_id"} | {"documents_source_id": None, "revision": 0}
+            {k: v for k, v in row.items() if k != "tenant_id"}
+            | {"documents_source_id": None, "pages_source_id": None, "revision": 0}
         )
         return self._base(made, source_ids, await self._counts(who.tenant_id))
 
@@ -971,15 +972,11 @@ class KnowledgeService:
             raise NotFound("No knowledge base with that id.")
 
     async def _own_sources(self, tenant: str, b: BaseRow) -> list[str]:
-        """The documents source and the pages source the base made (`add_documents`, `add_page`) that no other base,
-        in any team, reads."""
+        """The documents source and the pages source the base made (`add_documents`, `add_page`), by the ids it
+        records, that no other base, in any team, reads."""
         by_kb, _ = await self._joined(tenant)
         attached = await self.store.sources(tenant, by_kb.get(b.id, []))
-        own = [
-            s.id
-            for s in attached
-            if s.id == b.documents_source_id or (s.type == "text" and s.name == f"{b.name} pages")
-        ]
+        own = [s.id for s in attached if s.id in (b.documents_source_id, b.pages_source_id)]
         # Read across every team: `_joined` shows only the caller's team's links.
         read = await self.store.other_readers(tenant, own, b.id)
         return [s for s in own if not read.get(s)]
@@ -3043,14 +3040,19 @@ class KnowledgeService:
             raise ValidationFailed("Write the page's text.")
         b = await self._changeable(who, kb_id)
         by_kb, _ = await self._joined(who.tenant_id)
-        name = f"{b.name} pages"
-        attached = await self.store.sources(who.tenant_id, by_kb.get(kb_id, []))
-        source = next((x for x in attached if x.name == name), None)
+        # Found by the id the base records, so a rename never makes a second one and a source added from Sources under
+        # the same name is never written into.
+        own = b.pages_source_id
+        source = None
+        if own and own in by_kb.get(kb_id, []):
+            source = (await self.store.sources(who.tenant_id, [own]) or [None])[0]
         if source is None:
             made = await self.create_source(
-                who, {"type": "text", "name": name, "collection": "Pages", "owner": b.owner, "kbIds": [kb_id]}
+                who,
+                {"type": "text", "name": f"{b.name} pages", "collection": "Pages", "owner": b.owner, "kbIds": [kb_id]},
             )
             source_id = str(made["id"])
+            await self.store.update_base(who.tenant_id, kb_id, {"pages_source_id": source_id})
         else:
             source_id = source.id
             if source.type == "file":

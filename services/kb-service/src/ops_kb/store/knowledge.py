@@ -86,6 +86,9 @@ kb_bases = sa.Table(
     # The base's own documents source, which Add documents adds files to; found by id, so renaming the base or
     # the source never makes a second one. Null until the first Add documents.
     sa.Column("documents_source_id", sa.String(64)),
+    # The base's own pages source, which Add a page writes into; found by id for the same reason, and so a source
+    # someone adds from Sources under the same name is never taken for it. Null until the first page.
+    sa.Column("pages_source_id", sa.String(64)),
     # Rises with each rename or recolour and once more on delete; `kb.changed` carries it (kb_0025).
     sa.Column("revision", sa.Integer, nullable=False, server_default=sa.text("0")),
     # Name uniqueness per team: two of a team's knowledge bases with one name make a grant ambiguous to the person
@@ -678,6 +681,7 @@ class BaseRow(Out):
     template_id: str | None
     protection: str | None
     documents_source_id: str | None
+    pages_source_id: str | None
     revision: int
 
 
@@ -915,6 +919,7 @@ class BaseChanges(TypedDict, total=False):
     retrieval: dict[str, JsonValue]
     settings: dict[str, JsonValue]
     documents_source_id: str
+    pages_source_id: str
 
 
 class NewSource(TypedDict):

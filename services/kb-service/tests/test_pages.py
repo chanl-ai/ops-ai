@@ -4,6 +4,9 @@ cannot be found by a question, a second save under the same title made a second 
 from __future__ import annotations
 
 import httpx
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from ops_kb.store import KnowledgeStore
 
 from .test_bases_and_sources import data
 
@@ -30,10 +33,15 @@ async def test_an_empty_page_is_refused(client: httpx.AsyncClient) -> None:
     assert empty.status_code == 400 and "text" in empty.json()["error"]["message"], empty.text
 
 
-async def test_a_base_whose_pages_source_holds_files_takes_its_next_page(client: httpx.AsyncClient) -> None:
+async def test_a_base_whose_pages_source_holds_files_takes_its_next_page(
+    engine: AsyncEngine, tenant: str, client: httpx.AsyncClient
+) -> None:
+    """A pages source made before typed text holds files; the migration that names a base's pages source by id
+    records it, as here."""
     kb = data(await client.post("/v1/knowledge-bases", json=BASE), 201)
     body = {"type": "file", "name": f"{BASE['name']} pages", "collection": "Pages", "kbIds": [kb["id"]]}
-    data(await client.post("/v1/sources", json=body), 201)
+    made = data(await client.post("/v1/sources", json=body), 201)
+    await KnowledgeStore(engine).update_base(tenant, kb["id"], {"pages_source_id": made["id"]})
     page = await client.post(
         f"/v1/knowledge-bases/{kb['id']}/pages", json={"title": "Vault", "text": "## Vault\n\nOpen at 8."}
     )
