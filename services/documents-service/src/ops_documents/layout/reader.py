@@ -16,6 +16,7 @@ the page's top left."""
 
 from __future__ import annotations
 
+import importlib
 import io
 import time
 from typing import Any, cast
@@ -30,29 +31,36 @@ STRIKE_BAND = (0.3, 0.8)
 ROTATED_DEGREES = 2.0
 
 
+def _docling(module: str) -> Any:
+    """A Docling module, imported by name: Docling is only in .venv-layout, so the service's own environment (and its
+    type check) never resolves it."""
+    return importlib.import_module(f"docling.{module}")
+
+
 class Reader:
     """One Docling converter, built once: building it loads the layout, table and OCR models (tens of seconds)."""
 
     def __init__(self) -> None:
-        from docling.datamodel.base_models import InputFormat  # noqa: PLC0415
-        from docling.datamodel.pipeline_options import PdfPipelineOptions, RapidOcrOptions  # noqa: PLC0415
-        from docling.document_converter import DocumentConverter, ImageFormatOption, PdfFormatOption  # noqa: PLC0415
-
-        options = PdfPipelineOptions(
-            do_ocr=True, do_table_structure=True, generate_parsed_pages=True, ocr_options=RapidOcrOptions()
+        base, opts, conv = (
+            _docling("datamodel.base_models"),
+            _docling("datamodel.pipeline_options"),
+            _docling("document_converter"),
         )
-        self._converter = DocumentConverter(
-            allowed_formats=[InputFormat.PDF, InputFormat.IMAGE, InputFormat.DOCX],
-            format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options),
-                            InputFormat.IMAGE: ImageFormatOption(pipeline_options=options)},
+        fmt = base.InputFormat
+        options = opts.PdfPipelineOptions(
+            do_ocr=True, do_table_structure=True, generate_parsed_pages=True, ocr_options=opts.RapidOcrOptions()
+        )
+        self._converter: Any = conv.DocumentConverter(
+            allowed_formats=[fmt.PDF, fmt.IMAGE, fmt.DOCX],
+            format_options={fmt.PDF: conv.PdfFormatOption(pipeline_options=options),
+                            fmt.IMAGE: conv.ImageFormatOption(pipeline_options=options)},
         )  # fmt: skip
 
     def read(self, data: bytes, name: str = "file.pdf") -> list[Page]:
         """A PDF, a page image (PNG, JPEG) or a DOCX, by the name's extension."""
-        from docling.datamodel.base_models import DocumentStream  # noqa: PLC0415
-
+        stream = _docling("datamodel.base_models").DocumentStream(name=name, stream=io.BytesIO(data))
         started = time.perf_counter()
-        result = self._converter.convert(DocumentStream(name=name, stream=io.BytesIO(data)))
+        result: Any = self._converter.convert(stream)
         lines: dict[int, list[tuple[float, float, float]]] = {}
         swatches: dict[int, list[tuple[float, float, float, str]]] = {}
         if name.lower().endswith(".pdf"):
@@ -158,7 +166,8 @@ def _page(p: Any, lines: list[tuple[float, float, float]]) -> Page:
                 cell.from_ocr and word.confidence < HANDWRITING_CONFIDENCE
             ):
                 rotated.append(word)
-    page = Page(number=number, words=words, tables=[], regions=[])
+    width = float(p.size.width) if p.size else 0.0
+    page = Page(number=number, words=words, tables=[], regions=[], width=width, height=height)
     for s, line in enumerate(lines):
         struck = _struck_by(line, words)
         if struck:

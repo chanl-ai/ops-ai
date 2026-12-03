@@ -502,8 +502,10 @@ def main(argv: list[str]) -> int:
 
     if a.pipeline == "layout":
         if not a.scripted:
-            print("docs-baseline: PIPELINE=layout runs scripted only (SCRIPTED=1); a real-model run needs its own yes")
-            return 2
+            if a.budget_usd is None or not 0 < a.budget_usd <= MAX_BUDGET_USD:
+                print(f"docs-baseline: a real run needs BUDGET (US dollars, above 0 and at most {MAX_BUDGET_USD:g})")
+                return 2
+            return int(_module("measure_layout").real_side_by_side(a))
         print(_module("measure_layout").side_by_side())
         return 0
     if a.scripted:

@@ -63,4 +63,7 @@ class Page:
     seconds: float = 0.0
     # Tables as Docling read them, before stacked statements were split apart.
     source_tables: int = 0
+    # The page's size in the boxes' units, so a region can be cut out of a drawn page by fractions; 0 when unknown.
+    width: float = 0.0
+    height: float = 0.0
     problems: list[dict[str, str]] = field(default_factory=list[dict[str, str]])

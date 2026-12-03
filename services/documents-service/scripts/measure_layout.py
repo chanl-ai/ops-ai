@@ -18,6 +18,7 @@ import copy
 import time
 from typing import Any, cast
 
+import layout_models
 import measure_extraction_set
 from measure_extraction_set import SCRIPT, Json, Run, reading_of, scripted_run
 
@@ -124,14 +125,15 @@ class ScriptedLanguage:
                 if any(holds(t, x) for x in texts)]  # fmt: skip
 
 
-def _definitions(truth: Json, definitions: list[Json]) -> list[Json]:
+def _definitions(truth: Json, definitions: list[Json], *, units: bool = True) -> list[Json]:
     """The kind's fields as the layout pipeline takes them: `field` for the key, a datasheet value's printed unit, and
-    the court order's struck-text field allowed to cite struck words (its job is to name them)."""
+    the court order's struck-text field allowed to cite struck words (its job is to name them). The unit comes from the
+    answer key, so a real run (`units=False`) leaves it out and sends what the current pipeline gets."""
     out: list[Json] = []
     for d in definitions:
         f = {**d, "field": d["key"]}
         want = next((t for t in truth["fields"] if t["field"] == d["key"]), None)
-        if truth["id"] == "datasheet" and d["key"].endswith("_value") and want and " " in str(want["value"]):
+        if units and truth["id"] == "datasheet" and d["key"].endswith("_value") and want and " " in str(want["value"]):
             f["unit"] = str(want["value"]).split()[-1]
         if d["key"] == "struck_text":
             f["readsStruck"] = True
@@ -152,6 +154,17 @@ def _service_shaped(definition: Json, got: Json, texts: dict[int, str], pages: l
                           floor=FLOOR)  # fmt: skip
     scored["needsReview"] = bool(scored.get("needsReview")) or bool(got.get("needsReview"))
     return scored
+
+
+def layout_document(pages: list[Page], defs: list[Json], vision: Any, language: Any, texts: dict[int, str]) -> Json:
+    """One document through the layout pipeline, as documents-service returns an extraction. A model that refused or
+    answered nothing readable fails the document, so its fields score unread rather than missed."""
+    try:
+        out = pipeline.run(pages, defs, vision, language, floor=FLOOR)
+    except layout_models.Failed as e:
+        return {"status": "failed", "path": "layout", "error": {"code": "model_failed", "message": str(e)}}
+    fields = {d["key"]: _service_shaped(d, out.fields[d["key"]], texts, pages) for d in defs}
+    return {"status": "done", "path": "layout", "fields": fields, "problems": [p["check"] for p in out.problems]}
 
 
 def layout_run(reader: Reader) -> tuple[Json, Json]:
@@ -176,7 +189,7 @@ def layout_run(reader: Reader) -> tuple[Json, Json]:
         if truth["id"] == LOST_ROW_PAGE and read and read[0].tables:
             seen["lostRow"] = lost_row(copy.deepcopy(read[0]), truth)
         vision = ScriptedVision(truth)
-        out = pipeline.run(read, defs, vision, ScriptedLanguage(truth, answers), floor=FLOOR)
+        extraction = layout_document(read, defs, vision, ScriptedLanguage(truth, answers), texts)
         seen["visionCalls"] += vision.asked
         flagged = [f"{r.kind} p{r.page}" for page in read for r in page.regions]
         if flagged and truth["id"] not in EXPECTED_TABLES:
@@ -185,10 +198,9 @@ def layout_run(reader: Reader) -> tuple[Json, Json]:
             seen["pages"][truth["id"]] = {
                 "tables": docling_tables, "expectedTables": EXPECTED_TABLES[truth["id"]],
                 "regions": sorted(r.kind for r in read[0].regions),
-                "problems": [p["check"] for p in out.problems],
+                "problems": extraction["problems"],
             }  # fmt: skip
-        fields = {d["key"]: _service_shaped(d, out.fields[d["key"]], texts, read) for d in defs}
-        extractions[truth["id"]] = {"status": "done", "path": "layout", "fields": fields}
+        extractions[truth["id"]] = extraction
         if stop is not None:
             extractions[truth["id"]]["readPages"] = stop
     model = {"fake": True, "scripted": True, "line": "layout pipeline, scripted vision and language models"}
@@ -264,4 +276,251 @@ def report(current: Json, layout: Json, seen: Json, current_seconds: float) -> s
         lines.append(f"  planted: {LOST_ROW_PAGE} row {lost['row']!r} lost all its values: {verdict}")
     for ident, flagged in seen.get("setRegions", {}).items():
         lines.append(f"  {ident:<20} (standard set) regions {', '.join(flagged)}")
+    return "\n".join(lines)
+
+
+# ── the real run: both pipelines on real models, under one budget ──
+
+STEPS = ("layout-map", "layout-look")
+
+
+def _window(models: Any, since: str) -> list[Json]:
+    """Every extract-alias call logged since `since`, another session's included, so the stop is never late."""
+    out: list[Json] = []
+    page = 1
+    while True:
+        r = models.get("/v1/models/calls", params={"alias": "extract", "pageSize": 100, "page": page})
+        r.raise_for_status()
+        body = r.json()["data"]
+        rows = [c for c in body["data"] if c["createdAt"] >= since]
+        out += rows
+        if len(rows) < len(body["data"]) or not body["pagination"]["hasNext"]:
+            return out
+        page += 1
+
+
+def _cost(rows: list[Json]) -> float:
+    return sum(float(mes.Decimal(str(c.get("cost") or "0"))) for c in rows)
+
+
+def _spend(rows: list[Json]) -> Json:
+    return {"calls": len(rows), "costUsd": round(_cost(rows), 6),
+            "inputTokens": sum(int(c.get("inputTokens") or 0) for c in rows),
+            "outputTokens": sum(int(c.get("outputTokens") or 0) for c in rows),
+            "models": sorted({str(c.get("providerModel")) for c in rows}),
+            "outcomes": sorted({str(c.get("outcome")) for c in rows})}  # fmt: skip
+
+
+def _layout_worst(meter: Any, read: list[Page]) -> float:
+    words = [w for p in read for w in p.words]
+    language = meter.worst(layout_models.PROMPT_TOKENS + sum(len(w.text) + 40 for w in words) // 4)
+    image = meter.worst(layout_models.PROMPT_TOKENS + layout_models.IMAGE_TOKENS + len(words) * 4)
+    return language + image * sum(len(p.regions) for p in read)
+
+
+def real_side_by_side(a: Any) -> int:
+    import asyncio  # noqa: PLC0415
+    import json  # noqa: PLC0415
+    import os  # noqa: PLC0415
+    from datetime import UTC, datetime  # noqa: PLC0415
+
+    import httpx  # noqa: PLC0415
+
+    from ops_service_kit.model_calls import ModelCalls  # noqa: PLC0415
+
+    api = mes._module("api_as", mes.ROOT / "scripts" / "api_as.py")
+    loan = mes.loan
+    urls = api.addresses("local")
+    session = api.token("local", a.role, urls)
+    headers = {"Authorization": f"Bearer {session['token']}", "X-Team-Id": str(session.get("team") or "")}
+    watcher = api.token("local", a.model_role, urls)
+    model_headers = {"Authorization": f"Bearer {watcher['token']}", "X-Team-Id": str(watcher.get("team") or "")}
+    tenant = str(loan._data(httpx.get(f"{urls['platform']}/v1/me", headers=headers, timeout=30))["tenantId"])
+    built, pages = gen.build_set(), look.build_pages()
+    definitions = {k: spec["fields"] for k, spec in gen.KINDS.items()} | {p.truth["id"]: p.definitions for p in pages}
+    docs = [(d.truth, d.data) for d in built.documents] + [(p.truth, p.data) for p in pages]
+    with httpx.Client(base_url=urls["models"], headers=model_headers, timeout=30) as models:
+        model = loan.model_in_use(models)
+        before = mes._alias_row(models)
+    print(f"model: {model['line']}")
+    if model["fake"] and not a.allow_fake:
+        print("docs-baseline: stopped before any read; a fake model's answers measure nothing (--allow-fake runs it)")
+        return 3
+    price = mes._price(before)
+    if price is None:
+        print("docs-baseline: stopped before any read; the alias has no price")
+        return 2
+
+    # Docling reads every file first: it is free, and a crash here costs nothing.
+    reader = Reader()
+    read: dict[str, list[Page]] = {}
+    read_seconds: dict[str, float] = {}
+    for truth, data in docs:
+        started = time.perf_counter()
+        read[truth["id"]] = reader.read(data, f"{truth['id']}{gen.extension(truth)}")
+        read_seconds[truth["id"]] = time.perf_counter() - started
+    print(f"read: {len(read)} files with Docling in {sum(read_seconds.values()):.0f}s")
+
+    meter = layout_models.Meter(lambda: 0.0, a.budget_usd, price)
+    current_worst = mes.worst_case_usd(built.documents, pages, price=price) or a.budget_usd
+    layout_worst = sum(_layout_worst(meter, r) for r in read.values())
+    print(f"budget: at most ${current_worst:.2f} current + ${layout_worst:.2f} layout of ${a.budget_usd:g}")
+    if current_worst + layout_worst > a.budget_usd:
+        print("docs-baseline: stopped before any call; both runs together could pass the budget")
+        return 2
+
+    since = datetime.now(UTC).isoformat()
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    out_dir = mes.OUT / f"{stamp}-layout"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    per_doc: dict[str, dict[str, Json]] = {"current": {}, "layout": {}}
+    stopped: str | None = None
+    readings: dict[str, Json] = {}
+    layout_readings: dict[str, Json] = {}
+    current: dict[str, Json] = {}
+    layout: dict[str, Json] = {}
+    with (
+        httpx.Client(base_url=urls["files"], headers=headers, timeout=300) as files,
+        httpx.Client(base_url=urls["documents"], headers=headers, timeout=600) as documents,
+        httpx.Client(base_url=urls["models"], headers=model_headers, timeout=30) as models,
+    ):
+        spent = [0.0]
+
+        def so_far() -> float:
+            spent[0] = _cost(_window(models, since))
+            return spent[0]
+
+        meter.spent = so_far
+        # The current pipeline, through the stack, one document at a time under the same stop.
+        for truth, data in docs:
+            worst = mes.worst_case_usd([SimpleDoc(truth, data)], [], price=price) or a.budget_usd
+            if so_far() + worst > a.budget_usd:
+                stopped = f"current stopped before {truth['id']}: ${spent[0]:.4f} spent, worst case ${worst:.4f}"
+                break
+            n, started = len(_window(models, since)), time.perf_counter()
+            readings[truth["id"]], current[truth["id"]] = mes._read_one(
+                (files, documents), truth, data, definitions[truth["type"]], a.timeout
+            )
+            rows = _window(models, since)
+            rows = [r for r in rows if r.get("stepId") not in STEPS][: len(rows) - n]
+            per_doc["current"][truth["id"]] = {"seconds": time.perf_counter() - started, "calls": len(rows),
+                                               "costUsd": _cost(rows)}  # fmt: skip
+            print(f"current {truth['id']}: {current[truth['id']].get('status')} {per_doc['current'][truth['id']]}")
+        between = datetime.now(UTC).isoformat()
+
+        # The layout pipeline: the pages Docling read, the models through ModelCalls on the extract alias.
+        loop = asyncio.new_event_loop()
+        key = os.environ.get("LAYOUT_MODELS_KEY", "mk_dev_extract")
+        http = httpx.AsyncClient(base_url=urls["models"], timeout=300)
+        caller = layout_models.Caller(ModelCalls(http, key, loan.EXTRACT_ALIAS), meter, tenant, loop)
+        for truth, data in docs if stopped is None else []:
+            ident = truth["id"]
+            # The text the layout pipeline read is Docling's words, so its quotes are checked against that.
+            texts = {p.number: " ".join(w.text for w in p.words) for p in read[ident]}
+            layout_readings[ident] = reading_of(texts)
+            defs = _definitions(truth, definitions[truth["type"]], units=False)
+            vision = layout_models.RealVision(caller, ident, data, mes.MIME[truth["format"]])
+            calls, started = meter.calls, time.perf_counter()
+            try:
+                layout[ident] = layout_document(read[ident], defs, vision,
+                                                layout_models.RealLanguage(caller, ident), texts)  # fmt: skip
+            except layout_models.Stopped as e:
+                stopped = f"layout {e}"
+                break
+            for name, png in vision.crops.items():
+                (out_dir / f"{name}.png").write_bytes(png)
+            per_doc["layout"][ident] = {"seconds": read_seconds[ident] + time.perf_counter() - started,
+                                        "calls": meter.calls - calls}  # fmt: skip
+            print(f"layout {ident}: {layout[ident]['status']} {per_doc['layout'][ident]}")
+        loop.run_until_complete(http.aclose())
+        loop.close()
+        rows_current = _window(models, since)
+        rows_layout = [r for r in rows_current if r["createdAt"] >= between and r.get("stepId") in STEPS]
+        rows_current = [r for r in rows_current if r.get("stepId") not in STEPS]
+        after = mes._alias_row(models)
+
+    # Layout per-document cost from the call log, by the order its calls were sent.
+    ordered = sorted(rows_layout, key=lambda r: r["createdAt"])
+    i = 0
+    for d in per_doc["layout"].values():
+        d["costUsd"] = _cost(ordered[i : i + d["calls"]])
+        i += d["calls"]
+    provenance = {
+        "current": _spend(rows_current),
+        "layout": _spend(rows_layout),
+        "layoutCallsSent": meter.calls,
+        "aliasUnchanged": all(before.get(k) == after.get(k) for k in ("modelId", "version")),
+        "model": before.get("modelId"),
+    }  # fmt: skip
+    truths = [t for t, _ in docs]
+    real = {
+        name: mes._result(Run(truths, definitions, seen, got), pages, built.seed, model | {"pipeline": name})
+        for name, seen, got in (("current", readings, current), ("layout", layout_readings, layout))
+    }  # fmt: skip
+    scripted = {"current": scripted_run(), "layout": layout_run(reader)[0]}
+    diffs = {name: _differs(real[name], scripted[name]) for name in real}
+    result = {"measuredAt": stamp, "model": model, "provenance": provenance, "perDocument": per_doc,
+              "stopped": stopped, "scriptedDiffers": {k: len(v) for k, v in diffs.items()},
+              "disagree": _disagree(real["current"], real["layout"]), "current": real["current"],
+              "layout": real["layout"]}  # fmt: skip
+    (out_dir / "result.json").write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
+    print(real_report(result, truths))
+    print(f"\nresult: {out_dir / 'result.json'} (crops beside it)")
+    return 0 if provenance["aliasUnchanged"] else 5
+
+
+class SimpleDoc:
+    """A document as worst_case_usd takes one."""
+
+    def __init__(self, truth: Json, data: bytes) -> None:
+        self.truth, self.data = truth, data
+
+
+def _statuses(result: Json) -> dict[tuple[str, str], Json]:
+    return {(r["document"], r["field"]): r for r in result["fields"]}
+
+
+def _differs(real: Json, scripted: Json) -> list[tuple[str, str]]:
+    a, b = _statuses(real), _statuses(scripted)
+    return [k for k in a if k in b and a[k]["status"] != b[k]["status"]]
+
+
+def _disagree(current: Json, layout: Json) -> list[Json]:
+    a, b = _statuses(current), _statuses(layout)
+    return [{"document": k[0], "field": k[1], "expected": a[k]["expected"],
+             "current": [a[k]["status"], a[k].get("got")], "layout": [b[k]["status"], b[k].get("got")]}
+            for k in a if k in b and a[k]["status"] != b[k]["status"]]  # fmt: skip
+
+
+def real_report(result: Json, truths: list[Json]) -> str:
+    kind_of = {t["id"]: t["type"] for t in truths}
+    pages_of = {t["id"]: t["pages"] for t in truths}
+
+    def money(name: str, kind: str) -> str:
+        docs = {i: d for i, d in result["perDocument"][name].items() if kind_of[i] == kind}
+        n = sum(pages_of[i] for i in docs) or 1
+        calls, cost = sum(d["calls"] for d in docs.values()), sum(d.get("costUsd", 0) for d in docs.values())
+        return f"{calls:>3} calls ${cost:.4f} {sum(d['seconds'] for d in docs.values()) / n:5.1f}s/p"
+
+    cur, lay = result["current"], result["layout"]
+    lines = [f"{'':<20} {'current':<54} {'layout':<54}"]
+    for kind in [*cur["byKind"], *cur.get("lookAlike", {})]:
+        a = cur["byKind"].get(kind) or cur["lookAlike"].get(kind)
+        b = lay["byKind"].get(kind) or lay["lookAlike"].get(kind)
+        if a and b:
+            lines.append(f"  {kind:<18} {_cell(a)} {money('current', kind):<30} {_cell(b)} {money('layout', kind)}")
+    lines.append(f"  {'set total':<18} {_cell(cur['total'])} {'':<30} {_cell(lay['total'])}")
+    p = result["provenance"]
+    for name in ("current", "layout"):
+        s = p[name]
+        lines.append(f"{name}: {s['calls']} calls, ${s['costUsd']:.4f}, models {s['models']}, outcomes {s['outcomes']}")
+    lines += [
+        f"provenance: layout sent {p['layoutCallsSent']} calls, call log holds {p['layout']['calls']}; "
+        f"alias unchanged {p['aliasUnchanged']}",
+        f"outcomes that differ from the scripted run: {result['scriptedDiffers']}",
+        f"stopped: {result['stopped']}" if result["stopped"] else "stopped: no",
+        f"fields where the pipelines disagree: {len(result['disagree'])}",
+    ]
+    lines += [f"  {d['document']}.{d['field']}: want {d['expected']!r}; current {d['current']}; layout {d['layout']}"
+              for d in result["disagree"]]  # fmt: skip
     return "\n".join(lines)
