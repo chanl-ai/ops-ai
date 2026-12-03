@@ -74,12 +74,6 @@ def test_any_push_takes_the_label_off_and_disarms_and_a_failed_removal_still_dis
     assert any("--disable-auto" in c for c in fake.calls)
 
 
-def test_the_push_that_arms_a_merge_back_does_not_disarm_it(fake: FakeGh) -> None:
-    fake.head = "merge-back/release-1.2.1"
-    assert pr_flow.cmd_auto_queue(7, "synchronize", False) == 0
-    assert not any("--disable-auto" in c or "/labels/reviewed" in c for c in fake.calls)
-
-
 def test_the_reviewed_label_of_someone_without_write_rights_comes_off_with_one_comment(fake: FakeGh) -> None:
     fake.permission = "triage"
     assert pr_flow.cmd_auto_queue(7, "labeled", False, label="reviewed", actor="someone") == 0
@@ -106,8 +100,7 @@ def _mark(event: str, at: str, actor: str = "maint") -> dict[str, str]:
         (_pr(), [_mark("labeled", "2026-11-28T10:00:00Z")], "triage", False),  # by someone without write
         (_pr(), [_mark("labeled", "2026-11-28T10:00:00Z"), _mark("unlabeled", "2026-11-28T11:00:00Z")], "write", False),
         (_pr(labels=["reviewed", "hold"]), [_mark("labeled", "2026-11-28T10:00:00Z")], "write", False),
-        (_pr(head="merge-back/release-1.2.1", author="github-actions[bot]", labels=[]), [], "", True),
-        (_pr(head="merge-back/release-1.2.1", labels=[]), [], "", False),  # a person's merge-back needs the label
+        (_pr(author="github-actions[bot]", labels=[]), [], "", False),  # a workflow's pull request needs the label too
     ],
 )
 def test_the_queue_takes_only_a_pull_request_reviewed_by_a_maintainer_after_its_last_push(

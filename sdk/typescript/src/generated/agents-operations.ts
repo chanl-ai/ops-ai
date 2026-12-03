@@ -30,6 +30,20 @@ export const agentsOperations = {
     "query": [],
     "stream": false
   },
+  "agents_app_tool_ids": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/agents/{agent_id}/tool-apps/{app_id}/tool-ids",
+    "pathParams": [
+      "agent_id",
+      "app_id"
+    ],
+    "query": [
+      "search"
+    ],
+    "stream": false
+  },
   "agents_app_tools": {
     "body": null,
     "headers": [],

@@ -113,6 +113,8 @@ export interface KnowledgeApi {
     verify(id: string, verified: boolean): Promise<Item>;
     setTags(id: string, tags: string[]): Promise<Item>;
     setOwner(id: string, owner: string): Promise<Item>;
+    /** Takes the document out of every base its source feeds; a page a tool source lists is tombstoned. */
+    remove(id: string): Promise<void>;
     addTag(ids: string[], tag: string): Promise<BulkResult>;
     /** Supplies metadata a held item is missing; it becomes searchable when nothing required is left. */
     setMetadata(id: string, values: Record<string, string>): Promise<Item>;

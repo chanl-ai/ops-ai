@@ -1,1 +1,0 @@
-{"date": "2026-11-29", "title": "A failed model call shows plain words", "description": "A read the model could not answer now shows a fixed message instead of the upstream error text.", "tag": "fix"}
