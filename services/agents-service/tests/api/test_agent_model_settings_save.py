@@ -32,11 +32,27 @@ CLAUDE: Json = {
 }
 
 
+# gpt-5-mini takes no temperature: OpenAI refuses one, so the catalog offers only its effort and answer length.
+GPT5_MINI: Json = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "reasoning_effort": {
+            "type": "string",
+            "title": "Thinking effort",
+            "enum": ["minimal", "low", "medium", "high"],
+        },
+    },
+}
+
+
 class Knobs:
     async def chat_models(self) -> list[Json]:
-        return [{"name": "bank-standard", "kind": "chat"}]
+        return [{"name": "bank-standard", "kind": "chat"}, {"name": "fast-reasoner", "kind": "chat"}]
 
     async def knobs(self, alias: str) -> Json:
+        if alias == "fast-reasoner":
+            return {"alias": alias, "version": 1, "modelId": "gpt-5-mini", "catalogued": True, "knobs": GPT5_MINI}
         return {"alias": alias, "version": 1, "modelId": "claude-sonnet-4-6", "catalogued": True, "knobs": CLAUDE}
 
 
@@ -83,6 +99,21 @@ async def test_a_save_is_held_to_the_alias_knobs(tmp_path: Path) -> None:
         kept = await save({"temperature": 0.2, "thinking_budget": 0})
         assert kept.status_code == 200, kept.text
         assert kept.json()["data"]["modelSettings"] == {"temperature": 0.2, "thinking_budget": 0}, kept.json()["data"]
+
+        # A model that takes no temperature: a saved one, or a range callers may pick from, is refused naming the
+        # model, since every call would carry a setting the provider refuses.
+        cool = await c.post(
+            "/v1/agents", json={"name": "Quick Triage", "role": "sorts claims", "model": "fast-reasoner"}
+        )
+        assert cool.status_code == 201, cool.text
+        cool_id = cool.json()["data"]["id"]
+        set_hot = await save_agent(c, cool_id, {"modelSettings": {"temperature": 0.2}})
+        ranged = await save_agent(c, cool_id, {"limits": {"temperature": {"min": 0, "max": 0.7}}})
+        for r in (set_hot, ranged):
+            assert r.status_code == 422 and r.json()["error"]["code"] == "model_setting_invalid", r.text
+            assert "gpt-5-mini" in r.json()["error"]["message"] and "temperature" in r.json()["error"]["message"], (
+                r.text
+            )
 
 
 async def test_the_alias_uses_count_each_agent_naming_an_alias_once(tmp_path: Path) -> None:
