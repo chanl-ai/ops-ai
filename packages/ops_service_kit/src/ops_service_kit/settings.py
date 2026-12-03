@@ -485,6 +485,10 @@ class Settings(BaseSettings):
     # Dev only: the one password for every seeded person. Ignored outside dev, where password sign-in is closed.
     platform_demo_password: SecretStr = SecretStr("northfield-demo")
     platform_seed_file: Path = _PLATFORM_SEED
+    # Where the Risk area's reads come from (flag risk_area): "sample" serves the fictional portfolio in
+    # risk_sample_file to every team. A stored source takes its place here, in ops_platform.risk.source_for.
+    risk_source: Literal["sample"] = "sample"
+    risk_sample_file: Path = _REPO_ROOT / "services" / "platform-service" / "seed" / "risk-sample.json"
     # Dev only: the sample teams' manifests (`make sample-teams` installs them). Their people who have an account are
     # offered on the dev sign-in page beside the seed's; a missing folder offers none.
     platform_sample_teams_dir: Path = _REPO_ROOT / "scripts" / "sample-team" / "teams"
