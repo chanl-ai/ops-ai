@@ -144,7 +144,7 @@ export function AssistantMessage({
   onOpenDocument: (documentId: string, page?: number) => void;
   onCopy: (text: string) => void;
   onRegenerate?: () => void;
-  /** Runs a failed reply again from the call that failed; the Retry button prefers it over Regenerate. */
+  /** Runs a failed reply again from the call that failed; the Retry button shows when the service says the reply `canRetry`. */
   onRetry?: () => void;
   onFeedback?: (feedback: MessageFeedback | null) => void;
   onWidgetAction?: (widgetId: string, action: WidgetAction) => Promise<unknown>;
@@ -176,7 +176,6 @@ export function AssistantMessage({
   // Kind and retryable from the stream's error event; on reload from the stored code, through the one code table.
   const failed = message.error ? codeOf(message.errorCode) : undefined;
   const failKind = message.errorKind ?? failed?.kind ?? 'internal';
-  const mayRetry = message.errorRetryable ?? failed?.retryable ?? false;
   // A listed refusal has its own words for the reader; anything else is worded by its kind, never by its exception text.
   const failText = refusal && !refusal.code ? refusal.text : `${failureKindWords(failKind, 'reply')}.`;
   // What the reply suggests keeping asks its own line; what it kept, or anyone else's suggestion, is told in one line.
@@ -341,8 +340,8 @@ export function AssistantMessage({
                   <Link href={refusal.fixAt}>Open Model providers</Link>
                 </Button>
               )}
-              {(onRetry ?? onRegenerate) && !readOnly && mayRetry && (
-                <Button size="sm" variant="outline" className="border-destructive/40 text-foreground" onClick={onRetry ?? onRegenerate}>
+              {onRetry && !readOnly && message.canRetry && (
+                <Button size="sm" variant="outline" className="border-destructive/40 text-foreground" onClick={onRetry}>
                   <RefreshCw className="size-3.5" /> Retry
                 </Button>
               )}

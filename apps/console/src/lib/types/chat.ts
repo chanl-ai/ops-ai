@@ -254,6 +254,8 @@ export interface ChatMessage {
   /** The failure's kind and whether trying again can help, from the stream's error event (the one error model). */
   errorKind?: 'input' | 'refused' | 'upstream' | 'timeout' | 'internal';
   errorRetryable?: boolean;
+  /** The service's answer to whether Retry may run this failed reply again from the call that failed. */
+  canRetry?: boolean;
   /** The pinned guardrail that refused the question (`before`), replaced the answer with its message (`after`) or had it rewritten once (`corrected`). */
   guardrail?: { guardrailId: string; version: number; name: string; topic: string; when: 'before' | 'after' | 'corrected' };
   /** What a guardrail kept back (`withheld`, never shown) or took back after it was shown (`retracted`). Present only

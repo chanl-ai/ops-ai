@@ -613,6 +613,7 @@ export function createChatMock(deps: Deps): ChatApi {
         // As models-service answers: its own role-neutral message and the code, which the message view words per reader.
         msg.error = failPart.code ? `models-service refused the call (${failPart.code}).` : 'The connection to the model dropped. The text above is what arrived.';
         msg.errorCode = failPart.code;
+        msg.canRetry = true;
         touch(t);
         yield { type: 'error', message: msg.error, partial: snapshot(), code: failPart.code };
         return;
