@@ -37,8 +37,9 @@ export interface EngineApi {
   cancelRun(runId: string): Promise<EngineRun>;
   /** Queues a Stuck run again from its last recorded step; 409 `run_not_stuck` once it moved on. */
   retryRun(runId: string): Promise<EngineRun>;
-  /** Queues a Failed or Stuck run again from its failed step, on its own version; 409 `run_not_redrivable` otherwise. */
-  redriveRun(runId: string): Promise<EngineRun>;
+  /** Queues a Failed or Stuck run again from its failed step; 409 `run_not_redrivable` otherwise. `pinned` keeps its
+   * own version; `live` moves it to the workflow's live version, running again only the steps that version changed. */
+  redriveRun(runId: string, version?: 'pinned' | 'live'): Promise<EngineRun>;
   /** Starts the run of an email the mailbox listener set aside, under the email's own run key; 404 once it ran. */
   runSetAsideEmail(eventId: string): Promise<EngineRunStarted>;
 }

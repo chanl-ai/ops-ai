@@ -12,9 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.tenancy import tenant_scope
-from ops_engine.definition import parse
+from ops_engine.definition import changed_since, parse
 from ops_engine.ports import Access, ToolResult
-from ops_engine.store import DefinitionStore, RunStore
+from ops_engine.store import DefinitionStore, Repin, RunStore
 from ops_engine.store.tables import engine_steps
 from ops_service_kit.ids import new_id
 from tests.engine.test_worker import (
@@ -297,3 +297,46 @@ async def test_a_redrive_runs_the_version_the_run_pinned_not_the_latest(engine: 
     with tenant_scope(tenant):
         run = await RunStore(tx).get(run_id) or {}
     assert (run["status"], run["version"]) == ("waiting", 1), run
+
+
+async def test_a_redrive_onto_the_live_version_runs_its_fixed_step_and_keeps_the_steps_before_it(
+    engine: AsyncEngine,  # noqa: F811
+) -> None:
+    # W2: the item failed at the lookup on version 1; the builder publishes version 2 with the lookup changed. A
+    # redrive onto live runs the item on version 2 from the lookup, without running the steps before it again.
+    tenant, tools = f"t-{uuid4().hex[:8]}", UnsetTools()
+    run_id = await failed_at_its_end(engine, tenant, tools)
+    tx = EngineTransactions(engine)
+    with tenant_scope(tenant):
+        pinned = await DefinitionStore(tx).row("refund_check", 1)
+    assert pinned is not None
+    fixed: dict[str, Any] = dict(pinned.definition)
+    # The fix lowers the threshold and adds a region to the lookup: the If that passed runs again on its new rule.
+    conditions = [{"left": "$.nodes.fields.out.amount", "op": "gt", "right": 50}]
+    fixed["nodes"] = [
+        {**n, "parameters": {**n["parameters"], "input": {**n["parameters"]["input"], "region": "eu"}}}
+        if n["id"] == "lookup"
+        else {**n, "parameters": {"conditions": conditions}}
+        if n["id"] == "big"
+        else n
+        for n in fixed["nodes"]
+    ]
+    newer = parse(fixed)
+    tools.fixed = True
+    with tenant_scope(tenant):
+        version, _ = await DefinitionStore(tx).publish(
+            newer.id, name="Refund", definition=newer.wire(), digest=newer.digest(), now="now", by="a@x", stage="live"
+        )
+        rerun = frozenset(changed_since(parse(pinned.definition), newer))
+        assert rerun == {"big", "lookup", "small", "review", "failed", "approved", "rejected"}, rerun
+        _, changed = await RunStore(tx).redrive(run_id, onto=Repin(version, newer.digest(), rerun))
+    assert changed
+    await drain(worker(engine, tools, InMemorySaver()))
+    with tenant_scope(tenant):
+        run = await RunStore(tx).get(run_id) or {}
+        steps = await RunStore(tx).steps(run_id)
+    waiting: dict[str, Any] = run["waiting"] or {}
+    assert (run["status"], run["version"], waiting.get("node")) == ("waiting", 2, "review"), run
+    assert [s["attempt"] for s in steps if s["node_id"] == "fields"] == [1], "a step before the change ran again"
+    assert [(s["attempt"], s["status"]) for s in steps if s["node_id"] == "big"] == [(1, "redriven"), (2, "ok")]
+    assert [(s["attempt"], s["status"]) for s in steps if s["node_id"] == "lookup"] == [(1, "redriven"), (2, "ok")]
