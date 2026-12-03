@@ -15,7 +15,7 @@ works. Step 5 checks the classifier on a real model, with no hint.
 |---|---|
 | Id | `uc-988` |
 | Area | Workflows |
-| Runs | Python |
+| Runs | Python, TypeScript |
 | Run it | `make usecase-test UC=uc-988 LAYER=sdk` |
 
 ## Who is in it
@@ -175,16 +175,16 @@ Expected: the sort step succeeded, stored billing and left by the billing port.
 ```python tab="Python" tab-group="language"
 # The billing branch reaches the draft step, and its answer is on the run for a reviewer to read.
 assert run["outcome"] == "drafted", run.get("failure")
-assert isinstance(steps["draft"]["output"]["body"], str), steps["draft"]
+assert steps["draft"]["output"]["body"].strip(), steps["draft"]
 ```
 
 ```ts tab="TypeScript" tab-group="language"
 // The billing branch reaches the draft step, and its answer is on the run for a reviewer to read.
 assert.equal(run.outcome, 'drafted', JSON.stringify(run.failure));
-assert.equal(typeof steps.draft.output.body, 'string', JSON.stringify(steps.draft));
+assert.ok(steps.draft.output.body.trim().length > 0, JSON.stringify(steps.draft));
 ```
 
-Expected: the run ended at `drafted`, and the draft step's answer is on the run.
+Expected: the run ended at `drafted`, and the draft step's answer is on the run and is not empty.
 
 ### 5. On a real model, the email is sorted as billing and the draft names the invoice
 
@@ -199,7 +199,7 @@ if os.environ.get("APPROVED_REAL_CALLS"):
     assert real["outcome"] == "drafted", real.get("failure")
     assert "INV-5521" in found["draft"]["output"]["body"], found["draft"]
 else:
-    print("step 5 not run: it needs a real model (APPROVED_REAL_CALLS)")
+    skip("it needs a real model (APPROVED_REAL_CALLS)")
 ```
 
 ```ts tab="TypeScript" tab-group="language"
@@ -213,11 +213,11 @@ if (process.env.APPROVED_REAL_CALLS) {
   assert.equal(real.outcome, 'drafted', JSON.stringify(real.failure));
   assert.ok(found.draft.output.body.includes('INV-5521'), JSON.stringify(found.draft));
 } else {
-  console.log('step 5 not run: it needs a real model (APPROVED_REAL_CALLS)');
+  skip('it needs a real model (APPROVED_REAL_CALLS)');
 }
 ```
 
-Expected: on a real model, with no hint, the sort step chooses billing and the draft names invoice INV-5521.
+Expected: on a real model, with no hint, the sort step chooses billing and the draft names invoice INV-5521. Without an approved real call the runner reports the step as skipped, not passed, and does not count it.
 
 ## Gaps
 

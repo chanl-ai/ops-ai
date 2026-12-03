@@ -10,7 +10,7 @@ signed-in builder and a model set up for the team.
 |---|---|
 | Id | `uc-989` |
 | Area | Workflows |
-| Runs | Python |
+| Runs | Python, TypeScript |
 | Run it | `make usecase-test UC=uc-989 LAYER=sdk` |
 
 ## Who is in it
@@ -170,14 +170,14 @@ Expected: the step read invoice INV-2291 with a total of 1,284.50.
 # A check that asks for a person to look is only useful if it says which field to look at.
 if run["outcome"] == "needs_check":
     reason = steps["read"]["output"]["reason"]
-    assert any(name in reason for name in ("invoice_number", "supplier", "issued", "total", "due_date")), reason
+    assert any(name in reason for name in ("invoice_number", "supplier", "total", "due_date")), reason
 ```
 
 ```ts tab="TypeScript" tab-group="language"
 // A check that asks for a person to look is only useful if it says which field to look at.
 if (run.outcome === 'needs_check') {
   const reason: string = steps.read.output.reason;
-  assert.ok(['invoice_number', 'supplier', 'issued', 'total', 'due_date'].some((n) => reason.includes(n)), reason);
+  assert.ok(['invoice_number', 'supplier', 'total', 'due_date'].some((n) => reason.includes(n)), reason);
 }
 ```
 
