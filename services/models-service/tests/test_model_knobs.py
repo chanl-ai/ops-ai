@@ -184,9 +184,9 @@ async def test_an_openai_compatible_connection_to_openai_offers_openais_knobs(mo
 
 async def test_an_openai_compatible_connection_to_openai_lists_openais_models(models: Models) -> None:
     c = models.client
-    tag = await _alias(c, "openai-compatible", "gpt-5.4-mini", baseUrl=OPENAI_BASE)
-    connection = (await c.get("/v1/models/providers", headers=ADMIN)).json()["data"]
-    rows = connection["data"] if isinstance(connection, dict) else connection
-    provider_id = next(p["id"] for p in rows if p["name"] == tag)
-    listed = (await c.get(f"/v1/models/providers/{provider_id}/catalog", headers=ADMIN)).json()["data"]
-    assert "gpt-5.4-mini" in [m["id"] for m in listed], [m["id"] for m in listed][:5]
+    conn = {"name": f"listed-{uuid4().hex[:8]}", "type": "openai-compatible", "baseUrl": OPENAI_BASE}
+    made = await c.post("/v1/models/providers", json=conn, headers=ADMIN)
+    assert made.status_code == 201, made.text
+    listed = await c.get(f"/v1/models/providers/{made.json()['data']['id']}/catalog", headers=ADMIN)
+    ids: list[str] = [m["id"] for m in listed.json()["data"]]
+    assert "gpt-5.4-mini" in ids, ids[:5]

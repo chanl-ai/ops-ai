@@ -985,7 +985,8 @@ def create_models_app(
     )
     async def list_catalog_models(provider_id: str, _: Tx, tenant: ActingScope) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """The catalogued models of the connection's provider type, by id, each with its context, output limit, prices
-        and the knobs it takes; empty for a type the catalog does not hold (an OpenAI-compatible URL)."""
+        and the knobs it takes. An OpenAI-compatible connection lists the catalog of the provider its base URL calls,
+        and nothing for any other URL."""
         with isolation.scope(tenant, None):
             row = await providers.get(provider_id)
         if row is None:
