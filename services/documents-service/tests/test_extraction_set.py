@@ -202,6 +202,10 @@ def test_8_a_failed_kind_counts_unread_and_the_overall_is_the_sum_of_kinds() -> 
         assert result["total"][status] == sum(k[status] for k in kinds), status
     average = sum(k["accuracy"] for k in kinds) / len(kinds)
     assert result["averageAcrossKinds"] == round(average, 4)
+    # A scripted model's figures prove the wiring only; they are never printed as accuracy.
+    printed = measure.report(result).splitlines()
+    assert printed[0].startswith("WIRING CHECK"), printed[0]
+    assert not any("correct (" in line or "average across kinds" in line for line in printed), printed
     # A real run that read with a template measures the template, not the model.
     with pytest.raises(SystemExit, match="template"):
         measure.refuse_template({"invoice-1": {"status": "done", "path": "template"}})
@@ -241,10 +245,24 @@ def failed(ident: str, got: dict[str, Any]) -> list[str]:
     return [f"{c['check']}: {c['why']}" for c in look.check(page(ident).truth, got) if not c["ok"]]
 
 
-def test_annual_report_a_dropped_row_flags_its_total() -> None:
-    assert failed("annual_report", answer(page("annual_report"))) == []
-    wrong = failed("annual_report", answer(page("annual_report"), revenue_orchard_tours=None))
-    assert len(wrong) == 1 and wrong[0].startswith("revenue total equals its rows: rows revenue_orchard_tours"), wrong
+def test_annual_report_a_dropped_row_or_column_flags_its_total() -> None:
+    p = page("annual_report")
+    assert failed("annual_report", answer(p)) == []
+    wrong = failed("annual_report", answer(p, revenue_orchard_tours_2026=None))
+    assert len(wrong) == 1, wrong
+    assert wrong[0].startswith("revenue 2026 total equals its rows: rows revenue_orchard_tours_2026 not read"), wrong
+    # The whole 2025 column of the expenses table dropped, its total included.
+    column = {
+        f["field"]: None
+        for f in p.truth["fields"]
+        if f["field"].startswith("expenses_") and f["field"].endswith("_2025")
+    }
+    assert len(column) == len(look.EXPENSES) + 1
+    wrong = failed("annual_report", answer(p, **column))
+    assert len(wrong) == 1 and wrong[0].startswith("expenses 2025 total equals its rows: rows expenses_labour_2025"), (
+        wrong
+    )
+    assert wrong[0].endswith("no total read"), wrong
 
 
 def test_research_chart_each_year_sums_to_100() -> None:
@@ -281,10 +299,13 @@ def test_court_order_struck_text_is_never_current() -> None:
     read_struck = answer(p, title=title.replace("ORDER", "ORDER DENYING"), case_number=case["struck"])
     assert failed("court_order", read_struck) == [
         "struck text is marked struck, never current: DENYING read as current",
-        f"handwritten correction is the case number, for review: read {case['struck']!r}",
+        f"handwritten correction is the case number: read {case['struck']!r}",
     ]
     unchecked = answer(p, case_number={"value": case["value"], "needsReview": False}, struck_text="")
     assert failed("court_order", unchecked) == [
         f"struck text is marked struck, never current: DENYING not marked struck; {case['struck']} not marked struck",
-        "handwritten correction is the case number, for review: not marked for review",
+        "handwritten value is marked for review: not marked for review",
     ]
+    # Decided target: a handwritten value is always reviewed. Today's pipeline does not, so it is an expected fail.
+    review = next(c for c in look.check(p.truth, unchecked) if c["check"] == "handwritten value is marked for review")
+    assert review["expectedFail"] is True
