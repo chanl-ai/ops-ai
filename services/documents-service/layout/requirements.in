@@ -1,0 +1,7 @@
+# The layout-first pipeline's local reader (ops_documents.layout.reader): Docling with RapidOCR, no hosted OCR.
+# Kept out of the workspace lock: Docling caps pillow below 13 before 2.14x, and omegaconf before 2.4 pins antlr4 4.9,
+# so a workspace extra moved both shared pins for every service. Compiled against the workspace lock as constraints by
+# `make docs-layout-lock`; installed into its own .venv-layout by `make docs-layout-env`.
+docling[rapidocr]>=2.145
+torch>=2.8
+omegaconf>=2.4

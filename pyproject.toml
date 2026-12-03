@@ -46,12 +46,6 @@ exclude-newer = "2026-09-27T00:00:00Z"
 # strands-agents 1.67.0: the agent loop of release 1.4.0, pinned to the version its pause and resume experiment ran on.
 exclude-newer-package = { certifi = "2026-10-21T00:00:00Z", pillow = "2026-10-17T00:00:00Z", asyncpg = "2026-10-07T00:00:00Z", strands-agents = "2026-11-26T00:00:00Z" }
 
-# Docling's torch from the CPU-only index on Linux: the default Linux wheel pulls about 3 GB of CUDA libraries.
-[[tool.uv.index]]
-name = "pytorch-cpu"
-url = "https://download.pytorch.org/whl/cpu"
-explicit = true
-
 [tool.uv.workspace]
 members = ["packages/contracts", "packages/ops_plugin_sdk", "packages/ops_service_kit", "packages/ops_agent_kernel", "packages/ops_pii", "packages/ops_checkpointer", "packages/ops_metering", "packages/ops_policy", "packages/ops_identity", "packages/ops_access", "packages/ops_storage", "packages/ops_ingest", "packages/ops_extract", "packages/ops_store", "packages/ops_engine", "packages/ops_files_client", "packages/ops_sources", "packages/ops_documents_client", "packages/ops_signin", "packages/ops_email", "services/agents-service", "services/platform-service", "services/tools-service", "services/models-service", "services/files-service", "services/documents-service", "services/kb-service", "services/runner-service", "sdk/python"]
 

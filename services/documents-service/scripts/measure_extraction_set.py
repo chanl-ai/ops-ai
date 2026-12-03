@@ -493,7 +493,7 @@ def main(argv: list[str]) -> int:
     p.add_argument("--as", dest="role", default="admin")
     p.add_argument("--model-as", dest="model_role", default="security", help="who reads the model connections")
     p.add_argument("--allow-fake", action="store_true", help="run on a scripted model on the stack (pipeline only)")
-    layout_help = "layout: the layout-first pipeline beside the current one (needs the layout extra)"
+    layout_help = "layout: the layout-first pipeline beside the current one (in .venv-layout, make docs-layout-env)"
     p.add_argument("--pipeline", choices=("current", "layout"), default="current", help=layout_help)
     p.add_argument("--timeout", type=float, default=900)
     p.add_argument("--out", type=Path)

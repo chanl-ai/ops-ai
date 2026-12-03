@@ -153,10 +153,25 @@ docs-accuracy: ## Measure extraction on a generated 200-page faxed loan packet t
 	@uv run --quiet python services/documents-service/scripts/measure_loan_packet.py --as $(AS) \
 		$(if $(SMALL),--small) $(if $(ALLOW_FAKE),--allow-fake) $(if $(OUT),--out $(OUT))
 
-docs-baseline: ## Measure extraction on the 20-document short set and 4 look-alike pages, per kind and field; refuses without BUDGET (USD, at most 10); SCRIPTED=1 scores a scripted model with no network; PIPELINE=layout puts the layout-first pipeline beside it (its own .venv-layout, about 1.6 GB)
-	@$(if $(filter layout,$(PIPELINE)),UV_PROJECT_ENVIRONMENT=$(ROOT)/.venv-layout )uv run --quiet \
-		$(if $(filter layout,$(PIPELINE)),--all-packages --extra layout) \
-		python $(ROOT)/services/documents-service/scripts/measure_extraction_set.py --as $(AS) \
+LAYOUT_VENV := $(ROOT)/.venv-layout
+LAYOUT_REQS := $(ROOT)/services/documents-service/layout/requirements
+
+docs-layout-lock: ## Recompile the layout pipeline's Docling requirements against the workspace lock (kept out of uv.lock so its pins stay)
+	@uv export --frozen --all-packages --all-extras --no-hashes --no-emit-workspace --no-annotate --no-header --project $(ROOT) \
+		> $(LAYOUT_REQS).constraints.tmp
+	@uv pip compile $(LAYOUT_REQS).in -c $(LAYOUT_REQS).constraints.tmp --python-version 3.12 --universal \
+		--torch-backend cpu --exclude-newer 2026-11-01T00:00:00Z --no-annotate --quiet --custom-compile-command "make docs-layout-lock" -o $(LAYOUT_REQS).txt; \
+		rc=$$?; rm -f $(LAYOUT_REQS).constraints.tmp; exit $$rc
+
+docs-layout-env: ## Build .venv-layout: the workspace lock plus the layout pipeline's Docling requirements; never touches .venv
+	@[ -x $(LAYOUT_VENV)/bin/python ] || uv venv --quiet --python 3.12 $(LAYOUT_VENV)
+	@uv export --frozen --all-packages --no-hashes --project $(ROOT) \
+		| uv pip install --quiet --python $(LAYOUT_VENV)/bin/python --no-deps -r -
+	@uv pip install --quiet --python $(LAYOUT_VENV)/bin/python --torch-backend cpu --exclude-newer 2026-11-01T00:00:00Z --no-deps -r $(LAYOUT_REQS).txt
+
+docs-baseline: ## Measure extraction on the 20-document short set and 4 look-alike pages, per kind and field; refuses without BUDGET (USD, at most 10); SCRIPTED=1 scores a scripted model with no network; PIPELINE=layout puts the layout-first pipeline beside it (in .venv-layout, about 1.6 GB, built by docs-layout-env)
+	@$(if $(filter layout,$(PIPELINE)),$(MAKE) --no-print-directory docs-layout-env && $(LAYOUT_VENV)/bin/python,uv run --quiet python) \
+		$(ROOT)/services/documents-service/scripts/measure_extraction_set.py --as $(AS) \
 		$(if $(SCRIPTED),--scripted,$(if $(BUDGET),--budget-usd $(BUDGET))) $(if $(ALLOW_FAKE),--allow-fake) \
 		$(if $(PIPELINE),--pipeline $(PIPELINE)) $(if $(OUT),--out $(OUT))
 

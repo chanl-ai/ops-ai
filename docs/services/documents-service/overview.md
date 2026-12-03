@@ -311,13 +311,13 @@ catalog), so they run only on an OpenAI-type connection; gpt-4.1-nano is retired
 | Map | `layout/mapping.py` | A language model answers word ids per field, and the value is built from those words. A value naming an unknown id or a struck word is refused |
 | Check | `layout/checks.py` | Column sums against the Total row, real dates, and the unit printed on a datasheet row |
 
-To run it: `make docs-baseline PIPELINE=layout SCRIPTED=1`. It prints both pipelines side by side under WIRING CHECK, using the same scripted model and planted mistakes. It installs the `layout` extra into its own `.venv-layout` (about 1.1 GB, plus about 500 MB of models on first use). A real-model comparison is a separate run and needs its own approval.
+To run it: `make docs-baseline PIPELINE=layout SCRIPTED=1`. It prints both pipelines side by side under WIRING CHECK, using the same scripted model and planted mistakes. It builds its own `.venv-layout` (`make docs-layout-env`: the workspace lock, then `services/documents-service/layout/requirements.txt` on top, about 1.1 GB plus about 500 MB of models on first use). Docling stays out of `uv.lock`: as a workspace extra it moved pillow from 13.0.0 (a security pin) to 12.3.0 and antlr4 from 4.13.2 to 4.9.3 for every service. Its requirements are compiled against the workspace lock (`make docs-layout-lock`), so the layout env shares every pin with the services. A real-model comparison is a separate run and needs its own approval.
 
 | Measured 2026-12-03, scripted, on a Mac CPU | Current | Layout |
 |---|---|---|
 | Set fields matched (wiring, same plants) | 129/136 | 129/136 |
 | Court-order page checks passed | 1/3 | 2/3 |
-| Seconds per page, mean | 0.04 (text layer only) | 0.45 (slowest 1.7) |
+| Seconds per page, mean (Docling 2.145) | 0.07 (text layer only) | 0.59 (slowest 4.9) |
 
 These counts show the guards, not accuracy: the court order's planted struck case number is refused as struck rather than returned. Docling takes about 38 s to load its models cold, and about 2 s once they are cached. The application forms' signature pages raise a handwriting region, which is a vision call in a real run.
 
