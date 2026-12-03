@@ -727,4 +727,3 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/workflows/an-agent-step-holds-a-write-for-approval.md` | uc-966: An agent step holds a write for approval |
 | `usecases/kb-service/a-knowledge-base-writes-a-cited.md` | uc-985: A knowledge base writes a cited answer in its test |
 | `usecases/kb-service/delete-one-document-from-a-knowledge.md` | uc-986: Delete one document from a knowledge base |
-| `usecases/agents-service/a-person-retries-a-chat-reply.md` | uc-agents-4: A person retries a chat reply that failed on a busy model |

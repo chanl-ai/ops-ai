@@ -346,4 +346,3 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-966 | agents-service | A workflow's agent step holds a write for a reviewer, sends it once approved and stops with the reason when rejected | api, ui | `workflows/an-agent-step-holds-a-write-for-approval.md` |
 | uc-985 | kb-service | A knowledge base writes a cited answer in its test | api | `kb-service/a-knowledge-base-writes-a-cited.md` |
 | uc-986 | kb-service | Delete one document from a knowledge base | api | `kb-service/delete-one-document-from-a-knowledge.md` |
-| uc-agents-4 | agents-service | A person retries a chat reply that failed on a busy model | api | `agents-service/a-person-retries-a-chat-reply.md` |
