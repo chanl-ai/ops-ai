@@ -344,7 +344,10 @@ def _extract_alias(api: Any, models_url: str, signed_in: Any, admin: str) -> Non
     """The install's `extract` alias on the scripted model: extraction asks for it and falls back to `default`, which
     a scripted stack without the fake OpenAI does not have. Install aliases are the install owner's (the platform
     role), as on Settings, Models."""
-    token = signed_in(api, admin).get("token")
+    from api_as import team_of  # scripts/ is on the path only from _platform_stack
+
+    session = signed_in(api, admin)
+    token, team = session.get("token"), team_of(session.get("principal") or {}) or "team_ops"
     body = {
         "name": "extract",
         "providerId": "prov_install_scripted",
@@ -353,8 +356,9 @@ def _extract_alias(api: Any, models_url: str, signed_in: Any, admin: str) -> Non
         "inputPerMillion": "1.25",
         "outputPerMillion": "10",
     }
+    headers = {"Authorization": f"Bearer {token}", "X-Team-Id": team}
     with httpx.Client(base_url=models_url, timeout=30) as m:
-        made = m.post("/v1/models/aliases?scope=install", json=body, headers={"Authorization": f"Bearer {token}"})
+        made = m.post("/v1/models/aliases?scope=install", json=body, headers=headers)
     if made.status_code not in (201, 409):
         raise SystemExit(f"page_stack: the extract alias was refused: {made.status_code} {made.text[:300]}")
 
