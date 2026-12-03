@@ -132,6 +132,9 @@ jobs:
           # The SDK drift check, the changelog check and the console's standards run on node; the script tests drive
           # the commit hooks, which run pnpm.
           node: "true"
+          # The use case runner's own tests (packages/usecase-runner sample-data.test.ts) drive its chromium; the action
+          # caches the browser by the lockfile, so only a lockfile change downloads it again.
+          browser: "true"
           # The script tests start tools-service (scripts/tests/test_page_stack.py), which loads its review key into
           # OPA at start and exits when none answers; with OPS_INFRA=external that is the side container infra starts.
           infra: ${{ needs.plan.outputs.scripts }}
