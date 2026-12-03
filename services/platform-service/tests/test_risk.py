@@ -217,6 +217,15 @@ async def test_an_api_key_writes_nothing(risk_on: None, platform: Platform) -> N
         for headers in ({"Authorization": f"Bearer {key}"}, {"X-Api-Key": key}):
             r = await platform.public.post(path, json=body, headers=headers)
             assert r.status_code == 401, (path, r.text)
+            # The code says a person's sign-in is needed, so a script author knows a different key will not help.
+            assert r.json()["error"]["code"] == "person_required", (path, r.text)
+
+
+async def test_a_risk_with_no_evidence_cannot_be_accepted(risk_on: None, signin: SignInRig) -> None:
+    # r4 has no supporting evidence in the sample; it goes to the business as a question, never straight to accepted.
+    r = await signin.public.post(f"{DRAFT}/risks/r4/decision", json={"decision": "accept"}, headers=signin.admin)
+    assert r.status_code == 400, r.text
+    assert r.json()["error"]["code"] == "validation_failed"
 
 
 async def test_a_sample_write_says_it_was_not_kept(risk_on: None, signin: SignInRig) -> None:
