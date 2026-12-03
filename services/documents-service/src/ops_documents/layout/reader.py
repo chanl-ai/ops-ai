@@ -16,7 +16,6 @@ import this module without it. Boxes are in points from the page's top left."""
 from __future__ import annotations
 
 import io
-import itertools
 import time
 from typing import Any, cast
 
@@ -69,7 +68,7 @@ class Reader:
         for t, item in enumerate(doc.tables):
             if item.prov and (page := by_number.get(item.prov[0].page_no)):
                 whole = _table(f"p{page.number}t{t}", item, page, _height(result, page.number))
-                page.tables += split(whole, page)
+                page.tables.append(whole)
                 page.source_tables += 1
         for c, item in enumerate(doc.pictures):
             if item.prov and (page := by_number.get(item.prov[0].page_no)):
@@ -188,7 +187,8 @@ def _flowing(doc: Any) -> Page:
         for token in str(item.text).split():
             page.words.append(Word(f"p1w{len(page.words)}", 1, token, Box(0, 0, 0, 0)))
     for t, item in enumerate(doc.tables):
-        page.tables += split(_table(f"p1t{t}", item, page, 0.0), page)
+        page.tables.append(_table(f"p1t{t}", item, page, 0.0))
+        page.source_tables += 1
     return page
 
 
@@ -216,25 +216,6 @@ def _union(boxes: Any) -> Box:
 def _inside(word: Word, box: Box) -> bool:
     cx, cy = (word.box.x0 + word.box.x1) / 2, (word.box.y0 + word.box.y1) / 2
     return box.x0 <= cx <= box.x1 and box.y0 <= cy <= box.y1
-
-
-def split(table: Table, page: Page) -> list[Table]:
-    """Docling reads two statements stacked under each other as one table. A row with a label and no values is a
-    section title: the table is cut there, the title dropped, and the row after it is the next table's header row."""
-    from ops_documents.layout.tables import text_of  # noqa: PLC0415
-
-    cuts = [r for r, row in enumerate(table.grid)
-            if row and text_of(row[0], page) and not any(text_of(c, page) for c in row[1:])]  # fmt: skip
-    if not cuts:
-        return [table]
-    bounds = [*cuts, len(table.grid)]
-    parts = [table.grid[a + 1 : b] for a, b in itertools.pairwise(bounds)]
-    if cuts[0] > 0:
-        parts.insert(0, table.grid[: cuts[0]])
-    tables = [Table(f"{table.id}.{i}", table.page, g) for i, g in enumerate(p for p in parts if len(p) > 1)]
-    if len(tables) > 1:
-        page.problems.append({"check": f"tables_merged:{table.id}", "why": f"one table read, split into {len(tables)}"})
-    return tables
 
 
 def _table(ident: str, item: Any, page: Page, height: float) -> Table:

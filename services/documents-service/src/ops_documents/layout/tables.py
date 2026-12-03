@@ -5,6 +5,7 @@ label printed at the start of its own row; a column with no header gets none rat
 
 from __future__ import annotations
 
+import itertools
 from dataclasses import dataclass
 
 from ops_documents.layout.words import Page, Table
@@ -41,3 +42,20 @@ def cells(table: Table, page: Page) -> list[Cell]:
             column = heads[c] if c < len(heads) else None
             out.append(Cell(table.id, r, c, label, column, text_of(ids, page) or "", tuple(ids)))
     return out
+
+
+def split(table: Table, page: Page) -> list[Table]:
+    """Docling reads two statements stacked under each other as one table. A row with a label and no values is a
+    section title: the table is cut there, the title dropped, and the row after it is the next table's header row."""
+    cuts = [r for r, row in enumerate(table.grid)
+            if row and text_of(row[0], page) and not any(text_of(c, page) for c in row[1:])]  # fmt: skip
+    if not cuts:
+        return [table]
+    bounds = [*cuts, len(table.grid)]
+    parts = [table.grid[a + 1 : b] for a, b in itertools.pairwise(bounds)]
+    if cuts[0] > 0:
+        parts.insert(0, table.grid[: cuts[0]])
+    tables = [Table(f"{table.id}.{i}", table.page, g) for i, g in enumerate(p for p in parts if len(p) > 1)]
+    if len(tables) > 1:
+        page.problems.append({"check": f"tables_merged:{table.id}", "why": f"one table read, split into {len(tables)}"})
+    return tables
