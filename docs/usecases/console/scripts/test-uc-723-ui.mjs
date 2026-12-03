@@ -269,7 +269,9 @@ async function walk(consoleUrl, browser, errors, mode) {
     let mode = 'pass';
     let release;
     const held = new Promise((r) => (release = r));
-    await page.route((u) => u.pathname.endsWith('/v1/me/permissions'), async (route) => {
+    // The console reads the person's cells in GET /v1/me (platform-http.ts `me`); a hold on any other path never meets a read,
+    // so the skeleton and retry states this step checks would not appear.
+    await page.route((u) => u.pathname.endsWith('/v1/me'), async (route) => {
       if (mode === 'slow') await held;
       if (mode === 'fail') return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal', message: 'down' } }) });
       return route.continue();
