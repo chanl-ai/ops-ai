@@ -35,3 +35,8 @@ test('a person who only chats opens Work on Chat, not on My apps', () => {
   const chatOnly = (needs?: NavNeed) => needs?.area === 'chat';
   assert.equal(firstPageOf('Work', chatOnly), '/chat');
 });
+
+// With the area tabs on, someone who can open the Overview (an admin, a builder who sees workflows) opens Work on it.
+test('a person who can chat and open the Overview opens Work on the Overview', () => {
+  assert.equal(firstPageOf('Work', everything), '/overview');
+});

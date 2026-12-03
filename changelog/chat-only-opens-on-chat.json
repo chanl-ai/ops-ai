@@ -1,6 +1,6 @@
 {
   "date": "2026-12-03",
-  "title": "People who only chat open on Chat",
-  "description": "A chat-only account opens on Chat, not on its list of connected apps.",
+  "title": "The first page of Work no longer starts on connected apps",
+  "description": "With the area tabs on, Work opens on the Overview for people who can see it, and on Chat for a chat-only account, instead of on the list of connected apps.",
   "tag": "fix"
 }
