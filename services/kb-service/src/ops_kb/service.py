@@ -981,8 +981,8 @@ class KnowledgeService:
             if s.id == b.documents_source_id or (s.type == "text" and s.name == f"{b.name} pages")
         ]
         # Read across every team: `_joined` shows only the caller's team's links.
-        read = await self.store.readers(tenant, own)
-        return [s for s in own if read.get(s, set()) <= {b.id}]
+        read = await self.store.other_readers(tenant, own, b.id)
+        return [s for s in own if not read.get(s)]
 
     async def _base_split(self, tenant: str, kb_id: str) -> Json:
         """The splitting values a base's source defaults set apart from the defaults: what a new source copies."""

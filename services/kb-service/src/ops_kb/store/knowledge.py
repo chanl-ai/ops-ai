@@ -58,7 +58,7 @@ ROLE = "ops_kb_tenant"
 SYSTEM_ROLE = "ops_kb_system"
 # The start-up move between file stores reads every tenant's sources before it knows a tenant.
 MOVE_TENANTS = "background process: the start-up move between file stores lists the tenants holding a source"
-READERS = "a base delete keeps a source it made that another team's base reads; no row is shown"
+READERS = "a base delete counts the other bases, in any team, reading a source it made; only the count is read"
 
 kb_bases = sa.Table(
     "kb_bases",
@@ -1295,22 +1295,24 @@ class KnowledgeStore(Store):
             )
             return [(r.kb_id, r.source_id) for r in await c.execute(q)]
 
-    async def readers(self, tenant: str, source_ids: list[str]) -> dict[str, set[str]]:
-        """The bases reading each source, in every team: deleting a base's own source is refused when another team's
-        base reads it, and the caller does not see that team's links."""
+    async def other_readers(self, tenant: str, source_ids: list[str], kb_id: str) -> dict[str, int]:
+        """How many bases other than `kb_id`, in any team, read each source; a count only, no id or name. The row
+        policy shows a team scope only its own team's links, so the count runs tenant-wide under `READERS`."""
         if not source_ids:
             return {}
-        found: dict[str, set[str]] = {}
         with isolation.tenant_wide(READERS, tenant_id=tenant):
             async with self.tx() as c:
-                q = sa.select(kb_base_sources.c.kb_id, kb_base_sources.c.source_id).where(
-                    kb_base_sources.c.tenant_id == tenant,
-                    kb_base_sources.c.source_id.in_(source_ids),
-                    any_team(kb_base_sources, READERS),
+                q = (
+                    sa.select(kb_base_sources.c.source_id, sa.func.count())
+                    .where(
+                        kb_base_sources.c.tenant_id == tenant,
+                        kb_base_sources.c.source_id.in_(source_ids),
+                        kb_base_sources.c.kb_id != kb_id,
+                        any_team(kb_base_sources, READERS),
+                    )
+                    .group_by(kb_base_sources.c.source_id)
                 )
-                for r in await c.execute(q):
-                    found.setdefault(r.source_id, set()).add(r.kb_id)
-        return found
+                return {str(r[0]): int(r[1]) for r in await c.execute(q)}
 
     async def create_base(self, row: NewBase, source_ids: list[str]) -> None:
         async with self.tx() as c:
