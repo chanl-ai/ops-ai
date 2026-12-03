@@ -20,7 +20,7 @@ that what my team writes is read only by my team.
 ## In this example
 
 In this example a lending team's builder makes a base of loan policies, and the admin of a second team tries to read
-it. It assumes two teams with role accounts: on a local stack the dev seed's Operations and Platform teams, on staging
+it. It assumes two teams with role accounts: on a local stack the dev seed's Operations and Security teams, on staging
 the two roles teams in `staging-roles.env`.
 
 ## Stories
@@ -59,5 +59,6 @@ the two roles teams in `staging-roles.env`.
 ## Non-vacuous check
 
 `5` and `7` fail if a sign-in may act in a team it is not a member of: the route would answer 200. Steps 3 and 6 show
-the same reads answer 200 for the team's own viewer, so a refusal of every call would fail them. On staging before the
+the same reads answer 200 for the team's own viewer, so a refusal of every call would fail them. Run with a workspace
+admin (`everyTeam`) as the other team's person, 5 and 7 answered 200 and failed. On staging before the
 second team was seeded, step 1 failed with no account for it, before anything was written.
