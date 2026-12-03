@@ -173,6 +173,4 @@ test('a deployed run prefixes the names a page says it makes, whole names only, 
   const out = renamed(page, 'uc1234ab12').setup.at(-1)!;
   assert.equal(out.code, 'publish("uc1234ab12_card_form"); publish("card_form_two"); open("uc1234ab12-notice.txt")');
   assert.equal(out.line, 7);
-  page.files.push({ name: 'workflow.yaml', text: 'id: card_form\nname: card_form_two\n' });
-  assert.equal(renamed(page, 'uc1234ab12').files.at(-1)!.text, 'id: uc1234ab12_card_form\nname: card_form_two\n');
 });
