@@ -1,8 +1,8 @@
 """uc-981, api layer: docs/usecases/tools-service/tools-outcomes-on-staging.md, job 2. A builder re-imports the API
 behind a module to pick up its changes: the review says, per operation, whether it is new, changed or the same, and
 importing an unchanged API leaves the module as it was instead of refusing. Runs on the staging app only, as the
-roles team's builder, against the team's test bank module; the document it reads is the one the module came from, so
-nothing in the module changes."""
+roles team's builder, against the team's test bank module; it imports only operations the module already holds
+unchanged, so nothing in the module changes. Each discovery it reads is kept by the app for 24 hours."""
 
 from __future__ import annotations
 
@@ -37,9 +37,13 @@ with scratch() as run, client("tools", "builder", run) as tools:
             all(s in STATES for s in states.values()),
             dict(list(states.items())[:4]),
         )
+        # Only operations the module already holds as they are: the shared test bank module is read by other use cases,
+        # so an import that could change it is never sent.
+        same = [o for o in ops if o.get("change") == "unchanged"][:2]
+        check("the document holds an operation the module already has unchanged", bool(same), states)
         imported = tools.post(
             f"/v1/tool-modules/{bank['id']}/operations/import",
-            json={"source": source, "operations": [{k: v for k, v in o.items() if k != "added"} for o in ops[:2]]},
+            json={"source": source, "operations": [{k: v for k, v in o.items() if k != "added"} for o in same]},
         )
         check(
             "importing the unchanged operations updates nothing and is not refused (200)",
