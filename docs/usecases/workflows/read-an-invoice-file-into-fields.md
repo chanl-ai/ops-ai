@@ -96,6 +96,8 @@ Expected: the file is stored and scanned clean.
 ops.workflows.apply("workflow.yaml")
 run = ops.workflows.run("read_supplier_invoice", input={"fileId": file_id}, mode="test", wait=True)
 steps = {s["nodeId"]: s for s in ops.workflows.trace(run["id"])["steps"]}
+# The run id and the read step are printed so a red can be traced to its run.
+print(run["id"], steps["read"])
 ```
 
 Expected: the run ends.

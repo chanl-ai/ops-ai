@@ -99,6 +99,8 @@ email = {"subject": "Charged twice for order 5521", "body": "Hello, invoice INV-
          "this week. Please refund the second charge. Thanks, Ada"}
 run = ops.workflows.run("sort_and_draft_support_email", input=email, mode="test", wait=True)
 steps = {s["nodeId"]: s for s in ops.workflows.trace(run["id"])["steps"]}
+# The run id and the AI steps are printed so a red can be traced to its run.
+print(run["id"], steps.get("sort"), steps.get("draft"))
 ```
 
 Expected: the run ends. Which end it reached is checked in the next steps.
