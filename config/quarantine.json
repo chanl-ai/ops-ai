@@ -308,6 +308,13 @@
       "expires": "2026-12-16",
       "reason": "red on develop's nightly run 46731512731 (issue #385) and on unrelated PR #417; section bug card to fix or remove",
       "added": "2026-12-02"
+    },
+    {
+      "id": "uc-252",
+      "owner": "ops-release",
+      "expires": "2026-12-16",
+      "reason": "red on develop's nightly (issue #385) and on unrelated PR #424; section bug card to fix or remove",
+      "added": "2026-12-02"
     }
   ]
 }
