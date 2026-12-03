@@ -2,10 +2,11 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { AlertTriangle, BadgeCheck, BookOpen, Copy, ExternalLink, History, MinusCircle, PauseCircle, Search, UserRound } from 'lucide-react';
+import { AlertTriangle, BadgeCheck, BookOpen, Copy, ExternalLink, History, MinusCircle, PauseCircle, Search, Trash2, UserRound } from 'lucide-react';
 
 import { FileDownloadButton } from '@/components/files/file-actions';
 import { DetailSheet, type DetailSheetNavigation } from '@/components/shared/detail-sheet';
+import { DeleteDialog } from '@/components/shared/delete-dialog';
 import { DialogShell } from '@/components/shared/dialog-shell';
 import { FieldRow, FieldSectionLabel } from '@/components/shared/field-row';
 import { FormField } from '@/components/shared/form-field';
@@ -61,6 +62,7 @@ export function DocumentSheet({
   busy,
   onVerify,
   onSetOwner,
+  onDelete,
   onOpenItem,
   page,
 }: {
@@ -74,6 +76,8 @@ export function DocumentSheet({
   busy: boolean;
   onVerify: (verified: boolean) => void;
   onSetOwner: (owner: string) => Promise<unknown>;
+  /** Deletes the document; the sheet closes when it resolves. */
+  onDelete: () => Promise<unknown>;
   /** Opens another item in this sheet, such as an earlier version. */
   onOpenItem?: (id: string) => void;
   /** Opens on the Chunks tab at the first passage of this page, marked as the cited page. */
@@ -81,6 +85,8 @@ export function DocumentSheet({
 }) {
   const [chunkQuery, setChunkQuery] = React.useState('');
   const [ownerOpen, setOwnerOpen] = React.useState(false);
+  const [deleteOpen, setDeleteOpen] = React.useState(false);
+  const [deleting, setDeleting] = React.useState(false);
   const [owner, setOwner] = React.useState('');
   const [tab, setTab] = React.useState('content');
   React.useEffect(() => {
@@ -149,6 +155,9 @@ export function DocumentSheet({
                 }}
               >
                 <UserRound className="size-3.5" /> Set owner
+              </Button>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => setDeleteOpen(true)} data-testid="document-delete">
+                <Trash2 className="size-3.5" /> Delete
               </Button>
             </>
           )
@@ -464,6 +473,28 @@ export function DocumentSheet({
           </div>
         )}
       </DetailSheet>
+      <DeleteDialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        entityType="document"
+        entityName={item?.title}
+        isLoading={deleting}
+        testIdPrefix="document"
+        description={
+          item?.sourceType === 'tool'
+            ? 'It leaves search in every knowledge base its source feeds. The next sync skips it until you lift it under Removed addresses on the source’s Sync history tab.'
+            : 'It leaves search in every knowledge base its source feeds, and the source no longer holds the file. Add the file again to bring it back.'
+        }
+        onConfirm={async () => {
+          setDeleting(true);
+          try {
+            await onDelete();
+            setDeleteOpen(false);
+          } finally {
+            setDeleting(false);
+          }
+        }}
+      />
 
       <DialogShell
         open={ownerOpen}

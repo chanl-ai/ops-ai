@@ -2,9 +2,16 @@
 
 Status: current.
 
-If Ops AI runs on one Linux machine with Docker, the install script is the quickest way to install it. Installing by hand means generating a dozen keys, writing a settings file, applying a database schema and starting a dozen containers in the right order. A mistake along the way can leave an install that looks started but cannot sign anyone in. The script does these steps in order and checks the result. Afterwards it also upgrades, backs up, restores and reports on the same install. For a cluster, use [Kubernetes](kubernetes.md). To run every step yourself, use [Docker Compose](compose.md).
+Installing Ops AI by hand means generating a dozen keys, writing a settings file, applying a database schema, starting
+a dozen containers in the right order and then finding out whether any of it works. A mistake in the middle leaves an
+install that looks started and cannot sign anyone in. The install script does those steps in order, checks the result,
+and afterwards upgrades, backs up, restores and reports on the same install. Use it when Ops AI runs on one Linux
+machine with Docker. For a cluster, use [Kubernetes](kubernetes.md). To run every step yourself, use
+[Docker Compose](compose.md).
 
-Each release tests the script on an Ubuntu 24.04 runner. The tests cover a fresh install, a second run that changes nothing, an upgrade to the same version, a backup, a restore, and the mode in which your DBA applies the schema. The script has also run on Docker Desktop for macOS. It has not yet been run on a client's own server.
+Each release tests the script on an Ubuntu 24.04 runner. The tests cover a fresh install and a second run that changes
+nothing. They also cover an upgrade to the same version, a backup, a restore, and the mode in which your DBA applies the
+schema. The script has also run on Docker Desktop for macOS. It has not yet been run on a client's own server.
 
 ## What you need before you start
 
@@ -16,11 +23,14 @@ Each release tests the script on an Ubuntu 24.04 runner. The tests cover a fresh
 | A model | An OpenAI-compatible endpoint, its model name and its key. For a first look, the script's built-in test model needs none of these |
 | The first admin | A name, an email address and a password of at least 12 characters (the script generates one when you give none) |
 
-Before it changes anything, the script checks the machine. If something is missing, such as an old Docker version or a busy port, it names the item and stops.
+The script checks the machine before it changes anything. It names each missing item, such as an old Docker version or a
+busy port, and stops.
 
 ## Run the install script
 
-Clone the release you want and run the script from the clone. The script installs the version of the tag you cloned. If the clone has no release tag, the script uses the version in the repository's version file, which can be older than the code you cloned.
+Clone the release you want and run the script from the clone. The script installs the version of the tag you cloned.
+On a clone without a release tag it falls back to the version in the repository's version file, which can be older
+than the code you cloned.
 
 ```bash
 git clone --branch v1.2.0 https://github.com/chanl-ai/ops-ai.git
@@ -43,7 +53,7 @@ The script asks the questions below. Each has a default, a flag and a key for an
 | Model | `test`: the built-in test model, which calls no provider | `--model <OpenAI-compatible base URL>/v1` with `--model-name` and `--model-key-file` | `MODEL`, `MODEL_NAME`, `MODEL_API_KEY` |
 | Image version | The tag you cloned | `--version` | `VERSION` |
 
-These flags change how the script behaves.
+A few more flags change how the script behaves.
 
 | Flag | What it does |
 |---|---|
@@ -54,7 +64,8 @@ These flags change how the script behaves.
 | `--build` | Builds the images from the clone instead of pulling them. The clone must be a git checkout |
 | `--offline <images.tar.gz>` | Loads the images from a [release package](release-package.md) instead of pulling them |
 
-To run without questions, put the answers in a file, one `KEY=value` per line, and add `--yes`. A flag overrides the same key in the file. When there is no terminal, the script behaves as if you had passed `--yes`.
+To run without questions, put the answers in a file, one `KEY=value` per line, and add `--yes`. A flag overrides the
+same key in the file. Without a terminal the script behaves as if you had passed `--yes`.
 
 ```bash
 ./install.sh --answers install-answers.env --yes
@@ -65,7 +76,7 @@ The script turns `sslmode=` into the form the services use.
 
 ## What the script does
 
-The script starts the containers below on the machine. Your TLS terminator sends people to the one published port.
+The script starts these containers on the machine. Your TLS terminator sends people to the one published port.
 
 <!-- site: layers frame="One machine running Ops AI" caption="What the install runs: one proxy in front, the services behind it, and PostgreSQL and the model outside the containers" -->
 - **Front door**: The one published port
@@ -84,14 +95,18 @@ The script starts the containers below on the machine. Your TLS terminator sends
    from a release package's image file instead.
 2. **Writes the settings file** `ops-ai.env`, readable only by its owner, and generates every key into it. The script
    prints no secret.
-3. **Waits for your DBA** in `dba` mode. It writes the database scripts and each login's password to `./dba/` and prints three `psql` commands to run. The first runs `1-server.sql`, which creates the roles and the database. The second applies the schema bundle, and the third applies the grants. The script checks the schema before it goes on ([Database](database.md)).
-4. **Starts everything** and waits for each health check. A model key you give is stored in Ops AI's credential store, and `ops-ai.env` does not hold it. An answers file holds `MODEL_API_KEY` in clear text, so delete that file after the install.
+3. **Waits for your DBA** in `dba` mode. It writes the database scripts and each login's password to `./dba/`, prints
+   three `psql` commands to run (its `1-server.sql` makes the roles and the database, then the bundle and the grants follow), and checks the schema before it goes on ([Database](database.md)).
+4. **Starts everything** and waits for each health check. A model key you give is stored in Ops AI's credential
+   store, and `ops-ai.env` does not hold it. An answers file holds `MODEL_API_KEY` in clear text, so delete that file after
+   the install.
 5. **Checks the install**: health through the published port, the sign-in page, a sign-in as the first admin, and one
    read from each service.
 
 ## What success looks like
 
-The script ends by printing the address, the first admin's email and where to find the password. If you gave a public URL, the first address is that URL and the second is the local one.
+The script ends by printing the address, the first admin's email and where the password is. With a public URL, the first
+address is that URL and the second is the local one:
 
 ```text
 Ops AI 1.2.0 is running.
@@ -101,9 +116,14 @@ Ops AI 1.2.0 is running.
   Password:  the one you gave, or the generated one: see OPS_BOOTSTRAP_ADMIN_PASSWORD in ops-ai.env
 ```
 
-Open the address and sign in. Change the password, then delete the `OPS_BOOTSTRAP_ADMIN_PASSWORD` line from `ops-ai.env`. Keep `ops-ai.env` with your backups, because its secrets key unlocks every stored credential.
+Open the address and sign in. Change the password, then delete the `OPS_BOOTSTRAP_ADMIN_PASSWORD` line from
+`ops-ai.env`. Keep `ops-ai.env` with your backups, because its secrets key unlocks every stored credential.
 
-You can run `./install.sh` again on a working install at any time. It checks the install and changes nothing. It also leaves the existing keys alone, because the secrets key in `ops-ai.env` unlocks every stored credential. If a check fails, the script exits with an error and prints the failing line, and `./install.sh logs` shows what the containers reported. The agents check cannot pass until a model is connected. The script connects one for you, so a failure there usually points to the model endpoint or its key.
+You can run `./install.sh` again on a working install at any time. It checks the install and changes nothing, and it
+leaves existing keys alone, because the secrets key in `ops-ai.env` unlocks every stored credential. If a check fails,
+the script exits with an error and prints the failing line, and `./install.sh logs` shows what the containers reported.
+The agents check cannot pass until a model is connected. The script connects one for you, so a failure there usually
+points to the model endpoint or its key.
 
 ## The other commands
 
@@ -118,11 +138,16 @@ Run them from the folder the install ran in.
 | `./install.sh upgrade [--version V]` | Backs up, moves to version V, checks, and rolls back on a failed check ([Upgrade](upgrade.md)) |
 | `./install.sh uninstall` | Asks, then removes the containers, and asks again before deleting the data. Keeps `ops-ai.env`. With `--yes`, add `--delete-data` to delete the data too |
 
-In `dba` mode, the `backup`, `restore` and `upgrade` commands need a database admin login that may dump the database, because the services' own logins cannot. Put a connection string such as `postgresql://admin:password@host:5432/db` in a file and pass it with `--admin-url-file <file>`.
+In `dba` mode, the `backup`, `restore` and `upgrade` commands need a database admin login that is allowed to dump the
+database, because the services' own logins cannot do so. Put a connection string such as
+`postgresql://admin:password@host:5432/db` in a file and pass it with `--admin-url-file <file>`.
 
 ## Apply a changed setting
 
-Running `./install.sh` again does not apply an edit to `ops-ai.env`. It finds the install healthy and stops after the check. To apply an edit, run Compose on the same files the script uses. The command below fits an install with the built-in database and the test model. If you use your own database and a real model, leave out `-f deploy/compose/try.yaml` and both profiles. For `dba` mode, add `-f deploy/compose/dba.yaml`.
+Running `./install.sh` again does not apply an edit to `ops-ai.env`, because it finds the install healthy and stops
+after the check. To apply an edit, run Compose on the same files the script uses. The command below fits an install
+with the built-in database and the test model. Leave out `-f deploy/compose/try.yaml` and both profiles when you use
+your own database and a real model, and add `-f deploy/compose/dba.yaml` for `dba` mode.
 
 ```bash
 docker compose -p ops-ai -f deploy/compose/app.yaml -f deploy/compose/try.yaml \
@@ -133,7 +158,8 @@ Use the project name you chose, which `./install.sh status` prints.
 
 ## Turn on a feature flag
 
-A feature that is not yet released to every install ships behind a flag and is off. To turn one on, list it in `ops-ai.env` and [apply the setting](#apply-a-changed-setting).
+A feature that is not yet released to every install ships behind a flag and is off. To turn one on, list it in
+`ops-ai.env` and [apply the setting](#apply-a-changed-setting).
 
 ```bash
 OPS_FLAGS=mcp_gateway,tool_search
@@ -147,24 +173,33 @@ OPS_FLAGS=mcp_gateway,tool_search
 | `area_tabs` | The console shows one area at a time, picked from the top bar |
 | `agents_v2` | A workflow's agent step runs its agent's own loop, so a plan the agent's builder reviews pauses the step in Human Tasks. Off, every agent step runs as it did in 1.1.0 |
 
-If `OPS_FLAGS` contains a name that Ops AI does not recognise, every service stops at start and lists the flags it knows. That way a misspelt flag shows up straight away, and you never assume a feature is on when it is not.
+If `OPS_FLAGS` contains a name that Ops AI does not recognise, every service stops at start and lists the flags it
+knows. A misspelt flag therefore shows up at once, instead of leaving you to think a feature is on when it is not.
 
 ## Set the embedding model
 
-To search knowledge by meaning, the whole install needs one embedding model. Two settings in `ops-ai.env` name it.
+Knowledge search by meaning needs one embedding model for the whole install. Two settings in `ops-ai.env` name it.
 
 | Setting | Default | What it does |
 |---|---|---|
 | `OPS_EMBEDDING_ALIAS` | `bank-embed` | The model alias of kind embedding that knowledge is embedded with |
 | `OPS_EMBEDDING_WIDTH` | `1536` | The vector width. Above 1,998 every service refuses to start, because no vector index holds more |
+| `OPS_PROVIDER_EMBEDDING_MODEL_ID` | `text-embedding-3-small` on OpenAI, none elsewhere | The model the embedding alias calls when start-up creates it |
 
-Search by meaning works only when all three of these are true.
+Three things must be true before search by meaning works.
 
-- An alias of kind embedding exists under that name and points at your provider's embedding model. The script's connect step and the console's **Aliases** page create chat aliases only, so create the embedding alias through the models service's API with `"kind": "embedding"`.
-- The knowledge service has its own model key, `OPS_MODELS_KEY_KB`. The script issues keys for agents and documents only, so issue this one with `connect_model.py --key-id purpose:kb`, as in [Connect a model](compose.md#connect-a-model).
+- An alias of kind embedding exists under that name. When none does, the models service creates it at start-up on the
+  install's shared connection, with the model above, priced from its model catalogue (or from `OPS_PRICES` when that
+  names the alias). On Azure OpenAI or any other endpoint, set `OPS_PROVIDER_EMBEDDING_MODEL_ID` to your embedding
+  deployment's name, or nothing is created. An alias that already exists is never changed, so an admin's new version
+  under **Settings › Model aliases** stays.
+- The knowledge service has its own model key, `OPS_MODELS_KEY_KB`. The script issues keys for agents and documents
+  only. Issue this one with `connect_model.py --key-id purpose:kb`, as in [Connect a model](compose.md#connect-a-model).
 - Your PostgreSQL offers the `vector` extension (pgvector 0.5 or newer). The built-in database has it.
 
-Until all three are true, search uses keywords alone and says so in each result. If you change either setting later, the stored knowledge is embedded again without reading any source again.
+Until they are true, search runs on keywords alone and says why in each result and on the base's **Settings** tab
+(for example, `alias_not_found` when no embedding alias exists). Changing either setting later embeds the
+stored knowledge again, without reading any source again.
 
 ## Install from a company registry
 
@@ -179,9 +214,14 @@ A machine with no registry at all uses `--offline` with a release package's imag
 
 ## Limits
 
-- Even with `--offline`, the script still pulls a few images from Docker Hub. It pulls `pgvector/pgvector:pg17` when you choose the built-in database. Backup and restore pull `alpine`, and against your own database they also pull `postgres:17-alpine`. None of these pulls follow `OPS_IMAGE_REGISTRY` or `OPS_BASE_IMAGE_PREFIX`. So on a machine that cannot reach Docker Hub, you cannot back up through the script.
-- `--build` builds every image except the one that runs code tools. Until that is fixed, start such an install with images from a registry or a release package.
-- The script upgrades one install at a time and does not manage a standby. To keep a standby, install on a second machine and restore a backup onto it ([Back up and restore](backup-and-restore.md)).
+- Even with `--offline`, the script still pulls a few images from Docker Hub. It pulls `pgvector/pgvector:pg17` when you
+  choose the built-in database. Backup and restore pull `alpine`, and against your own database they also pull
+  `postgres:17-alpine`. None of these pulls follow `OPS_IMAGE_REGISTRY` or `OPS_BASE_IMAGE_PREFIX`, so on a machine that
+  cannot reach Docker Hub you cannot back up through the script.
+- `--build` builds every image except the one that runs code tools. Start such an install with images from a registry or
+  a release package until that is fixed.
+- The script upgrades one install at a time and does not manage a standby. A second machine with the same install is a
+  standby you restore a backup onto ([Back up and restore](backup-and-restore.md)).
 
 ## Doing each step yourself
 
