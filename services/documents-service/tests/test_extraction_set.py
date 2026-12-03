@@ -207,7 +207,12 @@ def test_8_a_failed_kind_counts_unread_and_the_overall_is_the_sum_of_kinds() -> 
         measure.refuse_template({"invoice-1": {"status": "done", "path": "template"}})
 
 
-def test_a_real_run_needs_a_budget_within_the_cap() -> None:
+def test_a_real_run_needs_a_budget_within_the_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    def no_run(_: Any) -> int:
+        raise AssertionError("a refused budget reached the stack")
+
+    # A broken guard must fail here, never reach a stack that may be bound to a paid model.
+    monkeypatch.setattr(measure, "_real_run", no_run)
     assert measure.main([]) == 2  # no budget, no scripted flag: refused before any call
     assert measure.main(["--budget-usd", "10.01"]) == 2
     assert measure.main(["--budget-usd", "0"]) == 2
