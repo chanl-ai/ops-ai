@@ -25,7 +25,7 @@ What replaced Portkey, and why:
 | Wider provider coverage | The proxy speaks each provider's own API, so a new provider is a config entry instead of adapter code in models-service |
 
 The "Decision" section below is superseded by this one. The day-one table still holds, except that retries and
-timeouts move into the proxy and failover stays limited to the same model until an alias has evidence for a second.
+timeouts move into the proxy, and phase 1 has no failover: per-request keys mean a fallback needs its own key, which is an open decision in the design.
 
 ## Context
 
@@ -136,7 +136,7 @@ prevent its March 2026 compromise, and the bank's vendor review will ask about i
 
 | Phase 1 | Later |
 |---|---|
-| Self-hosted Portkey OSS gateway behind the key-and-budget service; aliases, per-workflow and platform purpose keys and budgets generated from the registry; metadata log to SIEM; egress lock; redaction if required by [open question 13](../delivery.md#open-questions) | Failover with evidence per alias, guardrail library, semantic cache, discovery of unregistered traffic, chargeback |
+| (Superseded 2026-11-30: read "LiteLLM proxy with no database" for "Portkey OSS gateway"; the design page has the current phase 1.) Self-hosted Portkey OSS gateway behind the key-and-budget service; aliases, per-workflow and platform purpose keys and budgets generated from the registry; metadata log to SIEM; egress lock; redaction if required by [open question 13](../delivery.md#open-questions) | Failover with evidence per alias, guardrail library, semantic cache, discovery of unregistered traffic, chargeback |
 
 ## Sources
 
