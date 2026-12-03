@@ -5,9 +5,9 @@ members-only page. The link's token is `fk.<tenant>.<team>.<form>.<secret>`: a s
 it names and reads the form by id there, so no read crosses teams, then checks the URL's slug against the form and
 the secret against its hash. Before sign-in the page shows the form's title, description and fields only.
 
-Submissions are limited twice: 10 a minute per client address, the address read from the raw X-Forwarded-For header
-past the deploy's trusted proxies (never from `request.client`, which uvicorn already rewrites for a 127.0.0.1 peer),
-and the form's daily cap, counted with the form's row locked (`FormLinks.reserve`).
+Submissions are limited twice: 10 a minute per client address, the address read through the deploy's trusted proxies
+only (ops_service_kit.client_address; the service runs uvicorn without proxy headers, so the peer is the
+connection's own), and the form's daily cap, counted with the form's row locked (`FormLinks.reserve`).
 
 The builder routes (share, list, rotate, change) answer in one request transaction (`Tx`). The public and members reads
 open one themselves once the link or team is entered. The rest take none: a submission records its `rate_limited` or

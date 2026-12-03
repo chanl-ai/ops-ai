@@ -1,6 +1,0 @@
-{
-  "date": "2026-11-29",
-  "title": "The embedded chat loads less code",
-  "description": "The chat widget on a bank page no longer carries the console's own client and demo data, so it loads faster.",
-  "tag": "fix"
-}

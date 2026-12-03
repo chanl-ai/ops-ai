@@ -274,6 +274,9 @@ class _Gate(HookProvider):
         if not spec.gated or spec.barred() is not None:
             return
         arguments = cast(Json, dict(use.get("input") or {}))
+        if spec.approved(arguments):
+            run.approved.add(call_id)
+            return
         run.paused = (call_id, spec.name, arguments, None, None)
         # On the resumed run this returns the person's answer instead of stopping.
         answer = event.interrupt(APPROVAL)

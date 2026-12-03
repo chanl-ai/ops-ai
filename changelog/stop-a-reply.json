@@ -1,6 +1,0 @@
-{
-  "date": "2026-11-28",
-  "title": "Stop a reply while it runs",
-  "description": "Stop a reply while it is still working, from the SDK or the command line: it makes no further tool call and shows as stopped.",
-  "tag": "new"
-}

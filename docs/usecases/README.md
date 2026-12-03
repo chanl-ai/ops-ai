@@ -433,6 +433,9 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-963 | agents-service | A builder brings an agent in from a file or a blank start | api, sdk, cli, ui | current |
 | uc-964 | agents-service | A workflow step waits for its plan to be approved | api, ui | current |
 | uc-965 | agents-service | Edit an agent's brief and skills | sdk, cli, ui | draft |
+| uc-966 | agents-service | A workflow's agent step holds a write for a reviewer, sends it once approved and stops with the reason when rejected | api, ui | draft |
+| uc-967 | platform-service | One caller cannot spend everyone's limits; retired: proven by the tools-service and platform-service lockout tests, since no person reaches these limits through the target | api | retired |
 | uc-985 | kb-service | A knowledge base writes a cited answer in its test | api | draft |
 | uc-986 | kb-service | Delete one document from a knowledge base | api | draft |
+| uc-987 | platform-service | A person of another team cannot read this team's knowledge or tools | api | draft | safe |
 | uc-990 | kb-service | Delete a knowledge base and free its documents | api | draft |
