@@ -52,11 +52,14 @@ connections:
 
 
 @contextmanager
-def _worker(auth: dict[str, str], gateway: str) -> Generator[None]:
-    """One worker on the run's database and gateway, so a run goes on after a person connects."""
+def _worker(auth: dict[str, str], gateway: str, models_url: str | None = None) -> Generator[None]:
+    """One worker on the run's database and gateway, so a run goes on after a person connects. With `models_url` its AI
+    and agent steps call models-service with agents-service's key; without it they fail with "no model configured"."""
     from usecase_harness import AGENTS_DIR, LOG_DIR, _env, pg_url  # pyright: ignore[reportPrivateUsage]
 
     env = _env() | auth | {"OPS_DATABASE_URL": pg_url(), "OPS_GATEWAY_URL": gateway, "OPS_ENGINE_POLL_SECONDS": "0.2"}
+    if models_url:
+        env |= {"OPS_MODELS_URL": models_url, "OPS_MODELS_KEY": "mk_dev_agents"}
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     with (LOG_DIR / "worker-page.log").open("ab") as fh:
         proc = subprocess.Popen(
@@ -370,7 +373,7 @@ def _platform_stack(stack: ExitStack, names: list[str], worker: bool = False) ->
     stack.enter_context(agents(gateway_url=gateway, models_url=models_url, env=auth))
     if worker:
         # A run started with wait goes on only while a worker takes it from the queue.
-        stack.enter_context(_worker(auth, gateway))
+        stack.enter_context(_worker(auth, gateway, models_url))
     services = {
         "platform": local_url(PLATFORM_PORT),
         "models": local_url(MODELS_PORT),
