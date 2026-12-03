@@ -1,1 +1,0 @@
-{"date": "2026-11-28", "title": "Thinking and parallel reads in the agent spec", "description": "An agent spec file sets how hard the model thinks with modelSettings.thinking and whether reads run together with loop.parallelReads, and an export writes both back.", "tag": "new"}

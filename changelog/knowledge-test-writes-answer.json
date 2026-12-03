@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-02",
-  "title": "Knowledge tests show the base's written answer",
-  "description": "Testing a knowledge base shows the cited answer it writes from the pieces found. When no model can answer, the pieces show with the reason.",
-  "tag": "fix"
-}

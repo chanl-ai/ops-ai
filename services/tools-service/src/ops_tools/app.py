@@ -382,6 +382,7 @@ def create_gateway_app(
         approver=approver,
         # An approval the asker gave themselves counts only while today's policy lets an asker decide.
         requester_may_decide=(requester_policy or RequesterMayDecide(None, dev=Settings().dev_policies)).allowed,
+        caller_rate_per_min=Settings().tools_rate_per_caller_per_min,
     )
     minter = ApprovalMint(
         calls,

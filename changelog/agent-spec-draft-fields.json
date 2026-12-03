@@ -1,1 +1,0 @@
-{"date": "2026-11-28", "title": "Every agent setting has a place in its spec", "description": "An agent spec now holds the conversation budget, blocked topics, switchable widgets and what a public key may change, so saving a spec keeps them.", "tag": "improved"}

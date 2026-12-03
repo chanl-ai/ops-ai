@@ -1,6 +1,0 @@
-{
-  "date": "2026-11-29",
-  "title": "SDK and CLI chat on the documented routes",
-  "description": "The SDKs and opsai chat send conversations through the documented thread routes, decide approval cards as tasks, and resume a dropped reply.",
-  "tag": "improved"
-}

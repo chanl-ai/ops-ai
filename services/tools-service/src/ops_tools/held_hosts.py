@@ -5,13 +5,16 @@ keeps the reason on the task, and a retry is refused with it."""
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from ops_service_kit.errors import Unprocessable
 from ops_service_kit.http import Envelope, Json, Out
+
+if TYPE_CHECKING:
+    from .modules.service import Caller
 
 
 class HostHeld(Exception):
@@ -21,6 +24,14 @@ class HostHeld(Exception):
         super().__init__(host)
         self.host = host
         self.run_key = run_key
+
+
+class HostGate(Protocol):
+    """Decides a host a person's action reaches before anything is sent there: listed, held for Security
+    (HostHeld), or refused. ModuleService.hold_unless_listed is the one implementation."""
+
+    async def hold_unless_listed(self, who: Caller, host: str | None, app: str) -> None: ...
+    async def host_passes(self, tenant_id: str, host: str) -> bool: ...
 
 
 class HeldHost(Out):

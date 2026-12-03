@@ -86,9 +86,19 @@ a test team's record is absent from it. `--tool-access` grants the team's workfl
 
 Staging runs with `OPS_ENVIRONMENT = "production"` (`deploy/fly/fly.toml`), so platform-service seeds no people and
 accepts no shared password: the dev people of `services/platform-service/seed/dev-roles.json` do not exist here and
-answer 401. Staging has its own account for each member role (admin, builder, approver, viewer, chat_user) in one team,
-kept in `~/.config/ops-ai/staging-roles.env` (template `deploy/fly/staging-roles.env.example`; the GitHub secret
-`STAGING_ROLES_ENV` on a runner). Emails and passwords are never printed.
+answer 401. Staging has its own account for each member role (admin, builder, approver, viewer, chat_user) in each of
+two roles teams, kept in `~/.config/ops-ai/staging-roles.env` (template `deploy/fly/staging-roles.env.example`; the
+GitHub secret `STAGING_ROLES_ENV` on a runner). Emails and passwords are never printed.
+
+| Team | Keys | Made by |
+|---|---|---|
+| Roles team 1, where use cases write | `STG_ROLES_TEAM`, `STG_ROLE_<ROLE>_EMAIL`, `STG_ROLE_<ROLE>_PASSWORD` | The team id is set by hand; the seed invites the accounts (`walk-<role>@`) |
+| Roles team 2, for checks across teams | `STG_ROLES_TEAM_2`, `STG_ROLE2_<ROLE>_EMAIL`, `STG_ROLE2_<ROLE>_PASSWORD` | The seed makes the team "Roles team 2" as the first admin (found by name on a later run) and invites its own accounts (`walk2-<role>@`) |
+
+A use case acts as a team-2 account with `client(service, role, team=2)` and reads the team's id with `target_team(2)`
+(`docs/usecases/lib/usecase_harness.py`); on a local stack the dev seed's Security team stands in for team 2. The sweep
+after a page or ui run deletes the run's prefix in both roles teams and nowhere else. A file with no `STG_ROLES_TEAM_2`
+(a runner's older secret) skips team 2 with a `SKIP team 2` line instead of failing the deploy.
 
 | To | Do |
 |---|---|
