@@ -10,8 +10,9 @@ Regions are flagged from what the page itself shows, so the vision model is aske
   from pdfplumber, since Docling keeps no drawn lines; a scanned page has none, so its strikes are not flagged.
 - handwriting: words drawn rotated off the baseline, or OCR words below HANDWRITING_CONFIDENCE.
 
-Docling is the optional `layout` extra and is imported only when a reader is built, so the service and its tests
-import this module without it. Boxes are in points from the page's top left."""
+Docling is installed only into .venv-layout (`make docs-layout-env`, from layout/requirements.txt) and is imported
+only when a reader is built, so the service and its tests import this module without it. Boxes are in points from
+the page's top left."""
 
 from __future__ import annotations
 

@@ -309,7 +309,7 @@ catalog), so they run only on an OpenAI-type connection; gpt-4.1-nano is retired
 | Read | `layout/reader.py` | Docling, with RapidOCR on scans and CPU only, gives every word an id and a page box, and every table as cells. It flags chart, struck and handwriting regions |
 | Look | `layout/regions.py` | A vision model sees only the flagged regions. A chart series is kept only under a name printed on the page; a series under a made-up name, or under the wrong legend colour, is a problem |
 | Map | `layout/mapping.py` | A language model answers word ids per field, and the value is built from those words. A value naming an unknown id or a struck word is refused |
-| Check | `layout/checks.py` | Column sums against the Total row, real dates, and the unit printed on a datasheet row |
+| Check | `layout/tables.py`, `layout/checks.py` | Stacked statements split apart, column sums against the Total row, real dates, and the unit printed on a datasheet row |
 
 To run it: `make docs-baseline PIPELINE=layout SCRIPTED=1`. It prints both pipelines side by side under WIRING CHECK, using the same scripted model and planted mistakes. It builds its own `.venv-layout` (`make docs-layout-env`: the workspace lock, then `services/documents-service/layout/requirements.txt` on top, about 1.1 GB plus about 500 MB of models on first use). Docling stays out of `uv.lock`: as a workspace extra it moved pillow from 13.0.0 (a security pin) to 12.3.0 and antlr4 from 4.13.2 to 4.9.3 for every service. Its requirements are compiled against the workspace lock (`make docs-layout-lock`), so the layout env shares every pin with the services. A real-model comparison is a separate run and needs its own approval.
 
@@ -317,11 +317,11 @@ To run it: `make docs-baseline PIPELINE=layout SCRIPTED=1`. It prints both pipel
 |---|---|---|
 | Set fields matched (wiring, same plants) | 129/136 | 129/136 |
 | Court-order page checks passed | 1/3 | 2/3 |
-| Seconds per page, mean (Docling 2.145) | 0.07 (text layer only) | 0.59 (slowest 4.9) |
+| Seconds per page, mean (Docling 2.145) | 0.04 (text layer only) | 0.41 (slowest 1.5) |
 
 These counts show the guards, not accuracy: the court order's planted struck case number is refused as struck rather than returned. Docling takes about 38 s to load its models cold, and about 2 s once they are cached. The application forms' signature pages raise a handwriting region, which is a vision call in a real run.
 
-Docling reads the annual report's two statements as one 15-row table. The reader splits it at the section-title rows and records a `tables_merged` problem. Docling keeps no drawn lines, so strike lines and legend swatch colours come from pdfplumber. A scanned page's strikes are not flagged, and its legend has no colours to check a series against. A table row that has lost all its values looks like a section title and is cut out, so it fails no sum.
+Docling reads the annual report's two statements as one 15-row table. The pipeline splits it at the section-title rows and records a `tables_merged` problem. A label-only row counts as a section title only when it opens the table or the next row repeats the header row (`tables.split`). Docling keeps no drawn lines, so strike lines and legend swatch colours come from pdfplumber. A scanned page's strikes are not flagged, and its legend has no colours to check a series against. A table row that has lost all its values stays in its statement and fails the column sums. The side-by-side plants one (the annual report's first revenue row emptied after reading) and prints whether a sum failed naming it: `caught (sum:p1t0.0:2026, sum:p1t0.0:2025)`.
 
 ## Sample documents as requirements
 

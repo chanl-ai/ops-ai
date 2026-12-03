@@ -46,9 +46,16 @@ def cells(table: Table, page: Page) -> list[Cell]:
 
 def split(table: Table, page: Page) -> list[Table]:
     """Docling reads two statements stacked under each other as one table. A row with a label and no values is a
-    section title: the table is cut there, the title dropped, and the row after it is the next table's header row."""
-    cuts = [r for r, row in enumerate(table.grid)
-            if row and text_of(row[0], page) and not any(text_of(c, page) for c in row[1:])]  # fmt: skip
+    section title only when it opens the table or the row after it repeats the header row: the table is cut there and
+    the title dropped. Any other such row is a data row that lost its values, and stays so its column sum fails."""
+    texts = [[text_of(c, page) for c in row] for row in table.grid]
+
+    def label_only(row: list[str | None]) -> bool:
+        return bool(row and row[0]) and not any(row[1:])
+
+    header = next((row for row in texts if not label_only(row)), None)
+    cuts = [r for r, row in enumerate(texts)
+            if label_only(row) and (r == 0 or (r + 1 < len(texts) and texts[r + 1] == header))]  # fmt: skip
     if not cuts:
         return [table]
     bounds = [*cuts, len(table.grid)]

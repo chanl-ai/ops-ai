@@ -14,13 +14,15 @@ struck words under a strike line."""
 
 from __future__ import annotations
 
+import copy
 import time
 from typing import Any, cast
 
 import measure_extraction_set
 from measure_extraction_set import SCRIPT, Json, Run, reading_of, scripted_run
 
-from ops_documents.layout import pipeline
+from ops_documents.layout import pipeline, tables
+from ops_documents.layout.checks import number as cell_number
 from ops_documents.layout.reader import Reader
 from ops_documents.layout.words import Page, Region
 from ops_extract import checks
@@ -33,6 +35,31 @@ gen = mes._module("make_extraction_set")
 look = mes._module("make_look_alike_pages")
 FLOOR = 0.6
 EXPECTED_TABLES = {"annual_report": 2, "datasheet": 1, "research_chart": 0, "court_order": 0}
+# A reader-side plant: one annual-report row loses all its values, as a table reader can drop a row's numbers. The
+# pipeline must fail that statement's column sums, not cut the row out as a section title.
+LOST_ROW_PAGE = "annual_report"
+
+
+def lost_row(page: Page, truth: Json) -> Json:
+    """Empty the value cells of the first data row (after the header row, a number in every value cell) of the page's
+    first table, run the pipeline on that page alone, and say whether a column sum failed naming the row."""
+    table, header = page.tables[0], None
+    for r, row in enumerate(table.grid):
+        label, values = tables.text_of(row[0], page) if row else None, [tables.text_of(c, page) for c in row[1:]]
+        if not any(values):
+            continue
+        if header is None:
+            header = r  # the column headers (years), not a data row
+            continue
+        numbers = all(v and cell_number(v) is not None for v in values)
+        if label and numbers and not label.lower().startswith("total"):
+            table.grid[r] = [row[0], *([] for _ in row[1:])]
+            break
+    else:
+        return {"row": None, "caught": False, "problems": []}
+    out = pipeline.run([page], [], ScriptedVision(truth), ScriptedLanguage(truth, {}), floor=FLOOR)
+    sums = [p["check"] for p in out.problems if p["check"].startswith("sum:") and label in p["why"]]
+    return {"row": label, "caught": bool(sums), "problems": sums}
 
 
 def _inside(box: Any, region: Region) -> bool:
@@ -146,6 +173,8 @@ def layout_run(reader: Reader) -> tuple[Json, Json]:
             read = read[:stop]
         defs = _definitions(truth, definitions[truth["type"]])
         answers = {f["field"]: mes._scripted_answer(truth, f, SCRIPT) for f in truth["fields"]}
+        if truth["id"] == LOST_ROW_PAGE and read and read[0].tables:
+            seen["lostRow"] = lost_row(copy.deepcopy(read[0]), truth)
         vision = ScriptedVision(truth)
         out = pipeline.run(read, defs, vision, ScriptedLanguage(truth, answers), floor=FLOOR)
         seen["visionCalls"] += vision.asked
@@ -230,6 +259,9 @@ def report(current: Json, layout: Json, seen: Json, current_seconds: float) -> s
         if s["problems"]:
             note += f", problems {', '.join(s['problems'])}"
         lines.append(f"  {page:<20} {note}")
+    if lost := seen.get("lostRow"):
+        verdict = f"caught ({', '.join(lost['problems'])})" if lost["caught"] else "MISSED (no column sum failed)"
+        lines.append(f"  planted: {LOST_ROW_PAGE} row {lost['row']!r} lost all its values: {verdict}")
     for ident, flagged in seen.get("setRegions", {}).items():
         lines.append(f"  {ident:<20} (standard set) regions {', '.join(flagged)}")
     return "\n".join(lines)
