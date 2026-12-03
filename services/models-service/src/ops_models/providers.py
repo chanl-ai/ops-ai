@@ -196,13 +196,50 @@ def _call_arguments(rest: str) -> Json | None:
     return parsed if isinstance(found, dict) else None
 
 
+def smallest(schema: JsonValue) -> JsonValue:
+    """The smallest value a JSON Schema accepts, as the scripted model answers one: required keys only, the first enum
+    value where there is one, "" for a string, 0 for a number, false for a boolean, [] for an array, an object built
+    the same way, and null for anything else."""
+    if not isinstance(schema, dict):
+        return None
+    if isinstance(enum := schema.get("enum"), list) and enum:
+        return cast(JsonValue, enum[0])
+    kind = schema.get("type")
+    if isinstance(kind, list):
+        kind = next((k for k in kind if k != "null"), None)
+    if kind == "object" or (kind is None and "properties" in schema):
+        props = schema.get("properties")
+        props = props if isinstance(props, dict) else {}
+        required = schema.get("required")
+        return {str(k): smallest(props.get(str(k))) for k in (required if isinstance(required, list) else [])}
+    return {"string": "", "number": 0, "integer": 0, "boolean": False, "array": []}.get(str(kind))
+
+
+def _forced(body: Json, functions: list[Json]) -> Json | None:
+    """The function a request forces the model to call: the one `tool_choice` names, or the first offered when it is
+    `required`."""
+    choice = body.get("tool_choice")
+    if isinstance(choice, dict) and isinstance(fn := choice.get("function"), dict):
+        return next((f for f in functions if f.get("name") == fn.get("name")), None)
+    return functions[0] if choice == "required" and functions else None
+
+
+def _schema_of(body: Json) -> JsonValue:
+    fmt = body.get("response_format")
+    if isinstance(fmt, dict) and fmt.get("type") == "json_schema" and isinstance(js := fmt.get("json_schema"), dict):
+        return js.get("schema")
+    return None
+
+
 class ScriptedProvider:
     """Replies with a fixed sentence; token counts are word counts, so tests can predict cost. When the request offers
     tools and the last message is a user turn saying `call <tool>`, it calls that tool instead: with the JSON object
     written right after the name (`call github_list_issues {"owner": "acme"}`), else with no arguments. A `{` or `[`
     after the name that is not one JSON object is answered as text naming the problem, not called with nothing.
     A request with a `response_format` whose last user turn says `answer {...}` gets that JSON object back as its text,
-    so a use case can script a typed answer."""
+    so a use case can script a typed answer. Without that line, a `json_schema` response format gets the smallest
+    object the schema accepts, and a `tool_choice` that forces a function gets a call to it with the smallest
+    arguments its parameters accept, so a workflow's AI steps run on a stack with no provider key."""
 
     def _answer(self, model_id: str, body: Json) -> Completion:
         messages = json_list(body.get("messages"))
@@ -229,6 +266,19 @@ class ScriptedProvider:
                 "function": {"name": wanted.group(1), "arguments": json.dumps(arguments)},
             }
             return Completion(None, prompt_tokens, 1, [call])
+        if (forced := _forced(body, functions)) is not None:
+            call = {
+                "id": "call_scripted_1",
+                "type": "function",
+                "function": {
+                    "name": str(forced.get("name")),
+                    "arguments": json.dumps(smallest(forced.get("parameters"))),
+                },
+            }
+            return Completion(None, prompt_tokens, 1, [call])
+        if (schema := _schema_of(body)) is not None:
+            text = json.dumps(smallest(schema))
+            return Completion(text, prompt_tokens, len(text.split()))
         text = f"scripted reply from {model_id}"
         # A turn given passages cites the first, as a model told to cite does; uncited, the agent's end-clean check
         # spends one more call correcting it, and a use case counting calls against a budget reads one too many.
