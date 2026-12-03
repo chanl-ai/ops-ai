@@ -77,6 +77,19 @@ ops = OpsAI(profile="builder")
 ops.raw.platform.policies_set_policy("aiSteps", {"value": True})
 ```
 
+```ts tab="TypeScript" tab-group="language"
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { parse } from 'yaml';
+import { OpsAI } from '@chanl-ai/ops-ai';
+
+const ops = new OpsAI({ profile: 'builder' });
+// AI steps are off for a new team; a Builder may turn them on.
+await ops.raw.platform.policies_set_policy({ path: { key: 'aiSteps' }, body: { value: true } as never });
+// The TypeScript SDK takes the definition as an object; the script reads the YAML with its own parser.
+const definition = parse(readFileSync('workflow.yaml', 'utf8'));
+```
+
 ## Steps
 
 ### 1. Upload the invoice
@@ -87,6 +100,15 @@ invoice = (b"INVOICE INV-2291\nSupplier: Northwind Paper Co.\nIssued: 2026-11-28
            b"Total due: 1,284.50 CAD\nDue date: 2026-12-28\n")
 uploaded = ops.upload("northwind-inv-2291.txt", invoice, mime="text/plain", purpose="case_attachment")
 file_id = uploaded["id"]
+```
+
+```ts tab="TypeScript" tab-group="language"
+// The invoice states every field plainly, so a correct read has one right answer.
+const invoice = new TextEncoder().encode(
+  'INVOICE INV-2291\nSupplier: Northwind Paper Co.\nIssued: 2026-11-28\nTotal due: 1,284.50 CAD\nDue date: 2026-12-28\n',
+) as Uint8Array<ArrayBuffer>;
+const uploaded: any = await ops.upload('northwind-inv-2291.txt', invoice, { mime: 'text/plain', purpose: 'case_attachment' });
+const fileId: string = uploaded.id ?? uploaded.fileId;
 ```
 
 Expected: the file is stored and scanned clean.
@@ -102,6 +124,17 @@ steps = {s["nodeId"]: s for s in ops.workflows.trace(run["id"])["steps"]}
 print(run["id"], steps["read"])
 ```
 
+```ts tab="TypeScript" tab-group="language"
+// A test run reads the file with the team's model and writes nothing outside the run.
+await ops.workflows.apply(definition);
+const run: any = await ops.workflows.run('read_supplier_invoice', { input: { fileId }, mode: 'test', wait: true });
+const steps: Record<string, any> = Object.fromEntries(
+  ((await ops.workflows.trace(run.id)).steps as any[]).map((s) => [s.nodeId, s]),
+);
+// The run id and the read step are printed so a red can be traced to its run.
+console.log(run.id, steps.read);
+```
+
 Expected: the run ends.
 
 ### 3. The values read match the invoice
@@ -114,6 +147,15 @@ assert fields["invoice_number"]["value"] == "INV-2291"
 assert float(fields["total"]["value"]["amount"] if isinstance(fields["total"]["value"], dict) else fields["total"]["value"]) == 1284.50
 ```
 
+```ts tab="TypeScript" tab-group="language"
+// The point of the workflow is the values: a run that ends at Failed or reads the wrong total is a broken job.
+assert.ok(['read', 'needs_check'].includes(run.outcome), JSON.stringify(run.failure));
+const fields = steps.read.output.fields;
+assert.equal(fields.invoice_number.value, 'INV-2291');
+const total = fields.total.value;
+assert.equal(Number(typeof total === 'object' ? total.amount : total), 1284.5);
+```
+
 Expected: the step read invoice INV-2291 with a total of 1,284.50.
 
 ### 4. A value the step is unsure of is named
@@ -123,6 +165,14 @@ Expected: the step read invoice INV-2291 with a total of 1,284.50.
 if run["outcome"] == "needs_check":
     reason = steps["read"]["output"]["reason"]
     assert any(name in reason for name in ("invoice_number", "supplier", "issued", "total", "due_date")), reason
+```
+
+```ts tab="TypeScript" tab-group="language"
+// A check that asks for a person to look is only useful if it says which field to look at.
+if (run.outcome === 'needs_check') {
+  const reason: string = steps.read.output.reason;
+  assert.ok(['invoice_number', 'supplier', 'issued', 'total', 'due_date'].some((n) => reason.includes(n)), reason);
+}
 ```
 
 Expected: when the run ends at `needs_check`, the reason names the field the step is unsure of. When it ends at `read`, nothing more is checked.

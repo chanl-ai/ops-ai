@@ -87,6 +87,19 @@ ops = OpsAI(profile="builder")
 ops.raw.platform.policies_set_policy("aiSteps", {"value": True})
 ```
 
+```ts tab="TypeScript" tab-group="language"
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { parse } from 'yaml';
+import { OpsAI } from '@chanl-ai/ops-ai';
+
+const ops = new OpsAI({ profile: 'builder' });
+// AI steps are off for a new team; a Builder may turn them on.
+await ops.raw.platform.policies_set_policy({ path: { key: 'aiSteps' }, body: { value: true } as never });
+// The TypeScript SDK takes the definition as an object; the script reads the YAML with its own parser.
+const definition = parse(readFileSync('workflow.yaml', 'utf8'));
+```
+
 ## Steps
 
 ### 1. Save the workflow as a draft
@@ -95,6 +108,12 @@ ops.raw.platform.policies_set_policy("aiSteps", {"value": True})
 # Saving the same file again changes nothing, so the run always uses this definition.
 saved = ops.workflows.apply("workflow.yaml")
 assert saved["workflowId"]
+```
+
+```ts tab="TypeScript" tab-group="language"
+// Saving the same definition again changes nothing, so the run always uses this definition.
+const saved = await ops.workflows.apply(definition);
+assert.ok(saved.workflowId);
 ```
 
 Expected: the draft is stored under its id.
@@ -113,6 +132,26 @@ steps = {s["nodeId"]: s for s in ops.workflows.trace(run["id"])["steps"]}
 print(run["id"], steps.get("sort"), steps.get("draft"))
 ```
 
+```ts tab="TypeScript" tab-group="language"
+// A test run calls the model but reaches no real system, so nothing is sent to the customer.
+const email = {
+  subject: 'Charged twice for order 5521',
+  body: 'Hello, invoice INV-5521 was charged to my card twice this week. Please refund the second charge. Thanks, Ada',
+};
+// Scripted-model hint, not proof the classifier works: the scripted model answers with this line. Step 5 has none.
+const hint = 'answer {"category": "billing", "confidence": 0.9, "reason": "A second charge on an invoice"}';
+const run: any = await ops.workflows.run('sort_and_draft_support_email', {
+  input: { ...email, scriptedHint: hint },
+  mode: 'test',
+  wait: true,
+});
+const steps: Record<string, any> = Object.fromEntries(
+  ((await ops.workflows.trace(run.id)).steps as any[]).map((s) => [s.nodeId, s]),
+);
+// The run id and the AI steps are printed so a red can be traced to its run.
+console.log(run.id, steps.sort, steps.draft);
+```
+
 Expected: the run ends. Which end it reached is checked in the next steps.
 
 ### 3. The category is stored and the run routes by it
@@ -123,6 +162,12 @@ assert steps["sort"]["port"] == "billing", steps["sort"]
 assert steps["sort"]["output"]["category"] == "billing"
 ```
 
+```ts tab="TypeScript" tab-group="language"
+// A run that ends is not enough: the sort step's answer has to be stored and choose the billing branch.
+assert.equal(steps.sort.port, 'billing', JSON.stringify(steps.sort));
+assert.equal(steps.sort.output.category, 'billing');
+```
+
 Expected: the sort step succeeded, stored billing and left by the billing port.
 
 ### 4. The draft is stored and shown
@@ -131,6 +176,12 @@ Expected: the sort step succeeded, stored billing and left by the billing port.
 # The billing branch reaches the draft step, and its answer is on the run for a reviewer to read.
 assert run["outcome"] == "drafted", run.get("failure")
 assert isinstance(steps["draft"]["output"]["body"], str), steps["draft"]
+```
+
+```ts tab="TypeScript" tab-group="language"
+// The billing branch reaches the draft step, and its answer is on the run for a reviewer to read.
+assert.equal(run.outcome, 'drafted', JSON.stringify(run.failure));
+assert.equal(typeof steps.draft.output.body, 'string', JSON.stringify(steps.draft));
 ```
 
 Expected: the run ended at `drafted`, and the draft step's answer is on the run.
@@ -149,6 +200,21 @@ if os.environ.get("APPROVED_REAL_CALLS"):
     assert "INV-5521" in found["draft"]["output"]["body"], found["draft"]
 else:
     print("step 5 not run: it needs a real model (APPROVED_REAL_CALLS)")
+```
+
+```ts tab="TypeScript" tab-group="language"
+// Real model only: the scripted model has no way to sort text, so without an approved real call this step says so.
+if (process.env.APPROVED_REAL_CALLS) {
+  const real: any = await ops.workflows.run('sort_and_draft_support_email', { input: email, mode: 'test', wait: true });
+  const found: Record<string, any> = Object.fromEntries(
+    ((await ops.workflows.trace(real.id)).steps as any[]).map((s) => [s.nodeId, s]),
+  );
+  assert.equal(found.sort.output.category, 'billing', JSON.stringify(found.sort));
+  assert.equal(real.outcome, 'drafted', JSON.stringify(real.failure));
+  assert.ok(found.draft.output.body.includes('INV-5521'), JSON.stringify(found.draft));
+} else {
+  console.log('step 5 not run: it needs a real model (APPROVED_REAL_CALLS)');
+}
 ```
 
 Expected: on a real model, with no hint, the sort step chooses billing and the draft names invoice INV-5521.
