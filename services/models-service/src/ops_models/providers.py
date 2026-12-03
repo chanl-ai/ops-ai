@@ -209,7 +209,7 @@ def smallest(schema: JsonValue) -> JsonValue:
     if not isinstance(schema, dict):
         return None
     if isinstance(enum := schema.get("enum"), list) and enum:
-        return cast(JsonValue, next((v for v in _PASSING if v in enum), enum[0]))
+        return next((v for v in _PASSING if v in enum), enum[0])
     kind = schema.get("type")
     if isinstance(kind, list):
         kind = next((k for k in kind if k != "null"), None)
@@ -218,7 +218,8 @@ def smallest(schema: JsonValue) -> JsonValue:
         props = props if isinstance(props, dict) else {}
         required = schema.get("required")
         return {str(k): smallest(props.get(str(k))) for k in (required if isinstance(required, list) else [])}
-    return {"string": "", "number": 0, "integer": 0, "boolean": True, "array": []}.get(str(kind))
+    empty: dict[str, JsonValue] = {"string": "", "number": 0, "integer": 0, "boolean": True, "array": []}
+    return empty.get(str(kind))
 
 
 def _forced(body: Json, functions: list[Json]) -> Json | None:
