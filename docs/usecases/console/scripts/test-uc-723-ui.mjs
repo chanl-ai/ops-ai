@@ -9,8 +9,11 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { check, chromium, consoleSignIn, evidenceDir, expectSampleData, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 
+// No service answers the header search's recent and query reads or the wiki's pages yet (api/index.ts serves neither), so the
+// console's mock answers them; this use case walks the sidebar and search's page list, not that data.
+expectSampleData('/chat', '/data/wiki');
 const PASSWORD = 'northfield-demo';
 const PRIYA = 'p.shah@harborpine.example';
 const JAMES = 'j.richardson@harborpine.example';
