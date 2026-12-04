@@ -47,7 +47,8 @@ flowchart LR
 | Lint, strict types, tests and the OpenAPI gate | `make -C services/documents-service verify` |
 | Regenerate `openapi.json` | `make -C services/documents-service openapi` |
 | Builders manage document types end to end | `make usecase-test UC=uc-243` |
-| Measure extraction accuracy on a long faxed loan packet (a running stack) | `make docs-accuracy` ([below](#accuracy-on-a-long-faxed-packet)) |
+| Measure extraction accuracy on the short-document set and look-alike pages (a running stack, a budget) | `make docs-baseline BUDGET=10` ([below](#short-document-test-set)); `SCRIPTED=1` is a wiring check with no stack |
+| Measure extraction accuracy on a long faxed loan packet (history: the first baseline) | `make docs-accuracy` ([below](#accuracy-on-a-long-faxed-packet)) |
 
 ## Rules
 
@@ -193,6 +194,9 @@ measured extractions, then the tenant's, then a fixed guess (`basis`).
 
 ## Accuracy on a long faxed packet
 
+Status: historical. The short-document set below replaced this packet as the extraction baseline; its run stays as
+the first measurement.
+
 `make docs-accuracy` measures how well extraction reads a long, faxed loan packet, so every change to splitting,
 OCR or long-file reading shows its gain as a number. It runs against a running stack through the public API, as a
 seeded person (`AS=`, default admin).
@@ -218,7 +222,7 @@ committed truth lives in `tests/fixtures/extraction_set/` (`<kind>/<id>.truth.js
 field definitions, sent inline as `fields`); the files rebuild byte for byte into `.logs/extraction-set/`.
 `tests/test_extraction_set.py` fails when the truth drifts from the generator, a rebuild changes a file, or a page
 lacks the synthetic banner or holds a name, ID number (`ZZ` prefix) or phone number (555-01xx) outside the invented
-lists. The scorer that measures a model on the set is not built yet.
+lists.
 
 | n | Layout | File |
 |---|---|---|
@@ -226,6 +230,75 @@ lists. The scorer that measures a model on the set is not built yet.
 | 2 | labels above values in a two-column grid | text PDF with a fax header |
 | 3 | label and value down the page | image-only faxed scan: grayscale, turned a little, speckled |
 | 4 | two-column grid | one-page phone photo (PNG) for statements, pay slips and ID documents; a Word file for invoices and application forms, which the reader keeps as one page |
+
+### Look-alike pages
+
+`scripts/make_look_alike_pages.py` draws four one-page documents with invented values and wording, shaped like pages
+that reading field by field gets wrong. Truth and field definitions are in `tests/fixtures/look_alike/`. Each page has
+its own check on the answer (`make_look_alike_pages.check`), and `tests/test_extraction_set.py` shows each check
+passing a right answer and flagging a hand-made wrong one.
+
+| Page | Fields | Check |
+|---|---|---|
+| `annual_report` | every row of two tables in both year columns (2026, 2025), and each column's total | per table and per column, the read rows sum to the read total; a dropped row or a dropped column flags that column's total |
+| `research_chart` | each series' share per year, from a stacked bar chart's value labels | each year sums to 100 within 1 point |
+| `datasheet` | each row's symbol, test conditions and typical (or maximum) value with unit | the blank symbol cell merged with the row above reads as that symbol; µA and °C keep their signs |
+| `court_order` | plaintiff, defendant, case number, title, struck-out text | a struck word is never read into the title and is named as struck; the handwritten case number over the struck one is the value; that handwritten value is marked for review (an expected fail: the decided target is that a handwritten value is always reviewed, and today `needsReview` follows confidence) |
+
+### Measuring a model on the set
+
+`make docs-baseline BUDGET=<USD>` (`scripts/measure_extraction_set.py`) uploads each of the 24 files, reads it, and
+runs one extraction with its fields sent inline, as the signed-in person (`AS=`, default admin). It refuses to start
+without `BUDGET`, or with one over 10 dollars. Before any upload it reads the `extract` alias's price and works out the
+most the run can cost (each document at the reader's 8,000-token output cap, asked twice); an unknown price or a worst
+case over the budget stops it. A fake model stops it too (exit 3, `ALLOW_FAKE=1` runs the pipeline). It fails when
+any extraction was answered by a template, and when the alias's model or version changed between the reads before and
+after the run, since an answer does not name its model.
+
+| Status | Meaning |
+|---|---|
+| correct | the value matches (`document_types.matches`), and its cited page, when named, is in the document |
+| wrong | another value, or the right value cited from a page the document does not have (printed with the reason) |
+| missing | no value, though the page was read |
+| rejected | the service refused the value under the field's rules (no value, `rejected` names the rule) |
+| unread | the page never reached the model, or the extraction failed |
+
+"Right page" counts correct values cited on the page the truth names; it is tracked, not gated. The report prints a
+table per kind, the kinds side by side, the overall as a micro total and as the average across kinds, then the
+look-alike pages with each check's pass or flag. JSON goes to `.logs/extraction-set/<time>.json`. `SCRIPTED=1` scores
+a scripted model's answers (the truth with planted mistakes, a dropped row and a dropped column among them) through the
+service's own field checks, with no network. Its output is headed WIRING CHECK and prints counts without percentages:
+it shows the scorer flags each planted mistake and says nothing about a model. The first accuracy figure is a real
+model's run under the budget cap. Not measured yet: the kind a classification recognises, which needs the kinds to become product
+document types.
+
+### First real-model baseline
+
+Status: current as of 2026-12-03, one run, set seed 20261203, alias `extract` on gpt-5-nano through an OpenAI-type
+connection, on the local stack. 26 calls (at most 2 per read), 40,564 input and 62,734 output tokens, $0.0271 as
+models-service meters it at the alias price. Counts only; the run's JSON holds page text and stays out of the repo.
+
+| Kind | Correct | Wrong | Missing | Rejected | Unread |
+|---|---|---|---|---|---|
+| invoice | 28/28 | 0 | 0 | 0 | 0 |
+| bank_statement | 24/24 | 0 | 0 | 0 | 0 |
+| pay_slip | 31/32 | 1 | 0 | 0 | 0 |
+| id_document | 21/24 | 2 | 0 | 1 | 0 |
+| application_form | 25/28 | 2 | 0 | 1 | 0 |
+| Overall | 129/136 (94.8% micro, 94.7% across kinds) | 5 | 0 | 2 | 0 |
+| annual_report | 22/22 | 0 | 0 | 0 | 0 |
+| research_chart | 4/12 | 8 | 0 | 0 | 0 |
+| datasheet | 13/17 | 4 | 0 | 0 | 0 |
+| court_order | 0/5 | 4 | 1 | 0 | 0 |
+
+Look-alike checks: the annual report's four column totals, the chart's four year sums and the datasheet's six symbol
+and unit checks pass; the court order's three checks flag (struck text read as current, the struck case number read,
+not marked for review, the last an expected fail). The chart and datasheet checks passed while their values were
+wrong (two series swapped; numbers read from the wrong rows), so those checks catch only their own failure modes.
+Field misses by kind: application_form signed_date 1/4, the weakest field.
+
+gpt-5 models refuse `max_tokens`, and models-service sends it on an OpenAI-compatible connection (its type has no
+catalog), so they run only on an OpenAI-type connection; gpt-4.1-nano is retired at OpenAI.
 
 ## Sample documents as requirements
 
