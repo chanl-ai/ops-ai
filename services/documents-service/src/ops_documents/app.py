@@ -449,6 +449,8 @@ def create_documents_app(
         "/extractions/{extraction_id}/fields/{key}",
         response_model=Envelope[Extraction],
         dependencies=[service_scope("edit")],
+        # 501 for a `path` into a group or list until cell corrections are built.
+        responses=error_responses({501: "Not available on this service yet"}),
     )
     async def correct_field(extraction_id: str, key: str, body: CorrectionIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """A checker's value for one field; the original value and confidence are kept beside it."""

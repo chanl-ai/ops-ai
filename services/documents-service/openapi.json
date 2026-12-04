@@ -8986,7 +8986,7 @@
                 }
               }
             },
-            "description": "Not ready or already in another state"
+            "description": "Conflicts with the current state"
           },
           "422": {
             "content": {
@@ -9017,6 +9017,16 @@
               }
             },
             "description": "Server error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not available on this service yet"
           },
           "503": {
             "content": {
