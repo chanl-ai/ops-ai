@@ -192,6 +192,14 @@ case "${1:-}" in
        cd ~/uc && make -s install >/dev/null 2>&1 && echo "checked out $BRANCH@$(git rev-parse --short HEAD)"' \
       || die "could not check $branch out in $sprite"
     standin_address "$sprite"
+    # Use cases on client() run against the stack `make up` started in ~/ops-ai, not a stack of their own. A box that
+    # was stopped or restarted comes back with it down, so it is started here as box-setup.sh starts it.
+    "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c \
+      'cd ~/ops-ai && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_INFRA=external &&
+       if make -s health >/dev/null 2>&1; then echo "stack: up"; else echo "stack: down, starting it";
+         make -s up AUTH=platform DEMO_MODEL=fake >"$HOME/box/up.log" 2>&1 || { sleep 30; make -s health >/dev/null 2>&1; } ||
+         { tail -15 "$HOME/box/up.log"; exit 1; }; echo "stack: up"; fi' \
+      || die "the box's stack did not come up (log ~/box/up.log in $sprite)"
     out=".logs/usecases/box-$sprite-$(date +%Y%m%d-%H%M%S)"
     mkdir -p "$out"
     rc=0
