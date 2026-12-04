@@ -60,11 +60,19 @@ export const SlashMenu = (bridge: () => MenuBridge | null) =>
     },
   });
 
-/** Narrows the Markdown reader and writer to plain text before the first document is read, which `onCreate` is too late for. */
+/**
+ * Narrows the Markdown reader and writer to plain text, then reads the first text with it. The Markdown extension's own
+ * first read runs before this one, so the editor passes its text with no content type and it is read here instead.
+ */
 const PlainText = Extension.create({
   name: 'plainText',
   onBeforeCreate() {
     keepPlainText(this.editor.markdown);
+    const first = this.editor.options.content;
+    if (typeof first === 'string' && this.editor.markdown) {
+      const doc = this.editor.markdown.parse(first);
+      this.editor.options.content = doc.content?.length ? doc : '';
+    }
   },
 });
 

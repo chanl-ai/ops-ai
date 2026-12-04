@@ -95,6 +95,9 @@ export function RichTextEditor({ value, onChange, readOnly = false, context, lab
     shouldRerenderOnTransaction: false,
     extensions,
     editable: !readOnly,
+    // Passed without a content type so the Markdown extension leaves it alone; PlainText reads it once the reader treats
+    // an indented line as a line. Setting it after creation would draw the editor empty for a moment first.
+    content: value,
     editorProps: {
       // Pasted text is read as the text it is, not as the page's rich HTML, which runs table cells together and drops
       // images without a word. A table pasted from a sheet arrives with its cells tab-separated and stays so.
@@ -117,9 +120,6 @@ export function RichTextEditor({ value, onChange, readOnly = false, context, lab
     },
     onCreate: ({ editor: e }) => {
       editorRef.current = e;
-      // The first text is read here, not passed as `content`: the Markdown extension reads `content` before any other
-      // extension starts, so the plain-text reading (an indented line is a line, not code) would miss the first load.
-      e.chain().setMeta('addToHistory', false).setContent(value, { contentType: 'markdown', emitUpdate: false }).run();
     },
     onUpdate: ({ editor: e }) => {
       // Only the blocks this edit touched are written again; the rest of the stored text keeps its bytes.
