@@ -24,7 +24,7 @@ from ops_service_kit.errors import Conflict
 from ops_service_kit.http import Out
 from ops_service_kit.ids import new_id
 from ops_service_kit.listing import ListParams
-from ops_store import Guarantee
+from ops_store import Guarantee, isolation
 from ops_store.audit import AUDIT_EVENT, AUDIT_ROUTE
 from ops_store.audit import record as record_audit
 from ops_store.database import open_database, reachable
@@ -58,6 +58,7 @@ ROLE = "ops_kb_tenant"
 SYSTEM_ROLE = "ops_kb_system"
 # The start-up move between file stores reads every tenant's sources before it knows a tenant.
 MOVE_TENANTS = "background process: the start-up move between file stores lists the tenants holding a source"
+READERS = "a base delete counts the other bases, in any team, reading a source it made; only the count is read"
 
 kb_bases = sa.Table(
     "kb_bases",
@@ -85,6 +86,9 @@ kb_bases = sa.Table(
     # The base's own documents source, which Add documents adds files to; found by id, so renaming the base or
     # the source never makes a second one. Null until the first Add documents.
     sa.Column("documents_source_id", sa.String(64)),
+    # The base's own pages source, which Add a page writes into; found by id for the same reason, and so a source
+    # someone adds from Sources under the same name is never taken for it. Null until the first page.
+    sa.Column("pages_source_id", sa.String(64)),
     # Rises with each rename or recolour and once more on delete; `kb.changed` carries it (kb_0025).
     sa.Column("revision", sa.Integer, nullable=False, server_default=sa.text("0")),
     # Name uniqueness per team: two of a team's knowledge bases with one name make a grant ambiguous to the person
@@ -677,6 +681,9 @@ class BaseRow(Out):
     template_id: str | None
     protection: str | None
     documents_source_id: str | None
+    # A nullable column: a base made before it existed, or built in memory by a caller that has none, holds no pages
+    # source.
+    pages_source_id: str | None = None
     revision: int
 
 
@@ -914,6 +921,7 @@ class BaseChanges(TypedDict, total=False):
     retrieval: dict[str, JsonValue]
     settings: dict[str, JsonValue]
     documents_source_id: str
+    pages_source_id: str
 
 
 class NewSource(TypedDict):
@@ -1293,6 +1301,25 @@ class KnowledgeStore(Store):
                 kb_base_sources.c.tenant_id == tenant, team_visible(kb_base_sources)
             )
             return [(r.kb_id, r.source_id) for r in await c.execute(q)]
+
+    async def other_readers(self, tenant: str, source_ids: list[str], kb_id: str) -> dict[str, int]:
+        """How many bases other than `kb_id`, in any team, read each source; a count only, no id or name. The row
+        policy shows a team scope only its own team's links, so the count runs tenant-wide under `READERS`."""
+        if not source_ids:
+            return {}
+        with isolation.tenant_wide(READERS, tenant_id=tenant):
+            async with self.tx() as c:
+                q = (
+                    sa.select(kb_base_sources.c.source_id, sa.func.count())
+                    .where(
+                        kb_base_sources.c.tenant_id == tenant,
+                        kb_base_sources.c.source_id.in_(source_ids),
+                        kb_base_sources.c.kb_id != kb_id,
+                        any_team(kb_base_sources, READERS),
+                    )
+                    .group_by(kb_base_sources.c.source_id)
+                )
+                return {str(r[0]): int(r[1]) for r in await c.execute(q)}
 
     async def create_base(self, row: NewBase, source_ids: list[str]) -> None:
         async with self.tx() as c:

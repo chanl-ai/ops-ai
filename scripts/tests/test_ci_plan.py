@@ -485,3 +485,49 @@ def test_ci_ok_codeql_step_passes_when_the_base_gate_predates_it(tmp_path: Path)
         ["bash", "-c", step["run"]], cwd=tmp_path, env=env, capture_output=True, text=True, check=False
     )
     assert out.returncode != 0 and "predates" not in out.stdout, out.stdout + out.stderr
+
+
+def test_a_queue_group_of_docs_or_tests_only_skips_the_use_case_shards(tmp_path: Path) -> None:
+    """The pull request's own run already ran the use cases its diff picks; in the queue, a group that changes only
+    docs, use-case scripts or tests spent four browser runners again for nothing. A group with any other file runs them,
+    and a pull request's own run always does."""
+    docs = ("docs/architecture/x.md", "docs/usecases/console/scripts/test-uc-1-ui.mjs", "README.md")
+    tests = ("services/agents-service/tests/test_chat.py", "apps/console/src/a.test.tsx", "scripts/tests/test_x.py")
+    mixed = ("docs/architecture/x.md", "services/agents-service/tests/test_chat.py", "services/kb-service/src/a.py")
+    assert plan(tmp_path, *docs, event="merge_group")["usecases"] == "false"
+    assert plan(tmp_path, *tests, event="merge_group")["usecases"] == "false"
+    assert plan(tmp_path, *mixed, event="merge_group")["usecases"] == "true"
+    # A page under a route named tests, and the use-case harness, are code the shards exercise.
+    for code in ("apps/console/src/app/build/skills/[id]/tests/page.tsx", "docs/usecases/lib/runner.mjs"):
+        assert plan(tmp_path, "docs/architecture/x.md", code, event="merge_group")["usecases"] == "true", code
+    assert plan(tmp_path, *docs, event="pull_request")["usecases"] == "true"
+    wf = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    assert "needs.plan.outputs.usecases == 'true'" in wf["usecases"]["if"]
+    assert wf["plan"]["outputs"]["usecases"] == "${{ steps.plan.outputs.usecases }}"
+
+
+def test_a_queue_group_that_moves_code_into_docs_still_runs_the_use_case_shards(tmp_path: Path) -> None:
+    """With rename detection the diff named only the new path under docs/, so a moved module read as a docs change."""
+    repo = tmp_path / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    (repo / "scripts" / "ci-plan.sh").write_text((ROOT / "scripts" / "ci-plan.sh").read_text())
+    (repo / "scripts" / "verify-changed.sh").write_text("#!/bin/sh\n")  # plans no service: only the diff is judged
+    (repo / "scripts" / "verify-changed.sh").chmod(0o755)
+    (repo / "apps" / "x").mkdir(parents=True)
+    (repo / "apps" / "x" / "a.py").write_text("print('a module long enough to be seen as the same file')\n" * 5)
+    git = ["git", "-c", "user.email=t@t", "-c", "user.name=t"]
+    subprocess.run([*git, "init", "-q"], cwd=repo, check=True)
+    subprocess.run([*git, "add", "-A"], cwd=repo, check=True)
+    subprocess.run([*git, "commit", "-qm", "base"], cwd=repo, check=True)
+    (repo / "docs").mkdir()
+    subprocess.run([*git, "mv", "apps/x/a.py", "docs/a.md"], cwd=repo, check=True)
+    subprocess.run([*git, "commit", "-qm", "move"], cwd=repo, check=True)
+    out = subprocess.run(
+        ["bash", "scripts/ci-plan.sh", "HEAD~1"],
+        cwd=repo,
+        env={**CLEAN_MAKE_ENV, "GITHUB_EVENT_NAME": "merge_group"},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "usecases=true" in out.stdout.splitlines(), out.stdout

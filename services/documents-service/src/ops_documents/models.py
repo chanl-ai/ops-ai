@@ -454,8 +454,11 @@ READING_WORDS: dict[str, str] = {
     "legacy_format": "This is an old file format no reader handles. Save it in a current format and upload it again.",
     "too_large": "The file is larger than the reader accepts.",
     "too_many_pages": "The file has more pages than the reader accepts.",
-    "ocr_unavailable": "A page needs text recognition and it is not available.",
+    "ocr_unavailable": (
+        "Some pages have no text that could be read. Send a PDF with selectable text, or the original document."
+    ),
     "unreadable_file": "The file could not be opened as a PDF or image.",
+    "locked_file": "The file is locked with a password. Send a copy saved without a password.",
 }
 
 
