@@ -291,7 +291,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-748 | agents-service | A pick over the reply's budget is refused | api | `agents-service/a-reply-over-the-skill-budget-is-refused.md` |
 | uc-749 | agents-service | A part needing a tool the agent lacks is locked | api | `agents-service/a-skill-needing-a-tool-the-agent-lacks.md` |
 | uc-750 | agents-service | An admin limits what the menu offers | api | `agents-service/an-admin-limits-the-menu.md` |
-| uc-723 | console | The console lists every area as an open sidebar section, offered only by what the person may open: admin, builder, reviewer, viewer, a chat-only person and a person in two teams; with the area_tabs flag on, the area tabs come back | none | `console/console-areas.md` |
+| uc-723 | console | The console lists every area as an open sidebar section, offered only by what the person may open: admin, builder, reviewer, viewer, a chat-only person and a person in two teams; with the area_tabs flag on, the area tabs come back | ui | `console/console-areas.md` |
 | uc-722 | console | The areas rest on server facts: the seeded people hold the cells the areas are built from, and the tool-call list shows one call by its id | api | `console/console-areas-server-facts.md` |
 | uc-workflows-1 | agents-service | A Schedule trigger starts one run when its tick is due and once per key, and a saved schedule starts one run at each slot from the worker's clock | api, sdk, cli, ui | `(no doc)` |
 | uc-workflows-2 | agents-service | A builder reads why a test run failed: its kind, code, the failed step, a sentence for an end user and the End it stopped at | api, sdk, cli | `(no doc)` |
@@ -316,7 +316,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-769 | console | My apps is a page of its own, the same for an admin and a member | ui | `console/my-apps-page.md` |
 | uc-770 | tools-service | Admins see people's app sign-ins and end one | ui | `tools-service/admins-see-people-s-app-sign.md` |
 | uc-771 | agents-service | A builder takes a new skill to its first publish in under ten minutes | ui | `agents-service/a-builder-takes-a-new-skill.md` |
-| uc-781 | console | Record editors and list pages share one header, one tab strip and one section style | none | `console/editor-page-layout.md` |
+| uc-781 | console | Record editors and list pages share one header, one tab strip and one section style | ui | `console/editor-page-layout.md` |
 | uc-772 | kb-service | Search a long document's pieces on the server | api | `kb-service/search-a-long-document-s-pieces.md` |
 | uc-782 | agents-service | Only a person who may decide a review decides, resumes or replays it | api | `agents-service/only-a-person-who-may-decide.md` |
 | uc-790 | tools-service | A chat user never chooses between their own login and the team's | api, ui | `tools-service/chat-never-asks-whose-login.md` |

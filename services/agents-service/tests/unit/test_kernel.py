@@ -537,6 +537,40 @@ async def test_a_write_answered_from_its_record_is_not_refused_by_a_spent_tool_b
     assert [c[0] for c in tools.calls] == ["note_case", "get_human_task"], "the note was sent again"
 
 
+class SearchingTools(RecordingTools):
+    """search_knowledge answers one passage as tools-service returns it from kb-service, piece number included."""
+
+    async def execute(
+        self, tool: str, arguments: dict[str, Any], *, key: str, approval_token: str | None
+    ) -> ToolOutcome:
+        self.calls.append((tool, arguments, key, approval_token))
+        passage: Json = {
+            "itemId": "itm_limits",
+            "title": "Wire Transfer Policy",
+            "section": "4.2 Daily limits",
+            "version": "v6",
+            "text": "The daily wire limit for a personal account is $25,000.",
+            "knowledgeBase": "kb_people",
+            "page": 2,
+            "pieceNumber": 3,
+        }
+        return ToolOutcome(True, {"passages": [passage]})
+
+
+async def test_a_passage_the_search_tool_found_is_cited_with_its_piece_number() -> None:
+    def script(messages: list[Json], tools: list[Json]) -> Answer:
+        if first_step(messages):
+            return Reply(tool_calls=[ToolCall("search_knowledge", {"query": "wire limits"}, id="s1")])
+        return "The daily limit is $25,000 [1]."
+
+    req = TurnRequest("t1", "th1", SETTINGS, [SEARCH], user_turn="What is my wire limit?", kb_ids=["kb_people"])
+    _, result = await run(
+        req, KernelPorts(model=model_on(script), tools=SearchingTools(), knowledge=FixedKnowledge([]))
+    )
+    cited = [(c.n, c.passage.document_id, c.passage.page, c.passage.piece_number) for c in result.citations]
+    assert cited == [(1, "itm_limits", 2, 3)], result.citations
+
+
 class SearchFailsOnce:
     """search_knowledge that fails its first call, as a gateway or kb-service error does, then finds one PDF passage."""
 

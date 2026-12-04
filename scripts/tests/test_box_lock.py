@@ -85,3 +85,18 @@ def test_a_fresh_run_lock_is_refused_even_to_the_same_owner_but_a_hold_is_kept(t
     lock(tmp_path, "take", "dev@ops-ai", KIND="hold")
     run = lock(tmp_path, "take", "dev@ops-ai", NOW + 60)
     assert "kept" in run.stdout and (tmp_path / "lock").read_text().split()[2] == "hold", run.stdout
+
+
+def test_a_box_without_its_folder_is_locked_quietly_and_a_lock_that_cannot_be_written_fails(tmp_path: Path) -> None:
+    """Every run on a box without ~/box printed "~/box/lock: No such file or directory", and a lock write that failed
+    still printed "box locked", so the run went ahead without holding the box."""
+    box = tmp_path / "box"
+    out = lock(box, "take", "builder-a")
+    assert out.returncode == 0 and out.stderr == "", out.stderr
+    assert (box / "lock").read_text().split()[0] == "builder-a"
+
+    lock(box, "release", "builder-a")
+    (box / "lock.tmp").mkdir()
+    out = lock(box, "take", "builder-a")
+    assert out.returncode == 1 and "could not write" in out.stderr, (out.stdout, out.stderr)
+    assert "box locked" not in out.stdout

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Sparkles } from 'lucide-react';
 
 import { BudgetCard } from '@/components/chat/budget-card';
+import type { OpenDocument } from '@/components/chat/citation-popover';
 import { SendFailedAlert } from '@/components/chat/send-failed';
 import { SkillEnded, SkillTracker } from '@/components/chat/skill-status';
 import { AssistantMessage, UserMessage } from '@/components/chat/message-view';
@@ -100,7 +101,7 @@ export function ThreadMessages({
   onOpenMemory?: () => void;
   onSend: (input: SendInput, cutFrom?: string) => void;
   onDismissFailed: () => void;
-  onOpenDocument: (id: string, page?: number) => void;
+  onOpenDocument: OpenDocument;
   onOpenTrace: (trace: RetrievalTrace) => void;
   onCopy: (text: string, what?: string) => void;
   onFeedback: (messageId: string, fb: MessageFeedback | null) => void;

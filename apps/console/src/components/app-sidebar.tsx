@@ -168,6 +168,22 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
   const chatItem = navMatch('/chat')?.item;
   const chatRow = chatItem ? navRow({ ...chatItem, children: undefined }) : null;
 
+  // New chat is a row of Work, right after Overview (or first, for a person with no Overview): see lib/nav.ts.
+  const newChatRow = (
+    <SidebarMenuItem key="new-chat">
+      <SidebarMenuButton asChild tooltip="New chat" isActive={pathname === '/chat'}>
+        <Link href="/chat" onClick={closeOnPhone} data-testid="sidebar-new-chat">
+          <SquarePen />
+          <span>New chat</span>
+        </Link>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
+  const splitAtChat = (items: NavItem[]) => {
+    const at = items.findIndex((i) => i.url === '/overview') + 1;
+    return { before: items.slice(0, at), after: items.slice(at) };
+  };
+
   return (
     <Sidebar collapsible="icon" {...props}>
       <SidebarHeader>
@@ -181,19 +197,6 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
           onCreate={canCreate ? (input) => create.mutateAsync(input) : undefined}
           isCreating={create.isPending}
         />
-        <SidebarMenu>
-          {/* New chat leads the sidebar; with area tabs on, only in Work, as every other area is its rows alone. */}
-          {(!areaTabs || area === 'Work') && cellsReady && chats && (
-            <SidebarMenuItem>
-              <SidebarMenuButton asChild tooltip="New chat" isActive={pathname === '/chat'}>
-                <Link href="/chat" onClick={closeOnPhone} data-testid="sidebar-new-chat">
-                  <SquarePen />
-                  <span>New chat</span>
-                </Link>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          )}
-        </SidebarMenu>
       </SidebarHeader>
       <SidebarContent className="gap-0 [&>[data-sidebar=group]:not(:first-child)]:pt-1">
         {!cellsReady ? (
@@ -223,10 +226,20 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
             <>
               <SidebarGroup className="pb-0">
                 <SidebarGroupContent>
-                  <SidebarMenu>{rowsOfArea(area, allows).map(navRow)}</SidebarMenu>
+                  {area === 'Work' && chats ? (
+                    <>
+                      <SidebarMenu>
+                        {splitAtChat(rowsOfArea(area, allows)).before.map(navRow)}
+                        {newChatRow}
+                      </SidebarMenu>
+                      {chatsGroup}
+                      <SidebarMenu>{splitAtChat(rowsOfArea(area, allows)).after.map(navRow)}</SidebarMenu>
+                    </>
+                  ) : (
+                    <SidebarMenu>{rowsOfArea(area, allows).map(navRow)}</SidebarMenu>
+                  )}
                 </SidebarGroupContent>
               </SidebarGroup>
-              {area === 'Work' && chats && chatsGroup}
             </>
           ) : (
             // Each area as its own section, one link per page. Chat is a link in Work: its list of chats is a column on
@@ -240,8 +253,16 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
               {sections.map((section) => (
                 <FoldingGroup key={section.label} label={section.label}>
                   <SidebarMenu>
-                    {section.items.map(navRow)}
-                    {section.label === 'Work' && chats && chatRow}
+                    {section.label === 'Work' && chats ? (
+                      <>
+                        {splitAtChat(section.items).before.map(navRow)}
+                        {newChatRow}
+                        {chatRow}
+                        {splitAtChat(section.items).after.map(navRow)}
+                      </>
+                    ) : (
+                      section.items.map(navRow)
+                    )}
                   </SidebarMenu>
                 </FoldingGroup>
               ))}
