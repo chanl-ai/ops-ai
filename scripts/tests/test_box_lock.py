@@ -34,9 +34,9 @@ def test_a_lock_older_than_45_minutes_is_taken_with_a_line_saying_so(tmp_path: P
     assert (tmp_path / "lock").read_text().split()[0] == "qa-b"
 
 
-def test_the_owner_retakes_to_refresh_and_only_the_owner_releases(tmp_path: Path) -> None:
+def test_the_owner_renews_and_only_the_owner_releases(tmp_path: Path) -> None:
     lock(tmp_path, "take", "builder-a")
-    assert lock(tmp_path, "take", "builder-a", NOW + 600).returncode == 0
+    assert lock(tmp_path, "renew", "builder-a", NOW + 600).returncode == 0
     assert (tmp_path / "lock").read_text().split()[:2] == ["builder-a", str(NOW + 600)]
     assert lock(tmp_path, "release", "qa-b").returncode == 1
     assert (tmp_path / "lock").exists()
@@ -74,12 +74,14 @@ def test_two_takers_of_a_stale_lock_cannot_both_win(tmp_path: Path) -> None:
     assert codes == [0, 1], codes
 
 
-def test_a_killed_runs_lock_is_taken_back_by_the_same_owner_but_a_hold_is_kept(tmp_path: Path) -> None:
-    """A run killed before its release left its lock; the owner's next run saw "refreshed" and never released it."""
-    lock(tmp_path, "take", "builder-a")
-    again = lock(tmp_path, "take", "builder-a", NOW + 60)
-    assert "box locked by builder-a" in again.stdout, again.stdout
-    lock(tmp_path, "release", "builder-a")
-    lock(tmp_path, "take", "builder-a", KIND="hold")
-    run = lock(tmp_path, "take", "builder-a", NOW + 60)
+def test_a_fresh_run_lock_is_refused_even_to_the_same_owner_but_a_hold_is_kept(tmp_path: Path) -> None:
+    """Agents sharing a checkout share the default owner, so a second run as the same owner took the first one's box."""
+    lock(tmp_path, "take", "dev@ops-ai")
+    again = lock(tmp_path, "take", "dev@ops-ai", NOW + 60)
+    assert again.returncode == 1 and "box held by dev@ops-ai" in again.stderr, again.stdout
+    late = lock(tmp_path, "take", "dev@ops-ai", NOW + 2701)
+    assert late.returncode == 0 and "stale lock of dev@ops-ai" in late.stdout, late.stdout
+    lock(tmp_path, "release", "dev@ops-ai")
+    lock(tmp_path, "take", "dev@ops-ai", KIND="hold")
+    run = lock(tmp_path, "take", "dev@ops-ai", NOW + 60)
     assert "kept" in run.stdout and (tmp_path / "lock").read_text().split()[2] == "hold", run.stdout

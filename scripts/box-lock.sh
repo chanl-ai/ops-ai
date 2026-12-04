@@ -4,9 +4,8 @@
 # or `hold` (make box-lock, kept until make box-unlock). Every read-decide-write happens under a mutex directory, so two
 # takers of a stale lock cannot both win.
 #   VERB=take|renew|put|release|show OWNER=<name> [KIND=run|hold] [LOCK_FILE=~/box/lock] [NOW=<epoch>] bash -s <box-lock.sh
-# take: free, stale (older than BOX_LOCK_STALE, 45 minutes) or this owner's `run` lock (a run killed before its
-# release) is taken and prints "box locked"; this owner's `hold` prints "kept" and stays a hold; another owner's fresh
-# lock is refused. renew: only the owner's, its kind kept. put: written whatever is there (after a checkpoint restore,
+# take: free or stale (older than BOX_LOCK_STALE, 45 minutes) is taken and prints "box locked"; this owner's `hold`
+# prints "kept" and stays a hold; any fresh run lock, this owner's included, is refused. renew: only the owner's, its kind kept. put: written whatever is there (after a checkpoint restore,
 # which brings back the lock the checkpoint was saved with). release: only by the owner.
 set -uo pipefail
 file=${LOCK_FILE:-$HOME/box/lock}
@@ -54,12 +53,9 @@ case "$VERB" in
 esac
 if ! held_by; then write "$kind"; echo "box locked by $owner"; exit 0; fi
 age=$((now - since))
-if [[ "$who" == "$owner" ]]; then
-  if [[ "$was" == hold && "$kind" == run ]]; then write hold; echo "box held by $owner; kept"; exit 0; fi
-  write "$kind"
-  echo "box locked by $owner"
-  exit 0
-fi
+# The owner's hold covers its own runs. A fresh run lock is refused even to the same owner: agents sharing a checkout
+# share the default owner. A killed run's lock clears after the stale time, or with make box-unlock.
+if [[ "$who" == "$owner" && "$was" == hold ]]; then write hold; echo "box held by $owner; kept"; exit 0; fi
 if ((age <= stale)); then
   echo "box held by $who for $((age / 60)) min; wait, or take it over after $((stale / 60)) min" >&2
   exit 1
