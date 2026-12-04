@@ -71,9 +71,29 @@ link_envs() {
 # The most trees allowed under ops-ai-worktrees; the machine guard's cap is the same number.
 LANE_CAP=${LANE_CAP:-12}
 
+# Lane names are the "epic lane <name>" notes of the planning checkout's config/pm/lanes.tsv, parsed by its lane-gate.py (one
+# parse for the gate and for this check). That checkout is named by LANE_PLATFORM or by `git config ops.planning` in this
+# clone; no path is built in, so nothing here names it.
+known_lanes() {
+  local plat=${LANE_PLATFORM:-$(git -C "$1" config --get ops.planning || true)} out err
+  [ -n "$plat" ] || { echo "lane: cannot check the lane name: set LANE_PLATFORM, or run git config ops.planning <path> once, to the planning checkout" >&2; return 1; }
+  [ -f "$plat/scripts/pm/lane-gate.py" ] || { echo "lane: cannot check the lane name: $plat/scripts/pm/lane-gate.py not found (LANE_PLATFORM or ops.planning must name the planning checkout)" >&2; return 1; }
+  err=$(mktemp)
+  if ! out=$(python3 "$plat/scripts/pm/lane-gate.py" --names 2>"$err"); then
+    if grep -q "no lane '--names'" "$err"; then echo "lane: the gate in $plat is too old: it has no --names; update that checkout" >&2
+    else echo "lane: cannot read the lanes list in $plat/config/pm/lanes.tsv: $(tail -1 "$err")" >&2; fi
+    rm -f "$err"; return 1
+  fi
+  rm -f "$err"
+  [ -n "$out" ] || { echo "lane: the lanes list in $plat/config/pm/lanes.tsv has no lanes (no 'epic lane <name>' rows)" >&2; return 1; }
+  echo "$out"
+}
+
 create() {
-  local lane=$1 branch=$2 main dir base n cur phys
+  local lane=$1 branch=$2 main dir base n cur phys names
   main=$(main_checkout .)
+  names=$(known_lanes "$main") || exit 2
+  echo "$names" | grep -qxF -- "$lane" || { echo "lane: '$lane' is not a known lane; known lanes: $(echo "$names" | paste -sd, - | sed 's/,/, /g'). A new lane starts with a row 'epic lane $lane' in the planning checkout's config/pm/lanes.tsv" >&2; exit 2; }
   dir="${LANE_DIR:-$(dirname "$main")/ops-ai-worktrees}/${lane//\//-}"
   base=${LANE_BASE:-origin/develop}
   [ -n "${LANE_BASE:-}" ] || git -C "$main" fetch -q origin develop
@@ -123,6 +143,10 @@ self_test() {
   ln -s ../../packages/usecase-runner "$m/node_modules/@ops-ai/usecase-runner"
   ln -s ../../../../sdk/typescript "$m/apps/console/node_modules/@chanl-ai/ops-ai"
   git -C "$m" add packages sdk apps/console/package.json && git -C "$m" -c user.name=t -c user.email=t@t commit -q -m packages
+  export LANE_PLATFORM="$tmp/plat"
+  mkdir -p "$tmp/plat/scripts/pm"; printf 'console\nmodels\n' > "$tmp/plat/names.txt"
+  # Stand-in for the planning checkout's gate: one lane name per line, as `lane-gate.py --names` prints; PLAT_MODE sets a failure.
+  printf 'import os, sys\nif sys.argv[1:] != ["--names"]: sys.exit(2)\nif os.environ.get("PLAT_MODE") == "old": print("lane-gate: no lane \x27--names\x27 in lanes.tsv", file=sys.stderr); sys.exit(2)\nsys.stdout.write(open(os.environ.get("PLAT_NAMES", os.path.dirname(__file__) + "/../../names.txt")).read())\n' > "$tmp/plat/scripts/pm/lane-gate.py"
   (cd "$tmp/main" && LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" console fix/console-thing >/dev/null)
   local dir="$tmp/wt/console"
   check() { if ! eval "$2"; then echo "lane self-test FAILED: $1"; fail=1; fi; }
@@ -149,7 +173,16 @@ self_test() {
   check "the next slice switches branch in the same tree" 'eval "$run console fix/console-next >/dev/null)" && [ "$(git -C "$dir" branch --show-current)" = fix/console-next ] && [ ! -e "$tmp/wt/fix-console-next" ]'
   check "the lane has one tree" '[ "$(git -C "$m" worktree list | wc -l | tr -d " ")" = 2 ]'
   check "a full folder refuses a new lane" 'cap=LANE_CAP=1; ! eval "$run models fix/models-x >/dev/null 2>&1)"'
-  [ "$fail" -eq 0 ] && echo "lane self-test: 16 cases passed"
+  check "an unlisted lane name is refused and the known lanes are named" 'out=$(cd "$tmp/main" && LANE_PLATFORM="$tmp/plat" LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" nosuch fix/x-y 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "console, models" && [ ! -e "$tmp/wt/nosuch" ]'
+  check "a missing lanes list refuses" '! (cd "$tmp/main" && LANE_PLATFORM="$tmp/none" LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" console fix/x-z >/dev/null 2>&1)'
+  git -C "$tmp/main" config ops.planning "$tmp/plat"
+  check "the planning checkout is found through git config ops.planning" 'env -u LANE_PLATFORM bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wt\" bash \"$self\" models fix/models-cfg >/dev/null 2>&1" && [ -d "$tmp/wt/models" ]'
+  git -C "$tmp/main" config --unset ops.planning
+  check "with neither LANE_PLATFORM nor ops.planning set the lane is refused and both are named" 'out=$(env -u LANE_PLATFORM bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wt2\" bash \"$self\" console fix/x-q 2>&1"); [ $? -ne 0 ] && echo "$out" | grep -q LANE_PLATFORM && echo "$out" | grep -q ops.planning && [ ! -e "$tmp/wt2" ]'
+  : > "$tmp/none-names"
+  check "a list with no lanes says so" 'out=$(cd "$tmp/main" && PLAT_NAMES="$tmp/none-names" LANE_BASE=HEAD LANE_DIR="$tmp/wt2" bash "$self" console fix/x-e 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "has no lanes"'
+  check "a gate without --names says it is too old" 'out=$(cd "$tmp/main" && PLAT_MODE=old LANE_BASE=HEAD LANE_DIR="$tmp/wt2" bash "$self" console fix/x-o 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "too old"'
+  [ "$fail" -eq 0 ] && echo "lane self-test: 22 cases passed"
   return "$fail"
 }
 
