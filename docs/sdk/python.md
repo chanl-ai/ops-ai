@@ -107,11 +107,11 @@ A `raw` operation returns one page as a dictionary with `data`, `pagination` and
 and the reply.
 
 ```python
-page = ops.raw.agents.agents_list_agents(page=1, page_size=20, sort_by="name", sort_order="asc", search="claims")
+page = ops.raw.agents.agents_list(page=1, page_size=20, sort_by="name", sort_order="asc", search="claims")
 for agent in page["data"]:
     print(agent["name"])
 if page["pagination"]["hasNext"]:
-    more = ops.raw.agents.agents_list_agents(page=2, page_size=20, sort_by="name", sort_order="asc", search="claims")
+    more = ops.raw.agents.agents_list(page=2, page_size=20, sort_by="name", sort_order="asc", search="claims")
 ```
 
 ## Apps, tools and the team's setup
@@ -130,7 +130,7 @@ custom app's connection id), and an account is a connection id.
 | `policies` | `get(key)`, `set(key, value)`: the team's policies a Security admin changes, such as `toolWritesNeedApproval` (use `with_team` to act in another team) |
 | `files.watches` | `list()`, `get(id)`, `add(name, plugin=, source=, values=, connection_id=)`, `change(id, name=, values=)`, `delete(id)`, `check(id, wait=seconds)`, `events(id, after=)`: the team's watched folders, which copy an app's folders into Files. Adding, changing, checking and deleting need watches.manage (Admin, Builder). `opsai files watch list \| show \| add \| check \| events \| delete` calls the same methods |
 | `egress` | `list()`, `allow_host(host)`, `allow_range(cidr)`, `remove_host`, `remove_range`; Security admins only |
-| `agents` | `update(id, fields, base=)` (saves fields on the draft, naming the copy last read; refused with `stale_base` when it has been saved since), `tool_options(search)` (what may be granted), `grant_tools(id, tools)` (kept beside the ones it holds), `references(search, for_agent=)` (what a brief can mention with `@`), `add_reference(id, kind, ref_id)` (grants it as a new draft; a skill brings its tools and knowledge bases), `publish_check(id)` (what stops the draft from publishing, each with its field). `apply` carries `brief`, `promptMode` and `patterns`: a file with a `brief` has its role and instructions written from it |
+| `agents` | `update(id, fields, base=)` (saves fields on the draft, naming the copy last read; refused with `stale_base` when it has been saved since), `tool_options(search)` (what may be granted), `grant_tools(id, tools)` (kept beside the ones it holds), `references(search, for_agent=)` (what a brief can mention with `@`), `add_reference(id, kind, ref_id)` (grants it as a new draft; a skill brings its tools and knowledge bases), `publish_check(id)` (what stops the draft from publishing, each with its field). `spec(id)` (the agent as a spec document with its version and digest), `validate_spec(spec)`, `diff(id, spec, against=)`, `save_spec(id, spec, base=)` (raises `StaleBase` when the agent was saved after `base`), `apply_spec(spec)` (creates, saves, or answers `unchanged`), `export(id)`; `apply` sends an `apiVersion: ops.ai/v2` file to `apply_spec`. For older files, `apply` carries `brief`, `promptMode` and `patterns`: a file with a `brief` has its role and instructions written from it |
 | `resources` | `list(app)`, `plan(resources)`, `add(resource)` (a copy in the team), `update(copy)`, `remove(copy)` |
 | `usage` | `list(**filters)`: this team's tool calls, newest first; `every(**filters)` pages through all of them |
 

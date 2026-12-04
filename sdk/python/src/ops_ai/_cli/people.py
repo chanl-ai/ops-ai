@@ -38,18 +38,18 @@ def people_main(argv: list[str]) -> int:
 def _people(ns: argparse.Namespace, ops: OpsAI) -> int:
     platform = ops.raw.platform
     if ns.verb == "list":
-        rows = every_page(platform.members_list_members, role=ns.role, status=ns.status)
+        rows = every_page(platform.members_list, role=ns.role, status=ns.status)
         return table(ns, rows, "name", "email", "role", "team", "status")
     if ns.verb == "invite":
         body = invite_body(ns.emails, ns.role)
         if not ns.send:
             return emit(ns, {"wouldSend": body}, text=f"Would invite {', '.join(ns.emails)} as {ns.role}; add --send")
-        return emit(ns, platform.members_invite_members(body))
+        return emit(ns, platform.members_invite(body))
     if ns.verb == "roles":
-        return table(ns, every_page(platform.roles_list_roles), "id", "name", "assignmentCount", "permissionCount")
+        return table(ns, every_page(platform.roles_list), "id", "name", "assignmentCount", "permissionCount")
     if ns.verb == "role":
-        return emit(ns, platform.roles_read_role(ns.role))
-    return emit(ns, platform.me_me())
+        return emit(ns, platform.roles_read(ns.role))
+    return emit(ns, platform.me_get())
 
 
 def invite_body(emails: list[str], role: str) -> dict[str, object]:

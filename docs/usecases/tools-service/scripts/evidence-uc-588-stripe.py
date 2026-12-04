@@ -20,6 +20,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from usecase_harness import (
+    in_team,
     LOG_DIR,
     PLATFORM_INTERNAL_PORT,
     PLATFORM_PORT,
@@ -86,7 +87,7 @@ with ExitStack() as stack:
     health = (data(tested) or {}).get("health") or {}
     headers = service_headers("tools", tenant=tenant, service="agents", team="team_ops")
     body = {"tool": "stripe_balance", "input": {}, "key": uuid4().hex, "runContext": {"environment": "live"}}
-    called = gw.post("/v1/calls", json=body, headers=headers | {"X-Team-Id": "team_ops"})
+    called = gw.post("/v1/calls", json=body, headers=headers | in_team("team_ops"))
     seen.append(called.text)
     out = (data(called) or {}).get("output") or {}
     check(

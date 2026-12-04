@@ -9,10 +9,10 @@ import time
 from pathlib import Path
 from typing import Any
 
-from usecase_harness import ROOT, agents, approve_tool_review, check, data, finish, service_headers, tools
+from usecase_harness import dev_user, ROOT, agents, approve_tool_review, check, data, finish, service_headers, tools
 
 THREAD = f"uc011_{int(time.time())}"
-SECURITY = {"X-Dev-User": "Nadia Petrov", "X-Team-Id": "team_security"}
+SECURITY = dev_user("Nadia Petrov", team="team_security")
 # OPA admits only identities registered in its data (services/tools-service/policy/data.json).
 CONTEXT = {"thread": THREAD, "act": "agent:dispute_triage"}
 ADDRESS = {

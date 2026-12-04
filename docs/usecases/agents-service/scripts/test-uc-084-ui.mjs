@@ -67,7 +67,7 @@ await withUiStack(
       const box = page.getByRole('textbox', { name: 'Message' });
       await box.waitFor({ timeout: 120_000 });
       await box.fill(ASK);
-      const sent = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/chat\/threads\/[^/]+\/messages$/.test(r.url()), { timeout: 120_000 }));
+      const sent = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 }));
       await page.getByRole('button', { name: 'Send', exact: true }).click();
       const res = await sent;
       await replyDone(res, 120_000);

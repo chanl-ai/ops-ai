@@ -28,6 +28,7 @@ from uuid import uuid4
 import httpx
 from fake_multi_auth import multi_auth
 from usecase_harness import (
+    in_team,
     AGENTS_PORT,
     DOCUMENTS_PORT,
     PLATFORM_INTERNAL_PORT,
@@ -141,7 +142,7 @@ class Walk:
         """A gateway call as agents-service makes it for a run in `team`; a read, so it runs at once. With
         `acting_for` (an email) it carries the acting-for token platform-service signs for that person, as a run a
         person started does; the gateway never takes the person from the body."""
-        headers = service_headers("tools", tenant=self.tenant, service="agents", team=team) | {"X-Team-Id": team}
+        headers = service_headers("tools", tenant=self.tenant, service="agents", team=team) | in_team(team)
         if acting_for:
             minted = self.inner.post(
                 "/v1/acting-for-tokens",

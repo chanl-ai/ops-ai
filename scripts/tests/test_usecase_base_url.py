@@ -43,7 +43,7 @@ def test_a_deployed_host_is_called_and_nothing_is_started_or_migrated() -> None:
         url = f"http://127.0.0.1:{server.server_port}"
         done = _run({"OPS_USECASE_BASE_URL": url + "/", "PATH": ""})
         assert done.returncode == 0, done.stderr
-        assert "prepared False" in done.stdout and f"base {url}\n" in done.stdout
+        assert "prepared False" in done.stdout and f"base {url}/api/agents\n" in done.stdout
     finally:
         server.shutdown()
 

@@ -79,7 +79,7 @@ that Python takes as keywords go in an object.
 | Tool setup | `tools.importOpenapi(module, specUrl, operations)`, `tools.createModule(name, displayName)`, `tools.decideReview(review, decision)`, `tools.runModule(module, tool, input)` |
 | Team setup | `secrets.create(name, value)`, `egress.allowHost(host)`, `policies.set(key, value)` |
 | Watched folders | `files.watches.add(name, { plugin, source, values })`, `files.watches.check(id, { wait })`, `files.watches.events(id, { after })` |
-| Agents | `agents.grantTools(id, toolIds)`, `agents.references(search, forAgent)`, `agents.addReference(id, kind, refId)`, `agents.publishCheck(id)` |
+| Agents | `agents.grantTools(id, toolIds)`, `agents.references(search, forAgent)`, `agents.addReference(id, kind, refId)`, `agents.publishCheck(id)`, `agents.spec(id)`, `agents.validateSpec(spec)`, `agents.diff(id, spec, against)`, `agents.saveSpec(id, spec, base)` (throws `StaleBase`), `agents.applySpec(spec)`, `agents.export(id)` |
 | Tasks and runs | `tasks.approve(task, { password })`, `runs.redrive(runId)`, `runs.bulk(action, filter)` |
 | Files | `files.upload(name, content, { mime, purpose })` |
 
@@ -102,10 +102,10 @@ returns one page with `data`, `pagination` and `facets`, and you read `paginatio
 [HTTP API](../reference/http-api.md#how-a-call-is-shaped) page describes the query and the reply, including `facets`, the counts per filter value.
 
 ```ts
-const page = await ops.raw.agents.agents_list_agents({ query: { page: 1, pageSize: 20, sortBy: 'name', sortOrder: 'asc', search: 'claims' } });
+const page = await ops.raw.agents.agents_list({ query: { page: 1, pageSize: 20, sortBy: 'name', sortOrder: 'asc', search: 'claims' } });
 for (const agent of page.data) console.log(agent.name);
 if (page.pagination.hasNext) {
-  const more = await ops.raw.agents.agents_list_agents({ query: { page: 2, pageSize: 20, sortBy: 'name', sortOrder: 'asc', search: 'claims' } });
+  const more = await ops.raw.agents.agents_list({ query: { page: 2, pageSize: 20, sortBy: 'name', sortOrder: 'asc', search: 'claims' } });
 }
 ```
 

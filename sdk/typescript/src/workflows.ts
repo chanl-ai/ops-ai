@@ -48,24 +48,24 @@ export class Schedules {
   constructor(private readonly raw: { agents: any }) {}
 
   kinds() {
-    return this.raw.agents.schedules_schedule_kinds();
+    return this.raw.agents.workflows_schedules_kinds();
   }
 
   show(workflowId: string, step: string) {
-    return this.raw.agents.workflows_get_schedule({ path: { workflow_id: workflowId, step } });
+    return this.raw.agents.workflows_schedules_get({ path: { workflow_id: workflowId, step } });
   }
 
   save(workflowId: string, step: string, rule: ScheduleRule) {
-    return this.raw.agents.workflows_save_schedule({ path: { workflow_id: workflowId, step }, body: { rule } as never });
+    return this.raw.agents.workflows_schedules_save({ path: { workflow_id: workflowId, step }, body: { rule } as never });
   }
 
   clear(workflowId: string, step: string) {
-    return this.raw.agents.workflows_clear_schedule({ path: { workflow_id: workflowId, step } });
+    return this.raw.agents.workflows_schedules_clear({ path: { workflow_id: workflowId, step } });
   }
 
   /** The rule as it would be saved, in words, with its next runs. Writes nothing. */
   preview(rule: ScheduleRule) {
-    return this.raw.agents.schedules_preview_schedule({ body: { rule } as never });
+    return this.raw.agents.workflows_schedules_preview({ body: { rule } as never });
   }
 }
 
@@ -86,7 +86,7 @@ export class Workflows {
 
   /** The workflow's forms, every page (`search`, `ids`). */
   forms(workflowId: string, query: Record<string, unknown> = {}) {
-    return eachPage((page) => this.raw.agents.forms_workflow_forms({ path: { workflow_id: workflowId }, query: page }), query);
+    return eachPage((page) => this.raw.agents.workflows_forms_get({ path: { workflow_id: workflowId }, query: page }), query);
   }
 
   /** Starts a batch over the rows of an uploaded file. The API refuses a field it does not name. */
@@ -177,13 +177,13 @@ export class Workflows {
   }
 
   sendTestEmail(id: string, values: Record<string, unknown>, mode = 'test') {
-    return this.raw.agents.workflows_start_by_hand({
+    return this.raw.agents.runs_start_by_hand({
       body: { workflowId: id, mode, values } as never,
     });
   }
 
   async trace(runId: string) {
-    const run = (await this.raw.agents.workflows_get_engine_run({ path: { run_id: runId } })) as Record<string, any>;
+    const run = (await this.raw.agents.runs_get_engine({ path: { run_id: runId } })) as Record<string, any>;
     return { run, steps: run.steps ?? [], failure: run.failure, story: run.story };
   }
 

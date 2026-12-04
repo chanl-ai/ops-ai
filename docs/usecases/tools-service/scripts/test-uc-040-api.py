@@ -10,6 +10,7 @@ from typing import Any
 
 import httpx
 from usecase_harness import (
+    bearer,
     AGENTS_PORT,
     PLATFORM_INTERNAL_PORT,
     PLATFORM_PORT,
@@ -28,7 +29,7 @@ PASSWORD = "northfield-demo"
 
 def signed_in(pub: httpx.Client, email: str, team: str) -> dict[str, str]:
     token = data(pub.post("/v1/auth/sign-in", json={"email": email, "password": PASSWORD}))["token"]
-    return {"Authorization": f"Bearer {token}", "X-Team-Id": team}
+    return bearer({"token": token}, team)
 
 
 def reviewed_module(gw: httpx.Client, james: dict[str, str], name: str) -> tuple[str, str]:

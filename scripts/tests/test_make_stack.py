@@ -56,6 +56,22 @@ def test_a_worktree_keeps_its_stack_state_in_the_main_checkout(tmp_path: Path) -
     assert f"state in {main.resolve()}/.run" in ports_line(main)
 
 
+def test_a_worktree_stack_reads_the_main_checkouts_model_key_and_nothing_else(tmp_path: Path) -> None:
+    """A worktree has no .env, so its stack's models-service had no key and every real-model turn answered
+    provider_key_missing. Only the key comes over: the rest of that file names the default stack's ports."""
+    main = checkout(tmp_path / "repo")
+    (main / ".env").write_text('OPENAI_API_KEY="sk-main"\nOPS_AGENTS_PORT=1\n')
+    lane = tmp_path / "repo-lane"
+    git(main, "worktree", "add", "-q", "--detach", str(lane))
+    show = 'show:\n\t@echo "key=$(OPENAI_API_KEY) agents=$(OPS_AGENTS_PORT)"\n'
+    run = ["make", "-s", "--no-print-directory", "-f", "Makefile", "-f", "/dev/stdin", "show", "OPS_PORT_OFFSET=30000"]
+    out = subprocess.run(run, cwd=lane, input=show, env=CLEAN, capture_output=True, text=True, check=True).stdout
+    assert out.strip() == "key=sk-main agents=38700", out
+    own = {**CLEAN, "OPENAI_API_KEY": "sk-own"}
+    given = subprocess.run(run, cwd=lane, input=show, env=own, capture_output=True, text=True, check=True).stdout
+    assert given.startswith("key=sk-own "), given
+
+
 def stack_values(*args: str, env: dict[str, str]) -> dict[str, str]:
     """Every OPS_*_PORT and the models addresses as the root Makefile sets them for `args`."""
     show = "show:\n\t@$(foreach v,$(sort $(filter OPS_%_PORT OPS_MODELS_URL OPS_MODELS_FAKE_OPENAI_URL,$(.VARIABLES))),"
@@ -286,3 +302,57 @@ def test_db_move_image_is_refused_on_a_shared_stack() -> None:
     # Run for real: the guard is the recipe's first command, so nothing after it executes.
     out = make(ROOT, "db-move-image", "OPS_INFRA=shared", "OPS_PORT_OFFSET=400")
     assert out.returncode != 0 and "default stack owns the postgres container" in out.stdout, out.stdout + out.stderr
+
+
+def head_fresh(repo: Path, rev_line: str | None, **extra: str) -> subprocess.CompletedProcess[str]:
+    stamp = repo / ".run/agents.rev"
+    if rev_line is None:
+        stamp.unlink(missing_ok=True)
+    else:
+        stamp.write_text(rev_line)
+    env = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], **extra}
+    return subprocess.run(
+        ["bash", "scripts/stack.sh", "head-fresh"], cwd=repo, env=env, capture_output=True, text=True, check=False
+    )
+
+
+def test_a_run_against_a_stack_not_on_head_prints_fresh_0_and_refuses_when_strict(stack_repo: Path) -> None:
+    """A use case or walk ran against a stack serving an older commit, or another checkout's, and passed on code the
+    branch no longer has. Any commit counts, not only code folders: the run proves HEAD or it proves nothing."""
+    older, head = git(stack_repo, "rev-parse", "HEAD~1").strip(), git(stack_repo, "rev-parse", "HEAD").strip()
+    ok = head_fresh(stack_repo, f"{stack_repo} {head}\n")
+    assert ok.returncode == 0 and f"FRESH=1 stack serves {head[:9]}" in ok.stdout, ok.stdout
+    for line, why in (
+        (f"{stack_repo} {older}\n", f"agents runs {older[:8]}, HEAD is {head[:8]}"),
+        (f"/elsewhere/ops-ai {head}\n", "agents runs from /elsewhere/ops-ai"),
+        (None, "agents started with no record of its commit"),
+    ):
+        warn = head_fresh(stack_repo, line)
+        assert warn.returncode == 0 and f"FRESH=0 {why}" in warn.stdout, warn.stdout
+        strict = head_fresh(stack_repo, line, OPS_REQUIRE_FRESH="1")
+        assert strict.returncode == 1 and "refused" in strict.stderr, strict.stderr
+
+
+def test_no_running_stack_is_quiet(tmp_path: Path) -> None:
+    repo = tmp_path / "bare"
+    (repo / "scripts").mkdir(parents=True)
+    shutil.copy(ROOT / "scripts/stack.sh", repo / "scripts/stack.sh")
+    git(tmp_path, "init", "-q", str(repo))
+    env = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], "OPS_REQUIRE_FRESH": "1"}
+    out = subprocess.run(
+        ["bash", "scripts/stack.sh", "head-fresh"], cwd=repo, env=env, capture_output=True, text=True, check=False
+    )
+    assert out.returncode == 0 and out.stdout == "" and out.stderr == "", (out.stdout, out.stderr)
+
+
+def test_use_case_and_walk_targets_check_the_stack_first() -> None:
+    goals = (
+        ["usecase-test"],
+        ["usecase-run", "UC=uc-1"],
+        ["usecase-batch", "UCS=uc-1"],
+        ["agent-ui-walk", "ROUTES=/x"],
+    )
+    for goal in goals:
+        dry = make(ROOT, "-n", *goal).stdout
+        assert "stack.sh head-fresh" in dry, (goal, dry)
+    assert "head-fresh" not in make(ROOT, "-n", "usecase-test", "ENV=staging").stdout

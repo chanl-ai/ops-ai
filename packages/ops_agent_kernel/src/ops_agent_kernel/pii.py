@@ -45,10 +45,12 @@ def masked_citations(cited: list[CitationRef]) -> list[CitationRef]:
 
 
 def masked_result(result: TurnResult) -> TurnResult:
-    """The turn's answer as people see it. The interrupt is left as it is: a resumed turn continues from its history."""
+    """The turn's answer as people see it. The error is masked too: a schema failure quotes how the reply began. The
+    interrupt is left as it is: a resumed turn continues from its history."""
     return replace(
         result,
         text=mask(result.text),
+        error=mask(result.error) if result.error is not None else None,
         output=masked(result.output),
         tool_calls=[masked_call(c) for c in result.tool_calls],
         citations=masked_citations(result.citations),

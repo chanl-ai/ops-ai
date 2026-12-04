@@ -4,8 +4,8 @@ Status: current.
 
 The runner service (`ops_runner`, :8770) runs a code tool's Python function, `main(input)` returning JSON, in a
 sandbox: CPython 3.12 compiled to WASI, run by wasmtime, with a memory cap, a time limit and a call limit, no
-network, an empty environment and no files beyond the run's own directory. The function reaches other systems only
-through `ops.call(tool, args)`, which goes back to tools-service and is decided as the original caller's call, and
+network, an empty environment, no files beyond the run's own read-only directory, and no host waits (a sleep is
+refused). The function reaches other systems only through `ops.call(tool, args)`, which goes back to tools-service and is decided as the original caller's call, and
 names a secret only as `ops.secret(NAME)`, a handle whose value never enters the sandbox.
 
 It stores nothing and has no database or migrations. tools-service is its only caller (`POST /v1/runs`, service
@@ -58,6 +58,8 @@ for it (`SVC=runner` fails with a traceback). Exercise it through a code tool in
 - A call back to tools-service from a guest => bound it by the run's deadline, not a fresh time limit per call, or a run lasts about twice its limit
 - A bounded stdin open or write => count it against the same deadline
 - `make api` against this service => it cannot reach it (service tokens only); use a code tool in tools-service or the tests
+- A `FuncType` shared across `Linker.define_func` calls => build one per run; wasmtime takes ownership and the next run aborts
+- A guest writing to a preopened directory or a stderr file => it fills the runner's disk; keep `/app` read-only and the log in memory
 - A test run without the pinned build => `make wasm` first; the tests use real guests
 
 ## Reference docs

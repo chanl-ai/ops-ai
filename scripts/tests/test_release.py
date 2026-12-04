@@ -1,10 +1,11 @@
 """`make release-start`, `hotfix-start`, `release-rc` and the finish step (scripts/release.py) on a scratch repository
 with a fake `gh`, and the release doctor (scripts/release_doctor.py) on planted input.
 
-Failure modes: a release starts while another branch exists, on a tag that exists or a red develop tip; the start
+Failure modes: a release starts while another candidate exists, on a tag that exists or a red develop tip; the start
 commit leaves out a version field or is cut from the wrong base; a hotfix is cut from develop instead of the tag; a
-candidate is tagged before its staging deploy passed; a merged branch is tagged with a version its name disagrees with;
-the doctor misses a stale mention, a version that differs, a missing tag, a missing merge-back or an unarmed one."""
+candidate is tagged on a commit whose version file says another version; the rc pull request points at anything but the
+tag; a rerun opens a second pull request; a merged branch is tagged with a version its name disagrees with; the doctor
+misses a stale mention, a version that differs, a missing tag or a hotfix develop lacks."""
 
 from __future__ import annotations
 
@@ -37,11 +38,18 @@ elif args[:1] == ["api"] and args[1].endswith("/logs"):
 elif args[:2] == ["run", "view"]:
     print(json.dumps({"jobs": state["jobs"][args[2]]}))
 elif args[:2] == ["pr", "list"]:
-    print(json.dumps([]))
-elif args[:2] == ["pr", "create"]:
+    head = args[args.index("--head") + 1]
+    prs = json.load(open(os.environ["FAKE_PRS"])) if os.path.exists(os.environ["FAKE_PRS"]) else {}
+    print(json.dumps([prs[head]] if head in prs else []))
+elif args[:2] in (["pr", "create"], ["pr", "edit"], ["workflow", "run"]):
     with open(os.environ["FAKE_LOG"], "a") as log:
         log.write("gh " + json.dumps(args) + chr(10))
-    print("https://github.com/o/r/pull/1")
+    if args[1] == "create":
+        prs = json.load(open(os.environ["FAKE_PRS"])) if os.path.exists(os.environ["FAKE_PRS"]) else {}
+        head = args[args.index("--head") + 1]
+        prs[head] = {"number": len(prs) + 1, "url": f"https://github.com/o/r/pull/{len(prs) + 1}"}
+        json.dump(prs, open(os.environ["FAKE_PRS"], "w"))
+        print(prs[head]["url"])
 else:
     sys.exit("fake gh: unexpected " + " ".join(args))
 """
@@ -91,8 +99,6 @@ def release_repo(tmp: Path) -> Path:
 
 
 GREEN: dict[str, Any] = {"runs": {"ci.yml": [{"databaseId": 1, "conclusion": "success", "status": "completed"}]}}
-STAGING_JOB = {"name": "staging / deploy", "conclusion": "success", "databaseId": 11}
-DEPLOYED: dict[str, Any] = {**GREEN, "jobs": {"1": [STAGING_JOB]}, "log": "stg-deploy: click walk (41 OK, 0 FAIL)"}
 
 
 def release_cmd(
@@ -104,6 +110,7 @@ def release_cmd(
     (bin_dir / "gh").chmod(0o755)
     env = {**os.environ, **IDENT, "PATH": f"{bin_dir}:{os.environ['PATH']}", "V": "1.1.0"}
     env |= {"FAKE_GH": json.dumps(gh_state if gh_state is not None else GREEN), "FAKE_LOG": str(tmp / "calls.log")}
+    env["FAKE_PRS"] = str(tmp / "prs.json")
     env.update(env_changes)
     return subprocess.run(
         [sys.executable, str(SCRIPT), command], cwd=work, capture_output=True, text=True, env=env, check=False
@@ -119,26 +126,32 @@ def branches(work: Path) -> str:
     return git(work, "ls-remote", "--heads", "origin")
 
 
-def test_start_pushes_one_version_commit_from_develop_and_opens_the_pull_request_into_main(tmp_path: Path) -> None:
+VERSION_BRANCH = "chore/release-1-1-0"
+
+
+def test_start_opens_a_pull_request_into_develop_with_one_version_commit_and_cuts_no_release_branch(
+    tmp_path: Path,
+) -> None:
     work = release_repo(tmp_path)
     preview = release_cmd(work, tmp_path)
-    assert preview.returncode == 0 and "release/1.1.0" not in branches(work), preview.stderr
+    assert preview.returncode == 0 and VERSION_BRANCH not in branches(work), preview.stderr
     done = release_cmd(work, tmp_path, DRY="0")
     assert done.returncode == 0, done.stderr
     git(work, "fetch", "-q", "origin")
-    assert git(work, "rev-parse", "origin/release/1.1.0^") == git(work, "rev-parse", "origin/develop")
+    assert git(work, "rev-parse", f"origin/{VERSION_BRANCH}^") == git(work, "rev-parse", "origin/develop")
     for path in ("deploy/release/version", "sdk/python/src/ops_ai/__init__.py"):
-        assert "1.1.0" in git(work, "show", f"origin/release/1.1.0:{path}")
-    assert '"version": "1.1.0"' in git(work, "show", "origin/release/1.1.0:sdk/typescript/package.json")
-    assert 'version = "1.1.0"' in git(work, "show", "origin/release/1.1.0:sdk/python/pyproject.toml")
+        assert "1.1.0" in git(work, "show", f"origin/{VERSION_BRANCH}:{path}")
+    assert '"version": "1.1.0"' in git(work, "show", f"origin/{VERSION_BRANCH}:sdk/typescript/package.json")
+    assert 'version = "1.1.0"' in git(work, "show", f"origin/{VERSION_BRANCH}:sdk/python/pyproject.toml")
+    assert "release/" not in branches(work)
     pr = calls(tmp_path)
-    assert '"--base", "main"' in pr and '"--title", "release: 1.1.0"' in pr
+    assert '"--base", "develop"' in pr and f'"--head", "{VERSION_BRANCH}"' in pr
 
 
 @pytest.mark.parametrize(
     ("setup", "state", "named"),
     [
-        ("branch", None, "release/1.0.5 exists"),
+        ("branch", None, "rc/1.0.5 exists"),
         ("tag", None, "v1.1.0 exists"),
         ("older", None, "not above the newest release"),
         ("", {"runs": {"ci.yml": [{"databaseId": 1, "conclusion": "failure", "status": "completed"}]}}, "failure"),
@@ -149,14 +162,14 @@ def test_start_refuses_another_branch_a_used_or_lower_version_and_a_red_develop(
 ) -> None:
     work = release_repo(tmp_path)
     if setup == "branch":
-        git(work, "push", "-q", "origin", "HEAD:refs/heads/release/1.0.5")
+        git(work, "push", "-q", "origin", "HEAD:refs/heads/rc/1.0.5")
     if setup == "tag":
         git(work, "tag", "v1.1.0")
         git(work, "push", "-q", "origin", "v1.1.0")
     env = {"V": "0.9.0"} if setup == "older" else {}
     run = release_cmd(work, tmp_path, state, DRY="0", **env)
     assert run.returncode == 1 and named in run.stderr, run.stderr
-    assert "release/1.1.0" not in branches(work) and "pr" not in calls(tmp_path)
+    assert VERSION_BRANCH not in branches(work) and "pr" not in calls(tmp_path)
 
 
 def test_a_hotfix_is_cut_from_the_newest_tag_not_develop_and_needs_a_name(tmp_path: Path) -> None:
@@ -170,28 +183,105 @@ def test_a_hotfix_is_cut_from_the_newest_tag_not_develop_and_needs_a_name(tmp_pa
     assert '"--title", "hotfix: 1.0.1"' in calls(tmp_path)
 
 
-def test_a_candidate_is_tagged_only_after_its_staging_deploy_and_walk_passed(tmp_path: Path) -> None:
+def merge_version_pull_request(work: Path, tmp: Path) -> str:
+    """Start 1.1.0 and land its version commit on develop, as the merge queue would; returns that commit."""
+    assert release_cmd(work, tmp, DRY="0").returncode == 0
+    git(work, "fetch", "-q", "origin")
+    git(work, "push", "-q", "origin", f"origin/{VERSION_BRANCH}:refs/heads/develop")
+    git(work, "fetch", "-q", "origin")
+    return git(work, "rev-parse", "origin/develop").strip()
+
+
+def test_a_candidate_is_refused_on_a_commit_whose_version_file_says_another_version(tmp_path: Path) -> None:
+    work = release_repo(tmp_path)  # develop's version file still says 1.0.0
+    run = release_cmd(work, tmp_path, command="rc", DRY="0")
+    assert run.returncode == 1 and "says 1.0.0, not 1.1.0" in run.stderr, run.stderr
+    assert "-rc" not in git(work, "ls-remote", "--tags", "origin") and "rc/" not in branches(work)
+    assert "workflow" not in calls(tmp_path) and "pr" not in calls(tmp_path)
+
+
+def test_the_rc_branch_points_at_the_tagged_commit_not_develops_tip(tmp_path: Path) -> None:
     work = release_repo(tmp_path)
-    assert release_cmd(work, tmp_path, DRY="0").returncode == 0
-    unseen = release_cmd(work, tmp_path, {**GREEN, "jobs": {"1": []}}, command="rc", DRY="0")
-    assert unseen.returncode == 1 and "no staging deploy" in unseen.stderr
-    assert "-rc" not in git(work, "ls-remote", "--tags", "origin")
-    for n in (1, 2):
-        done = release_cmd(work, tmp_path, DEPLOYED, command="rc", DRY="0")
+    candidate = merge_version_pull_request(work, tmp_path)
+    git(work, "checkout", "-q", candidate)
+    (work / "later").write_text("y")
+    git(work, "add", "later")
+    git(work, "commit", "-q", "-m", "feat: merged after the candidate")
+    git(work, "push", "-q", "origin", "HEAD:develop")
+    done = release_cmd(work, tmp_path, command="rc", DRY="0", AT=candidate)
+    assert done.returncode == 0, done.stderr
+    git(work, "fetch", "-q", "--tags", "origin")
+    pointer = git(work, "ls-remote", "origin", "refs/heads/rc/1.1.0").split()[0]
+    assert pointer == candidate == git(work, "rev-parse", "v1.1.0-rc.1^{commit}").strip()
+    assert '"--ref", "v1.1.0-rc.1"' in calls(tmp_path)
+    # rc/1.1.0 only fast-forwards: develop's newer tip may follow, the older candidate may not come back.
+    newer = release_cmd(work, tmp_path, command="rc", DRY="0")
+    assert newer.returncode == 0, newer.stderr
+    back = release_cmd(work, tmp_path, command="rc", DRY="0", AT=candidate)
+    assert back.returncode == 1 and "does not follow" in back.stderr, back.stderr
+    assert calls(tmp_path).count('"workflow", "run"') == 2  # refused before a third deploy or tag
+
+
+def off_develop_commit(work: Path, base: str) -> str:
+    git(work, "checkout", "-q", base)
+    (work / "side").write_text("z")
+    git(work, "add", "side")
+    git(work, "commit", "-q", "-m", "feat: never merged into develop")
+    return git(work, "rev-parse", "HEAD").strip()
+
+
+def test_a_candidate_is_refused_on_a_commit_that_is_not_on_develop(tmp_path: Path) -> None:
+    work = release_repo(tmp_path)
+    side = off_develop_commit(work, merge_version_pull_request(work, tmp_path))
+    run = release_cmd(work, tmp_path, command="rc", DRY="0", AT=side)
+    assert run.returncode == 1 and "is not on origin/develop" in run.stderr, run.stderr
+    assert "-rc" not in git(work, "ls-remote", "--tags", "origin") and "workflow" not in calls(tmp_path)
+
+
+def test_a_candidate_is_refused_on_a_commit_without_a_green_ci_run(tmp_path: Path) -> None:
+    work = release_repo(tmp_path)
+    merge_version_pull_request(work, tmp_path)
+    red = {"runs": {"ci.yml": [{"databaseId": 1, "conclusion": "failure", "status": "completed"}]}}
+    run = release_cmd(work, tmp_path, red, command="rc", DRY="0")
+    assert run.returncode == 1 and "has no green ci.yml run" in run.stderr, run.stderr
+    assert "-rc" not in git(work, "ls-remote", "--tags", "origin") and "workflow" not in calls(tmp_path)
+
+
+def test_release_gate_refuses_an_rc_head_that_is_untagged_or_tagged_by_hand_off_develop(tmp_path: Path) -> None:
+    work = release_repo(tmp_path)
+    candidate = merge_version_pull_request(work, tmp_path)
+    assert release_cmd(work, tmp_path, command="rc", DRY="0").returncode == 0
+    side = off_develop_commit(work, candidate)
+    git(work, "tag", "v1.1.0-rc.9", side)
+    git(work, "push", "-q", "origin", "v1.1.0-rc.9", f"{side}:refs/heads/rc/1.1.0")
+    git(work, "tag", "-d", "v1.1.0-rc.9")  # the gate reads the tag from origin, as the runner does
+    for sha, why in ((candidate, ""), (side, "is not on origin/develop"), ("e" * 40, "no v1.1.0-rc.N tag")):
+        gate = release_cmd(work, tmp_path, command="rc-head", BRANCH="rc/1.1.0", SHA=sha)
+        assert (gate.returncode == 0) == (not why) and why in gate.stderr, (sha, gate.stderr)
+
+
+def test_a_rerun_updates_the_one_rc_pull_request_instead_of_opening_a_second(tmp_path: Path) -> None:
+    work = release_repo(tmp_path)
+    merge_version_pull_request(work, tmp_path)
+    for _ in range(2):
+        done = release_cmd(work, tmp_path, command="rc", DRY="0")
         assert done.returncode == 0, done.stderr
-        assert f"v1.1.0-rc.{n}" in git(work, "ls-remote", "--tags", "origin")
+    log = calls(tmp_path)
+    assert log.count('"pr", "create", "--base", "main"') == 1 and log.count('"pr", "edit"') == 1, log
+    assert "v1.1.0-rc.2" not in git(work, "ls-remote", "--tags", "origin")  # same commit, same candidate
 
 
 def test_a_merged_branch_is_tagged_only_with_the_version_its_name_says() -> None:
-    assert release.finish_tag("release/1.2.1", "1.2.1", ["v1.2.0"]) == "v1.2.1"
+    assert release.finish_tag("rc/1.2.1", "1.2.1", ["v1.2.0"]) == "v1.2.1"
     assert release.finish_tag("hotfix/login-loop", "1.2.2", ["v1.2.1"]) == "v1.2.2"
-    assert release.finish_tag("release/1.2.1", "1.2.1", ["v1.2.0", "v1.2.1"], existing=True) == "v1.2.1"
+    assert release.finish_tag("rc/1.2.1", "1.2.1", ["v1.2.0", "v1.2.1"], existing=True) == "v1.2.1"
     with pytest.raises(release.Refusal):
-        release.finish_tag("release/1.2.1", "1.2.0", ["v1.2.0"], existing=True)
+        release.finish_tag("rc/1.2.1", "1.2.0", ["v1.2.0"], existing=True)
     for branch, have, tags in (
-        ("release/1.2.1", "1.2.0", []),
-        ("release/1.2.1", "1.2.1", ["v1.2.1"]),
-        ("release/1.2.1", "1.2.1", ["v1.3.0"]),
+        ("release/1.2.1", "1.2.1", []),
+        ("rc/1.2.1", "1.2.0", []),
+        ("rc/1.2.1", "1.2.1", ["v1.2.1"]),
+        ("rc/1.2.1", "1.2.1", ["v1.3.0"]),
         ("hotfix/x", "1.2.0", ["v1.2.1"]),
         ("feature/x", "1.2.1", []),
     ):
@@ -201,13 +291,15 @@ def test_a_merged_branch_is_tagged_only_with_the_version_its_name_says() -> None
 
 def test_the_doctor_finds_a_stale_mention_a_differing_version_and_a_page_that_names_a_missing_target() -> None:
     texts = {
-        "docs/a.md": "Open release/current and run release-intake.\nPlain line.",
+        "docs/a.md": "Open release/current and run release-intake.\nPlain line.\nThe merge-back/release-1.2.1 branch.",
         "make/x.mk": "Run `make verify` before every commit.",
         ".github/workflows/y.yml": "# BASE=origin/main",
+        ".githooks/pre-push": "rc/[0-9]*.[0-9]*.[0-9]* | release/[0-9]*.[0-9]*.[0-9]*) ;; # X.Y.Z",
     }
     assert [h.split(" says ")[0] for h in release_doctor.banned_hits(texts)] == [
         ".github/workflows/y.yml:1",
         "docs/a.md:1",
+        "docs/a.md:3",
         "make/x.mk:1",
     ]
     assert release_doctor.version_problems("1.2.1", "1.0.0", "1.2.1", "1.2.1")
@@ -219,43 +311,23 @@ def test_the_doctor_finds_a_stale_mention_a_differing_version_and_a_page_that_na
     ]
 
 
-def test_the_live_doctor_names_the_missing_tag_merge_back_and_arming_with_the_command_that_fixes_each() -> None:
+def test_the_live_doctor_names_the_missing_tag_and_a_hotfix_develop_lacks_with_the_command_that_fixes_each() -> None:
     state: dict[str, Any] = {
-        "branches": {"release/1.2.2": "1.2.2", "hotfix/x": "1.2.1"},
+        "branches": {"rc/1.2.2": "1.2.2", "hotfix/x": "1.2.1"},
         "tags": ["v1.2.0", "v1.2.1-rc.1"],
         "off_main": ["v1.2.2"],
         "main_version": "1.2.1",
-        "develop_has_main": False,
-        "proofs": {"release/1.2.2": ("release-proof of the push run is skipped, not success", "99")},
-        "merge_backs": [{"number": 7, "head": "merge-back/release-1.2.1", "armed": False}],
+        "main_only": ["abcdef0123456789"],
+        "proofs": {"rc/1.2.2": ("release-proof of the push run is skipped, not success", "99")},
     }
     out = release_doctor.judge_live(state)
-    assert [line.split(" ")[0] for line in out] == [
-        "more",
-        "v1.2.2",
-        "main's",
-        "develop",
-        "release/1.2.2:",
-        "merge-back",
-    ], out
+    assert [line.split(" ")[0] for line in out] == ["more", "v1.2.2", "main's", "develop", "rc/1.2.2:"], out
     assert "git push origin :refs/tags/v1.2.2" in out[1]
-    assert "gh workflow run release-finish.yml -f branch=release/1.2.1" in out[2]
+    assert "gh workflow run release-finish.yml -f branch=rc/1.2.1" in out[2]
+    assert "abcdef01" in out[3] and "into develop" in out[3]
     assert "has no green release-proof" in out[4] and "gh run rerun 99 --failed" in out[4]
-    assert "gh pr merge --auto --merge 7" in out[5]
-    assert (
-        release_doctor.judge_live(
-            {
-                **state,
-                "branches": {},
-                "tags": ["v1.2.1"],
-                "off_main": [],
-                "develop_has_main": True,
-                "proofs": {},
-                "merge_backs": [],
-            }
-        )
-        == []
-    )
+    clean = {**state, "branches": {}, "tags": ["v1.2.1"], "off_main": [], "main_only": [], "proofs": {}}
+    assert release_doctor.judge_live(clean) == []
 
 
 def test_the_upgrade_starts_at_the_newest_release_on_main_and_only_a_passing_proof_makes_it_mergeable() -> None:

@@ -66,8 +66,8 @@ def main() -> None:
         # 21. The SDK's list matches the API's, and an install makes the copy once.
         through_sdk = ops.templates.list(kind="agent")
         through_api = (api.get("/v1/templates", params={"kind": "agent", "pageSize": 50}, headers=priya).json().get("data") or {}).get("data") or []
-        first = ops.raw.agents.resources_copy_resource(f"{SOURCE}:case-helper", {})
-        again = ops.raw.agents.resources_copy_resource(f"{SOURCE}:case-helper", {})
+        first = ops.raw.agents.resources_copy(f"{SOURCE}:case-helper", {})
+        again = ops.raw.agents.resources_copy(f"{SOURCE}:case-helper", {})
         check(
             "21 the SDK lists the same templates as the API and installs one copy, then answers the same copy",
             # Every installed pack's agent templates list (built-in apps too); the desk's is the one copied.
@@ -79,11 +79,11 @@ def main() -> None:
             {"sdk": through_sdk, "api": through_api, "first": first, "again": again},
         )
 
-        # 22 (group E). Add to team through the SDK's resources_copy_resource, generated from the copies route.
-        copy_op = sdk_op(ops, "agents", "resources_copy_resource")
+        # 22 (group E). Add to team through the SDK's resources_copy, generated from the copies route.
+        copy_op = sdk_op(ops, "agents", "resources_copy")
         copied = copy_op(f"{SOURCE}:close-politely", {}) if copy_op else None
         check(
-            "22 the SDK's resources_copy_resource adds the skill to the team as its own copy",
+            "22 the SDK's resources_copy adds the skill to the team as its own copy",
             copied is not None and bool((copied.get("copy") or {}).get("recordId")),
             (target("S8 and K1"), copied),
         )

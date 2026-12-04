@@ -1,6 +1,0 @@
-{
-  "date": "2026-11-28",
-  "title": "A workflow wakes when you sign in right away",
-  "description": "Signing in just after a step asked for it no longer leaves the run waiting for your next sign-in.",
-  "tag": "fix"
-}

@@ -136,13 +136,14 @@ def data(r: httpx.Response, status: int | None = None) -> Any:
 async def save_agent(
     agents: httpx.AsyncClient, agent_id: str, fields: dict[str, Any], headers: dict[str, str]
 ) -> httpx.Response:
-    """PATCH an agent, naming the copy it just read (baseVersion, baseDigest) as the API requires; returns the PATCH."""
-    path = f"/v1/agents/{agent_id}"
+    """Save spec keys on an agent: its spec is read, each key of `fields` replaces its part, and the document goes
+    back by PUT naming the copy it read (baseVersion, baseDigest) as the API requires; returns the PUT."""
+    path = f"/v1/agents/{agent_id}/spec"
     seen = await agents.get(path, headers=headers)
-    copy: dict[str, Any] = (seen.json().get("data") or {}) if seen.status_code == 200 else {}
-    return await agents.patch(
-        path, json={**fields, "baseVersion": copy.get("version"), "baseDigest": copy.get("digest")}, headers=headers
-    )
+    view: dict[str, Any] = (seen.json().get("data") or {}) if seen.status_code == 200 else {}
+    spec: dict[str, Any] = {**(view.get("spec") or {}), **fields}
+    body: dict[str, Any] = {"spec": spec, "baseVersion": view.get("version"), "baseDigest": view.get("digest")}
+    return await agents.put(path, json=body, headers=headers)
 
 
 @dataclass

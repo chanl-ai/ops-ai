@@ -34,7 +34,14 @@ def written(name: str, body: dict[str, Any]) -> str:
 with platform(), agents(env=AUTH):
     code, agent = ops_cli("builder", "agents", "apply", written("desk", {"name": f"Dispute desk cli {TAG}", "role": "Answers disputes", "brief": BRIEF}))
     ex_code, exported = ops_cli("builder", "agents", "export", str(agent["id"]) if isinstance(agent, dict) else "none")
-    same = {k: ((exported.get("brief") or {}) if isinstance(exported, dict) else {}).get(k) for k in BRIEF}
+    # Export prints the spec file: the brief as headed sections, a list one item a line, and the purpose as the role
+    # when they are the same.
+    spec = exported if isinstance(exported, dict) else {}
+    texts = {s["kind"]: s["text"] for s in (spec.get("brief") or {}).get("sections", [])}
+    kinds = {"howToAnswer": "how_to_answer", "handOff": "hand_off"}
+    same = {k: texts.get(kinds.get(k, k)) for k in BRIEF}
+    same["purpose"] = same["purpose"] or spec.get("role")
+    same |= {k: v.splitlines() for k, v in same.items() if isinstance(BRIEF[k], list) and isinstance(v, str)}
     check(
         "7 `opsai agents apply` stores a seven-field brief and `export` returns it equal",
         code == 0 and ex_code == 0 and same == BRIEF,

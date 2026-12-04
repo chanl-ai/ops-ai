@@ -34,6 +34,14 @@ test('add refuses a console layer, and a short title written by add reaches the 
   assert.deepEqual([row.title, row.layers], ['Chat with an agent', ['api']]);
 });
 
+test('the index finds a use case whose page sits in a job folder, not under its service', () => {
+  const root = repo();
+  mkdirSync(join(root, 'docs/usecases/agents'), { recursive: true });
+  writeFileSync(join(root, 'docs/usecases/agents/chat-turn.md'), '# Chat turn\n\n| Id | `uc-001` |\n');
+  const [row] = buildIndex(root, parseRegistry(TABLE));
+  assert.equal(row.doc, 'docs/usecases/agents/chat-turn.md');
+});
+
 test('update names a reworded, a new and a removed step', () => {
   const doc = (rows: string) => parseSteps(`## Steps\n\n| # | Step | Expected |\n|---|---|---|\n${rows}\n`);
   const before = doc('| 1 | Open the page | It loads |\n| 2 | Click save | Saved |\n| 3 | Sign out | Gone |');

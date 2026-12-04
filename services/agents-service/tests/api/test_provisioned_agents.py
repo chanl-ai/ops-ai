@@ -89,8 +89,10 @@ async def test_only_the_provisioner_sets_template_fields(client: AsyncClient) ->
     unscoped = await client.post("/v1/agents", json=body, headers=provisioner(["agents:create"]))
     assert unscoped.status_code == 403, unscoped.text
     own = _data(await client.post("/v1/agents", json={"name": "Mine", "role": "Mine"}, headers=PERSON), 201)
+    # Protection is no part of the agent spec, so no spec save can set it; the provisioner sets it on create.
     locked = await save_agent(client, own["id"], {"protection": "system"}, headers=PERSON)
-    assert (locked.status_code, locked.json()["error"]["code"]) == (403, "provisioner_only"), locked.text
+    assert (locked.status_code, locked.json()["error"]["code"]) == (422, "spec_invalid"), locked.text
+    assert locked.json()["error"]["details"]["problems"][0]["path"] == "/protection", locked.text
 
 
 async def test_a_system_agent_is_changed_by_manage_or_the_provisioner_not_by_edit_alone(client: AsyncClient) -> None:

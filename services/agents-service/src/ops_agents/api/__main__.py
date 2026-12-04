@@ -20,9 +20,17 @@ def main() -> None:
     configure_logging(service="agents-service")
     settings = Settings()
     settings.require(*settings.identity_endpoints)
-    require_keys(settings, "review_key")
+    require_keys(settings, "session_token_key")
     require_current_schema(settings.database_url, MIGRATIONS)
-    uvicorn.run(create_app(settings), host=settings.bind_host, port=settings.port, log_config=None, access_log=False)
+    # The caller's address is read only through the install's own proxies (client_address).
+    uvicorn.run(
+        create_app(settings),
+        host=settings.bind_host,
+        port=settings.port,
+        log_config=None,
+        access_log=False,
+        proxy_headers=False,
+    )
 
 
 if __name__ == "__main__":

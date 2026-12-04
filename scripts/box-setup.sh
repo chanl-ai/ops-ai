@@ -42,7 +42,8 @@ EXTERNAL_DB=0
 # ---- packages and the four stand-ins ---------------------------------------------------------------------------
 step "system packages"
 need=()
-for p in postgresql postgresql-18-pgvector netcat-openbsd; do dpkg -s "$p" >/dev/null 2>&1 || need+=("$p"); done
+# ffmpeg: the recorded-walk use cases; tesseract with English data: document OCR (ops_ingest reading).
+for p in postgresql postgresql-18-pgvector netcat-openbsd ffmpeg tesseract-ocr tesseract-ocr-eng; do dpkg -s "$p" >/dev/null 2>&1 || need+=("$p"); done
 if [ "${#need[@]}" -gt 0 ]; then
   sudo apt-get update -qq
   sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${need[@]}" >/dev/null
@@ -105,16 +106,9 @@ make -s plugins-sync >"$BOX/plugins.log" 2>&1 || { tail -15 "$BOX/plugins.log" >
 done_step
 
 # ---- side services, kept by the box so they come back after a sleep -------------------------------------------
+# The side services' host names are written by scripts/box-standin-address.sh, which sprite-lane.sh runs before this.
 BOX_IP=$(hostname -I | awk '{print $1}')
 [ -n "$BOX_IP" ] || die "the box has no address"
-step "host names (box address $BOX_IP)"
-# dev_egress.py refuses loopback, so the mail stand-ins and the fake bank answer at the box's own address.
-sudo sed -i '/# ops-ai-box$/d' /etc/hosts
-{
-  echo "127.0.0.1 postgres opa # ops-ai-box"
-  echo "$BOX_IP mailpit greenmail api.bank.test # ops-ai-box"
-} | sudo tee -a /etc/hosts >/dev/null
-done_step
 
 # A service is a small script the box runs and restarts: sprite-env keeps it across a sleep.
 SERVICES_CHANGED=0
@@ -156,12 +150,11 @@ if [ "$EXTERNAL_DB" = 0 ]; then
     printf 'ops' >"$BOX/pg.pw"
     initdb -D "$BOX/pg" -U ops --pwfile="$BOX/pg.pw" --auth=scram-sha-256 >/dev/null
   fi
-  # A box that went cold leaves postmaster.pid and the socket lock behind; the pid they name is then another process
-  # (opa, on the box this was seen on), so postgres refuses to start naming a postmaster that does not exist.
-  if ! pgrep -x postgres >/dev/null 2>&1; then
-    rm -f "$BOX/pg/postmaster.pid" "$BOX/pg-run/.s.PGSQL.5432.lock" "$BOX/pg-run/.s.PGSQL.5432"
-  fi
-  define_service postgres "exec postgres -D $BOX/pg -k $BOX/pg-run -c listen_addresses=127.0.0.1 -c port=5432 -c max_connections=300"
+  # A box that went cold or restarted leaves postmaster.pid and the socket lock behind; the pid they name is then
+  # another process (opa or mailpit, seen on two boxes), so postgres refuses to start and sprite-env restarts it in a
+  # loop. The service clears them itself on each start, because a restart starts it again without this script.
+  define_service postgres "pgrep -x postgres >/dev/null || rm -f $BOX/pg/postmaster.pid $BOX/pg-run/.s.PGSQL.5432.lock $BOX/pg-run/.s.PGSQL.5432
+exec postgres -D $BOX/pg -k $BOX/pg-run -c listen_addresses=127.0.0.1 -c port=5432 -c max_connections=300"
   for _ in $(seq 40); do pg_isready -q -h 127.0.0.1 -p 5432 && break; sleep 1; done
   pg_isready -q -h 127.0.0.1 -p 5432 || die "postgres did not become ready"
   PGPASSWORD=ops psql -h 127.0.0.1 -U ops -d postgres -tAc "select 1 from pg_database where datname='ops_runtime'" | grep -q 1 \

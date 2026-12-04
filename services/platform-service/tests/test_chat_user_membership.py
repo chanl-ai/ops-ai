@@ -35,7 +35,8 @@ async def test_an_invited_chat_user_only_chats_and_the_invite_is_audited(platfor
     assert session["principal"]["roles"] == {team: "chat_user"}
     mine = {"Authorization": f"Bearer {session['token']}", "X-Team-Id": team}
     cells = held(await permissions(platform, mine), team)
-    assert sorted(cells) == ["chat.run", "chat.view", "memory.edit"], sorted(cells)
+    # Their own threads only: read, rename or pin, hide, and run.
+    assert sorted(cells) == ["chat.delete", "chat.edit", "chat.run", "chat.view", "memory.edit"], sorted(cells)
     refused = await platform.public.get("/v1/settings/members", headers=mine)
     assert refused.status_code == 403, refused.text
     [invited] = (await audit(platform, h, kind="invited"))["data"]

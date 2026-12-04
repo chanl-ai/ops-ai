@@ -11,9 +11,9 @@ from typing import Any
 import httpx
 from connection_calls import allow_bank, clean, connection, module
 from steps import required
-from usecase_harness import AGENTS_PORT, TOOLS_PORT, agents, check, core_bank, data, engine_worker, finish, tools
+from usecase_harness import in_team, AGENTS_PORT, TOOLS_PORT, agents, check, core_bank, data, engine_worker, finish, tools
 
-OPS = {"X-Team-Id": "team_ops"}
+OPS = in_team("team_ops")
 OP = "uc397_get_account"
 FLOW = {
     "schemaVersion": 2,

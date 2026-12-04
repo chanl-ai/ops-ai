@@ -4,7 +4,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { test as runUseCases } from './cli.ts';
 import { coverage } from './coverage.ts';
@@ -121,6 +121,16 @@ test('new takes the next id, registers it, and its stub script fails until writt
   assert.match(readFileSync(join(root, 'docs/README.md'), 'utf8'), /usecases\/agents-service\/thread-list-by-graph\.md/);
   const stub = readFileSync(join(root, 'docs/usecases/agents-service/scripts/test-uc-003-api.py'), 'utf8');
   assert.match(stub, /check\("1 script written", False/);
+});
+
+test('new skips an id whose script exists without a registry row, and leaves that script as it was', () => {
+  const root = repo();
+  const held = join(root, 'docs/usecases/agents-service/scripts/test-uc-003-ui.mjs');
+  mkdirSync(dirname(held), { recursive: true });
+  writeFileSync(held, 'written');
+  const made = scaffold(root, parseRegistry(TABLE), 'agents-service', 'Thread list by graph');
+  assert.equal(made.id, 'uc-004');
+  assert.equal(readFileSync(held, 'utf8'), 'written');
 });
 
 test('the ui harness starts the services of the tree the runner was invoked from', () => {
@@ -432,10 +442,21 @@ for (const host of ['https://example.com', 'https://other-web.fly.dev', 'https:/
   });
 }
 
-test('a deployed run refuses a layer other than api, and a use case not marked safe', async () => {
-  assert.deepEqual(await deployedRun(STAGING, 'uc-002', 'ui'), { code: EXIT.usage, ran: false });
-  assert.deepEqual(await deployedRun(STAGING, 'uc-001', undefined), { code: EXIT.usage, ran: false });
-  assert.deepEqual(await deployedRun(STAGING, 'uc-002', 'api'), { code: EXIT.usage, ran: false });
+test('a deployed run refuses the same way on every layer: a use case not marked safe, or a layer its row does not list', async () => {
+  for (const layer of ['api', 'sdk', 'cli', 'ui']) assert.deepEqual(await deployedRun(STAGING, 'uc-002', layer), { code: EXIT.usage, ran: false }, layer);
+  for (const layer of ['sdk', 'cli', 'ui']) assert.deepEqual(await deployedRun(STAGING, 'uc-001', layer), { code: EXIT.usage, ran: false }, layer);
+  assert.deepEqual(await deployedRun(STAGING, 'uc-001', undefined), { code: EXIT.ok, ran: true });
+});
+
+test('a row marked safe for named layers runs those and refuses the others, with the one message', async () => {
+  const table = DEPLOYED_TABLE.replace('| uc-002 | agents-service | Approval with step-up | api, ui | passing |', '| uc-002 | agents-service | Approval with step-up | api, ui | passing | safe: api |');
+  assert.ok(table !== DEPLOYED_TABLE);
+  const { root, ran } = deployedRepo();
+  writeFileSync(join(root, 'docs/usecases/README.md'), table);
+  const run = (layer: string) => runUseCases(root, parseRegistry(table), 'uc-002', layer, { parent: { ...process.env, OPS_USECASE_BASE_URL: STAGING, OPS_USECASE_STAGING_HOST: 'acme-web.fly.dev' }, drop: async () => true });
+  assert.equal(await run('ui'), EXIT.usage);
+  assert.equal(ran(), false);
+  assert.equal(await run('api'), EXIT.ok);
 });
 
 test('a deployed run is refused when the staging host is unset or is a pattern', async () => {

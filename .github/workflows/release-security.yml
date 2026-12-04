@@ -1,15 +1,18 @@
-# The security scans a release or hotfix branch gets on top of the full ci.yml run, on every push to it:
+# The security scans a release candidate (rc/X.Y.Z, which make release-rc moves to the candidate's tag) or a hotfix
+# branch gets on top of the full ci.yml run, on every push to it:
 #   dependencies  known vulnerabilities and copyleft licences in both lockfiles (scripts/deps_audit.py)
 #   sbom          the committed SBOM matches the lockfiles (scripts/sbom.py --check)
 #   images        every image built, scanned for critical vulnerabilities, given an SBOM and signed, in a registry inside
 #                 the runner (release-images.yml in proof mode; nothing reaches ghcr.io before the tag)
-# The web scan of staging is ci.yml's job staging-scan, because it has to follow that branch's staging deploy. CodeQL with the security-extended queries runs on the same pushes from codeql.yml.
+# The web scan of staging is ci.yml's job staging-scan, because it has to follow the candidate's staging deploy. CodeQL
+# with the security-extended queries runs from codeql.yml on develop, where the candidate commit was pushed, and on
+# hotfix pushes.
 # A pull request that changes this file runs the two quick jobs, so the workflow is seen working before a release needs it.
 name: release-security
 
 on:
   push:
-    branches: ["release/[0-9]*", "hotfix/**"]
+    branches: ["rc/[0-9]*", "hotfix/**"]
   pull_request:
     paths:
       - .github/workflows/release-security.yml
@@ -29,13 +32,28 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      - name: The base revision's copy of the audit
+        # The next step holds the OSS Index token, and a pull request must not be able to edit what runs with it: the
+        # whole scripts/ folder (the audit imports its neighbours) comes from the base revision, with the pull
+        # request's lock files and baseline as the data it reads.
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch -q --depth=1 origin "$BASE"
+          mkdir -p "$RUNNER_TEMP/base/deploy/mirror-test"
+          git archive "$BASE" scripts | tar -x -C "$RUNNER_TEMP/base"
+          cp uv.lock pnpm-lock.yaml "$RUNNER_TEMP/base/"
+          cp deploy/mirror-test/audit-baseline.txt "$RUNNER_TEMP/base/deploy/mirror-test/"
+          echo "AUDIT=$RUNNER_TEMP/base/scripts/deps_audit.py" >> "$GITHUB_ENV"
       - name: Known vulnerabilities
         env:
           OSSINDEX_USER: ${{ secrets.OSSINDEX_USER }}
           OSSINDEX_TOKEN: ${{ secrets.OSSINDEX_TOKEN }}
           # The same scanner image, by digest, as dependency-check.yml.
           OPS_OSV_IMAGE: ghcr.io/google/osv-scanner:v2.7.0@sha256:4f3b7e2c64b9d38a5febc5a7e4a3dfef1d1362f726dea7a2ef4762b46469fcd0
-        run: python3 scripts/deps_audit.py vulns
+        # Isolated: no PYTHON* variable and no checkout folder on the import path.
+        run: python3 -I "${AUDIT:-scripts/deps_audit.py}" vulns
       # The licence audit reads the installed packages (pnpm licenses, the workspace's Python), so it needs the install.
       - uses: ./.github/actions/setup
         with:

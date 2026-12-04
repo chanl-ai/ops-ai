@@ -35,7 +35,7 @@ export function signInAs(email: string, { team = 'team_ops', password = PASSWORD
 }
 
 /**
- * Everything a run made, so a script can remove it at the end: `made.add('agent a1', () => ops.raw.agents.agents_delete_agent(...))`,
+ * Everything a run made, so a script can remove it at the end: `made.add('agent a1', () => ops.raw.agents.agents_delete(...))`,
  * then `await made.cleanUp()`. Cleanup runs in reverse order and every failure is reported together.
  */
 export function madeThings() {
@@ -70,18 +70,18 @@ export async function makeTeam(
   name: string,
   { firstAdmin, members = [], made }: { firstAdmin: string; members?: { email: string; role: string }[]; made?: Made },
 ): Promise<{ team: { id: string; name: string }; people: Record<string, OpsAI> }> {
-  const team = (await admin.raw.platform.teams_create_team({ body: { name, admin: firstAdmin } })) as { id: string; name: string };
+  const team = (await admin.raw.platform.teams_create({ body: { name, admin: firstAdmin } })) as { id: string; name: string };
   // The platform deletes a team only 30 days after it is archived, so archived is as clean as a run can leave it.
-  made?.add(`team ${name}`, () => admin.raw.platform.teams_archive_team({ path: { team_id: team.id } }));
+  made?.add(`team ${name}`, () => admin.raw.platform.teams_archive({ path: { team_id: team.id } }));
   // The workspace admin is not a member of the team it makes; the team's first admin invites the others.
   const inTeam = await signInAs(firstAdmin, { team: team.id });
   const people: Record<string, OpsAI> = {};
   for (const { email, role } of members) {
-    const sent = (await inTeam.raw.platform.members_invite_members({ body: { emails: [email], role } })) as { invites?: { token: string }[] };
+    const sent = (await inTeam.raw.platform.members_invite({ body: { emails: [email], role } })) as { invites?: { token: string }[] };
     const token = sent.invites?.[0]?.token;
     if (!token) throw new Error(`inviting ${email} as ${role} returned no invitation`);
     const name = email.split('@')[0]!.replace(/\./g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-    const session = (await inTeam.raw.platform.invites_accept_invite({ path: { token }, body: { name, password: INVITED_PASSWORD } })) as { token: string; refreshToken: string };
+    const session = (await inTeam.raw.platform.invites_accept({ path: { token }, body: { name, password: INVITED_PASSWORD } })) as { token: string; refreshToken: string };
     people[email] = clientFor({ team: team.id, accessToken: session.token, session: { accessToken: session.token, refreshToken: session.refreshToken } });
   }
   return { team, people };
@@ -95,10 +95,10 @@ export async function addKnowledgeBase(
   ops: OpsAI,
   { name, owner, items, made }: { name: string; owner: string; items: { name: string; title?: string; text: string }[]; made?: Made },
 ): Promise<{ kbId: string; sourceId: string }> {
-  const base = (await ops.raw.kb.knowledge_bases_create_knowledge_base({ body: { name, owner } as never })) as { id: string };
-  made?.add(`knowledge base ${name}`, () => ops.raw.kb.knowledge_bases_remove_knowledge_base({ path: { kb_id: base.id } }));
-  const source = (await ops.raw.kb.sources_create_source({ body: { type: 'push', name: `${name} feed`, kbIds: [base.id] } as never })) as { id: string };
-  made?.add(`source of ${name}`, () => ops.raw.kb.sources_remove_source({ path: { source_id: source.id } }));
+  const base = (await ops.raw.kb.knowledge_bases_create({ body: { name, owner } as never })) as { id: string };
+  made?.add(`knowledge base ${name}`, () => ops.raw.kb.knowledge_bases_remove({ path: { kb_id: base.id } }));
+  const source = (await ops.raw.kb.sources_create({ body: { type: 'push', name: `${name} feed`, kbIds: [base.id] } as never })) as { id: string };
+  made?.add(`source of ${name}`, () => ops.raw.kb.sources_remove({ path: { source_id: source.id } }));
   for (const item of items) await ops.raw.kb.sources_put_item({ path: { source_id: source.id }, body: item as never });
   return { kbId: base.id, sourceId: source.id };
 }
@@ -115,7 +115,7 @@ export async function publishAgent(
   const alias = model ?? ((await ops.raw.agents.agents_list_model_aliases({})) as { name: string }[])[0]?.name;
   if (!alias) throw new Error('the stack offers no model alias to give the agent');
   const agent = (await ops.agents.create({ name, role, model: alias, instructions })) as { id: string; version?: number; draftVersion?: number };
-  made?.add(`agent ${name}`, () => ops.raw.agents.agents_delete_agent({ path: { agent_id: agent.id } }));
+  made?.add(`agent ${name}`, () => ops.raw.agents.agents_delete({ path: { agent_id: agent.id } }));
   let version = agent.draftVersion ?? agent.version ?? 1;
   if (toolIds?.length) {
     const saved = (await ops.agents.update(agent.id, { toolIds })) as { version?: number };
@@ -166,10 +166,10 @@ export async function allowBank(security: OpsAI, bank: { host: string; range: st
  */
 export async function securityAdminOn(teamAdmin: OpsAI, team = 'team_ops'): Promise<OpsAI> {
   const sam = await signInAs(PEOPLE.sam, { team: 'team_security' });
-  const sent = (await teamAdmin.raw.platform.members_invite_members({ body: { emails: [PEOPLE.sam], role: 'admin' } })) as { invites?: { token: string }[] };
+  const sent = (await teamAdmin.raw.platform.members_invite({ body: { emails: [PEOPLE.sam], role: 'admin' } })) as { invites?: { token: string }[] };
   const token = sent.invites?.[0]?.token;
   if (!token) throw new Error('inviting the Security admin returned no invitation');
-  await sam.raw.platform.invites_accept_invite({ path: { token }, body: { name: 'Sam Adeyemi' } as never });
+  await sam.raw.platform.invites_accept({ path: { token }, body: { name: 'Sam Adeyemi' } as never });
   return signInAs(PEOPLE.sam, { team });
 }
 

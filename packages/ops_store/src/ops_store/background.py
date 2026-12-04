@@ -352,6 +352,8 @@ EXEMPT: dict[str, str] = {
     "ops_agents.api.routers.events.*": "a request's event stream, polled while the caller listens",
     "ops_agents.api.routers.tasks.*": "a request waiting up to OPEN_WAIT for its task to open",
     "ops_agents.api.routers.engine.*": "a request's run stream, polled while the caller listens",
+    "ops_agents.api.chat_frames.follow": "one chat stream request polling its run's frames; it ends with the reply's "
+    "done or error frame or when the caller disconnects, so it is no process background.run could keep running",
     "ops_agents.graphs.sla.*": "a review's interrupt loop inside one graph run",
     "ops_agents.store.leases.Heartbeat._loop": "renews one run's lease while the run goes; part of the workflow worker",
     "ops_engine.worker.Worker._renew": "renews one turn's claim while the turn runs; part of the workflow worker",

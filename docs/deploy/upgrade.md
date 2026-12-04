@@ -46,6 +46,30 @@ them. It also needs `--admin-url-file <file>` to take the backup.
 | Compose | Set `OPS_IMAGE_TAG` to the new version, then run `docker compose -p ops-ai -f deploy/compose/app.yaml --env-file ops-ai.env up -d`. In DBA mode, add `-f deploy/compose/dba.yaml`. Without a DBA, the schema job applies the upgrade before the services start |
 | Kubernetes | Set the new tag in the overlay, then run `kubectl -n ops-ai delete job migrate` and `kubectl apply -k <overlay>`, because a finished Job cannot be changed |
 
+### New keys in a release
+
+A release can need a key that your settings file does not have yet. The services refuse to start until it is set, and
+the error names it. Generate a fresh set with `generate_keys.py` ([Compose](compose.md)), copy only the missing line
+into the settings file, and keep every key you already have. Changing an existing key undoes what it signed.
+
+| Key | Needed from | Used by |
+|---|---|---|
+| `OPS_SESSION_TOKEN_KEY` | The release that signs widget chats, step-ups and resume links on the agents service | The agents service and its worker |
+
+On Fly staging, `apps.py secrets` and `apps.py one-secrets` add any missing key to the kept keys file themselves and
+leave the existing keys as they are.
+
+### Upgrading to the agents v2 release
+
+- **Model-call and budget history is deleted.** The upgrade drops `model_call_records`, `thread_budgets` and their
+  side tables `model_call_records_unattributed` and `thread_budgets_unattributed` (agents migration
+  `20261126_2300_drop_model_ledger`). Their rows are not copied. The model gateway (models-service) records model calls
+  and budgets from this release on. Export those tables before you upgrade if you need the history; a downgrade makes
+  them again, empty.
+- **Agents v2 is the new default.** The agent page, the chat builder, agent specs and the test chat are on for every
+  install, with no switch. The `agents_v2` flag in `OPS_FLAGS` covers one thing only: a workflow's agent step runs its
+  agent's own loop, so a plan review pauses the step. Without the flag, workflow agent steps run as before.
+
 ## What to expect during an upgrade
 
 - Every service checks the database's schema version when it starts and refuses a version it does not match, naming the

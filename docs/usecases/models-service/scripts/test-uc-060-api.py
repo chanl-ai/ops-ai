@@ -22,6 +22,7 @@ from usecase_harness import (
     finish,
     free_port,
     models,
+    new_agent,
     service_headers,
 )
 
@@ -134,7 +135,7 @@ with (
     # agents-service with no provider key, on its default alias default, through models-service.
     with agents(models_url=models_url, models_key=RUNTIME_KEY) as agents_api:
         name = f"Fake Desk {secrets.token_hex(2)}"
-        aid = data(agents_api.post("/v1/agents", json={"name": name, "role": "Answers"}, headers=TEAM))["id"]
+        aid = data(agents_api.post("/v1/agents", json=new_agent(name, "Answers"), headers=TEAM))["id"]
         published = agents_api.post(
             f"/v1/agents/{aid}/publish-requests", json={"version": 1, "note": "go"}, headers=TEAM
         )

@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 import pytest
 from ops_ai import AsyncOpsAI, Conflict, NotFound, OpsAI, OpsError
+from ops_ai._generated.agents.models import SpecSave
 from ops_ai.errors import EXIT_CODES
 
 BASE = "https://ops.test"
@@ -250,3 +251,15 @@ def test_a_profile_session_renews_on_401_and_keeps_the_new_tokens(
     assert (saved["accessToken"], saved["refreshToken"]) == ("t2", "r2"), saved
     assert OpsAI(profile="local", http=http).agents.get("ag_1") == {"id": "ag_1"}
     assert [r.url.path for r in seen].count("/api/platform/v1/auth/refresh") == 1
+
+
+def test_a_spec_save_built_from_the_generated_model_keeps_its_base_camel_case_on_the_wire() -> None:
+    seen: list[dict[str, Any]] = []
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(r.content))
+        return ok({"id": "ag_1", "version": 3})
+
+    body: SpecSave = {"spec": {"apiVersion": "ops.ai/v2"}, "baseVersion": 2, "baseDigest": "d2"}
+    client(handler).raw.agents.agents_save_spec("ag_1", body)
+    assert (seen[0]["baseVersion"], seen[0]["baseDigest"]) == (2, "d2")

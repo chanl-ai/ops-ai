@@ -133,20 +133,41 @@ psql_as "postgresql://ops_migrator:proof@localhost/fresh" -c "DROP INDEX ix_by_h
 $TOOL drift --ref "$TO" --server "$SERVER" --database "postgresql://ops_migrator:proof@localhost:$PORT/fresh" >/dev/null
 check "4c drift is green again once the index is dropped" $?
 
-install "$OUT/from" behind
-# agents-service: its chain has steps after FROM, so the database it meets is behind. A service that did not refuse
-# would serve until stopped; it is given 60 s, and still running counts as started.
-(cd "$OUT/checkout/services/agents-service" && OPS_DATABASE_URL="postgresql+asyncpg://ops_agents_runtime:proof@localhost:$PORT/behind" \
-  OPS_ENVIRONMENT=dev OPS_PORT=18765 OPS_PLATFORM_URL=http://localhost:1 OPS_PLATFORM_INTERNAL_URL=http://localhost:1 \
-  "$OUT/checkout/.venv/bin/python" -c 'import subprocess, sys
+# The agents chain's revision files at a ref ("." is this folder): a service refuses only a database behind its chain, so
+# with no revision after FROM there is nothing to refuse and the step is skipped, not failed.
+agents_revisions() {
+  if [ "$1" = . ]; then ls "$ROOT/services/agents-service/migrations/versions" || return 1
+  else
+    git -C "$ROOT" ls-tree --name-only "$1" services/agents-service/migrations/versions/ >"$OUT/revisions.txt" || return 1
+    sed 's|.*/||' "$OUT/revisions.txt"
+  fi
+}
+# A listing that fails or comes back empty (a ref that does not exist) fails the step; it never counts as "no difference".
+if from_revs=$(agents_revisions "$FROM") && to_revs=$(agents_revisions "$TO") && [ -n "$from_revs" ] && [ -n "$to_revs" ]; then
+  listed=0
+else
+  listed=1
+fi
+if [ "$listed" = 1 ]; then
+  check "5 agents-service revisions could be listed at $FROM and $TO" 1
+elif [ "$(printf '%s\n' "$from_revs" | sort)" = "$(printf '%s\n' "$to_revs" | sort)" ]; then
+  echo "SKIP 5 agents-service has no revision after $FROM, so its schema is not behind at $TO"
+else
+  install "$OUT/from" behind
+  # agents-service: its chain has steps after FROM, so the database it meets is behind. A service that did not refuse
+  # would serve until stopped; it is given 60 s, and still running counts as started.
+  (cd "$OUT/checkout/services/agents-service" && OPS_DATABASE_URL="postgresql+asyncpg://ops_agents_runtime:proof@localhost:$PORT/behind" \
+    OPS_ENVIRONMENT=dev OPS_PORT=18765 OPS_PLATFORM_URL=http://localhost:1 OPS_PLATFORM_INTERNAL_URL=http://localhost:1 \
+    "$OUT/checkout/.venv/bin/python" -c 'import subprocess, sys
 try:
     sys.exit(subprocess.run([sys.executable, "-m", "ops_agents.api"], timeout=60).returncode)
 except subprocess.TimeoutExpired:
     print("still serving after 60 s")') >"$OUT/behind.txt" 2>&1
-started=$?
-grep -m1 "behind\|still serving" "$OUT/behind.txt" | cut -c1-200 | sed 's/^/  /'
-grep -q "schema is behind" "$OUT/behind.txt"
-check "5 agents-service at $TO refuses to start on the $FROM schema" $(( (started == 0) + $? ))
+  started=$?
+  grep -m1 "behind\|still serving" "$OUT/behind.txt" | cut -c1-200 | sed 's/^/  /'
+  grep -q "schema is behind" "$OUT/behind.txt"
+  check "5 agents-service at $TO refuses to start on the $FROM schema" $(( (started == 0) + $? ))
+fi
 set -e
 
 [ "$failed" = 0 ] && echo "proof: all checks passed" || echo "proof: a check failed"

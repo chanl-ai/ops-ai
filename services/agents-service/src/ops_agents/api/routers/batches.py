@@ -35,7 +35,7 @@ from ..engine_runs import checked_input
 from ..envelope import ok
 from .engine import startable
 
-router = APIRouter(tags=["batches"])
+router = APIRouter()
 Rt: TypeAlias = Annotated[Runtime, Depends(runtime)]  # noqa: UP040 - FastAPI reads Annotated aliases
 Me: TypeAlias = Annotated[Principal, Depends(principal)]  # noqa: UP040
 # A batch's page and results show every row's input and output, so they are read with workflows.view.

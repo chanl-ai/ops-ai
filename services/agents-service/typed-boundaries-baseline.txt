@@ -1,7 +1,7 @@
-# 120 boundaries crossed without a model in services/agents-service (scripts/check_typed_boundaries.py). A row may only fall.
-1 body forms_upload_public
-1 reply health_health
-5 dict-any services/agents-service/src/ops_agents/activities/catalog.py
+# 115 boundaries crossed without a model in services/agents-service (scripts/check_typed_boundaries.py). A row may only fall.
+1 reply health_get
+1 reply runs_engine_events
+1 body runs_resume_step
 2 dict-any services/agents-service/src/ops_agents/activities/shaper.py
 2 dict-any services/agents-service/src/ops_agents/activities/tool_directory.py
 2 dict-any services/agents-service/src/ops_agents/api/app.py
@@ -56,5 +56,4 @@
 1 reply threads_stream_run
 1 reply threads_team_stream
 1 reply workflows_discard_draft
-1 reply workflows_engine_run_events
-1 body workflows_resume_step
+1 body workflows_forms_upload_public

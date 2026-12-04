@@ -49,7 +49,7 @@ From this folder (`make help` lists every target):
 make api GET /v1/me AS=viewer SVC=platform
 make api GET /v1/me/permissions AS=viewer SVC=platform
 make api GET /v1/audit AS=admin SVC=platform Q='pageSize=5'
-make sdk-call CALL='ops.raw.platform.me_me()' AS=builder
+make sdk-call CALL='ops.raw.platform.me_get()' AS=builder
 ```
 
 `make api` signs in through `POST /v1/auth/sign-in` with the dev password, so these calls exercise this service's

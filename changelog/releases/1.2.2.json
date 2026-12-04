@@ -1,0 +1,156 @@
+{
+  "version": "1.2.2",
+  "date": "2026-11-29",
+  "entries": [
+    {
+      "title": "Every account can chat on the install's shared model",
+      "description": "A new account answers through the shared default model until an admin picks its own. The install's endpoint and key stay hidden.",
+      "tag": "new"
+    },
+    {
+      "title": "A new step joins the selected step on the canvas",
+      "description": "An added step arrives wired after the selected step, canvas keys work only while the canvas has focus, and starting a run saves first.",
+      "tag": "improved"
+    },
+    {
+      "title": "A waiting run says what it waits for",
+      "description": "A run paused on a timer, a sign-in or another system now names the step it waits on and how it continues.",
+      "tag": "improved"
+    },
+    {
+      "title": "Clearer help for schedules and sent replies",
+      "description": "The schedule step says its run gets only the due time, and the send step points to a review step for approval.",
+      "tag": "improved"
+    },
+    {
+      "title": "Human Tasks say what runs and who approved",
+      "description": "Each task names its step in plain words, shows its amount, and says how many approvals it needs and whether you gave yours.",
+      "tag": "improved"
+    },
+    {
+      "title": "Publish says when an install has no tool gateway",
+      "description": "Publishing a workflow with a tool step on an install without a tool gateway now says the gateway is missing.",
+      "tag": "improved"
+    },
+    {
+      "title": "Your own workflow runs wait for your Approve click",
+      "description": "A review step in a workflow you started now waits in Human Tasks for an Approve click, so no write runs without someone seeing it.",
+      "tag": "improved"
+    },
+    {
+      "title": "A failed model call shows plain words",
+      "description": "A read the model could not answer now shows a fixed message instead of the upstream error text.",
+      "tag": "fix"
+    },
+    {
+      "title": "A long write is no longer marked lost",
+      "description": "A write that runs over five minutes now stays running until its own limit, so a slow system is not read as a dead gateway.",
+      "tag": "fix"
+    },
+    {
+      "title": "Failed reads no longer show internal error text",
+      "description": "A read that fails on something other than its file now shows a fixed message, and the detail stays in the log.",
+      "tag": "fix"
+    },
+    {
+      "title": "Fence and abandon routes need the tools view scope",
+      "description": "A service token without the tools view scope can no longer raise a thread fence or abandon a call.",
+      "tag": "fix"
+    },
+    {
+      "title": "Saving an app again applies who signs in",
+      "description": "Choosing each person signs in and saving the app again now changes its account, so people are asked to connect their own login.",
+      "tag": "fix"
+    },
+    {
+      "title": "Sign-in checks need the tools view scope",
+      "description": "A service token without the tools view scope can no longer ask whether an account is signed in.",
+      "tag": "fix"
+    },
+    {
+      "title": "Unreadable files say why in plain words",
+      "description": "A workflow run page now shows a fixed reason when a file cannot be read, without the file name or the reader library text.",
+      "tag": "fix"
+    },
+    {
+      "title": "A schedule that never ran says Not run yet",
+      "description": "A schedule the clock has only looked at reads Not run yet, and the every-hour hint shows only while the rule is every hour.",
+      "tag": "fix"
+    },
+    {
+      "title": "A workflow wakes when you sign in right away",
+      "description": "Signing in just after a step asked for it no longer leaves the run waiting for your next sign-in.",
+      "tag": "fix"
+    },
+    {
+      "title": "Account admins make and edit model aliases",
+      "description": "Account admins now add and re-point aliases, settings pages that show real data lose the sample banner, and the aliases table fits a phone.",
+      "tag": "fix"
+    },
+    {
+      "title": "Canvas keys work after closing a step",
+      "description": "After you close a step's settings with Esc, N, S and Enter act on the canvas again instead of doing nothing.",
+      "tag": "fix"
+    },
+    {
+      "title": "Chat messages and approvals send reliably",
+      "description": "Sending or approving in chat no longer fails with a server error, and a turn that fails to start no longer locks the thread.",
+      "tag": "fix"
+    },
+    {
+      "title": "Evals show a case with no reply apart from failures",
+      "description": "A case that got no reply shows No reply with its error, is not counted as a regression, and a failed case shows its reply.",
+      "tag": "fix"
+    },
+    {
+      "title": "Extract from file says why a file is unreadable",
+      "description": "A broken PDF takes the Unreadable path, scans are read by OCR as in chat, and the run page shows why.",
+      "tag": "fix"
+    },
+    {
+      "title": "Knowledge keeps the last good version of a file",
+      "description": "A new document version answers once its scan clears it. A refused version is marked, and the earlier one keeps answering.",
+      "tag": "fix"
+    },
+    {
+      "title": "make up finishes on a fresh install again",
+      "description": "The demo model step no longer stops a fresh stack: it leaves the shared default on the fake it already serves.",
+      "tag": "fix"
+    },
+    {
+      "title": "Only a team's admins change its default agent",
+      "description": "Builders could change the agent new chats start on. Now only Admin can, or a custom role given the Team settings permission.",
+      "tag": "fix"
+    },
+    {
+      "title": "Upgrades from 1.1 finish without a superuser",
+      "description": "Upgrading an install on 1.1 or older now completes when the database user that runs the upgrade owns the tables but is not a superuser.",
+      "tag": "fix"
+    },
+    {
+      "title": "Workflows stop on values that never arrive",
+      "description": "A prompt with {{ }} text cannot be saved, a rule reading a missing field fails the run, and a review names its deciding role.",
+      "tag": "fix"
+    },
+    {
+      "title": "Knowledge search follows a new embedding model",
+      "description": "After an admin changes the embedding model alias, knowledge search uses keywords while every piece is embedded again in the background. No file is re-read.",
+      "tag": "fix"
+    },
+    {
+      "title": "Model connections and aliases stay inside your account",
+      "description": "Each account sees and calls only its own model connections and aliases. Upgrading clears existing ones, so an admin re-picks them.",
+      "tag": "fix"
+    },
+    {
+      "title": "Model key checks follow your connection's address",
+      "description": "Testing a key, listing its models and choosing the chat model now use your saved connection's base URL, such as a gateway, not api.openai.com.",
+      "tag": "fix"
+    },
+    {
+      "title": "Task actions fit on a phone",
+      "description": "On a narrow screen the task bar wraps, so Approve, Reject and More stay in reach. Confirming it is you no longer traps the keyboard.",
+      "tag": "fix"
+    }
+  ]
+}

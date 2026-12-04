@@ -12,7 +12,7 @@ from typing import Any
 
 from several_accounts import QUERY, SF, add_org, flow, retail_on, rig, save_and_publish
 from steps import required
-from usecase_harness import check, data, finish, save_agent
+from usecase_harness import check, data, finish, save_agent, new_agent
 
 FLOW = "uc708_eu"
 
@@ -71,7 +71,7 @@ with rig("uc-708", with_agents=True) as r:
     add_org(r, "EU org", r.sf["eu_login_url"], "kestrel.eu")
     retail = r.sf["api_base"].removeprefix("https://")
     _, published = save_and_publish(r, flow(FLOW, {SF: "EU org"}))
-    agent = required(r.api.post("/v1/agents", json={"name": "EU desk", "role": "Finds cases"}, headers=r.priya), "/v1/agents")
+    agent = required(r.api.post("/v1/agents", json=new_agent("EU desk", "Finds cases"), headers=r.priya), "/v1/agents")
     aid = str(agent.get("id") or "ag_missing")
     draft = save_agent(r.api, aid, {"toolIds": ["salesforce_query"], "accounts": {SF: "EU org"}}, headers=r.priya)
     r.api.post(

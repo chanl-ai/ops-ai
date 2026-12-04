@@ -31,9 +31,10 @@ await withUiStack(
       const sides = page.getByTestId('compare-side');
       const testVersions = [];
       page.on('request', (r) => {
-        if (r.method() !== 'POST' || !/\/chat\/threads$/.test(r.url())) return;
+        if (r.method() !== 'POST' || !/\/v1\/threads$/.test(r.url())) return;
         try {
-          const body = JSON.parse(r.postData() ?? '{}');
+          // A chat thread is made on the public route, its chat settings under `chat`.
+          const body = JSON.parse(r.postData() ?? '{}').chat ?? {};
           if (body.test) testVersions.push(body.testVersion ?? 'newest');
         } catch {
           // a body that is not JSON is not a thread

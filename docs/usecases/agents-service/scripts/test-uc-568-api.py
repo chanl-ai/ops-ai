@@ -37,6 +37,8 @@ from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
 from steps import required
 from usecase_harness import (
+    in_team,
+    dev_user,
     AGENTS_DIR,
     AGENTS_PORT,
     LOG_DIR,
@@ -54,9 +56,9 @@ from usecase_harness import (
     sse,
 )
 
-OPS = {"X-Team-Id": "team_ops"}
-MAYA = {**OPS, "X-Dev-User": "m.okafor@harborpine.example"}
-NADIA = {"X-Team-Id": "team_security", "X-Dev-User": "n.petrov@harborpine.example"}
+OPS = in_team("team_ops")
+MAYA = {**OPS, **dev_user("m.okafor@harborpine.example")}
+NADIA = dev_user("n.petrov@harborpine.example", team="team_security")
 MODELS_ADMIN = service_headers("models")
 RUN = uuid.uuid4().hex[:6]
 SETTLED = {"succeeded", "failed", "cancelled"}

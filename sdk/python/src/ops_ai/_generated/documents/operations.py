@@ -28,7 +28,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "document_types_create_type": {
+    "document_types_create": {
         "body": "json",
         "headers": [],
         "method": "POST",
@@ -37,10 +37,19 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "document_types_delete_type": {
+    "document_types_delete": {
         "body": None,
         "headers": [],
         "method": "DELETE",
+        "path": "/v1/document-types/{type_id}",
+        "pathParams": ["type_id"],
+        "query": [],
+        "stream": False,
+    },
+    "document_types_get": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
         "path": "/v1/document-types/{type_id}",
         "pathParams": ["type_id"],
         "query": [],
@@ -55,15 +64,6 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "document_types_get_type": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/document-types/{type_id}",
-        "pathParams": ["type_id"],
-        "query": [],
-        "stream": False,
-    },
     "document_types_get_version": {
         "body": None,
         "headers": [],
@@ -73,6 +73,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "document_types_list": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/document-types",
+        "pathParams": [],
+        "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
+        "stream": False,
+    },
     "document_types_list_examples": {
         "body": None,
         "headers": [],
@@ -80,15 +89,6 @@ OPERATIONS: dict[str, Operation] = {
         "path": "/v1/document-types/{type_id}/examples",
         "pathParams": ["type_id"],
         "query": [],
-        "stream": False,
-    },
-    "document_types_list_types": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/v1/document-types",
-        "pathParams": [],
-        "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
         "stream": False,
     },
     "document_types_remove_example": {
@@ -244,16 +244,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "health_health": {
-        "body": None,
-        "headers": [],
-        "method": "GET",
-        "path": "/health",
-        "pathParams": [],
-        "query": [],
-        "stream": False,
-    },
-    "health_health_background": {
+    "health_background": {
         "body": None,
         "headers": [],
         "method": "GET",
@@ -262,7 +253,16 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "resources_copy_resource": {
+    "health_get": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/health",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "resources_copy": {
         "body": "json",
         "headers": [],
         "method": "POST",
@@ -298,7 +298,7 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
-    "templates_list_templates": {
+    "templates_list": {
         "body": None,
         "headers": [],
         "method": "GET",
@@ -316,15 +316,15 @@ class Operations:
     def __init__(self, transport: Transport) -> None:
         self._t = transport
 
-    def health_health(self) -> Health:
-        "Health"
-        return self._t.call(SERVICE, OPERATIONS["health_health"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    def health_get(self) -> Health:
+        "Get"
+        return self._t.call(SERVICE, OPERATIONS["health_get"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def health_health_background(self) -> BackgroundHealthOut:
-        "Health Background"
-        return self._t.call(SERVICE, OPERATIONS["health_health_background"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    def health_background(self) -> BackgroundHealthOut:
+        "Background"
+        return self._t.call(SERVICE, OPERATIONS["health_background"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def document_types_list_types(
+    def document_types_list(
         self,
         *,
         page: int | None = None,
@@ -334,10 +334,10 @@ class Operations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> DocumentTypeList:
-        "List Types"
+        "List"
         return self._t.call(
             SERVICE,
-            OPERATIONS["document_types_list_types"],
+            OPERATIONS["document_types_list"],
             {},
             {
                 "page": page,
@@ -351,17 +351,17 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def document_types_create_type(self, body: DocumentTypeIn) -> DocumentType:
-        "Create Type"
-        return self._t.call(SERVICE, OPERATIONS["document_types_create_type"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    def document_types_create(self, body: DocumentTypeIn) -> DocumentType:
+        "Create"
+        return self._t.call(SERVICE, OPERATIONS["document_types_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def document_types_get_type(self, type_id: str) -> DocumentType:
-        "Get Type"
-        return self._t.call(SERVICE, OPERATIONS["document_types_get_type"], {"type_id": type_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def document_types_get(self, type_id: str) -> DocumentType:
+        "Get"
+        return self._t.call(SERVICE, OPERATIONS["document_types_get"], {"type_id": type_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def document_types_delete_type(self, type_id: str) -> Any:
-        "Delete Type"
-        return self._t.call(SERVICE, OPERATIONS["document_types_delete_type"], {"type_id": type_id}, {}, {}, None)  # type: ignore[no-any-return]
+    def document_types_delete(self, type_id: str) -> Any:
+        "Delete"
+        return self._t.call(SERVICE, OPERATIONS["document_types_delete"], {"type_id": type_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     def document_types_list_examples(self, type_id: str) -> list[DocumentTypeExample]:
         "List Examples"
@@ -528,9 +528,9 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def resources_copy_resource(self, resource: str, body: InstallInput) -> Installation:
-        "Copy Resource"
-        return self._t.call(SERVICE, OPERATIONS["resources_copy_resource"], {"resource": resource}, {}, {}, body)  # type: ignore[no-any-return]
+    def resources_copy(self, resource: str, body: InstallInput) -> Installation:
+        "Copy"
+        return self._t.call(SERVICE, OPERATIONS["resources_copy"], {"resource": resource}, {}, {}, body)  # type: ignore[no-any-return]
 
     def resources_detach_copy(self, resource: str, copy: str) -> CopyRef:
         "Detach Copy"
@@ -550,7 +550,7 @@ class Operations:
             SERVICE, OPERATIONS["resources_take_update"], {"resource": resource, "copy": copy}, {}, {}, body
         )  # type: ignore[no-any-return]
 
-    def templates_list_templates(
+    def templates_list(
         self,
         *,
         kind: str | None = None,
@@ -561,10 +561,10 @@ class Operations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> ListResultTemplateView:
-        "List Templates"
+        "List"
         return self._t.call(
             SERVICE,
-            OPERATIONS["templates_list_templates"],
+            OPERATIONS["templates_list"],
             {},
             {
                 "kind": kind,
@@ -586,15 +586,15 @@ class AsyncOperations:
     def __init__(self, transport: AsyncTransport) -> None:
         self._t = transport
 
-    async def health_health(self) -> Health:
-        "Health"
-        return await self._t.call(SERVICE, OPERATIONS["health_health"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    async def health_get(self) -> Health:
+        "Get"
+        return await self._t.call(SERVICE, OPERATIONS["health_get"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def health_health_background(self) -> BackgroundHealthOut:
-        "Health Background"
-        return await self._t.call(SERVICE, OPERATIONS["health_health_background"], {}, {}, {}, None)  # type: ignore[no-any-return]
+    async def health_background(self) -> BackgroundHealthOut:
+        "Background"
+        return await self._t.call(SERVICE, OPERATIONS["health_background"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def document_types_list_types(
+    async def document_types_list(
         self,
         *,
         page: int | None = None,
@@ -604,10 +604,10 @@ class AsyncOperations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> DocumentTypeList:
-        "List Types"
+        "List"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["document_types_list_types"],
+            OPERATIONS["document_types_list"],
             {},
             {
                 "page": page,
@@ -621,17 +621,17 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def document_types_create_type(self, body: DocumentTypeIn) -> DocumentType:
-        "Create Type"
-        return await self._t.call(SERVICE, OPERATIONS["document_types_create_type"], {}, {}, {}, body)  # type: ignore[no-any-return]
+    async def document_types_create(self, body: DocumentTypeIn) -> DocumentType:
+        "Create"
+        return await self._t.call(SERVICE, OPERATIONS["document_types_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def document_types_get_type(self, type_id: str) -> DocumentType:
-        "Get Type"
-        return await self._t.call(SERVICE, OPERATIONS["document_types_get_type"], {"type_id": type_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def document_types_get(self, type_id: str) -> DocumentType:
+        "Get"
+        return await self._t.call(SERVICE, OPERATIONS["document_types_get"], {"type_id": type_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def document_types_delete_type(self, type_id: str) -> Any:
-        "Delete Type"
-        return await self._t.call(SERVICE, OPERATIONS["document_types_delete_type"], {"type_id": type_id}, {}, {}, None)  # type: ignore[no-any-return]
+    async def document_types_delete(self, type_id: str) -> Any:
+        "Delete"
+        return await self._t.call(SERVICE, OPERATIONS["document_types_delete"], {"type_id": type_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def document_types_list_examples(self, type_id: str) -> list[DocumentTypeExample]:
         "List Examples"
@@ -804,9 +804,9 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def resources_copy_resource(self, resource: str, body: InstallInput) -> Installation:
-        "Copy Resource"
-        return await self._t.call(SERVICE, OPERATIONS["resources_copy_resource"], {"resource": resource}, {}, {}, body)  # type: ignore[no-any-return]
+    async def resources_copy(self, resource: str, body: InstallInput) -> Installation:
+        "Copy"
+        return await self._t.call(SERVICE, OPERATIONS["resources_copy"], {"resource": resource}, {}, {}, body)  # type: ignore[no-any-return]
 
     async def resources_detach_copy(self, resource: str, copy: str) -> CopyRef:
         "Detach Copy"
@@ -826,7 +826,7 @@ class AsyncOperations:
             SERVICE, OPERATIONS["resources_take_update"], {"resource": resource, "copy": copy}, {}, {}, body
         )  # type: ignore[no-any-return]
 
-    async def templates_list_templates(
+    async def templates_list(
         self,
         *,
         kind: str | None = None,
@@ -837,10 +837,10 @@ class AsyncOperations:
         sort_order: str | None = None,
         ids: list[str] | None = None,
     ) -> ListResultTemplateView:
-        "List Templates"
+        "List"
         return await self._t.call(
             SERVICE,
-            OPERATIONS["templates_list_templates"],
+            OPERATIONS["templates_list"],
             {},
             {
                 "kind": kind,

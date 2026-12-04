@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 
 import { DocumentSheet } from '@/components/knowledge/document-sheet';
 import type { DetailSheetNavigation } from '@/components/shared/detail-sheet';
-import { useItem, useKnowledgeLookups, useSetItemOwner, useVerifyItem } from '@/hooks/knowledge-queries';
+import { useItem, useKnowledgeLookups, useDeleteItem, useSetItemOwner, useVerifyItem } from '@/hooks/knowledge-queries';
 
 /** Loads one item and wires the document sheet's actions; shared by a knowledge base's Documents tab and a source's Items tab. */
 /** `page`: open on the passages of this page, as a citation names it. */
@@ -13,6 +13,7 @@ export function DocumentPanel({ itemId, page, onClose, navigation, onOpenItem }:
   const lookups = useKnowledgeLookups();
   const verify = useVerifyItem();
   const owner = useSetItemOwner();
+  const remove = useDeleteItem();
   const busy = verify.isPending || owner.isPending;
   const it = item.data;
   const fail = (what: string) => (e: Error) => toast.error(`Couldn’t ${what}`, { description: e.message });
@@ -39,6 +40,17 @@ export function DocumentPanel({ itemId, page, onClose, navigation, onOpenItem }:
         if (!it) return;
         await owner.mutateAsync({ id: it.id, owner: o });
         toast.success(`Owner set to ${o}`);
+      }}
+      onDelete={async () => {
+        if (!it) return;
+        try {
+          await remove.mutateAsync(it.id);
+        } catch (e) {
+          fail('delete the document')(e as Error);
+          throw e;
+        }
+        toast.success('Document deleted', { description: it.title });
+        onClose();
       }}
       onOpenItem={onOpenItem}
     />

@@ -1,4 +1,5 @@
-import type { ChatThread } from '@/lib/types/chat';
+import type { ChatStreamEvent, ChatThread, WidgetAction } from '@/lib/types/chat';
+import type { components } from '../../../../../sdk/typescript/src/generated/agents';
 import type { ListParams } from '@/lib/types/query';
 
 import type { ChatApi } from './chat-contract';
@@ -12,53 +13,110 @@ import { readSse } from './sse';
 type Get = <T>(path: string) => Promise<T>;
 type Send = <T>(method: string, path: string, body?: unknown) => Promise<T>;
 
-/** REST routes for chat; replies stream over SSE from POST /chat/threads/:id/messages. */
+/** The thread stream's envelope for a conversation's reply, as the API description declares it. */
+type ChatFrame = components['schemas']['ChatFrame'];
+
+/**
+ * A conversation's reply from the thread stream: each `chat.<type>` envelope's frame, once. `seen` holds the log rows
+ * already yielded, so a replay of the same run id after a dropped stream repeats none of them.
+ */
+async function* chatFrames(res: Response, seen: Set<number>): AsyncIterable<ChatStreamEvent> {
+  for await (const e of readSse(res) as AsyncIterable<unknown>) {
+    const env = e as Partial<ChatFrame>;
+    if (typeof env.event !== 'string' || !env.event.startsWith('chat.') || !env.data || typeof env.seq !== 'number') continue;
+    if (seen.has(env.seq)) continue;
+    seen.add(env.seq);
+    yield env.data as unknown as ChatStreamEvent;
+  }
+}
+
+const t = (id: string) => `/v1/threads/${encodeURIComponent(id)}`;
+
+/** A card's button as the decision of the task it holds (POST /reviews/{threadId}/decision). */
+function decisionOf(action: WidgetAction): Record<string, unknown> {
+  if (action.type === 'approve') {
+    return { decision: 'approved', ...(action.forChat ? { forChat: true } : {}), ...(action.stepUpToken ? { stepUpToken: action.stepUpToken } : {}) };
+  }
+  if (action.type === 'reject') return { decision: 'rejected', reason: action.reason };
+  return { decision: 'approved', inputs: action.values };
+}
+
+/**
+ * The documented thread routes for chat: a conversation is a thread started with `chat`, a reply is a `message` (or a
+ * budget `resume`) on POST /v1/threads/{id}/runs/stream, read as `chat.<type>` envelopes, and a card is decided as the
+ * task it holds.
+ */
 export function createChatHttp(get: Get, send: Send, qs: (p: ListParams) => string, baseUrl: string): ChatApi {
+  const stream = async (threadId: string, body: unknown, signal?: AbortSignal) => {
+    const res = await fetchWithIdentity(`${baseUrl}${t(threadId)}/runs/stream`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      body: JSON.stringify(body),
+      signal,
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      throw new ApiError(err?.error?.message ?? res.statusText, res.status, undefined, err?.error?.code);
+    }
+    return res;
+  };
+  const read = async (id: string): Promise<ChatThread> => {
+    const th = await get<ChatThread | { id: string; readable: false; teamId?: string; teamName?: string }>(t(id));
+    if ('readable' in th && th.readable === false) {
+      // The reader's own conversation in another of their teams: refused as another team's record, so the page
+      // offers to switch to it. A teammate's conversation is refused with its own code, so the page says whose it is.
+      if (th.teamId) throw new ApiError('This conversation is in another of your teams.', 403, { id: th.teamId, name: th.teamName ?? th.teamId }, 'team_forbidden');
+      throw new ApiError('This conversation is someone else’s.', 403, undefined, SOMEONE_ELSES);
+    }
+    return th as ChatThread;
+  };
   return {
-    agents: () => get('/chat/agents'),
-    agentOptions: (p) => get(`/chat/agents/options?${optionsQs(p)}`),
+    agents: () => get('/v1/chat-targets'),
+    agentOptions: (p) => get(`/v1/chat-targets/options?${optionsQs(p)}`),
     defaultAgent: {
-      get: () => get('/chat/default-agent'),
-      set: (agentId) => send('PUT', '/chat/default-agent', { agentId }),
+      get: () => get('/v1/default-agent'),
+      set: (agentId) => send('PUT', '/v1/default-agent', { agentId }),
     },
     settings: createChatSettingsHttp(get, send),
     memories: createMemoriesHttp(get, send),
     threads: {
-      list: ({ cursor, recent, ...p }) =>
-        get(`/chat/threads?${qs(p)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}${recent === undefined ? '' : `&recent=${recent}`}`),
-      // A teammate's conversation answers {id, readable: false}: read as a refusal with its own code, so the page says
-      // whose it is without a failing request.
-      get: async (id) => {
-        const t = await get<ChatThread | { id: string; readable: false; teamId?: string; teamName?: string }>(`/chat/threads/${id}`);
-        if ('readable' in t && t.readable === false) {
-          // The reader's own conversation in another of their teams: refused as another team's record, so the page
-          // offers to switch to it.
-          if (t.teamId) throw new ApiError('This conversation is in another of your teams.', 403, { id: t.teamId, name: t.teamName ?? t.teamId }, 'team_forbidden');
-          throw new ApiError('This conversation is someone else’s.', 403, undefined, SOMEONE_ELSES);
-        }
-        return t as ChatThread;
-      },
-      create: (i) => send('POST', '/chat/threads', i),
-      update: (id, patch) => send('PATCH', `/chat/threads/${id}`, patch),
-      remove: (id) => send('DELETE', `/chat/threads/${id}`),
-      bulkUpdate: (ids, patch) => send('POST', '/chat/threads/bulk-update', { ids, patch }),
-      bulkRemove: (ids) => send('POST', '/chat/threads/bulk-delete', { ids }),
+      list: ({ recent, ...p }) => get(`/v1/threads?conversation=true&${qs(p)}${recent === undefined ? '' : `&recent=${recent}`}`),
+      get: read,
+      create: (i) => send('POST', '/v1/threads', { chat: i }),
+      update: (id, patch) => send('PATCH', t(id), patch),
+      remove: (id) => send('DELETE', t(id)),
+      bulkUpdate: (ids, patch) => send('POST', '/v1/threads/bulk-update', { ids, patch }),
+      bulkRemove: (ids) => send('POST', '/v1/threads/bulk-delete', { ids }),
     },
     async *send(threadId, input, signal) {
-      const res = await fetchWithIdentity(`${baseUrl}/chat/threads/${threadId}/messages`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-        body: JSON.stringify(input),
-        signal,
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => null);
-        throw new ApiError(body?.error?.message ?? res.statusText, res.status);
+      // The client names the run, so a stream that drops reattaches (threads_reattach) after the last frame it read.
+      const runId = `run_${crypto.randomUUID().replaceAll('-', '')}`;
+      const seen = new Set<number>();
+      try {
+        yield* chatFrames(await stream(threadId, { runId, message: input }, signal), seen);
+      } catch (err) {
+        if (signal?.aborted || !(err instanceof TypeError) || !seen.size) throw err;
+        const after = Math.max(...seen);
+        const res = await fetchWithIdentity(`${baseUrl}${t(threadId)}/runs/${runId}/events?after=${after}&follow=true`, { headers: { Accept: 'text/event-stream' }, signal });
+        if (!res.ok) throw err;
+        yield* chatFrames(res, seen);
       }
-      yield* readSse(res);
     },
-    feedback: (threadId, messageId, feedback) => send('PUT', `/chat/threads/${threadId}/messages/${messageId}/feedback`, { feedback }),
-    widgetAction: (threadId, messageId, widgetId, action) => send('POST', `/chat/threads/${threadId}/messages/${messageId}/widgets/${widgetId}/actions`, action),
-    budget: (threadId, answer) => send('POST', `/chat/threads/${threadId}/budget`, answer),
+    stop: (threadId, runId) => send('POST', `${t(threadId)}/runs/${encodeURIComponent(runId)}/cancel`),
+    feedback: (threadId, messageId, feedback) => send('PATCH', `${t(threadId)}/messages/${encodeURIComponent(messageId)}`, { feedback }),
+    async widgetAction(threadId, _messageId, widgetId, action) {
+      await send('POST', `/reviews/${encodeURIComponent(threadId)}/decision`, decisionOf(action));
+      // The card as this reader now sees it, from the conversation as stored.
+      for (const m of (await read(threadId)).messages ?? []) for (const w of m.widgets ?? []) if (w.id === widgetId) return w;
+      throw new ApiError('The card is no longer in this conversation.', 404);
+    },
+    async budget(threadId, answer) {
+      const caps = answer.action === 'raise' ? { maxCalls: answer.maxCalls, maxCost: answer.maxCost } : undefined;
+      const seen = new Set<number>();
+      // The paused turn runs on the turn route; the conversation comes back once its reply is stored.
+      const resume = { decision: 'approved', ...(caps ? { budget: caps } : {}), ...(answer.pauseId ? { pauseId: answer.pauseId } : {}) };
+      for await (const _frame of chatFrames(await stream(threadId, { resume }), seen)) void _frame;
+      return read(threadId);
+    },
   };
 }

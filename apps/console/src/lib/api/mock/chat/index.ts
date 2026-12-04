@@ -326,17 +326,15 @@ export function createChatMock(deps: Deps): ChatApi {
       ),
 
     threads: {
-      list: async ({ cursor, ...p }) => {
+      list: async (p) => {
         const names = await kbNameMap();
         return respond((m) => {
           // Owner only, as the API: a teammate's chat is not listed.
           const sorted = threads.filter((t) => t.owner === deps.me && inTeam(deps.agentOwner(t.agentId))).sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt));
           const rows = sorted.map((t) => row(t, names));
-          // The mock's cursor is the last row's id: the next page is the rows after it, searched and filtered as usual.
-          const from = cursor ? rows.findIndex((t) => t.id === cursor) + 1 : 0;
-          const page = list(
-            rows.slice(from),
-            cursor ? { ...p, page: 1 } : p,
+          return list(
+            rows,
+            p,
             {
               text: (t) => `${t.title} ${t.preview} ${t.agentName}`,
               value: (t, k) => (k === 'state' ? stateOf(t) : k === 'kbIds' ? t.kbIds : String((t as unknown as Record<string, unknown>)[k])),
@@ -344,8 +342,6 @@ export function createChatMock(deps: Deps): ChatApi {
             },
             m,
           );
-          const last = page.data.at(-1);
-          return { ...page, ...(page.pagination.hasNext && last ? { nextCursor: last.id } : {}) };
         });
       },
       get: async (tid) => {
@@ -625,6 +621,9 @@ export function createChatMock(deps: Deps): ChatApi {
       touch(t);
       yield { type: 'done', message: snapshot() };
     },
+
+    // Mock replies name no run, so Stop aborts their stream instead of reaching this.
+    stop: (tid) => respond(() => void threadOr404(tid)),
 
     feedback: (tid, mid, fb) =>
       respond(() => {

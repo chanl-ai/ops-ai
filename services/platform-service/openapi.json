@@ -149,6 +149,41 @@
         "title": "AccessCheckOut",
         "type": "object"
       },
+      "ActivityItem": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "channel": {
+            "enum": [
+              "chat",
+              "email",
+              "ops_ai"
+            ],
+            "title": "Channel",
+            "type": "string"
+          },
+          "person": {
+            "title": "Person",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "person",
+          "text",
+          "at",
+          "channel"
+        ],
+        "title": "ActivityItem",
+        "type": "object"
+      },
       "ApiKeyCreated": {
         "additionalProperties": false,
         "properties": {
@@ -398,6 +433,91 @@
           "revision"
         ],
         "title": "ApiKeySummary",
+        "type": "object"
+      },
+      "AssessmentRow": {
+        "additionalProperties": false,
+        "properties": {
+          "answered": {
+            "title": "Answered",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "not_started",
+              "drafting",
+              "in_review",
+              "approved"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "status",
+          "answered",
+          "total"
+        ],
+        "title": "AssessmentRow",
+        "type": "object"
+      },
+      "Attention": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "mitigation_overdue",
+              "above_appetite_no_plan",
+              "exception_expiring",
+              "waiting_on_project"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "owner": {
+            "title": "Owner",
+            "type": "string"
+          },
+          "projectId": {
+            "title": "Projectid",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "title",
+          "projectId",
+          "detail",
+          "owner"
+        ],
+        "title": "Attention",
         "type": "object"
       },
       "AuditEntryOut": {
@@ -885,6 +1005,74 @@
         "title": "BulkOut",
         "type": "object"
       },
+      "BusinessLine": {
+        "additionalProperties": false,
+        "properties": {
+          "aboveAppetite": {
+            "title": "Aboveappetite",
+            "type": "integer"
+          },
+          "medianDaysToSignOff": {
+            "title": "Mediandaystosignoff",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "openRisks": {
+            "title": "Openrisks",
+            "type": "integer"
+          },
+          "projects": {
+            "title": "Projects",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "projects",
+          "openRisks",
+          "aboveAppetite",
+          "medianDaysToSignOff"
+        ],
+        "title": "BusinessLine",
+        "type": "object"
+      },
+      "CategoryMix": {
+        "additionalProperties": false,
+        "properties": {
+          "high": {
+            "title": "High",
+            "type": "integer"
+          },
+          "low": {
+            "title": "Low",
+            "type": "integer"
+          },
+          "medium": {
+            "title": "Medium",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "high",
+          "medium",
+          "low",
+          "total"
+        ],
+        "title": "CategoryMix",
+        "type": "object"
+      },
       "CellIn": {
         "additionalProperties": false,
         "properties": {
@@ -1159,6 +1347,30 @@
         "title": "DeleteIn",
         "type": "object"
       },
+      "DocumentGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "approved": {
+            "title": "Approved",
+            "type": "integer"
+          },
+          "required": {
+            "title": "Required",
+            "type": "integer"
+          },
+          "trigger": {
+            "title": "Trigger",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trigger",
+          "approved",
+          "required"
+        ],
+        "title": "DocumentGroup",
+        "type": "object"
+      },
       "DomainCheckOut": {
         "additionalProperties": false,
         "description": "A listed domain: routes sign-in only once `verified_at` is set, after `record` was seen in its DNS.",
@@ -1188,6 +1400,83 @@
           "record"
         ],
         "title": "DomainCheckOut",
+        "type": "object"
+      },
+      "DraftQuestion": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "not_started",
+              "drafting",
+              "in_review",
+              "approved"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status"
+        ],
+        "title": "DraftQuestion",
+        "type": "object"
+      },
+      "DraftRisk": {
+        "additionalProperties": false,
+        "properties": {
+          "cause": {
+            "title": "Cause",
+            "type": "string"
+          },
+          "citations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Citations",
+            "type": "array"
+          },
+          "consequence": {
+            "title": "Consequence",
+            "type": "string"
+          },
+          "evidence": {
+            "enum": [
+              "supported",
+              "conflict",
+              "none"
+            ],
+            "title": "Evidence",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "risk": {
+            "title": "Risk",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "risk",
+          "cause",
+          "consequence",
+          "citations",
+          "evidence"
+        ],
+        "title": "DraftRisk",
         "type": "object"
       },
       "EffectivePermission": {
@@ -1761,6 +2050,63 @@
           "data"
         ],
         "title": "Envelope[ReinviteBulkOut]",
+        "type": "object"
+      },
+      "Envelope_RiskAssessmentDraft_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RiskAssessmentDraft"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[RiskAssessmentDraft]",
+        "type": "object"
+      },
+      "Envelope_RiskPortfolio_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RiskPortfolio"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[RiskPortfolio]",
+        "type": "object"
+      },
+      "Envelope_RiskProjectHub_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RiskProjectHub"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[RiskProjectHub]",
         "type": "object"
       },
       "Envelope_RoleCreatedOut_": {
@@ -2403,6 +2749,30 @@
         "title": "ErrorEnvelope",
         "type": "object"
       },
+      "EvidencePassage": {
+        "additionalProperties": false,
+        "properties": {
+          "citation": {
+            "title": "Citation",
+            "type": "string"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "passage": {
+            "title": "Passage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "citation",
+          "passage",
+          "origin"
+        ],
+        "title": "EvidencePassage",
+        "type": "object"
+      },
       "FlagOut": {
         "additionalProperties": false,
         "description": "One feature flag of the install: on only when the install config names it in OPS_FLAGS.",
@@ -2416,7 +2786,9 @@
               "mcp_gateway",
               "tool_search",
               "plugin_updates",
-              "area_tabs"
+              "area_tabs",
+              "agents_v2",
+              "risk_area"
             ],
             "title": "Name",
             "type": "string"
@@ -3176,6 +3548,64 @@
           "id"
         ],
         "title": "KeyTargetIn",
+        "type": "object"
+      },
+      "KnowledgeSource": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "title": "Items",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "weight": {
+            "enum": [
+              "authoritative",
+              "regulation",
+              "reference"
+            ],
+            "title": "Weight",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "items",
+          "weight"
+        ],
+        "title": "KnowledgeSource",
+        "type": "object"
+      },
+      "LevelMix": {
+        "additionalProperties": false,
+        "properties": {
+          "high": {
+            "title": "High",
+            "type": "integer"
+          },
+          "low": {
+            "title": "Low",
+            "type": "integer"
+          },
+          "medium": {
+            "title": "Medium",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "high",
+          "medium",
+          "low",
+          "total"
+        ],
+        "title": "LevelMix",
         "type": "object"
       },
       "ListResult_ApiKeyOut_": {
@@ -3944,6 +4374,30 @@
         "title": "OptionsPage",
         "type": "object"
       },
+      "OriginMix": {
+        "additionalProperties": false,
+        "properties": {
+          "internal": {
+            "title": "Internal",
+            "type": "integer"
+          },
+          "thirdParty": {
+            "title": "Thirdparty",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "internal",
+          "thirdParty",
+          "total"
+        ],
+        "title": "OriginMix",
+        "type": "object"
+      },
       "Pagination": {
         "additionalProperties": false,
         "properties": {
@@ -4394,6 +4848,177 @@
         "title": "Principal",
         "type": "object"
       },
+      "ProjectCategory": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "residual": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Residual",
+            "type": "string"
+          },
+          "risks": {
+            "title": "Risks",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "risks",
+          "residual"
+        ],
+        "title": "ProjectCategory",
+        "type": "object"
+      },
+      "ProjectRow": {
+        "additionalProperties": false,
+        "description": "One project as the portfolio lists it and as its hub names it.",
+        "properties": {
+          "businessLine": {
+            "title": "Businessline",
+            "type": "string"
+          },
+          "documentsApproved": {
+            "title": "Documentsapproved",
+            "type": "integer"
+          },
+          "documentsRequired": {
+            "title": "Documentsrequired",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "internalRisks": {
+            "title": "Internalrisks",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "residual": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Residual",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "scoping",
+              "drafting",
+              "in_review",
+              "evidence_gaps",
+              "mitigation_overdue",
+              "approved"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "thirdPartyRisks": {
+            "title": "Thirdpartyrisks",
+            "type": "integer"
+          },
+          "usesAi": {
+            "title": "Usesai",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "businessLine",
+          "usesAi",
+          "status",
+          "residual",
+          "internalRisks",
+          "thirdPartyRisks",
+          "documentsApproved",
+          "documentsRequired"
+        ],
+        "title": "ProjectRow",
+        "type": "object"
+      },
+      "ProjectStats": {
+        "additionalProperties": false,
+        "properties": {
+          "aboveAppetite": {
+            "title": "Aboveappetite",
+            "type": "integer"
+          },
+          "documentsApproved": {
+            "title": "Documentsapproved",
+            "type": "integer"
+          },
+          "documentsDrafting": {
+            "title": "Documentsdrafting",
+            "type": "integer"
+          },
+          "documentsInReview": {
+            "title": "Documentsinreview",
+            "type": "integer"
+          },
+          "documentsRequired": {
+            "title": "Documentsrequired",
+            "type": "integer"
+          },
+          "internalRisks": {
+            "title": "Internalrisks",
+            "type": "integer"
+          },
+          "openQuestions": {
+            "title": "Openquestions",
+            "type": "integer"
+          },
+          "questionsWaitingOnProject": {
+            "title": "Questionswaitingonproject",
+            "type": "integer"
+          },
+          "residual": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Residual",
+            "type": "string"
+          },
+          "risks": {
+            "title": "Risks",
+            "type": "integer"
+          },
+          "thirdPartyRisks": {
+            "title": "Thirdpartyrisks",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "residual",
+          "aboveAppetite",
+          "risks",
+          "internalRisks",
+          "thirdPartyRisks",
+          "documentsApproved",
+          "documentsRequired",
+          "documentsInReview",
+          "documentsDrafting",
+          "openQuestions",
+          "questionsWaitingOnProject"
+        ],
+        "title": "ProjectStats",
+        "type": "object"
+      },
       "ProviderIn": {
         "additionalProperties": false,
         "properties": {
@@ -4663,6 +5288,334 @@
           "password"
         ],
         "title": "ResetIn",
+        "type": "object"
+      },
+      "RiskAssessmentDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "answered": {
+            "title": "Answered",
+            "type": "integer"
+          },
+          "currentQuestionId": {
+            "title": "Currentquestionid",
+            "type": "string"
+          },
+          "documentsRead": {
+            "title": "Documentsread",
+            "type": "integer"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/EvidencePassage"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "projectId": {
+            "title": "Projectid",
+            "type": "string"
+          },
+          "projectName": {
+            "title": "Projectname",
+            "type": "string"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/DraftQuestion"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "risks": {
+            "items": {
+              "$ref": "#/components/schemas/DraftRisk"
+            },
+            "title": "Risks",
+            "type": "array"
+          },
+          "source": {
+            "enum": [
+              "sample",
+              "stored"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "not_started",
+              "drafting",
+              "in_review",
+              "approved"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source",
+          "id",
+          "projectId",
+          "projectName",
+          "kind",
+          "title",
+          "status",
+          "answered",
+          "total",
+          "documentsRead",
+          "questions",
+          "currentQuestionId",
+          "risks",
+          "evidence"
+        ],
+        "title": "RiskAssessmentDraft",
+        "type": "object"
+      },
+      "RiskPortfolio": {
+        "additionalProperties": false,
+        "properties": {
+          "attention": {
+            "items": {
+              "$ref": "#/components/schemas/Attention"
+            },
+            "title": "Attention",
+            "type": "array"
+          },
+          "businessLines": {
+            "items": {
+              "$ref": "#/components/schemas/BusinessLine"
+            },
+            "title": "Businesslines",
+            "type": "array"
+          },
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryMix"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/OriginMix"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectRow"
+            },
+            "title": "Projects",
+            "type": "array"
+          },
+          "residualMix": {
+            "$ref": "#/components/schemas/LevelMix"
+          },
+          "source": {
+            "enum": [
+              "sample",
+              "stored"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/RiskSummary"
+          },
+          "weeks": {
+            "items": {
+              "$ref": "#/components/schemas/RiskWeek"
+            },
+            "title": "Weeks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "source",
+          "summary",
+          "residualMix",
+          "origin",
+          "weeks",
+          "businessLines",
+          "categories",
+          "attention",
+          "projects"
+        ],
+        "title": "RiskPortfolio",
+        "type": "object"
+      },
+      "RiskProjectHub": {
+        "additionalProperties": false,
+        "properties": {
+          "activity": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityItem"
+            },
+            "title": "Activity",
+            "type": "array"
+          },
+          "assessments": {
+            "items": {
+              "$ref": "#/components/schemas/AssessmentRow"
+            },
+            "title": "Assessments",
+            "type": "array"
+          },
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectCategory"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "documentGroups": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentGroup"
+            },
+            "title": "Documentgroups",
+            "type": "array"
+          },
+          "project": {
+            "$ref": "#/components/schemas/ProjectRow"
+          },
+          "source": {
+            "enum": [
+              "sample",
+              "stored"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/ProjectStats"
+          }
+        },
+        "required": [
+          "source",
+          "project",
+          "stats",
+          "categories",
+          "documentGroups",
+          "activity",
+          "assessments",
+          "sources"
+        ],
+        "title": "RiskProjectHub",
+        "type": "object"
+      },
+      "RiskSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "aboveAppetite": {
+            "title": "Aboveappetite",
+            "type": "integer"
+          },
+          "aboveAppetiteChange": {
+            "title": "Aboveappetitechange",
+            "type": "integer"
+          },
+          "medianDaysToSignOff": {
+            "title": "Mediandaystosignoff",
+            "type": "integer"
+          },
+          "mitigationsOverdue": {
+            "title": "Mitigationsoverdue",
+            "type": "integer"
+          },
+          "openQuestions": {
+            "title": "Openquestions",
+            "type": "integer"
+          },
+          "openRisks": {
+            "title": "Openrisks",
+            "type": "integer"
+          },
+          "openRisksChange": {
+            "title": "Openriskschange",
+            "type": "integer"
+          },
+          "previousMedianDaysToSignOff": {
+            "title": "Previousmediandaystosignoff",
+            "type": "integer"
+          },
+          "projectsInReview": {
+            "title": "Projectsinreview",
+            "type": "integer"
+          },
+          "projectsUsingAi": {
+            "title": "Projectsusingai",
+            "type": "integer"
+          },
+          "projectsWithOverdueMitigations": {
+            "title": "Projectswithoverduemitigations",
+            "type": "integer"
+          },
+          "questionsOlderThanAWeek": {
+            "title": "Questionsolderthanaweek",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "openRisks",
+          "openRisksChange",
+          "aboveAppetite",
+          "aboveAppetiteChange",
+          "projectsInReview",
+          "projectsUsingAi",
+          "medianDaysToSignOff",
+          "previousMedianDaysToSignOff",
+          "mitigationsOverdue",
+          "projectsWithOverdueMitigations",
+          "openQuestions",
+          "questionsOlderThanAWeek"
+        ],
+        "title": "RiskSummary",
+        "type": "object"
+      },
+      "RiskWeek": {
+        "additionalProperties": false,
+        "properties": {
+          "closed": {
+            "title": "Closed",
+            "type": "integer"
+          },
+          "opened": {
+            "title": "Opened",
+            "type": "integer"
+          },
+          "weekOf": {
+            "format": "date",
+            "title": "Weekof",
+            "type": "string"
+          }
+        },
+        "required": [
+          "weekOf",
+          "opened",
+          "closed"
+        ],
+        "title": "RiskWeek",
         "type": "object"
       },
       "RoleCellsIn": {
@@ -6524,7 +7477,7 @@
     "/health/background": {
       "get": {
         "description": "This service's background processes and their state; counts and error types only, no record's data.",
-        "operationId": "health_health_background",
+        "operationId": "health_background",
         "responses": {
           "200": {
             "content": {
@@ -6537,7 +7490,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Health Background",
+        "summary": "Background",
         "tags": [
           "health"
         ],
@@ -6547,7 +7500,7 @@
     "/v1/access/check": {
       "post": {
         "description": "Whether a person may take `area.action` in the team the request acts in, by the same `can()` the\nservices run with the workspace's policies: allowed with the granting roles, or refused with the reason. The\ncaller needs access.view there; each check is audited as access.check.",
-        "operationId": "access_check_access",
+        "operationId": "access_check",
         "parameters": [
           {
             "in": "header",
@@ -6694,7 +7647,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Check Access",
+        "summary": "Check",
         "tags": [
           "access"
         ],
@@ -6704,7 +7657,7 @@
     "/v1/access/holders": {
       "get": {
         "description": "Which roles grant `area.action` in a team (the Security team for its actions), and who holds them there\nother than the caller: what a \"View only\" notice names. The team is `team`, the record's, when the page shows\nanother team's record, else the one the request acts in; a member of that team, or a workspace admin, may ask,\nholding access.view where the request acts (a Chat user does not: 403 `admin_required`).",
-        "operationId": "access_access_holders",
+        "operationId": "access_holders",
         "parameters": [
           {
             "in": "query",
@@ -6878,7 +7831,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Access Holders",
+        "summary": "Holders",
         "tags": [
           "access"
         ],
@@ -6888,7 +7841,7 @@
     "/v1/api-key-summaries": {
       "get": {
         "description": "Every team's keys in the workspace with what each serves: for agents-service's list of API channels\n(a service token with the `settings:view` scope), or for a person who manages access across the workspace\n(`can('access', 'manage')` in every team), as an admin may do everything.",
-        "operationId": "api_keys_api_key_summaries",
+        "operationId": "api_keys_summaries",
         "parameters": [
           {
             "in": "header",
@@ -7009,7 +7962,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Api Key Summaries",
+        "summary": "Summaries",
         "tags": [
           "api-keys"
         ],
@@ -7019,7 +7972,7 @@
     "/v1/api-keys": {
       "get": {
         "description": "The team's keys on the shared list contract, newest first, searched on name;\n`targetKind` and `targetId` keep the keys made for one target, as an MCP link's Keys tab lists them. The\nfilters are declared here so a bad value is refused; ListQuery reads the same keys as its filters.",
-        "operationId": "api_keys_list_api_keys",
+        "operationId": "api_keys_list",
         "parameters": [
           {
             "in": "query",
@@ -7288,14 +8241,14 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Api Keys",
+        "summary": "List",
         "tags": [
           "api-keys"
         ],
         "x-ops-public": "sdk"
       },
       "post": {
-        "operationId": "api_keys_create_api_key",
+        "operationId": "api_keys_create",
         "parameters": [
           {
             "in": "header",
@@ -7442,7 +8395,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Create Api Key",
+        "summary": "Create",
         "tags": [
           "api-keys"
         ],
@@ -7451,7 +8404,7 @@
     },
     "/v1/api-keys/{key_id}/revoke": {
       "post": {
-        "operationId": "api_keys_revoke_api_key",
+        "operationId": "api_keys_revoke",
         "parameters": [
           {
             "in": "path",
@@ -7598,7 +8551,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Revoke Api Key",
+        "summary": "Revoke",
         "tags": [
           "api-keys"
         ],
@@ -7608,7 +8561,7 @@
     "/v1/audit": {
       "get": {
         "description": "The team's entries on the shared list contract, newest first then by id; `ids` names entries. The filters\nnarrow the page; `facets` and `viewCounts` count every entry the reader may see.",
-        "operationId": "audit_read_audit",
+        "operationId": "audit_read",
         "parameters": [
           {
             "in": "query",
@@ -7969,7 +8922,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Read Audit",
+        "summary": "Read",
         "tags": [
           "audit"
         ],
@@ -7979,7 +8932,7 @@
     "/v1/audit-events": {
       "post": {
         "description": "An audit entry another service recorded with the change it describes (ops_store.audit), delivered by that\nservice's relay, so the Audit page reads one log for the whole account. The token holds `audit:create` and\nnames the tenant and team; the same entry twice is kept once.",
-        "operationId": "audit_receive_audit_event",
+        "operationId": "audit_receive_event",
         "parameters": [
           {
             "in": "header",
@@ -8110,7 +9063,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Receive Audit Event",
+        "summary": "Receive Event",
         "tags": [
           "audit"
         ],
@@ -10652,7 +11605,7 @@
     },
     "/v1/auth/step-up/sso/complete": {
       "post": {
-        "operationId": "auth_step_up_sso_complete",
+        "operationId": "auth_step_up_complete",
         "parameters": [
           {
             "in": "header",
@@ -10783,7 +11736,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Step Up Sso Complete",
+        "summary": "Step Up Complete",
         "tags": [
           "auth"
         ],
@@ -10793,7 +11746,7 @@
     "/v1/auth/step-up/sso/start": {
       "post": {
         "description": "An SSO session's step-up: back to its own provider, which must ask for credentials again.",
-        "operationId": "auth_step_up_sso_start",
+        "operationId": "auth_step_up_start",
         "parameters": [
           {
             "in": "header",
@@ -10924,7 +11877,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Step Up Sso Start",
+        "summary": "Step Up Start",
         "tags": [
           "auth"
         ],
@@ -10933,7 +11886,7 @@
     },
     "/v1/health": {
       "get": {
-        "operationId": "health_health",
+        "operationId": "health_get",
         "responses": {
           "200": {
             "content": {
@@ -10946,7 +11899,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Health",
+        "summary": "Get",
         "tags": [
           "health"
         ],
@@ -10955,7 +11908,7 @@
     },
     "/v1/invites/{token}": {
       "get": {
-        "operationId": "invites_read_invite",
+        "operationId": "invites_read",
         "parameters": [
           {
             "in": "path",
@@ -11070,7 +12023,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Read Invite",
+        "summary": "Read",
         "tags": [
           "invites"
         ],
@@ -11080,7 +12033,7 @@
     "/v1/invites/{token}/accept": {
       "post": {
         "description": "A new person accepts with the link alone; a person who already has an account sends their own session.",
-        "operationId": "invites_accept_invite",
+        "operationId": "invites_accept",
         "parameters": [
           {
             "in": "path",
@@ -11221,7 +12174,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Accept Invite",
+        "summary": "Accept",
         "tags": [
           "invites"
         ],
@@ -11230,7 +12183,7 @@
     },
     "/v1/me": {
       "get": {
-        "operationId": "me_me",
+        "operationId": "me_get",
         "parameters": [
           {
             "in": "header",
@@ -11351,7 +12304,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Me",
+        "summary": "Get",
         "tags": [
           "me"
         ],
@@ -11659,7 +12612,7 @@
     "/v1/oauth/consent": {
       "get": {
         "description": "What the consent page shows for an assistant's request: the assistant, the team its address names, the\nhost the browser returns to and how long the connection lasts. 403 `team_forbidden` for a person outside the\nteam.",
-        "operationId": "oauth_oauth_consent",
+        "operationId": "oauth_consent",
         "parameters": [
           {
             "in": "header",
@@ -11780,7 +12733,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Oauth Consent",
+        "summary": "Consent",
         "tags": [
           "oauth"
         ],
@@ -11788,7 +12741,7 @@
       },
       "post": {
         "description": "The person's answer. Allow opens a grant and returns where to send the browser, with a single-use code;\nDeny sends it back with `access_denied`.",
-        "operationId": "oauth_oauth_decide",
+        "operationId": "oauth_decide",
         "parameters": [
           {
             "in": "header",
@@ -11919,7 +12872,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Oauth Decide",
+        "summary": "Decide",
         "tags": [
           "oauth"
         ],
@@ -11929,7 +12882,7 @@
     "/v1/oauth/grants": {
       "get": {
         "description": "The assistants the signed-in person has connected, newest first.",
-        "operationId": "oauth_oauth_grants",
+        "operationId": "oauth_grants_list",
         "parameters": [
           {
             "in": "header",
@@ -12050,7 +13003,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Oauth Grants",
+        "summary": "Grants List",
         "tags": [
           "oauth"
         ],
@@ -12060,7 +13013,7 @@
     "/v1/oauth/grants/{grant_id}": {
       "delete": {
         "description": "Ends one of the person's own connections; the assistant cannot renew.",
-        "operationId": "oauth_oauth_disconnect",
+        "operationId": "oauth_disconnect",
         "parameters": [
           {
             "in": "path",
@@ -12184,7 +13137,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Oauth Disconnect",
+        "summary": "Disconnect",
         "tags": [
           "oauth"
         ],
@@ -12194,7 +13147,7 @@
     "/v1/people-names": {
       "get": {
         "description": "The display names of the people `emails` names, so a list naming who did something shows a name\nrather than an address. A person needs access.view where the request acts (no console screen calls it, a Chat\nuser's none); a service token needs the `settings:view` scope.",
-        "operationId": "people_people_names",
+        "operationId": "people_names",
         "parameters": [
           {
             "in": "query",
@@ -12345,7 +13298,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "People Names",
+        "summary": "Names",
         "tags": [
           "people"
         ],
@@ -13203,7 +14156,7 @@
     "/v1/policies": {
       "get": {
         "description": "Every policy with its value and open default; whoever holds access.view where the request acts reads them\n(every membership role but Chat user: 403 `admin_required`).",
-        "operationId": "policies_list_policies",
+        "operationId": "policies_list",
         "parameters": [
           {
             "in": "header",
@@ -13340,7 +14293,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Policies",
+        "summary": "List",
         "tags": [
           "policies"
         ],
@@ -13669,10 +14622,475 @@
         "x-ops-public": "sdk"
       }
     },
+    "/v1/risk/assessments/{assessment_id}/draft": {
+      "get": {
+        "description": "One assessment's draft: its questions, the drafted risks of the open question with their citations, and the\ncited passages. 404 when the team has no such assessment.",
+        "operationId": "risk_assessment_draft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "assessment_id",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "title": "Assessment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RiskAssessmentDraft_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Assessment Draft",
+        "tags": [
+          "risk"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/risk/portfolio": {
+      "get": {
+        "description": "Every project the team's second line reviews: the headline numbers, the weekly trend, risk by business line\nand by category, what needs a decision, and the projects, highest residual risk first.",
+        "operationId": "risk_portfolio",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RiskPortfolio_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Portfolio",
+        "tags": [
+          "risk"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/risk/projects/{project_id}/hub": {
+      "get": {
+        "description": "One project's hub: its numbers, risk by category, documents by what triggers them, the latest activity, its\nassessments and the knowledge its drafts answer from. 404 when the team has no such project.",
+        "operationId": "risk_project_hub",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RiskProjectHub_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Project Hub",
+        "tags": [
+          "risk"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
     "/v1/roles": {
       "get": {
         "description": "The tenant's roles on the shared list contract, built-in first in their fixed order, then by name, searched\non name, with how many permissions each grants and how many hold it. `builtin` keeps built-in or custom roles,\n`canDecideReviews` the roles that do or do not grant reviews.decide. Needs access.view in the acting team:\n403 `admin_required`. The filters are declared here so a bad value is refused; ListQuery reads the same keys\nas its filters.",
-        "operationId": "roles_list_roles",
+        "operationId": "roles_list",
         "parameters": [
           {
             "in": "query",
@@ -13943,7 +15361,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Roles",
+        "summary": "List",
         "tags": [
           "roles"
         ],
@@ -13951,7 +15369,7 @@
       },
       "post": {
         "description": "A custom role, from scratch (`permissions`) or as a copy of another (`copyOf`), less the cells a custom role\nmay not hold: secrets, egress and Security-team ones (400 `not_for_custom_roles` when given; named in\n`leftOut` when copied). A workspace admin's (access.manage); audited; 409 `name_taken`.",
-        "operationId": "roles_create_role",
+        "operationId": "roles_create",
         "parameters": [
           {
             "in": "header",
@@ -14082,7 +15500,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Create Role",
+        "summary": "Create",
         "tags": [
           "roles"
         ],
@@ -14092,7 +15510,7 @@
     "/v1/roles/{role_id}": {
       "delete": {
         "description": "Deletes a custom role. While anyone holds it, 409 `role_in_use` names them, unless `moveTo` names the role\ntheir assignments move to. A built-in role is not deleted (409 `builtin_role`). Audited.",
-        "operationId": "roles_delete_role",
+        "operationId": "roles_delete",
         "parameters": [
           {
             "in": "path",
@@ -14233,7 +15651,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Delete Role",
+        "summary": "Delete",
         "tags": [
           "roles"
         ],
@@ -14241,7 +15659,7 @@
       },
       "get": {
         "description": "One role and its grid: every area and action in the catalogue, with the scope it grants or null, and\nwhether the caller may change it (`canEdit`: a workspace admin, for any role but Admin, Owner and Security\nadmin).",
-        "operationId": "roles_read_role",
+        "operationId": "roles_read",
         "parameters": [
           {
             "in": "path",
@@ -14388,7 +15806,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Read Role",
+        "summary": "Read",
         "tags": [
           "roles"
         ],
@@ -14396,7 +15814,7 @@
       },
       "patch": {
         "description": "A custom role's name and description; a built-in role keeps its own (409 `builtin_role`). Audited.",
-        "operationId": "roles_rename_role",
+        "operationId": "roles_rename",
         "parameters": [
           {
             "in": "path",
@@ -14537,7 +15955,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Rename Role",
+        "summary": "Rename",
         "tags": [
           "roles"
         ],
@@ -14547,7 +15965,7 @@
     "/v1/roles/{role_id}/holder-options": {
       "get": {
         "description": "Who the role can be given to in the team the request acts in: its active people and the workspace's groups,\none searched list by name; each value is `person:<user id>` or `group:<group id>`. Whoever may give roles there\n(access.manage).",
-        "operationId": "roles_role_holder_options",
+        "operationId": "roles_holder_options",
         "parameters": [
           {
             "in": "path",
@@ -14757,7 +16175,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Role Holder Options",
+        "summary": "Holder Options",
         "tags": [
           "roles"
         ],
@@ -14767,7 +16185,7 @@
     "/v1/roles/{role_id}/holders": {
       "get": {
         "description": "Who holds the role and in which team, on the shared list contract by name, searched on name and email:\nwhat deleting it would take from them. A workspace admin's.",
-        "operationId": "roles_role_holders",
+        "operationId": "roles_holders",
         "parameters": [
           {
             "in": "path",
@@ -14992,7 +16410,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Role Holders",
+        "summary": "Holders",
         "tags": [
           "roles"
         ],
@@ -15000,7 +16418,7 @@
       },
       "post": {
         "description": "Gives a custom role to a person or a group in the team the request acts in: an admin of that team or a\nworkspace admin (access.manage there). Audited as `role.grant`; applies on each holder's next request.",
-        "operationId": "roles_give_role_to_holder",
+        "operationId": "roles_give_to_holder",
         "parameters": [
           {
             "in": "path",
@@ -15157,7 +16575,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Give Role To Holder",
+        "summary": "Give To Holder",
         "tags": [
           "roles"
         ],
@@ -15167,7 +16585,7 @@
     "/v1/roles/{role_id}/permissions": {
       "put": {
         "description": "Sets a role's cells, built-in or custom; every service decides from them once the holders' tokens refresh.\nA workspace admin's (access.manage in every team): roles apply in every team. Audited; 409\n`admin_holds_every_cell` for Admin, 409 `role_set_by_rule` for Owner and Security admin, 400 `owner_only` for\nworkspace.manage on another built-in role, 400 `builtin_role_empty` for an empty list on a built-in role (reset\nit instead), 400 `unknown_cell` for a cell outside the catalogue.",
-        "operationId": "roles_edit_role",
+        "operationId": "roles_edit",
         "parameters": [
           {
             "in": "path",
@@ -15308,7 +16726,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Edit Role",
+        "summary": "Edit",
         "tags": [
           "roles"
         ],
@@ -15318,7 +16736,7 @@
     "/v1/roles/{role_id}/reset": {
       "post": {
         "description": "Reset to default: a built-in role's cells back to the ones it ships with. Audited; 400 `not_builtin`.",
-        "operationId": "roles_reset_role",
+        "operationId": "roles_reset",
         "parameters": [
           {
             "in": "path",
@@ -15449,7 +16867,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Reset Role",
+        "summary": "Reset",
         "tags": [
           "roles"
         ],
@@ -15606,7 +17024,7 @@
     "/v1/settings/members": {
       "get": {
         "description": "The team's people and invites on the shared list contract: `role` and `status` filter and are counted,\n`search` matches name and email, oldest first (`sortBy` name, role, status, or teamId for the team's name).\nEvery built-in role but Chat user reads the team's people. The filters are declared here so a bad value is\nrefused; ListQuery reads the same keys as its filters.",
-        "operationId": "members_list_members",
+        "operationId": "members_list",
         "parameters": [
           {
             "in": "query",
@@ -15879,7 +17297,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Members",
+        "summary": "List",
         "tags": [
           "members"
         ],
@@ -15889,7 +17307,7 @@
     "/v1/settings/members/delete": {
       "post": {
         "description": "The owner is never removed here: 409 `owner_must_transfer`.",
-        "operationId": "members_remove_members",
+        "operationId": "members_remove",
         "parameters": [
           {
             "in": "header",
@@ -16036,7 +17454,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Remove Members",
+        "summary": "Remove",
         "tags": [
           "members"
         ],
@@ -16045,7 +17463,7 @@
     },
     "/v1/settings/members/invite": {
       "post": {
-        "operationId": "members_invite_members",
+        "operationId": "members_invite",
         "parameters": [
           {
             "in": "header",
@@ -16208,7 +17626,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Invite Members",
+        "summary": "Invite",
         "tags": [
           "members"
         ],
@@ -16217,7 +17635,7 @@
     },
     "/v1/settings/members/options": {
       "get": {
-        "operationId": "members_member_options",
+        "operationId": "members_options",
         "parameters": [
           {
             "in": "query",
@@ -16417,7 +17835,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Member Options",
+        "summary": "Options",
         "tags": [
           "members"
         ],
@@ -16427,7 +17845,7 @@
     "/v1/settings/members/reinvite": {
       "post": {
         "description": "A link invite for each member who `needsInvite`, every such member of the team when `ids` is omitted,\nmailed to the member's own address and never returned; the member stays active, others are skipped\n`not_affected`, admins `links_own_session`. Signing in through the provider from it links them, once.",
-        "operationId": "members_reinvite_members",
+        "operationId": "members_reinvite",
         "parameters": [
           {
             "in": "header",
@@ -16590,7 +18008,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Reinvite Members",
+        "summary": "Reinvite",
         "tags": [
           "members"
         ],
@@ -16773,7 +18191,7 @@
     "/v1/settings/members/unlink": {
       "post": {
         "description": "Removes each member's company sign-in links and ends the sessions they opened, audited; `not_linked` for a\nmember with none.",
-        "operationId": "members_unlink_members",
+        "operationId": "members_unlink",
         "parameters": [
           {
             "in": "header",
@@ -16936,7 +18354,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Unlink Members",
+        "summary": "Unlink",
         "tags": [
           "members"
         ],
@@ -17405,7 +18823,7 @@
     "/v1/settings/sign-in/domains/{domain}/verify": {
       "post": {
         "description": "Checks the domain's TXT record and, when it holds the claim's value, lets the domain route sign-in; returns\nits provider. 422 `domain_unverified` with what DNS held, 409 `domain_taken` when another workspace has it.",
-        "operationId": "sign_in_providers_verify_signin_domain",
+        "operationId": "sign_in_providers_verify_domain",
         "parameters": [
           {
             "in": "path",
@@ -17553,7 +18971,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Verify Signin Domain",
+        "summary": "Verify Domain",
         "tags": [
           "sign-in-providers"
         ],
@@ -17563,7 +18981,7 @@
     "/v1/settings/sign-in/providers": {
       "get": {
         "description": "The workspace's sign-in providers; Security team admins only.",
-        "operationId": "sign_in_providers_list_signin_providers",
+        "operationId": "sign_in_providers_list",
         "parameters": [
           {
             "in": "header",
@@ -17700,7 +19118,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Signin Providers",
+        "summary": "List",
         "tags": [
           "sign-in-providers"
         ],
@@ -17710,7 +19128,7 @@
     "/v1/settings/sign-in/providers/metadata": {
       "post": {
         "description": "What an identity provider's metadata says (entity id, sign-in URL, certificates and their dates), read from\nits URL or file; saves nothing. Security team admins only.",
-        "operationId": "sign_in_providers_read_signin_metadata",
+        "operationId": "sign_in_providers_read_metadata",
         "parameters": [
           {
             "in": "header",
@@ -17857,7 +19275,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Read Signin Metadata",
+        "summary": "Read Metadata",
         "tags": [
           "sign-in-providers"
         ],
@@ -17866,7 +19284,7 @@
     },
     "/v1/settings/sign-in/providers/{provider_id}": {
       "delete": {
-        "operationId": "sign_in_providers_delete_signin_provider",
+        "operationId": "sign_in_providers_delete",
         "parameters": [
           {
             "in": "path",
@@ -18006,7 +19424,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Delete Signin Provider",
+        "summary": "Delete",
         "tags": [
           "sign-in-providers"
         ],
@@ -18014,7 +19432,7 @@
       },
       "put": {
         "description": "Creates or replaces a provider by id, with its domains and first sign-in team; Security team admins only.",
-        "operationId": "sign_in_providers_save_signin_provider",
+        "operationId": "sign_in_providers_save",
         "parameters": [
           {
             "in": "path",
@@ -18171,7 +19589,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Save Signin Provider",
+        "summary": "Save",
         "tags": [
           "sign-in-providers"
         ],
@@ -18181,7 +19599,7 @@
     "/v1/settings/sign-in/providers/{provider_id}/refresh": {
       "post": {
         "description": "Reads the provider's metadata URL now and adds its new certificates for the same entity id.",
-        "operationId": "sign_in_providers_refresh_signin_provider",
+        "operationId": "sign_in_providers_refresh",
         "parameters": [
           {
             "in": "path",
@@ -18328,7 +19746,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Refresh Signin Provider",
+        "summary": "Refresh",
         "tags": [
           "sign-in-providers"
         ],
@@ -18338,7 +19756,7 @@
     "/v1/settings/sign-in/providers/{provider_id}/test": {
       "post": {
         "description": "Starts a test sign-in: the admin signs in at the provider as themself, in a new tab, and the result is read\nfrom `GET /v1/settings/sign-in/test-results/{flowId}`. Runs while the provider is off; signs nobody in.",
-        "operationId": "sign_in_providers_test_signin_provider",
+        "operationId": "sign_in_providers_test",
         "parameters": [
           {
             "in": "path",
@@ -18485,7 +19903,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Test Signin Provider",
+        "summary": "Test",
         "tags": [
           "sign-in-providers"
         ],
@@ -18495,7 +19913,7 @@
     "/v1/settings/sign-in/secret-names": {
       "get": {
         "description": "The names an OIDC provider may give as `clientSecretRef`: the workspace's saved secrets, never the values.",
-        "operationId": "sign_in_providers_list_signin_secret_names",
+        "operationId": "sign_in_providers_list_secret_names",
         "parameters": [
           {
             "in": "header",
@@ -18632,7 +20050,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Signin Secret Names",
+        "summary": "List Secret Names",
         "tags": [
           "sign-in-providers"
         ],
@@ -18642,7 +20060,7 @@
     "/v1/settings/sign-in/secrets": {
       "get": {
         "description": "The workspace's sign-in secrets with who saved each and when, never a value; Security team admins read.",
-        "operationId": "sign_in_providers_list_signin_secrets",
+        "operationId": "sign_in_providers_list_secrets",
         "parameters": [
           {
             "in": "header",
@@ -18779,7 +20197,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Signin Secrets",
+        "summary": "List Secrets",
         "tags": [
           "sign-in-providers"
         ],
@@ -18789,7 +20207,7 @@
     "/v1/settings/sign-in/secrets/{name}": {
       "delete": {
         "description": "409 `secret_in_use` while a provider names it; Security team admins only, audited.",
-        "operationId": "sign_in_providers_delete_signin_secret",
+        "operationId": "sign_in_providers_delete_secret",
         "parameters": [
           {
             "in": "path",
@@ -18930,7 +20348,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Delete Signin Secret",
+        "summary": "Delete Secret",
         "tags": [
           "sign-in-providers"
         ],
@@ -18938,7 +20356,7 @@
       },
       "put": {
         "description": "Creates or replaces a secret a sign-in provider names as `clientSecretRef`, sealed and never returned;\nSecurity team admins only, audited.",
-        "operationId": "sign_in_providers_save_signin_secret",
+        "operationId": "sign_in_providers_save_secret",
         "parameters": [
           {
             "in": "path",
@@ -19096,7 +20514,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Save Signin Secret",
+        "summary": "Save Secret",
         "tags": [
           "sign-in-providers"
         ],
@@ -19106,7 +20524,7 @@
     "/v1/settings/sign-in/test-results/{flow_id}": {
       "get": {
         "description": "What a test sign-in got back: email, name and groups, or the check that failed. 404 to anyone but the admin\nwho started it.",
-        "operationId": "sign_in_providers_signin_test_result",
+        "operationId": "sign_in_providers_test_result",
         "parameters": [
           {
             "in": "path",
@@ -19253,7 +20671,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Signin Test Result",
+        "summary": "Test Result",
         "tags": [
           "sign-in-providers"
         ],
@@ -19263,7 +20681,7 @@
     "/v1/settings/teams": {
       "get": {
         "description": "Every team of the workspace with its member and admin counts on the shared list contract, by name, searched\non name; `status` keeps active or archived teams. Workspace admins (`access.view` in every team) only.",
-        "operationId": "teams_list_workspace_teams",
+        "operationId": "teams_list_workspace",
         "parameters": [
           {
             "in": "query",
@@ -19501,7 +20919,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Workspace Teams",
+        "summary": "List Workspace",
         "tags": [
           "teams"
         ],
@@ -19509,7 +20927,7 @@
       },
       "post": {
         "description": "A new team with its first admin; workspace admins (`access.manage` in every team) only. A name the\nworkspace already uses, in any case, is 409, so a retried create never makes a second team.",
-        "operationId": "teams_create_team",
+        "operationId": "teams_create",
         "parameters": [
           {
             "in": "header",
@@ -19640,7 +21058,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Create Team",
+        "summary": "Create",
         "tags": [
           "teams"
         ],
@@ -19650,7 +21068,7 @@
     "/v1/settings/teams/{team_id}": {
       "delete": {
         "description": "Deletes a team archived for the window with no live workflow; account admins only. Its row and audit\nentries stay; its members and assignments go and its name is free again.",
-        "operationId": "teams_delete_team",
+        "operationId": "teams_delete",
         "parameters": [
           {
             "in": "path",
@@ -19774,14 +21192,14 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Delete Team",
+        "summary": "Delete",
         "tags": [
           "teams"
         ],
         "x-ops-public": "sdk"
       },
       "patch": {
-        "operationId": "teams_rename_team",
+        "operationId": "teams_rename",
         "parameters": [
           {
             "in": "path",
@@ -19922,7 +21340,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Rename Team",
+        "summary": "Rename",
         "tags": [
           "teams"
         ],
@@ -19932,7 +21350,7 @@
     "/v1/settings/teams/{team_id}/archive": {
       "post": {
         "description": "The team leaves its members' next tokens and takes no new members; what it owns stays its own.",
-        "operationId": "teams_archive_team",
+        "operationId": "teams_archive",
         "parameters": [
           {
             "in": "path",
@@ -20063,7 +21481,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Archive Team",
+        "summary": "Archive",
         "tags": [
           "teams"
         ],
@@ -20073,7 +21491,7 @@
     "/v1/settings/teams/{team_id}/delete-check": {
       "get": {
         "description": "Whether an account admin may delete the team now, and each reason not: archived days left, live\nworkflows by name, and `usageKnown` false when agents-service did not answer.",
-        "operationId": "teams_team_delete_check",
+        "operationId": "teams_delete_check",
         "parameters": [
           {
             "in": "path",
@@ -20204,7 +21622,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Team Delete Check",
+        "summary": "Delete Check",
         "tags": [
           "teams"
         ],
@@ -20214,7 +21632,7 @@
     "/v1/settings/teams/{team_id}/leave": {
       "post": {
         "description": "The caller leaves one team; its last admin is refused with 409 `last_admin`.",
-        "operationId": "teams_leave_team",
+        "operationId": "teams_leave",
         "parameters": [
           {
             "in": "path",
@@ -20338,7 +21756,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Leave Team",
+        "summary": "Leave",
         "tags": [
           "teams"
         ],
@@ -20347,7 +21765,7 @@
     },
     "/v1/settings/teams/{team_id}/restore": {
       "post": {
-        "operationId": "teams_restore_team",
+        "operationId": "teams_restore",
         "parameters": [
           {
             "in": "path",
@@ -20478,7 +21896,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Restore Team",
+        "summary": "Restore",
         "tags": [
           "teams"
         ],
@@ -20488,7 +21906,7 @@
     "/v1/settings/workspace": {
       "patch": {
         "description": "Names the workspace (the console's header and switcher read it from `/v1/me`); workspace admins only.",
-        "operationId": "workspace_rename_workspace",
+        "operationId": "workspace_rename",
         "parameters": [
           {
             "in": "header",
@@ -20619,7 +22037,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Rename Workspace",
+        "summary": "Rename",
         "tags": [
           "workspace"
         ],
@@ -20629,7 +22047,7 @@
     "/v1/settings/workspace-teams": {
       "get": {
         "description": "The workspace's security team and the team new people join when nothing else names one. A workspace\nadmin reads them; a service token needs the `settings:view` scope and reads its own tenant's.",
-        "operationId": "teams_read_workspace_teams",
+        "operationId": "teams_read_workspace",
         "parameters": [
           {
             "in": "header",
@@ -20750,7 +22168,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Read Workspace Teams",
+        "summary": "Read Workspace",
         "tags": [
           "teams"
         ],
@@ -20758,7 +22176,7 @@
       },
       "put": {
         "description": "Workspace admins only. Moving the security team moves Security admin with it, at once.",
-        "operationId": "teams_set_workspace_teams",
+        "operationId": "teams_set_workspace",
         "parameters": [
           {
             "in": "header",
@@ -20889,7 +22307,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Set Workspace Teams",
+        "summary": "Set Workspace",
         "tags": [
           "teams"
         ],
@@ -20899,7 +22317,7 @@
     "/v1/team-names": {
       "get": {
         "description": "The display names of the teams `ids` names, so a page showing another team's record names its team. A\nperson needs access.view where the request acts (no console screen calls it, a Chat user's none); a service\ntoken needs the `settings:view` scope and reads its own tenant's.",
-        "operationId": "teams_team_names",
+        "operationId": "teams_names",
         "parameters": [
           {
             "in": "query",
@@ -21050,7 +22468,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Team Names",
+        "summary": "Names",
         "tags": [
           "teams"
         ],
@@ -21060,7 +22478,7 @@
     "/v1/teams": {
       "get": {
         "description": "One page of the teams the caller may switch to, by name, on the shared list contract: their own, and every\nactive team for a workspace admin. `search` matches the name; `ids` names exact teams, as the switcher labels\nthe current one.",
-        "operationId": "teams_list_teams",
+        "operationId": "teams_list",
         "parameters": [
           {
             "in": "query",
@@ -21275,7 +22693,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Teams",
+        "summary": "List",
         "tags": [
           "teams"
         ],
@@ -21285,7 +22703,7 @@
     "/v1/workspace/close": {
       "post": {
         "description": "Deletes the workspace: it closes at once, its owner can restore it for the window, then its records go.\nOnly the owner, typing its name; 409 `runs_in_progress` while any team runs, 503 `usage_unavailable` when that\ncannot be checked.",
-        "operationId": "workspace_close_workspace",
+        "operationId": "workspace_close",
         "parameters": [
           {
             "in": "header",
@@ -21416,7 +22834,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Close Workspace",
+        "summary": "Close",
         "tags": [
           "workspace"
         ],
@@ -21426,7 +22844,7 @@
     "/v1/workspace/leave": {
       "post": {
         "description": "The caller leaves every team of the workspace and their sessions end; the owner is refused with 409\n`owner_must_transfer` until they transfer.",
-        "operationId": "workspace_leave_workspace",
+        "operationId": "workspace_leave",
         "parameters": [
           {
             "in": "header",
@@ -21540,7 +22958,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Leave Workspace",
+        "summary": "Leave",
         "tags": [
           "workspace"
         ],
@@ -21550,7 +22968,7 @@
     "/v1/workspace/restore": {
       "post": {
         "description": "Reopens a closed workspace and the keys its close stopped; 409 `purged` once the purge has started.",
-        "operationId": "workspace_restore_workspace",
+        "operationId": "workspace_restore",
         "parameters": [
           {
             "in": "header",
@@ -21671,7 +23089,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Restore Workspace",
+        "summary": "Restore",
         "tags": [
           "workspace"
         ],
@@ -21681,7 +23099,7 @@
     "/v1/workspace/transfer": {
       "post": {
         "description": "The owner hands the workspace to an account admin, at once and audited; the old owner stays an\nadmin. Only the owner (`workspace.manage`); 409 `not_an_account_admin` for a target without access.manage in\nevery team.",
-        "operationId": "workspace_transfer_workspace",
+        "operationId": "workspace_transfer",
         "parameters": [
           {
             "in": "header",
@@ -21812,7 +23230,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Transfer Workspace",
+        "summary": "Transfer",
         "tags": [
           "workspace"
         ],

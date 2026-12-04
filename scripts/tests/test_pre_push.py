@@ -137,7 +137,7 @@ def console_push(repo: Path, tmp_path: Path, local: str, _since: str) -> tuple[i
     done = subprocess.run(
         ["sh", str(repo / ".githooks/pre-push"), "origin"],
         cwd=repo,
-        input=f"refs/heads/release/1.0.0 {local} refs/heads/release/1.0.0 {ZERO}\n",
+        input=f"refs/heads/rc/1.0.0 {local} refs/heads/rc/1.0.0 {ZERO}\n",
         capture_output=True,
         text=True,
         env=env,
@@ -215,9 +215,10 @@ def test_a_remote_branch_named_for_the_process_is_refused_and_a_named_change_pus
     assert ok.returncode == 0, ok.stdout
 
 
-def test_a_release_and_a_hotfix_branch_push_under_their_own_names(tmp_path: Path) -> None:
-    # release/1.2.1 and hotfix/<what> do not follow <type>/<scope>-<what>; a hotfix is named for its fix.
+def test_an_rc_pointer_and_a_hotfix_branch_push_under_their_own_names(tmp_path: Path) -> None:
+    # rc/1.2.1, release/1.2.1 and hotfix/<what> do not follow <type>/<scope>-<what>; a hotfix is named for its fix. A
+    # release or rc name is only a version: release/next is refused like any other badly named branch.
     repo, base = make_repo(tmp_path)
-    ok = [push_to(repo, base, base, b) for b in ("release/1.2.1", "hotfix/login-loop", "hotfix/1.2.2")]
+    ok = [push_to(repo, base, base, b) for b in ("rc/1.2.1", "release/1.2.1", "hotfix/login-loop", "hotfix/1.2.2")]
     assert all(r.returncode == 0 for r in ok), [r.stdout for r in ok]
-    assert push_to(repo, base, base, "hotfixes/login").returncode == 1
+    assert all(push_to(repo, base, base, b).returncode == 1 for b in ("hotfixes/login", "release/next", "rc/next"))

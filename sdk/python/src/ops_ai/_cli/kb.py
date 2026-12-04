@@ -91,17 +91,17 @@ def main(argv: list[str]) -> int:
 def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
     kb = ops.raw.kb
     if ns.verb == "bases":
-        rows = every_page(kb.knowledge_bases_list_knowledge_bases, search=ns.search)
+        rows = every_page(kb.knowledge_bases_list, search=ns.search)
         return table(ns, rows, "id", "name", "owner", "description")
     if ns.verb == "show":
-        return emit(ns, kb.knowledge_bases_get_knowledge_base(ns.kb))
+        return emit(ns, kb.knowledge_bases_get(ns.kb))
     if ns.verb == "documents":
         rows = every_page(lambda **q: kb.knowledge_bases_list_documents(ns.kb, **q), search=ns.search)
         return table(ns, rows, "id", "title", "status", "sourceName")
     if ns.verb == "sources":
-        return table(ns, every_page(kb.sources_list_sources, search=ns.search), "id", "type", "name", "status")
+        return table(ns, every_page(kb.sources_list, search=ns.search), "id", "type", "name", "status")
     if ns.verb == "source":
-        return emit(ns, kb.sources_get_source(ns.source))
+        return emit(ns, kb.sources_get(ns.source))
     if ns.verb == "items":
         rows = every_page(lambda **q: kb.sources_list_items(ns.source, **q), search=ns.search)
         return table(ns, rows, "id", "title", "status", "mime")
@@ -118,13 +118,13 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
         return emit(ns, _add_source(ops, ns))
     if ns.verb == "scopes":
         asked = {"plugin": ns.plugin, "source": ns.source, "query": ns.query, "parent": ns.parent}
-        found = kb.sources_source_scopes({k: v for k, v in asked.items() if v})
+        found = kb.sources_scopes({k: v for k, v in asked.items() if v})
         return table(ns, _rows_of(found, "scopes"), "id", "title", "kind", "parent")
     if ns.verb == "delete":
-        kb.knowledge_bases_remove_knowledge_base(ns.kb)
+        kb.knowledge_bases_remove(ns.kb)
         return emit(ns, {"id": ns.kb, "deleted": True})
     if ns.verb == "set":
-        return emit(ns, kb.knowledge_bases_update_knowledge_base(ns.kb, {"retrieval": _retrieval(ns)}))
+        return emit(ns, kb.knowledge_bases_update(ns.kb, {"retrieval": _retrieval(ns)}))
     if ns.verb == "push":
         text = Path(ns.text[1:]).read_text() if ns.text.startswith("@") else ns.text
         return emit(ns, ops.knowledge.push(ns.source, ns.name, title=ns.title, text=text))
@@ -137,16 +137,16 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
         return emit(ns, ops.knowledge.add_page(ns.kb, marked(ns, ns.title), text))
     if ns.verb == "sync":
         if ns.target.startswith("src_"):
-            return emit(ns, kb.sources_sync_source(ns.target, {"full": ns.full}))
-        return emit(ns, kb.knowledge_bases_refresh_knowledge_base(ns.target))
+            return emit(ns, kb.sources_sync(ns.target, {"full": ns.full}))
+        return emit(ns, kb.knowledge_bases_refresh(ns.target))
     if ns.verb == "search":
-        answer = kb.knowledge_bases_query_knowledge_base(ns.kb, {"question": ns.question})
+        answer = kb.knowledge_bases_query(ns.kb, {"question": ns.question})
         return emit(ns, answer, text=_answer(answer))
     if ns.verb == "changes":
-        rows = every_page(kb.changes_list_changes, kb_id=ns.kb, view=ns.view)
+        rows = every_page(kb.changes_list, kb_id=ns.kb, view=ns.view)
         return table(ns, rows, "id", "kind", "status", "title")
     if ns.verb == "change":
-        return emit(ns, kb.changes_get_change(ns.change))
+        return emit(ns, kb.changes_get(ns.change))
     return 2
 
 

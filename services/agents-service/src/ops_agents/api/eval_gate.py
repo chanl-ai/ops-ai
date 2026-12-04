@@ -5,15 +5,18 @@ evalsRequired setting, runs the rule for one version and words its steps and pro
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TypedDict, cast
 
 from ops_access import team_on
+from ops_agents.domain.agent_spec import eval_set
 from ops_agents.domain.evals import ASSET_AGENT, DEFAULT_TIER, MODE_BLOCKING, STEP_FAIL, STEP_PENDING, step_mode
 from ops_service_kit.http import Json, JsonList
 
 from ..store.agent_registry import AgentRow
 from ..store.assurance_list import Checks, VersionGate, version_gate
 from ..store.tenancy import NoTenantError, tenant_tx
+from .agent_registry import registry
 from .deps import Runtime
 from .platform_policies import PolicyUnread
 
@@ -126,8 +129,14 @@ async def gate(rt: Runtime, row: AgentRow, version: int) -> tuple[list[Json], li
     if required is None:
         return [_problem("eval_setting_unread", f"{UNREAD}; try the publish again in a moment.", [])], []
     checks = checks_of(rt, required=required)
+    # A version whose spec holds its cases is counted, and held to its own pass rate, from the spec.
+    held = eval_set((await registry(rt).version(row.id, version)).spec)
+    if held is not None and held.pass_rate is not None:
+        checks = replace(checks, min_pass_rate=held.pass_rate)
     async with tenant_tx(rt.db) as conn:
-        found = await version_gate(conn, ASSET_AGENT, row.id, version, checks)
+        found = await version_gate(
+            conn, ASSET_AGENT, row.id, version, checks, cases=len(held.cases) if held is not None else None
+        )
     steps = _steps(checks, version, found)
     if not found.blocked:
         return [], steps

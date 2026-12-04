@@ -315,6 +315,7 @@ def create_files_app(
 
     @app.get(
         "/health",
+        name="get",
         tags=["health"],
         response_model=Health,
         response_model_exclude_none=True,
@@ -326,7 +327,7 @@ def create_files_app(
             return Health(status="degraded", reason="database")
         return Health(status="ok")
 
-    @app.get("/health/background", tags=["health"], response_model=BackgroundHealthOut)
+    @app.get("/health/background", name="background", tags=["health"], response_model=BackgroundHealthOut)
     async def health_background() -> BackgroundHealthOut:  # pyright: ignore[reportUnusedFunction]
         """This service's background processes and their state; counts and error types only, no record's data."""
         return BackgroundHealthOut.model_validate(
@@ -364,7 +365,7 @@ def create_files_app(
         return ok(done.model_dump(mode="json", by_alias=True))
 
     # Services holding files:view list their token's team's files too: the read_file tool finds a file by name.
-    @public.get("", response_model=Envelope[FileList], dependencies=[service_scope("view")])
+    @public.get("", name="list", response_model=Envelope[FileList], dependencies=[service_scope("view")])
     async def list_files(  # pyright: ignore[reportUnusedFunction]
         who: Caller,
         _: Tx,
@@ -417,7 +418,9 @@ def create_files_app(
         """A read request and, once its event was delivered, the run it started."""
         return ok((await files.read_request(who, file_id, key)).model_dump(mode="json", by_alias=True))
 
-    @public.put("/{file_id}/data", response_model=Envelope[FileDetail], dependencies=[service_scope("edit")])
+    @public.put(
+        "/{file_id}/data", name="set_data", response_model=Envelope[FileDetail], dependencies=[service_scope("edit")]
+    )
     async def set_file_data(file_id: str, body: FileDataIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Records what was read from the file: its document type and version, template or model, how many fields
         wait for a person, and the extraction. The extract workflow's step writes it; files-service calls no
@@ -425,7 +428,7 @@ def create_files_app(
         stored = await files.set_data(who, file_id, body)
         return ok(stored.model_dump(mode="json", by_alias=True))
 
-    @public.get("/options", response_model=Envelope[OptionsPage])
+    @public.get("/options", name="options", response_model=Envelope[OptionsPage])
     async def file_options(  # pyright: ignore[reportUnusedFunction]
         who: Caller,
         _: Tx,
@@ -458,7 +461,7 @@ def create_files_app(
         done = await files.set_legal_hold(who, body.ids, hold=body.hold, reason=body.reason)
         return ok(done.model_dump(mode="json", by_alias=True))
 
-    @public.get("/{file_id}", response_model=Envelope[FileDetail], dependencies=[service_scope("view")])
+    @public.get("/{file_id}", name="get", response_model=Envelope[FileDetail], dependencies=[service_scope("view")])
     async def get_file(file_id: str, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         detail = await files.get(who, file_id)
         # The console shows View only and hides Delete from these instead of guessing from the caller's role.
@@ -491,13 +494,19 @@ def create_files_app(
             detail, chunks = await files.open_content(who, file_id, version=version)
         return await _stream(detail, chunks)
 
-    @public.delete("/{file_id}", status_code=204, response_class=Response)
+    @public.delete("/{file_id}", name="delete", status_code=204, response_class=Response)
     async def delete_file(file_id: str, who: Caller) -> Response:  # pyright: ignore[reportUnusedFunction]
         """409 while the file is referenced, held or retained."""
         await files.delete(who, file_id)
         return Response(status_code=204)
 
-    @public.post("", status_code=201, response_model=Envelope[CompletedUpload], dependencies=[service_scope("create")])
+    @public.post(
+        "",
+        name="write",
+        status_code=201,
+        response_model=Envelope[CompletedUpload],
+        dependencies=[service_scope("create")],
+    )
     async def write_file(  # pyright: ignore[reportUnusedFunction]
         request: Request,
         who: Caller,
@@ -619,11 +628,11 @@ def _settings_router(settings: StorageSettings) -> APIRouter:
             return name
         raise ValidationFailed(rule)
 
-    @router.get("", response_model=Envelope[StorageSettingsView])
+    @router.get("", name="get", response_model=Envelope[StorageSettingsView])
     async def get_settings(who: StorageAdmin, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok((await settings.view(who.tenant_id)).model_dump(mode="json", by_alias=True))
 
-    @router.put("", response_model=Envelope[StorageSettingsView])
+    @router.put("", name="save", response_model=Envelope[StorageSettingsView])
     async def save_settings(body: StorageSettingsInput, who: StorageAdmin) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Saves the next version; 409 when `version` is not the saved one, 422 naming the purpose whose target fails
         its test (nothing is saved), 409 when a target that still holds files is dropped."""

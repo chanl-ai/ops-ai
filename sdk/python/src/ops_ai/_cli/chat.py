@@ -21,7 +21,7 @@ from ops_ai import OpsAI
 from ops_ai._chat import action_body, connect_card
 
 from .chat_script import evals, run_script
-from .common import MARK, client, console_url, emit, marked, parser, refuse, short, table, testing, values, verb_options
+from .common import MARK, client, console_url, emit, marked, parser, refuse, short, table, testing, verb_options
 from .transcript import transcript
 
 
@@ -45,17 +45,20 @@ def main(argv: list[str]) -> int:
     say.add_argument("--input", action="append", metavar="NAME=VALUE", default=[], help="the skill's inputs")
     for name, text in (("show", "the conversation as the chat reads it"), ("calls", "its tool-call log")):
         sub.add_parser(name, parents=common, help=text).add_argument("thread")
+    stop = sub.add_parser("stop", parents=common, help="stop a reply while it runs")
+    stop.add_argument("thread")
+    stop.add_argument("run", help="the reply's run id (runId of its start frame)")
     done = sub.add_parser("connected", parents=common, help="the Connect card's follow-up after signing in")
     done.add_argument("thread")
     done.add_argument("app", nargs="?", help="the app named on the card; the newest card's when left out")
-    for name in ("approve", "reject", "submit"):
-        act = sub.add_parser(name, parents=common, help=f"{name} a widget in the conversation")
+    for name in ("approve", "reject"):
+        act = sub.add_parser(name, parents=common, help=f"{name} an approval card in the conversation")
         act.add_argument("thread")
         act.add_argument("widget", nargs="?", help="the widget's id; the newest open one when left out")
         if name == "reject":
             act.add_argument("--reason", required=True)
-        if name == "submit":
-            act.add_argument("--value", action="append", metavar="FIELD=VALUE", default=[])
+        if name == "approve":
+            act.add_argument("--for-chat", action="store_true", help="Allow for this chat: stop asking here")
     tr = sub.add_parser("transcript", parents=common, help="the conversation as Markdown to paste")
     tr.add_argument("--thread", required=True)
     tr.add_argument("--all-turns", action="store_true", help="every turn; the last one when left out")
@@ -112,13 +115,16 @@ def _dispatch(ns: argparse.Namespace) -> int:
         return _show(ns, ops.chat.get(ns.thread))
     if ns.verb == "calls":
         return table(ns, calls(ops, ns.thread), "title", "outcome", "credential", "actingFor", "latencyMs")
+    if ns.verb == "stop":
+        stopped = ops.chat.stop(ns.thread, ns.run)
+        return emit(ns, stopped, text=f"{stopped.get('runId', ns.run)} {stopped.get('status', '')}".strip())
     if ns.verb == "connected":
         app = ns.app or (last_card(ops.chat.get(ns.thread)) or {}).get("connection") or "the app"
         seen = turn(ns, ops, ns.thread, followup(app))
         return 1 if seen["error"] else 0
-    if ns.verb in ("approve", "reject", "submit"):
+    if ns.verb in ("approve", "reject"):
         message, widget = _widget(ops.chat.get(ns.thread), ns.widget)
-        body = action_body(ns.verb, reason=getattr(ns, "reason", None), values=values(getattr(ns, "value", None)))
+        body = action_body(ns.verb, reason=getattr(ns, "reason", None), for_chat=bool(getattr(ns, "for_chat", False)))
         done = ops.chat.act(ns.thread, message, widget, body)
         return emit(ns, done, text=f"{widget} {done.get('state', '')} {short(done.get('result') or '', 120)}".strip())
     if ns.verb == "transcript":
@@ -134,7 +140,7 @@ def _dispatch(ns: argparse.Namespace) -> int:
 
 
 def _transcript(ops: OpsAI, thread: str, all_turns: bool) -> str:
-    me = ops.raw.platform.me_me()
+    me = ops.raw.platform.me_get()
     team = next((t["name"] for t in me.get("teams") or [] if t.get("id") == ops.config.team), ops.config.team or "-")
     return transcript(
         ops.chat.get(thread), person=me["user"]["name"], team=team, log=calls(ops, thread), all_turns=all_turns
@@ -236,7 +242,9 @@ def turn(ns: argparse.Namespace, ops: OpsAI, thread: str, text: str, **pick: Any
     """One message and its streamed reply, printed as the chat shows it; answers what a script checks. `pick` is
     `say`'s skill, part and inputs."""
     line(ns, f"\nyou > {text}")
-    seen: dict[str, Any] = {"tools": [], "cards": [], "widgets": [], "text": "", "error": None, "phases": []}
+    seen: dict[str, Any] = {
+        "tools": [], "cards": [], "widgets": [], "citations": [], "text": "", "error": None, "phases": []
+    }  # fmt: skip
     for e in ops.chat.say(thread, text, **pick):
         kind = e.get("type")
         if kind == "status":
@@ -267,12 +275,23 @@ def turn(ns: argparse.Namespace, ops: OpsAI, thread: str, text: str, **pick: Any
             seen["text"] += e.get("delta", "")
         elif kind == "replace":
             seen["text"] = e.get("text", "")
+        elif kind == "citations":
+            seen["citations"] = list(e.get("citations") or [])
         elif kind == "error":
             seen["error"] = e.get("code") or e.get("message")
         elif kind == "done":
-            seen["text"] = (e.get("message") or {}).get("content") or seen["text"]
+            stored = e.get("message") or {}
+            seen["text"] = stored.get("content") or seen["text"]
+            seen["citations"] = stored.get("citations") or seen["citations"]
     line(ns, f"agent > {seen['text'].strip()}" + (f"\n  ERROR {seen['error']}" if seen["error"] else ""))
+    for c in seen["citations"]:
+        line(ns, _source(c))
     return seen
+
+
+def _source(c: dict[str, Any]) -> str:
+    """One citation as the chat lists its sources: number, document and section."""
+    return f"  source [{c.get('n')}] " + ", ".join(str(x) for x in (c.get("title"), c.get("section")) if x)
 
 
 def calls(ops: OpsAI, thread: str) -> list[dict[str, Any]]:
@@ -296,6 +315,7 @@ def _show(ns: argparse.Namespace, thread: dict[str, Any]) -> int:
             lines.append(f"       → {short(c.get('output'))}")
         for w in m.get("widgets") or []:
             lines.append(f"  widget {w.get('id')} {w.get('kind')} {w.get('state', '')}")
+        lines.extend(_source(c) for c in m.get("citations") or [])
     return emit(ns, thread, text="\n".join(lines) or "(no messages)")
 
 

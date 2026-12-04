@@ -95,13 +95,13 @@ def preview(rule: Json, now: datetime) -> PreviewView:
     return PreviewView(rule=rule, words=KINDS.words(rule), next_runs=next_runs(rule, now))
 
 
-@router.get("/kinds", response_model=Envelope[list[KindView]])
+@router.get("/kinds", name="kinds", tags=["workflows.schedules"], response_model=Envelope[list[KindView]])
 async def schedule_kinds(me: Me) -> JSONResponse:
     """Every rule kind a schedule may be written in, with its label and the JSON Schema of its own fields."""
     return ok([{"name": k.name, "label": k.label, "schema": k.schema} for k in KINDS.all()])
 
 
-@router.get("/zones", response_model=Envelope[OptionsPage])
+@router.get("/zones", name="zones", tags=["workflows.schedules"], response_model=Envelope[OptionsPage])
 async def schedule_zones(
     me: Me, search: str = "", cursor: str | None = None, limit: Annotated[int, Query(ge=1, le=50)] = 25
 ) -> JSONResponse:
@@ -113,7 +113,7 @@ async def schedule_zones(
     return ok(options_page([{"id": z, "label": z} for z in options_cut(zones, offset, limit)], offset, limit))
 
 
-@router.post("/preview", response_model=Envelope[PreviewView])
+@router.post("/preview", name="preview", tags=["workflows.schedules"], response_model=Envelope[PreviewView])
 async def preview_schedule(rt: Rt, me: Me, body: PreviewIn) -> JSONResponse:
     """The rule as it would be saved, in words, with its next three runs. 422 naming the field for a rule a save would
     refuse, including one under the install's shortest interval."""
@@ -159,7 +159,12 @@ async def serving_definition(rt: Runtime, workflow_id: str) -> DefinitionRow | N
     return await definitions(rt).serving(workflow_id, team=current_team())
 
 
-@workflow_router.get("/definitions/{workflow_id}/triggers/{step}/schedule", response_model=Envelope[ScheduleView])
+@workflow_router.get(
+    "/definitions/{workflow_id}/triggers/{step}/schedule",
+    name="get",
+    tags=["workflows.schedules"],
+    response_model=Envelope[ScheduleView],
+)
 async def get_schedule(rt: Rt, me: Reader, workflow_id: str, step: str) -> JSONResponse:
     """The schedule saved on the trigger step, in words, with its next runs, last outcome and why it is idle when it
     is. 403 without the right to view the team's workflows; 404 when none is saved."""
@@ -172,7 +177,12 @@ async def get_schedule(rt: Rt, me: Reader, workflow_id: str, step: str) -> JSONR
     return ok((await schedule_views(rt.db, [row], now, await serving_definition(rt, workflow_id), REGISTRY))[0])
 
 
-@workflow_router.put("/definitions/{workflow_id}/triggers/{step}/schedule", response_model=Envelope[ScheduleView])
+@workflow_router.put(
+    "/definitions/{workflow_id}/triggers/{step}/schedule",
+    name="save",
+    tags=["workflows.schedules"],
+    response_model=Envelope[ScheduleView],
+)
 async def save_schedule(rt: Rt, me: Me, _: Tx, workflow_id: str, step: str, body: RuleIn) -> JSONResponse:
     """Saves the schedule; it applies at once to the live version, with no publish, and first runs at its next slot.
     403 without the rights to pause the workflow and put it on a channel; 422 naming the field for a bad rule, a rule
@@ -200,7 +210,13 @@ async def save_schedule(rt: Rt, me: Me, _: Tx, workflow_id: str, step: str, body
     return ok((await schedule_views(rt.db, [row], now, await serving_definition(rt, workflow_id), REGISTRY))[0])
 
 
-@workflow_router.delete("/definitions/{workflow_id}/triggers/{step}/schedule", status_code=204, response_model=None)
+@workflow_router.delete(
+    "/definitions/{workflow_id}/triggers/{step}/schedule",
+    name="clear",
+    tags=["workflows.schedules"],
+    status_code=204,
+    response_model=None,
+)
 async def clear_schedule(rt: Rt, me: Me, _: Tx, workflow_id: str, step: str) -> Response:
     """Clears the schedule: nothing more ticks. Needs the same rights as a save and nothing else, so a schedule whose
     step a newer version dropped, or whose newest version needs an input, can still be cleared. 404 when none was

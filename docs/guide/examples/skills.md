@@ -42,7 +42,7 @@ from ops_ai import OpsAI
 
 ops = OpsAI()
 
-skill = ops.raw.agents.agents_create_skill({
+skill = ops.raw.agents.skills_create({
     "name": "Return checklist",
     "useWhen": "A customer wants to return an item.",
     "loading": "on_match",
@@ -54,7 +54,7 @@ skill = ops.raw.agents.agents_create_skill({
     ),
     "inputs": [{"name": "order_number", "description": "The order being returned"}],
 })
-published = ops.raw.agents.agents_request_skill_publish(skill["id"], {"note": "First version"})
+published = ops.raw.agents.skills_request_publish(skill["id"], {"note": "First version"})
 print(skill["id"], published["status"], published["publishedVersion"])
 ```
 
@@ -63,7 +63,7 @@ import { OpsAI } from '@chanl-ai/ops-ai';
 
 const ops = new OpsAI();
 
-const skill = await ops.raw.agents.agents_create_skill({
+const skill = await ops.raw.agents.skills_create({
   body: {
     name: 'Return checklist (TypeScript)',
     useWhen: 'A customer wants to return an item.',
@@ -76,7 +76,7 @@ const skill = await ops.raw.agents.agents_create_skill({
     inputs: [{ name: 'order_number', description: 'The order being returned' }],
   },
 });
-const published = await ops.raw.agents.agents_request_skill_publish({ path: { skill_id: skill.id }, body: { note: 'First version' } });
+const published = await ops.raw.agents.skills_request_publish({ path: { skill_id: skill.id }, body: { note: 'First version' } });
 console.log(skill.id, published.status, published.publishedVersion);
 ```
 
@@ -108,7 +108,7 @@ changes the agent's draft, so publish the agent again afterwards.
 ```python
 agent = next(a for a in ops.agents.list(search="Returns helper") if a["name"] == "Returns helper")
 
-held = ops.raw.agents.agents_attach_skill(agent["id"], skill["id"], {"version": published["publishedVersion"]})
+held = ops.raw.agents.agents_skills_attach(agent["id"], skill["id"], {"version": published["publishedVersion"]})
 ops.agents.publish(agent["id"], note="Uses the return checklist")
 for pin in held["pins"]:
     print(pin["name"], pin["pinnedVersion"], pin["loading"])
@@ -119,7 +119,7 @@ print(held["limits"])
 let agent;
 for await (const a of ops.agents.list({ search: 'Returns helper (TypeScript)' })) agent = a;
 
-const held = await ops.raw.agents.agents_attach_skill({
+const held = await ops.raw.agents.agents_skills_attach({
   path: { agent_id: agent.id, skill_id: skill.id },
   body: { version: published.publishedVersion },
 });

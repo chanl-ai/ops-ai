@@ -35,8 +35,13 @@ FAKE = "http://127.0.0.1:8746/v1"
 STAGING = {
     "OPENAI_API_BASE": FAKE,
     "OPS_PROVIDER_MODEL_ID": "fake-chat",
+    "OPS_PROVIDER_EMBEDDING_MODEL_ID": "fake-embed",
     "OPS_PRICES": json.dumps(
-        {"default": {"input": "0.5", "output": "1"}, "assistant": {"input": "0.5", "output": "1"}}
+        {
+            "default": {"input": "0.5", "output": "1"},
+            "assistant": {"input": "0.5", "output": "1"},
+            "bank-embed": {"input": "0.02", "output": "0"},
+        }
     ),
 }
 OLD_CONNECTION = (
@@ -147,7 +152,12 @@ async def test_staging_config_writes_the_shared_default_after_the_migration_and_
             answered = await client.post("/v1/models/chat/completions", json=body, headers=headers)
         await engine.dispose()
         assert [(r[1], r[2]) for r in shared] == [(FAKE, None)], f"start-up wrote the install's connection: {shared}"
-        assert [(r[0], r[1]) for r in aliases] == [("assistant", "fake-chat"), ("default", "fake-chat")], aliases
+        assert [(r[0], r[1]) for r in aliases] == [
+            ("assistant", "fake-chat"),
+            ("bank-embed", "fake-embed"),
+            ("builder", "fake-chat"),
+            ("default", "fake-chat"),
+        ], aliases
         assert all(float(r[2]) > 0 for r in aliases), f"the shared aliases are priced from OPS_PRICES: {aliases}"
         assert answered.status_code == 200, f"chat after the upgrade: {answered.text}"
         assert [r.url.host for r in served] == ["127.0.0.1"], "the call reached the fake"

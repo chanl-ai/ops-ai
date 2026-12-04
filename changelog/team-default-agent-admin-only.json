@@ -1,6 +1,0 @@
-{
-  "date": "2026-11-28",
-  "title": "Only a team's admins change its default agent",
-  "description": "Builders could change the agent new chats start on. Now only Admin can, or a custom role given the Team settings permission.",
-  "tag": "fix"
-}

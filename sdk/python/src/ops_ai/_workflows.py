@@ -98,20 +98,20 @@ class Schedules:
         self._raw = raw
 
     def kinds(self) -> list[dict[str, Any]]:
-        return list(self._raw.agents.schedules_schedule_kinds())
+        return list(self._raw.agents.workflows_schedules_kinds())
 
     def show(self, id: str, step: str) -> Any:
-        return self._raw.agents.workflows_get_schedule(id, step)
+        return self._raw.agents.workflows_schedules_get(id, step)
 
     def save(self, id: str, step: str, *, kind: str, **fields: Any) -> Any:
-        return self._raw.agents.workflows_save_schedule(id, step, _rule(kind, fields))
+        return self._raw.agents.workflows_schedules_save(id, step, _rule(kind, fields))
 
     def clear(self, id: str, step: str) -> Any:
-        return self._raw.agents.workflows_clear_schedule(id, step)
+        return self._raw.agents.workflows_schedules_clear(id, step)
 
     def preview(self, *, kind: str, **fields: Any) -> Any:
         """The rule as it would be saved, in words, with its next runs. Writes nothing."""
-        return self._raw.agents.schedules_preview_schedule(_rule(kind, fields))
+        return self._raw.agents.workflows_schedules_preview(_rule(kind, fields))
 
 
 class AsyncSchedules:
@@ -119,19 +119,19 @@ class AsyncSchedules:
         self._raw = raw
 
     async def kinds(self) -> list[dict[str, Any]]:
-        return list(await self._raw.agents.schedules_schedule_kinds())
+        return list(await self._raw.agents.workflows_schedules_kinds())
 
     async def show(self, id: str, step: str) -> Any:
-        return await self._raw.agents.workflows_get_schedule(id, step)
+        return await self._raw.agents.workflows_schedules_get(id, step)
 
     async def save(self, id: str, step: str, *, kind: str, **fields: Any) -> Any:
-        return await self._raw.agents.workflows_save_schedule(id, step, _rule(kind, fields))
+        return await self._raw.agents.workflows_schedules_save(id, step, _rule(kind, fields))
 
     async def clear(self, id: str, step: str) -> Any:
-        return await self._raw.agents.workflows_clear_schedule(id, step)
+        return await self._raw.agents.workflows_schedules_clear(id, step)
 
     async def preview(self, *, kind: str, **fields: Any) -> Any:
-        return await self._raw.agents.schedules_preview_schedule(_rule(kind, fields))
+        return await self._raw.agents.workflows_schedules_preview(_rule(kind, fields))
 
 
 class Workflows:
@@ -145,7 +145,7 @@ class Workflows:
 
     def forms(self, workflow_id: str, **query: Any) -> Iterator[Any]:
         """The workflow's forms, every page (`search`, `ids`)."""
-        return iter_pages(lambda **q: self._raw.agents.forms_workflow_forms(workflow_id, **q), **query)
+        return iter_pages(lambda **q: self._raw.agents.workflows_forms_get(workflow_id, **q), **query)
 
     def start_batch(
         self, workflow_id: str, file_id: str, *, mode: str | None = None, dry_run: bool | None = None
@@ -252,9 +252,7 @@ class Workflows:
         return self._runs.start(id, input=load_data(input) or {}, **fields)
 
     def send_test_email(self, id: str, event: Any, *, mode: str = "test") -> Any:
-        return self._raw.agents.workflows_start_by_hand(
-            {"workflowId": id, "mode": mode, "values": load_data(event) or {}}
-        )
+        return self._raw.agents.runs_start_by_hand({"workflowId": id, "mode": mode, "values": load_data(event) or {}})
 
     def batch(self, id: str, rows: Any, *, mode: str = "test", dry_run: bool = False) -> list[Any]:
         records = _rows(rows)
@@ -283,7 +281,7 @@ class Workflows:
         return results
 
     def trace(self, run_id: str) -> dict[str, Any]:
-        run = self._raw.agents.workflows_get_engine_run(run_id)
+        run = self._raw.agents.runs_get_engine(run_id)
         return {
             "run": run,
             "steps": run.get("steps") or [],
@@ -308,7 +306,7 @@ class AsyncWorkflows:
         return iter_pages_async(self._raw.agents.workflows_list_definitions, **query)
 
     def forms(self, workflow_id: str, **query: Any) -> AsyncIterator[Any]:
-        return iter_pages_async(lambda **q: self._raw.agents.forms_workflow_forms(workflow_id, **q), **query)
+        return iter_pages_async(lambda **q: self._raw.agents.workflows_forms_get(workflow_id, **q), **query)
 
     async def start_batch(
         self, workflow_id: str, file_id: str, *, mode: str | None = None, dry_run: bool | None = None
@@ -380,7 +378,7 @@ class AsyncWorkflows:
         return await self._runs.wait(started["runId"]) if wait else started
 
     async def send_test_email(self, id: str, event: Any, *, mode: str = "test") -> Any:
-        return await self._raw.agents.workflows_start_by_hand(
+        return await self._raw.agents.runs_start_by_hand(
             {"workflowId": id, "mode": mode, "values": load_data(event) or {}}
         )
 
@@ -407,7 +405,7 @@ class AsyncWorkflows:
         return results
 
     async def trace(self, run_id: str) -> dict[str, Any]:
-        run = await self._raw.agents.workflows_get_engine_run(run_id)
+        run = await self._raw.agents.runs_get_engine(run_id)
         return {"run": run, "steps": run.get("steps") or [], "failure": run.get("failure"), "story": run.get("story")}
 
     async def replay(self, run_id: str) -> Any:

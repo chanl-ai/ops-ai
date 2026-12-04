@@ -122,7 +122,7 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
         said = [f"{e['accountId']}: {'ended' if e['changed'] else 'already ended'}" for e in ended]
         return emit(ns, ended, text="\n".join(said))
     if ns.verb == "auth-configs":
-        rows = ops.raw.tools.apps_list_app_credentials(app=ns.app)
+        rows = ops.raw.tools.apps_list_credentials(app=ns.app)
         return table(ns, rows, "id", "name", "appName", "type", "status", "accounts")
     return 2
 

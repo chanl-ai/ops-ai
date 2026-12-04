@@ -58,6 +58,9 @@ WIDENINGS: dict[str, set[str]] = {
     # Whether the caller's tenant holds an agent and which of its teams owns it, before the serving catalogue (every
     # tenant's agents by id) serves it.
     "OWNER": {"services/agents-service/src/ops_agents/store/agent_registry.py"},
+    # The agents a spec names as helpers, in any team of the tenant, so a reader past one team's view sees its team
+    # and not its name.
+    "HELPER_VIEWS": {"services/agents-service/src/ops_agents/store/agent_registry.py"},
     # Under the registry's team policy (agents 0109) a chosen agent slug, widget id or workflow id is checked against
     # every team of the tenant before it is taken.
     "UNIQUE_KEY": {
@@ -135,6 +138,8 @@ WIDENINGS: dict[str, set[str]] = {
     "EVENTS_DUE": {"services/files-service/src/ops_files/store/watches.py"},
     # Kb's background processes, the dev demo seed and the start-up move between file stores.
     "MOVE_TENANTS": {"services/kb-service/src/ops_kb/store/knowledge.py"},
+    # A base delete keeps a source it made that another team's base reads; the caller sees only its team's links.
+    "READERS": {"services/kb-service/src/ops_kb/store/knowledge.py"},
     "DEMO_SEED": {"services/kb-service/src/ops_kb/__main__.py"},
     "MOVE_FILES": {"services/kb-service/src/ops_kb/__main__.py"},
     # The knowledge schedule finds each tenant's due tool sources, then syncs each in its own team's scope.

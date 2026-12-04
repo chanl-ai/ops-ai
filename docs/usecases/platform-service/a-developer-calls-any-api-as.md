@@ -35,7 +35,7 @@ gives each person only their own role.
 | 3 | `make api GET /v1/tool-modules Q=pageSize=1 AS=builder` | Sent to tools-service, `GET tools/v1/tool-modules?pageSize=1 as builder …` |
 | 4 | The builder's cached token is replaced with a bad one, then the file with text that is not JSON; `make api GET /v1/me AS=builder` each time | 200 both times; the bad token is replaced |
 | 5 | `make api GET /v1/templates AS=builder`, then with `SVC=agents` | Refused naming agents and documents; with `SVC=agents` sent to agents-service |
-| 6 | `make sdk-call CALL='ops.raw.platform.me_me()["user"]["email"]' AS=approver` | Prints Maya Okafor's email |
+| 6 | `make sdk-call CALL='ops.raw.platform.me_get()["user"]["email"]' AS=approver` | Prints Maya Okafor's email |
 | 7 | Every output and cached token file | None holds the demo password |
 
 ## Acceptance layers

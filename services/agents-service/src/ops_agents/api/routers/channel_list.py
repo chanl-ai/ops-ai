@@ -366,7 +366,7 @@ def kinds_of(counted: list[KindCount]) -> list[KindReply]:
     return out
 
 
-@router.get("", response_model=Envelope[ChannelPage])
+@router.get("", name="list", tags=["channels"], response_model=Envelope[ChannelPage])
 async def list_channels(rt: Rt, me: Me, q: Annotated[ChannelsQuery, Query()]) -> JSONResponse:
     """The channels of the selected team (`team=all`: every team the caller is in and may view channels of), filtered
     by type, health and a search over name and detail, in the list's order (email, chat, then API, each by name), a
@@ -402,7 +402,7 @@ class ChannelIn(In):
     origins: list[str] = Field(min_length=1, max_length=20)
 
 
-@router.post("", response_model=Envelope[ChannelRow], status_code=201)
+@router.post("", name="create", tags=["channels"], response_model=Envelope[ChannelRow], status_code=201)
 async def create_channel(rt: Rt, me: Me, body: ChannelIn) -> JSONResponse:
     """Connects a chat channel: the agent pinned at its published version, answering on exact origins, in the
     caller's team (builders and admins of the agent's team)."""
@@ -608,6 +608,8 @@ class ChangeWaits(Out):
 
 @router.patch(
     "/{channel_id}",
+    name="update",
+    tags=["channels"],
     response_model=Envelope[ChannelRow],
     responses={202: {"model": Envelope[ChangeWaits], "description": "The serves change waits for a review"}},
 )
@@ -685,7 +687,7 @@ async def update_channel(rt: Rt, me: Me, channel_id: str, body: ChannelPatch) ->
     return ok(await channel_row(rt, me, channel_id, me.team_ids))
 
 
-@router.post("/{channel_id}/retire", response_model=Envelope[Retired])
+@router.post("/{channel_id}/retire", name="retire", tags=["channels"], response_model=Envelope[Retired])
 async def retire_channel(rt: Rt, me: Me, channel_id: str, _: Tx) -> JSONResponse:
     """Retires a chat channel for good: the embed answers no page again and cannot be changed. An email channel
     is removed on its mailbox's page, and an API channel is a key revoked in Settings."""

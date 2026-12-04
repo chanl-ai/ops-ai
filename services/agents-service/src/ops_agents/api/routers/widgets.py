@@ -3,7 +3,7 @@
 The seeded library (seed/widgets.json) is listed as published, platform-wide templates. A builder creates a widget in
 their team, saves drafts, and requests its publish, decided in Reviews by someone other than whoever asked or saved
 it (approved at once under the dev auto-approve setting). A retired widget takes no new pins. An agent pins one by
-`{widgetId, version}` on PATCH /v1/agents/{id}, which snapshots it.
+`{id, version}` in widgets.pins of the agent spec (PUT /v1/agents/{id}/spec), which snapshots it.
 
 A route that only reads and writes this service's database answers in one request transaction (`Tx`), so a check and
 the write it guards land together or not at all. Two take none, so no connection is held while platform-service
@@ -96,7 +96,7 @@ async def _mine(rt: Runtime, me: Principal, widget_id: str, what: str) -> Widget
     return row
 
 
-@router.get("/v1/widgets", response_model=Envelope[WidgetTemplateList])
+@router.get("/v1/widgets", name="list", tags=["widgets"], response_model=Envelope[WidgetTemplateList])
 async def list_widgets(rt: Rt, me: Reader, _: Tx, q: ListQuery) -> JSONResponse:
     """One page of the seeded library, then the caller's teams' widgets, newest version each, by name, on the shared
     list contract: `search` matches the name and `ids` names widgets exactly. The seeded library is a fixed handful
@@ -117,7 +117,7 @@ async def list_widgets(rt: Rt, me: Reader, _: Tx, q: ListQuery) -> JSONResponse:
     return ok(paged([dict(w) for w in [*shown, *(listed_view(r) for r in rows)]], total, page, q.page_size))
 
 
-@router.get("/v1/widgets/options", response_model=Envelope[OptionsPage])
+@router.get("/v1/widgets/options", name="options", tags=["widgets"], response_model=Envelope[OptionsPage])
 async def widget_options(  # noqa: PLR0917 - FastAPI reads each query parameter from the signature
     rt: Rt,
     me: Reader,
@@ -157,7 +157,7 @@ async def widget_options(  # noqa: PLR0917 - FastAPI reads each query parameter 
     return ok(options_page(options, offset, limit))
 
 
-@router.get("/v1/widgets/{widget_id}", response_model=Envelope[WidgetTemplateOut])
+@router.get("/v1/widgets/{widget_id}", name="get", tags=["widgets"], response_model=Envelope[WidgetTemplateOut])
 async def get_widget(rt: Rt, me: Reader, widget_id: str) -> JSONResponse:
     """The rows and the caller's rights in one transaction; platform-service names the team after."""
     async with isolation.request_transaction():
@@ -169,7 +169,9 @@ async def get_widget(rt: Rt, me: Reader, widget_id: str) -> JSONResponse:
     return ok({**found, **await team_name(rt, found.get("teamId")), **rights_of})
 
 
-@router.post("/v1/widgets", response_model=Envelope[WidgetTemplateOut], status_code=201)
+@router.post(
+    "/v1/widgets", name="create", tags=["widgets"], response_model=Envelope[WidgetTemplateOut], status_code=201
+)
 async def create_widget(rt: Rt, me: Me, _: Tx, body: WidgetInput) -> JSONResponse:
     require_builder(me, area="widgets", team_id=me.team_id, action="create", what="a widget")
     content = check_content(body.model_dump(by_alias=True))
@@ -180,7 +182,7 @@ async def create_widget(rt: Rt, me: Me, _: Tx, body: WidgetInput) -> JSONRespons
     return ok(await view(rt, wid), 201)
 
 
-@router.patch("/v1/widgets/{widget_id}", response_model=Envelope[WidgetTemplateOut])
+@router.patch("/v1/widgets/{widget_id}", name="save", tags=["widgets"], response_model=Envelope[WidgetTemplateOut])
 async def save_widget(rt: Rt, me: Me, _: Tx, widget_id: str, body: WidgetInput) -> JSONResponse:
     """Edits the newest draft, or opens the next version on top of the published one. 409 while retired or in
     review."""
@@ -193,7 +195,13 @@ async def save_widget(rt: Rt, me: Me, _: Tx, widget_id: str, body: WidgetInput) 
     return ok(await view(rt, widget_id))
 
 
-@router.post("/v1/widgets/{widget_id}/publish-requests", response_model=Envelope[WidgetTemplateOut], status_code=201)
+@router.post(
+    "/v1/widgets/{widget_id}/publish-requests",
+    name="request_publish",
+    tags=["widgets"],
+    response_model=Envelope[WidgetTemplateOut],
+    status_code=201,
+)
 async def request_widget_publish(rt: Rt, me: Me, widget_id: str, body: ReviewInput) -> JSONResponse:
     """Opens a publish request for the newest draft; 409 when it is already published, in review or retired. Off the
     request transaction: the team's publish-review policy is read from platform-service between the reads and the
@@ -230,7 +238,9 @@ async def request_widget_publish(rt: Rt, me: Me, widget_id: str, body: ReviewInp
     return ok(await view(rt, widget_id), 201)
 
 
-@router.post("/v1/widgets/{widget_id}/retire", response_model=Envelope[WidgetTemplateOut])
+@router.post(
+    "/v1/widgets/{widget_id}/retire", name="retire", tags=["widgets"], response_model=Envelope[WidgetTemplateOut]
+)
 async def retire_widget(rt: Rt, me: Me, _: Tx, widget_id: str, body: RetireInput) -> JSONResponse:
     """Terminal: new pins are refused, and agents that pin it keep the version they pinned."""
     if not body.reason.strip():

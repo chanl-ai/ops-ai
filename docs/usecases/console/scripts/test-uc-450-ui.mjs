@@ -77,7 +77,7 @@ try {
     await page.getByRole('option', { name: /^Dispute Desk/ }).click();
     const box = page.getByRole('textbox', { name: 'Message' });
     await box.fill('Marcus Bell (customer CUS-1001) says a Coastal Air charge of 1,240.00 CAD on his credit card is wrong. Find that charge.');
-    const done = page.waitForResponse((r) => r.request().method() === 'POST' && /\/chat\/threads\/[^/]+\/messages$/.test(r.url()), { timeout: TURN });
+    const done = page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: TURN });
     await box.press('Enter');
     // The reply streams; through the deployed proxy the response's end can arrive long after the reply has, so the
     // wait is bounded and the reply's text decides the step.

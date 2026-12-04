@@ -34,7 +34,7 @@ Python:
 
 ```python
 # before: a page of up to 200 rows. The API now answers 50, so rows past the first 50 are never seen
-rows = ops.raw.agents.agents_list_agents(page_size=200)["data"]
+rows = ops.raw.agents.agents_list(page_size=200)["data"]
 
 # after: the noun follows every page at 50 rows a page
 rows = list(ops.agents.list(search="support"))
@@ -42,7 +42,7 @@ rows = list(ops.agents.list(search="support"))
 # after, with a generated call: follow hasNext yourself
 rows, page = [], 1
 while True:
-    answer = ops.raw.agents.agents_list_agents(page=page, page_size=50, search="support")
+    answer = ops.raw.agents.agents_list(page=page, page_size=50, search="support")
     rows += answer["data"]
     if not answer["pagination"]["hasNext"]:
         break

@@ -19,7 +19,7 @@ from typing import Any
 from uuid import uuid4
 
 from apps_walk import apps_stack, ops_cli, target
-from usecase_harness import PLUGINS_REPO
+from usecase_harness import in_team, PLUGINS_REPO
 from usecase_harness import (
     LOG_DIR,
     PLATFORM_INTERNAL_PORT,
@@ -240,7 +240,7 @@ with ExitStack() as stack:
     listed = gw.get("/v1/apps", headers=priya)
     team_on = gw.put("/v1/apps/plugin:opsai.salesforce/team", json={"enabled": True}, headers=priya)
     headers = service_headers("tools", tenant=tenant, service="agents", scopes=["tools:view"], team="team_ops")
-    rows = data(gw.get("/v1/grantable-operations", headers=headers | {"X-Team-Id": "team_ops"})) or []
+    rows = data(gw.get("/v1/grantable-operations", headers=headers | in_team("team_ops"))) or []
     names = [str(r["name"]) for r in rows]
     check(
         "29 with no plugin installed, none loads, no plugin app is listed, its routes answer 404 and no plugin tool "

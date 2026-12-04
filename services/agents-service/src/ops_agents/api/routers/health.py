@@ -24,7 +24,7 @@ class HealthStatus(Out):
     model: str
 
 
-@router.get("/health", response_model=Envelope[HealthStatus])
+@router.get("/health", tags=["health"], name="get", response_model=Envelope[HealthStatus])
 async def health(rt: Annotated[Runtime, Depends(runtime)]) -> JSONResponse:
     await ping(rt.db)
     if rt.ports is None or not rt.graphs:

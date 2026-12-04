@@ -49,7 +49,7 @@ by addition; ids and `x-ops-public` from the kit); `LY6` (the console and CLI ca
 | TypeScript build and tests | `pnpm --filter @chanl-ai/ops-ai test` |
 | All three as `make verify` runs them | `make sdk-verify` |
 | Packages installed in an empty folder, examples on the stack | `make sdk-check` (`SDK_LIVE=0` skips the stack part) |
-| One call as a person | `make sdk-call CALL='ops.raw.platform.me_me()' AS=builder` |
+| One call as a person | `make sdk-call CALL='ops.raw.platform.me_get()' AS=builder` |
 | The CLI from this checkout | `uv run opsai --help` |
 | Use cases | `make usecase-test UC=<id> LAYER=sdk`, `LAYER=cli` |
 

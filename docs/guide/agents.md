@@ -30,6 +30,26 @@ opsai agents test <agent-id> --message "What documents open a business account?"
 
 The same agent opens under **Build › Agents** in the console, where its **Test** panel runs the same turn.
 
+### Or start from a description
+
+Describe the job and the platform drafts every part of the agent: instructions, the tools and knowledge bases that
+fit, guardrails and test cases. It names only what you may use yourself; anything else is left out with a note, and
+hooks, sandbox hosts and secrets, and the budget are never drafted. Nothing is saved until you apply the file.
+
+```bash
+opsai agents draft "Answer loan servicing questions and prepare payoff quotes." -o agent.yaml
+opsai agents draft "..." --from agent.yaml --accept instructions --skip helpers --message "Add a refusal for investment advice" -o agent.yaml
+opsai agents try -f agent.yaml --say "What is the payoff on loan 4471?"   # one turn; a write stops where it would ask for approval
+opsai agents apply agent.yaml
+```
+
+A revise keeps every part you `--accept` exactly as in the file and leaves every part you `--skip` empty. Each person
+may draft 30 times an hour (`OPS_AGENTS_DRAFTS_PER_HOUR`); past that the command says when drafting returns. A draft
+that reaches its step or cost limit still prints what was drafted and says it is partial. On an agent page, **Draft**
+on the brief card uses the same drafter for the brief only. With no model for the builder configured
+(`OPS_AGENTS_BUILDER_ALIAS`, alias `builder`), drafting answers that it is unavailable. The builder's model needs to be gpt-5-mini
+or stronger; on a local stack, `ALIAS=builder MODEL=gpt-5-mini make demo-model` sets it. A draft takes about a minute.
+
 ## Parts of an agent
 
 Rows marked planned are designed and not yet built.
@@ -80,12 +100,19 @@ Sources for the headings (what each gave us):
 | Step | Command | What it does |
 |---|---|---|
 | Check | `opsai agents validate agent.yaml` | Checks the file and lists every problem |
-| Save a draft | `opsai agents apply agent.yaml` | Creates or updates the draft |
+| Save a draft | `opsai agents apply agent.yaml` | Creates the agent, saves a changed file as its draft, or prints `unchanged` |
+| Compare | `opsai agents diff <id> -f agent.yaml` | Each field the file would change; `--against live` compares with the published version |
+| Change a field | `opsai agents update <id> --instructions "..."` | A rename alone saves on the agent; any other field (`--role`, `--set collections='["kb_1"]'`) is written over its spec and saved as `apply` saves a file, listing each rule a refused spec breaks |
+| Read back | `opsai agents export <id>` | The agent as a file, the same shape `apply` takes; `--format json` and `--version N` |
 | Try the draft | `opsai agents test <id> --message "..."` | One test turn, as the Test panel runs it |
 | Publish | `opsai agents publish <id> --note "Ready"` | Requests the publish. A second person reviews it unless the team's publish policy says otherwise |
 | Chat | `opsai agents chat <id> --message "..."` | One message to the published agent |
 | Run | `opsai agents run <id> --message "..." --mode wait` | Starts the published agent and waits; `--mode stream` streams the answer, `--mode background` returns at once |
 | Look back | `opsai agents trace <id>` | The agent's recent runs |
+
+Exit codes for `validate`, `apply` and `diff`: 1 the file fails a check, 2 the file is refused (each field's path is
+printed), 3 someone saved the agent after your file was read (export again and reapply), 4 a service the agent uses is
+down, 5 timed out. From the SDKs, that last-saved case raises `StaleBase`, which names the newer version.
 
 A published version does not change. Editing makes a new draft, and a conversation already under way keeps the version
 it started on.

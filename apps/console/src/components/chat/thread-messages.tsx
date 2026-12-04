@@ -10,6 +10,9 @@ import { SkillEnded, SkillTracker } from '@/components/chat/skill-status';
 import { AssistantMessage, UserMessage } from '@/components/chat/message-view';
 import { ChatConversation } from '@/components/shared/chat-blocks';
 import { type LiveTurn, useAnswerBudget } from '@/hooks/chat-queries';
+import { visibleMessages } from '@/components/chat/visible-messages';
+
+export { visibleMessages };
 import { useCan } from '@/hooks/me-queries';
 import { endedInReply, newestRun } from '@/lib/skill-run';
 import type { ChatMessage, ChatThread, MessageFeedback, SendInput, WidgetAction } from '@/lib/types/chat';
@@ -17,11 +20,24 @@ import type { RetrievalTrace } from '@/lib/types/knowledge-retrieval';
 
 export function phaseLabel(t: LiveTurn, kbNames: string[]) {
   if (t.assistant.content) return undefined;
+  if (t.stopping) return 'Stopping…';
   if (t.phase === 'retrieving') return `Searching ${kbNames.length ? kbNames.join(', ') : 'knowledge'}…`;
   if (t.phase === 'calling_tool') return 'Calling tools…';
   if (t.phase === 'writing') return 'Writing…';
   if (t.phase === 'checking') return 'Checking the answer…';
   return 'Thinking…';
+}
+
+/** Beside Stop while a reply runs: "Replying", and on a plan which step it is on. */
+export function runningLine(t: LiveTurn | undefined) {
+  if (!t?.streaming) return undefined;
+  if (t.stopping) return 'Stopping…';
+  const steps = t.assistant.turn?.plan?.steps;
+  if (!steps?.length) return 'Replying';
+  // The step in progress, else the first not yet done (a step ticks before the next one starts).
+  const open = steps.findIndex((s) => s.status === 'doing') >= 0 ? steps.findIndex((s) => s.status === 'doing') : steps.findIndex((s) => s.status !== 'done' && s.status !== 'skipped');
+  const at = open >= 0 ? open + 1 : steps.length;
+  return `Replying · step ${at} of ${steps.length}`;
 }
 
 const HOW: Record<string, string> = { picked: 'picked by you', carried: 'carried from the reply before', loaded: 'loaded for this question', started: 'started for this question', always: 'always on' };
@@ -45,15 +61,6 @@ export function UsedSkills({ skills }: { skills: NonNullable<ChatMessage['skills
       ))}
     </ul>
   );
-}
-
-/** Thread history with an in-flight turn spliced in: messages being replaced are hidden, the live ones appended. */
-export function visibleMessages(thread: ChatThread | undefined, live: LiveTurn | undefined): ChatMessage[] {
-  const base = thread?.messages ?? [];
-  if (!live) return base;
-  const cut = live.cutFrom ? base.findIndex((m) => m.id === live.cutFrom) : -1;
-  const kept = (cut >= 0 ? base.slice(0, cut) : base).filter((m) => m.id !== live.userMessage?.id && m.id !== live.assistant.id);
-  return [...kept, ...(live.userMessage ? [live.userMessage] : []), ...(live.failed ? [] : [live.assistant])];
 }
 
 /**
@@ -142,6 +149,7 @@ export function ThreadMessages({
               }
               onOpenDocument={onOpenDocument}
               onOpenTrace={onOpenTrace}
+              runTraceHref={m.runId ? `/chat/${threadId}/runs/${m.runId}` : undefined}
               onCopy={(text) => onCopy(text)}
               onRegenerate={m.id === lastAssistant?.id && !streaming ? () => onSend({ content: '', regenerate: m.id }, m.id) : undefined}
               onFeedback={(fb) => onFeedback(m.id, fb)}

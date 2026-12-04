@@ -6,10 +6,10 @@ import time
 from typing import Any
 
 from fake_bank_https import HOST, fake_bank
-from usecase_harness import AGENTS_PORT, agents, approve_tool_review, check, data, finish, service_headers, tools
+from usecase_harness import dev_user, AGENTS_PORT, agents, approve_tool_review, check, data, finish, service_headers, tools
 
-OTHER = {"X-Dev-User": "Priya Shah"}
-SECURITY = {"X-Dev-User": "Nadia Petrov", "X-Team-Id": "team_security"}
+OTHER = dev_user("Priya Shah")
+SECURITY = dev_user("Nadia Petrov", team="team_security")
 RUN = int(time.time())
 OPERATION = {
     "name": f"get_statement_{RUN}",

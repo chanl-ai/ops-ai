@@ -13,7 +13,7 @@ const JAMES = 'j.richardson@harborpine.example';
 const PASSWORD = 'northfield-demo';
 const RUN = Math.random().toString(36).slice(2, 8);
 const NOTICE = `notice-${RUN}.pdf`;
-const MESSAGES = /\/chat\/threads\/[^/]+\/messages$/;
+const MESSAGES = /\/v1\/threads\/[^/]+\/runs\/stream$/;
 const tokenFor = async (email) => (await (await call(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: PASSWORD }) })).json()).data.token;
 // Every setup and read call gives up after a minute, so a stalled service fails its step instead of the run.
 const call = (url, init = {}) => fetch(url, { ...init, signal: AbortSignal.timeout(60_000) });

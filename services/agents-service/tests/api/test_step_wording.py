@@ -13,14 +13,14 @@ from sqlalchemy import event
 from ops_agents.activities.catalog import load_catalog
 from ops_agents.api import task_view
 from ops_agents.api.actors import actors
-from ops_agents.api.chat_threads import AssistantBuilder
+from ops_agents.api.chat_threads import AssistantBuilder, MessageDraft
 from ops_agents.api.review_text import describe_call
 from ops_agents.store.activity import Activity
 from ops_agents.store.cases import CaseStore
 from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.events import EventLog
 from ops_agents.store.tenancy import tenant_scope, tenant_tx
-from ops_contracts.chat import ApprovalWidget, ChatMessage, WidgetEvent
+from ops_contracts.chat import ApprovalWidget, WidgetEvent
 from ops_engine.journal import StepRow
 from ops_engine.store import RunStore, SqlJournal
 from ops_engine.store.tables import engine_definitions
@@ -158,7 +158,7 @@ async def test_a_task_list_reads_the_directory_once(
 
 def test_a_chat_widget_names_its_tool_in_words() -> None:
     """A widget's footer printed the tool's name (`lookup_customer`); the widget now carries the action in words."""
-    builder = AssistantBuilder(load_catalog(SEED), ChatMessage(id="m1", role="assistant", content="", at="t"))
+    builder = AssistantBuilder(load_catalog(SEED), MessageDraft(id="m1", role="assistant", content="", at="t"))
     view = {"title": "Marcus Bell", "fields": [{"label": "Customer", "value": "CUS-1002"}]}
     looked = {"id": "c1", "tool": "lookup_customer", "status": "ok", "input": {"customerId": "CUS-1002"}, "view": view}
     held = {"tool": "place_hold", "input": {"account_id": "CHQ-2219", "amount": 3250}, "review_id": "r1"}
@@ -305,7 +305,7 @@ async def test_a_record_change_shows_each_field_it_writes(stack: Stack) -> None:
 
 def test_a_chat_approval_shows_an_object_as_rows_never_raw() -> None:
     """The chat card showed `{'Status': 'Escalated'}` for a record change: each field is now its own row."""
-    builder = AssistantBuilder(load_catalog(SEED), ChatMessage(id="m1", role="assistant", content="", at="t"))
+    builder = AssistantBuilder(load_catalog(SEED), MessageDraft(id="m1", role="assistant", content="", at="t"))
     held = {"tool": "crm_update", "input": {"object": "Case", "fields": {"Status": "Escalated"}}, "review_id": "r1"}
     events = builder.apply("waiting_review", {"id": "i1", "payload": held})
     widget = next(e.widget for e in events if isinstance(e, WidgetEvent))
@@ -317,7 +317,7 @@ def test_a_chat_approval_shows_an_object_as_rows_never_raw() -> None:
 
 def test_a_chat_approval_shows_a_list_of_records_as_rows() -> None:
     """Chat used to join a list of accounts into one string; the run page 500'd on the same shape. One expander."""
-    builder = AssistantBuilder(load_catalog(SEED), ChatMessage(id="m1", role="assistant", content="", at="t"))
+    builder = AssistantBuilder(load_catalog(SEED), MessageDraft(id="m1", role="assistant", content="", at="t"))
     held = {
         "tool": "compute_levy_hold",
         "input": {"accounts": [{"id": "CHQ-2219", "balance": 5000.0}]},

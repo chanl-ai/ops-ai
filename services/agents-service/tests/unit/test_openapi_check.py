@@ -27,18 +27,18 @@ def test_the_committed_document_passes(doc: dict[str, Any]) -> None:
 def test_each_guarded_change_is_a_finding(doc: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # Every operation is typed, so the allowlist case uses a stand-in list naming a typed operation.
     allow = tmp_path / "openapi-untyped.txt"
-    allow.write_text("# 1 untyped operations\nagents_get_agent\n")
+    allow.write_text("# 1 untyped operations\nagents_get\n")
     monkeypatch.setattr(check_openapi, "ALLOWLIST", allow)
     d = copy.deepcopy(doc)
     agents = d["paths"]["/v1/agents"]["get"]
     agents["responses"]["200"]["content"]["application/json"]["schema"] = {}
-    d["paths"]["/v1/workflows"]["get"]["operationId"] = "agents_list_agents"
+    d["paths"]["/v1/workflows"]["get"]["operationId"] = "agents_list"
     del d["paths"]["/v1/tools"]["get"]["operationId"]
     found = "\n".join(check_openapi.problems(d))  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
-    assert "agents_list_agents: success response has no schema" in found
-    assert "operationId agents_list_agents repeats" in found
+    assert "agents_list: success response has no schema" in found
+    assert "operationId agents_list repeats" in found
     assert "GET /v1/tools: no operationId" in found
-    assert "agents_get_agent: on the allowlist but typed now" in found
+    assert "agents_get: on the allowlist but typed now" in found
     assert "openapi.json differs" in found
 
 

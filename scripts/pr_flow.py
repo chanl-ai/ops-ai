@@ -32,7 +32,6 @@ WORKFLOW = "verify-full.yml"
 RED = ("failure", "cancelled", "timed_out")
 STAMP = re.compile(r"^\S*\d{4}-\d\d-\d\dT[\d:.]+Z ?")
 WRITERS = ("admin", "maintain", "write")
-WORKFLOW_AUTHOR = "github-actions[bot]"
 QUEUE_BRANCH = re.compile(r"^gh-readonly-queue/[^/]+(?:/.+)?/pr-(\d+)-[0-9a-f]+$")
 
 
@@ -83,9 +82,7 @@ def queue_pr(branch: str) -> int | None:
 def auto_queue_step(pr: dict) -> str:
     """What the kanban asks of one pull request: `arm`, `disarm` or `nothing`. Armed is ready for the merge queue: not
     a draft, labelled `reviewed` (the reviewer's label; approvals cannot be used, one account authors every pull
-    request), without `hold`, into develop, from this repository. The release workflow arms its own merge-back."""
-    if str(pr["head"]).startswith("merge-back/"):
-        return "nothing"
+    request), without `hold`, into develop, from this repository."""
     labels = set(pr["labels"])
     ok = (
         pr["base"] == "develop" and not pr["draft"] and not pr["fork"] and "reviewed" in labels and "hold" not in labels
@@ -197,12 +194,9 @@ def cmd_verify(branch: str) -> int:
 def review_problems(pr: dict, events: list[dict], pushed_at: str, permission: Callable[[str], str]) -> list[str]:
     """Why a pull request into develop may not enter the merge queue; empty when it may. It needs a `reviewed` label
     that was given after its head was pushed (the last `labeled` or `unlabeled` event of that label decides), by
-    someone with write access, and no `hold`. The merge-back that release-finish.yml opens (its author is the
-    workflow's) is the one exemption. Times are the API's UTC `...Z` strings, which sort as text."""
+    someone with write access, and no `hold`. Times are the API's UTC `...Z` strings, which sort as text."""
     if "hold" in pr["labels"]:
         return ["it carries `hold`"]
-    if pr["head"].startswith("merge-back/") and pr["author"] == WORKFLOW_AUTHOR and not pr["fork"]:
-        return []
     marks = sorted(
         (e for e in events if e["event"] in ("labeled", "unlabeled") and e["label"] == "reviewed"),
         key=lambda e: e["at"],
@@ -282,6 +276,24 @@ def queue_review_reasons() -> list[str]:
         return [f"the review could not be checked ({err}); the queue run fails closed"]
 
 
+def codeql_runs(sha: str, wait: int, poll: int = 20) -> dict[str, str]:
+    """Each `analyze *` check run on the commit with its conclusion, or its status if it is still running at the end of
+    `wait` seconds. Also used by ci_ok.py --codeql."""
+    deadline = time.time() + wait
+    while True:
+        runs = json.loads(
+            gh(
+                "api",
+                f"repos/{repo()}/commits/{sha}/check-runs?per_page=100",
+                "--jq",
+                '[.check_runs[] | select(.name | startswith("analyze "))]',
+            )
+        )
+        if (runs and all(r["status"] == "completed" for r in runs)) or time.time() >= deadline:
+            return {r["name"]: (r["conclusion"] or r["status"]) for r in runs}
+        time.sleep(poll)
+
+
 def cmd_ready() -> int:
     needs = json.loads(os.environ.get("NEEDS") or "{}")
     sha, event = os.environ.get("HEAD_SHA", ""), os.environ.get("GITHUB_EVENT_NAME", "")
@@ -289,20 +301,7 @@ def cmd_ready() -> int:
     # The merge queue tests a pull request on develop's tip, so a stale base is not checked here; CodeQL
     # reports on pull requests only (codeql.yml). A pull request that changes no file runs no CodeQL (TRIVIAL).
     if event == "pull_request" and sha and os.environ.get("TRIVIAL") != "true":
-        deadline = time.time() + int(os.environ.get("CODEQL_WAIT", "2400"))
-        while True:
-            runs = json.loads(
-                gh(
-                    "api",
-                    f"repos/{repo()}/commits/{sha}/check-runs?per_page=100",
-                    "--jq",
-                    '[.check_runs[] | select(.name | startswith("analyze "))]',
-                )
-            )
-            codeql = {r["name"]: (r["conclusion"] or r["status"]) for r in runs}
-            if (runs and all(r["status"] == "completed" for r in runs)) or time.time() > deadline:
-                break
-            time.sleep(20)
+        codeql = codeql_runs(sha, int(os.environ.get("CODEQL_WAIT", "2400")))
         if not codeql:
             codeql = {"analysis": "missing"}
     reasons = ready_reasons(needs, codeql)
@@ -402,16 +401,6 @@ def cmd_auto_queue(number: int, action: str, dry: bool, *, label: str = "", acto
     """Only the API is called with the event's pull request number, never the pull request's code. `action` is
     empty for a hand-started run, which judges a pull request into develop and leaves every other base alone."""
     if action == "synchronize":
-        # The merge-back that release-finish.yml arms is pushed to once, by the workflow, and is exempt from review.
-        head = subprocess.run(
-            ["gh", "api", f"repos/{repo()}/pulls/{number}", "--jq", ".head.ref"],
-            capture_output=True,
-            text=True,
-            check=False,
-        ).stdout.strip()
-        if head.startswith("merge-back/"):
-            print(f"#{number}: a merge-back, left armed")
-            return 0
         return drop_review(number, dry)
     info = json.loads(gh("api", f"repos/{repo()}/pulls/{number}"))
     if not action and info["base"]["ref"] != "develop":
@@ -530,15 +519,14 @@ def self_test() -> int:
             ["arm", "nothing", "nothing", "nothing", "nothing", "nothing"],
         ),
         (
-            "an armed pull request that loses its label, goes draft or gets `hold` is disarmed; a merge-back is not",
+            "an armed pull request that loses its label, goes draft or gets `hold` is disarmed",
             [
                 auto_queue_step({**base, "armed": True, "labels": []}),
                 auto_queue_step({**base, "armed": True, "draft": True}),
                 auto_queue_step({**base, "armed": True, "labels": ["reviewed", "hold"]}),
                 auto_queue_step({**base, "armed": True}),
-                auto_queue_step({**base, "head": "merge-back/release-1.2.1", "labels": [], "armed": True}),
             ],
-            ["disarm", "disarm", "disarm", "nothing", "nothing"],
+            ["disarm", "disarm", "disarm", "nothing"],
         ),
     ]
     bad = [f"{name}: got {got!r}, expected {want!r}" for name, got, want in cases if got != want]

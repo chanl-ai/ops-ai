@@ -4,7 +4,7 @@
 # `hold` and comes from this repository; a push takes `reviewed` off and disarms (best effort); a `reviewed` label from
 # someone without write rights is removed. What stops an unreviewed change is `ready` in the merge queue's run
 # (scripts/pr_flow.py review_problems): it reads the label's timeline, so a dropped event or a failed removal here lets
-# nothing merge. The merge-back that release-finish.yml opens is armed there and left alone. Decisions:
+# nothing merge. Decisions:
 # scripts/pr_flow.py auto-queue; its --self-test is in make checks.
 #
 # pull_request_target runs this file from develop with write access, so it checks out develop only (never the pull

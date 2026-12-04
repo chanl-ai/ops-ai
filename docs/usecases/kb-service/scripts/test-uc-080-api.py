@@ -5,7 +5,6 @@ database; agents-service runs the scripted model, so no provider is called."""
 from __future__ import annotations
 
 import io
-import re
 import tempfile
 import time
 from pathlib import Path
@@ -13,13 +12,15 @@ from typing import Any
 
 import httpx
 from PIL import Image
+from reportlab.lib import pdfencrypt
 from reportlab.lib.pagesizes import A4
+from reportlab.pdfgen import canvas
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import Flowable, PageBreak, Paragraph, SimpleDocTemplate
-from usecase_harness import KB_PORT, agents, check, data, every_page, finish, kb, put_in_files, save_agent, sse, until
+from usecase_harness import in_team, KB_PORT, agents, check, data, every_page, finish, kb, put_in_files, save_agent, sse, until, new_agent
 
 # The team kb-service's dev caller makes the base in (team_ops): a chat sees only its own team's bases.
-TEAM = {"X-Team-Id": "team_ops"}
+TEAM = in_team("team_ops")
 
 RUN = int(time.time())
 OWNER = "maya@harborpine.example"
@@ -41,6 +42,16 @@ def scanned() -> bytes:
     """A blank scanned page: no text layer, and nothing for OCR to read."""
     out = io.BytesIO()
     Image.new("RGB", (620, 877), "white").save(out, "PDF", resolution=75.0)
+    return out.getvalue()
+
+
+def encrypted(user_password: str) -> bytes:
+    """A PDF encrypted with `user_password`; with none it opens freely and only printing and copying are restricted."""
+    out = io.BytesIO()
+    lock = pdfencrypt.StandardEncryption(user_password, ownerPassword="owner-only", canPrint=0, canCopy=0)
+    page = canvas.Canvas(out, encrypt=lock)
+    page.drawString(72, 720, "Salary band B4 runs from 72,000 to 88,000.")
+    page.save()
     return out.getvalue()
 
 
@@ -69,7 +80,7 @@ def ask(k: Any, kb_id: str, question: str) -> dict[str, Any]:
 
 def agent(api: Any, name: str, collections: list[str]) -> str:
     made = data(
-        api.post("/v1/agents", json={"name": f"{name} {RUN}", "role": "Answers lending questions"}, headers=TEAM)
+        api.post("/v1/agents", json=new_agent(f"{name} {RUN}", "Answers lending questions"), headers=TEAM)
     )
     saved = data(save_agent(api, made["id"], {"collections": collections}, headers=TEAM))
     body = {"version": saved["version"], "note": "uc-080"}
@@ -93,7 +104,14 @@ def main() -> None:
                 json={"type": "file", "name": f"Lending PDFs {RUN}", "collection": "Lending", "kbIds": [kb_id]},
             )
         )
-        for name, body in (("hardship.pdf", HARDSHIP), ("rates.pdf", RATES), ("scan.pdf", scanned())):
+        uploads = (
+            ("hardship.pdf", HARDSHIP),
+            ("rates.pdf", RATES),
+            ("scan.pdf", scanned()),
+            ("salary-bands.pdf", encrypted("open-sesame")),
+            ("restricted.pdf", encrypted("")),
+        )
+        for name, body in uploads:
             upload(k, src["id"], name, body)
         run = data(k.post(f"/v1/sources/{src['id']}/sync"))
         items = {i["path"]: i for i in every_page(k, f"/v1/sources/{src['id']}/items")}
@@ -112,14 +130,36 @@ def main() -> None:
                 None,
             )
         )  # fmt: skip
+        reason = str((scan or {}).get("error", ""))
         check(
             "the scan with no text, even by OCR, does not hold up the sync and then fails with its reason",
-            # The reason is what the Documents tab shows a person: it names the missing text in words and carries no
-            # internal code such as `no_text_layer:` in front.
-            run["counts"].get("reading") == 1
-            and "no text" in str((scan or {}).get("error", "")).lower()
-            and not re.match(r"^[a-z]+(_[a-z]+)+\s*:", str((scan or {}).get("error", ""))),
-            {"run": run["status"], "counts": run["counts"], "scan": (scan or {}).get("error")},
+            run["counts"].get("reading") == 1 and "no text" in reason,
+            {"run": run["status"], "counts": run["counts"], "scan": reason},
+        )
+        check(
+            "the scan's reason is plain words with no internal code or term and says what to upload instead",
+            "_" not in reason.split(":", maxsplit=1)[0]
+            and "OCR" not in reason
+            and "Upload a PDF with selectable text, or the original document." in reason,
+            reason,
+        )
+        locked = until(
+            lambda: next(
+                (i for i in every_page(k, f"/v1/sources/{src['id']}/items")
+                 if i["path"] == "salary-bands.pdf" and i["status"] in ("indexed", "failed")),
+                None,
+            )
+        )  # fmt: skip
+        said = str((locked or {}).get("error", ""))
+        check(
+            "a password-locked PDF says it is locked and asks for a copy without a password, not that it is damaged",
+            (locked or {}).get("status") == "failed" and "password" in said.lower() and "damaged" not in said,
+            said,
+        )
+        check(
+            "a PDF that opens without a password, printing and copying restricted, is indexed",
+            items["restricted.pdf"]["status"] == "indexed",
+            items["restricted.pdf"],
         )
         # Settling the scan must not ask documents-service to read it again: a failed reading (no OCR installed) asked for
         # again is read afresh, fails and is reported again, and the two services loop with the item never settled.

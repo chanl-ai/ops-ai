@@ -17,6 +17,8 @@ from typing import Any
 
 from fake_help_site import Proxied, help_site, page, proxied_site
 from usecase_harness import (
+    in_team,
+    dev_user,
     KB_PORT,
     ROOT,
     TOOLS_PORT,
@@ -28,6 +30,7 @@ from usecase_harness import (
     finish,
     kb,
     models,
+    new_agent,
     save_agent,
     sse,
     tools,
@@ -37,8 +40,8 @@ from usecase_harness import (
 RUN = int(time.time())
 OWNER = "maya@harborpine.example"
 # kb-service's dev caller acts in team_ops; the plugin is turned on for that team.
-OPS = {"X-Team-Id": "team_ops"}
-SECURITY = {"X-Dev-User": "Nadia Petrov", "X-Team-Id": "team_security"}
+OPS = in_team("team_ops")
+SECURITY = dev_user("Nadia Petrov", team="team_security")
 PLUGINS_REPO = Path(os.environ.get("OPS_PLUGINS_REPO", str(ROOT.parent / "ops-ai-plugins")))
 WEB_PLUGIN = PLUGINS_REPO / "plugins" / "web" / "src" / "ops_plugin_web"
 PLUGINS = {"OPS_PLUGIN_PATHS": json.dumps([str(WEB_PLUGIN)])}
@@ -67,7 +70,7 @@ def ask(k: Any, kb_id: str, question: str) -> dict[str, Any]:
 
 
 def agent(api: Any, name: str, collections: list[str]) -> str:
-    made = data(api.post("/v1/agents", json={"name": f"{name} {RUN}", "role": "Answers help questions"}, headers=OPS))
+    made = data(api.post("/v1/agents", json=new_agent(f"{name} {RUN}", "Answers help questions"), headers=OPS))
     saved = data(save_agent(api, made["id"], {"collections": collections}, headers=OPS))
     api.post(
         f"/v1/agents/{made['id']}/publish-requests", json={"version": saved["version"], "note": "uc-675"}, headers=OPS
@@ -231,6 +234,12 @@ def main() -> None:
             "8 a search says which lanes ran: keyword and meaning",
             lanes.get("ran") == ["keyword", "meaning"] and lanes.get("skipped") == [],
             lanes,
+        )
+        by_meaning = [p for p in six.get("passages") or [] if "meaning" in (p.get("lanes") or {})]
+        check(
+            "8b the meaning lane finds the page that answers, on the scripted embedding model",
+            by_meaning != [],
+            {"passages": [p.get("lanes") for p in six.get("passages") or []], "answerSkipped": six.get("answerSkipped")},
         )
         with agents(kb_url=f"http://127.0.0.1:{KB_PORT}") as api:
             granted = agent(api, "Help desk", [base["id"]])

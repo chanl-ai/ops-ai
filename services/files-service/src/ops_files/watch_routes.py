@@ -237,7 +237,7 @@ def watches_router(
             raise NotFound("watched folder")
         return w
 
-    @router.get("", response_model=Envelope[ListResult[WatchView]], dependencies=[view_scope])
+    @router.get("", name="list", response_model=Envelope[ListResult[WatchView]], dependencies=[view_scope])
     async def list_watches(who: Caller, _: Tx, q: ListQuery) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """The team's watched folders by name, each with its last check and whether one is running."""
         now = clock()

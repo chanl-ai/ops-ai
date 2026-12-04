@@ -20,14 +20,14 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from typing import Any, Final, Protocol, TypedDict, cast
+from typing import TYPE_CHECKING, Any, Final, Protocol, TypedDict, cast
 
 from langgraph.config import get_config
 
 from ops_agent_kernel.aliases import PreferredAlias
 from ops_agent_kernel.ports import ToolOutcome
 from ops_agent_kernel.types import PromptFragment, ToolGrant
-from ops_contracts.chat import ChatMessage, RememberedItem
+from ops_contracts.chat import RememberedItem
 from ops_service_kit.http import Json
 from ops_service_kit.logging import get_logger
 from ops_service_kit.narrow import an_object, json_object
@@ -53,6 +53,11 @@ from .deps import Runtime
 from .engine_agents import KernelModels
 from .memory_safety import sensitive
 from .runs import graph_store
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from .chat_threads import MessageDraft
 
 log = get_logger("ops_agents.memory")
 
@@ -520,7 +525,7 @@ async def save_memories(
     return saved
 
 
-async def fill_remembered(rt: Runtime, messages: Sequence[ChatMessage], reader: str | None = None) -> None:
+async def fill_remembered(rt: Runtime, messages: Sequence[MessageDraft], reader: str | None = None) -> None:
     """Gives each reply's remembered items the memory's status now, read from the memories (the thread holds ids
     only), and its key and value only when `reader` is the memory's person: anyone else allowed to read the thread
     sees that something was remembered, never what. A memory forgotten or erased since shows as forgotten."""

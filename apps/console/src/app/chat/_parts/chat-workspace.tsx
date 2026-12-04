@@ -14,7 +14,7 @@ import { ConnectorsPicker } from '@/components/chat/connectors-picker';
 import { useApplyChatConnectors } from '@/hooks/chat-settings-queries';
 import { ThreadSettingsButton } from '@/components/chat/thread-settings';
 import { MemorySheet } from '@/components/memory/memory-sheet';
-import { ThreadMessages, visibleMessages } from '@/components/chat/thread-messages';
+import { runningLine, ThreadMessages, visibleMessages } from '@/components/chat/thread-messages';
 import { useThreadActions } from '@/components/chat/use-thread-actions';
 import { DocumentPanel } from '@/components/knowledge/document-panel';
 import { RetrievalTraceView } from '@/components/knowledge/retrieval-trace';
@@ -422,6 +422,8 @@ function ThreadView({
             mentionExcept={t.agentId}
             onMention={(a) => handTo(a)}
             streaming={streaming}
+            stopping={live?.stopping}
+            runningLine={runningLine(live)}
             onStop={onStop}
             onSend={(text, files, skill) => onSend({ content: text, attachments: files.length ? files : undefined, skill })}
             skillsFor={{ id: t.agentId, name: t.agentName }}

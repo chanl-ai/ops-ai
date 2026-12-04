@@ -9,7 +9,7 @@ and its calls carry no token.
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Protocol
 
 import httpx
 
@@ -19,6 +19,7 @@ from ops_identity import ACTING_FOR_HEADER, ActingForTokens, ServiceClient, serv
 from ops_service_kit.settings import Settings
 
 from ..store.engine import AsyncEngine, EngineTransactions
+from ..store.graphs import StoredThread
 from .actors import parse
 from .child_runs import TURN_PERSON
 from .engine_runs import first_run
@@ -65,6 +66,12 @@ class CallPeople:
         run = await runs.row(ctx.run_id)
         return person_of((await first_run(runs, run)).created_by) if run is not None else None
 
+    async def for_person(self, email: str, *, tenant_id: str | None, team_id: str | None) -> dict[str, str]:
+        """The header naming `email`, for an approval of a call they asked for; none without a tenant and team."""
+        if not tenant_id or not team_id or "@" not in email:
+            return {}
+        return {ACTING_FOR_HEADER: await self.tokens.token(tenant_id=tenant_id, email=email, team_id=team_id)}
+
     async def headers(self, ctx: RunContext, *, tenant_id: str | None, team_id: str | None) -> dict[str, str]:
         if ctx.team_account:
             return {}
@@ -76,6 +83,23 @@ class CallPeople:
         if email is None or not tenant_id or not team_id:
             return {}
         return {ACTING_FOR_HEADER: await self.tokens.token(tenant_id=tenant_id, email=email, team_id=team_id)}
+
+
+class ThreadOwners(Protocol):
+    async def thread_row(self, thread_id: str) -> StoredThread | None: ...
+
+
+async def thread_person(db: AsyncEngine, threads: ThreadOwners | None, thread: str) -> str | None:
+    """The person a thread or engine run acts for when its interrupt names no one: an engine run's starter, or a v1
+    graph thread's owner (the person who started it). None for one no person started; the gateway then takes the
+    no-person marker on an approval mint, and only then."""
+    if thread.startswith(RUN_PREFIX):
+        runs = RunStore(EngineTransactions(db))
+        run = await runs.row(thread)
+        return person_of((await first_run(runs, run)).created_by) if run is not None else None
+    row = await threads.thread_row(thread) if threads is not None else None
+    owner = row.owner if row is not None else None
+    return owner if owner and "@" in owner else None
 
 
 def acting_for_tokens(settings: Settings, http: httpx.AsyncClient) -> ActingForTokens:

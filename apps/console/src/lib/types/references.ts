@@ -88,7 +88,7 @@ export interface AgentPrompt {
   text: string;
 }
 
-/** `POST /v1/agents/{id}/brief-draft`: a proposed text per brief heading; nothing is saved until one is accepted. */
+/** The prompt of a spec drafted by `POST /v1/agents/spec/draft`, as a text per brief heading; nothing is saved until one is accepted. */
 export interface BriefDraft {
   job: string;
   howToAnswer: string;

@@ -16,7 +16,8 @@ from urllib.parse import urlparse
 from ops_ai import OpsAI
 from ops_ai._config import Session
 from ops_ai._io import load_data
-from ops_ai.errors import EXIT_CODES, NotFound, OpsError, RunFailed
+from ops_ai._tools import ToolRefused
+from ops_ai.errors import EXIT_CODES, NotFound, OpsError, PublishBlocked, RunFailed
 
 
 def parser(prog: str, description: str) -> argparse.ArgumentParser:
@@ -239,12 +240,24 @@ def refuse(exc: BaseException, *, refused: int | None = None) -> int:
     if isinstance(exc, RunFailed):
         sys.stderr.write(exc.line() + "\n")
         return EXIT_CODES[exc.kind]
+    if isinstance(exc, PublishBlocked):
+        # A blocker is refused whatever verb met it (`agents eval` included): exit 3, one line per problem.
+        sys.stderr.write(f"{exc.code}: {exc.message}\n")
+        for p in exc.problems:
+            sys.stderr.write(f"  {p.get('kind') or p.get('code')}: {p.get('message', '')}\n")
+        return EXIT_CODES["refused"]
     if isinstance(exc, OpsError):
         path = exc.details.get("path") if isinstance(exc.details, dict) else None
         where = path[0] if isinstance(path, list) and path else path
         sys.stderr.write(f"{exc.code}: {where}: {exc.message}\n" if where else f"{exc.code}: {exc.message}\n")
+        # A refused spec (`spec_invalid`) names each broken rule at its JSON pointer.
+        problems = exc.details.get("problems") if isinstance(exc.details, dict) else None
+        for p in problems if isinstance(problems, list) else []:
+            if isinstance(p, dict):
+                sys.stderr.write(f"  {p.get('path', '')}: {p.get('message', '')}\n")
         return EXIT_CODES[exc.kind] if refused is None else refused
-    if isinstance(exc, NotImplementedError):
+    if isinstance(exc, (NotImplementedError, ToolRefused)):
+        # A function the sandbox could not run is refused input, as a bad spec file is.
         sys.stderr.write(f"{exc}\n")
         return 2
     sys.stderr.write(f"{exc}\n")

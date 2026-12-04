@@ -8,9 +8,9 @@ from __future__ import annotations
 from typing import Any
 
 import httpx
-from usecase_harness import TEAM, agents, check, data, every_page, finish, sse
+from usecase_harness import in_team, TEAM, agents, check, data, every_page, finish, sse
 
-OTHER = {"X-Team-Id": "team_security"}
+OTHER = in_team("team_security")
 MINE = "/v1/me/memories"
 
 

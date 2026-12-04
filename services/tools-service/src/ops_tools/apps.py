@@ -93,6 +93,7 @@ from .connections.service import (
 )
 from .connectors import MyConnector, my_connectors
 from .defaults import DEFAULTS_VERSION, ensure_defaults
+from .held_hosts import HELD
 from .modules.directory import Directory
 from .modules.executions import CallRowJson
 from .modules.policy import WriteApprovals, tool_mode
@@ -2150,7 +2151,9 @@ async def account_choices(
         plugin = apps.plugins.plugins.get(pid) if apps.plugins else None
         app_id = plugin_app(pid)
     found = await store.accounts(who.tenant_id, who.team.id, app_id)
-    if not found or (pid is not None and plugin is None):
+    # A plugin app exists by its plugin, whether or not the team signed in to it yet: it lists no accounts. Any other
+    # app id is a connection's, and names nothing when the team holds none.
+    if (pid is None and not found) or (pid is not None and plugin is None):
         raise NotFound(f"App {app_id}")
     b = await apps.plugins.bindings.get(who.tenant_id, who.team.id, pid) if apps.plugins and pid else None
     default = str((b.connection_id if b else None) or "") if pid else app_id
@@ -2439,7 +2442,7 @@ def apps_router(apps: Apps, directory: Directory) -> APIRouter:
     caller = caller_in(directory)
     r = APIRouter(tags=["apps"], responses=ERRORS)
 
-    @r.get("/v1/apps", response_model=Envelope[SystemCardList])
+    @r.get("/v1/apps", name="list", response_model=Envelope[SystemCardList])
     async def list_apps(  # pyright: ignore[reportUnusedFunction]
         *,
         who: Annotated[Caller, Depends(caller)],
@@ -2475,7 +2478,7 @@ def apps_router(apps: Apps, directory: Directory) -> APIRouter:
         return ok({**page, "viewCounts": counts})
 
     # Before GET /v1/apps/{app_id}, which would otherwise read "people" as an app id.
-    @r.get("/v1/apps/people", response_model=Envelope[AppPeopleList])
+    @r.get("/v1/apps/people", name="list_people", response_model=Envelope[AppPeopleList])
     async def list_app_people(  # pyright: ignore[reportUnusedFunction]
         *,
         who: Annotated[Caller, Depends(caller)],
@@ -2505,14 +2508,14 @@ def apps_router(apps: Apps, directory: Directory) -> APIRouter:
         approval policies and who uses each tool are asked of the platform and agents-service."""
         return ok(await my_connectors(apps, who, app))
 
-    @r.post("/v1/apps", response_model=Envelope[AccountDetail], status_code=201)
+    @r.post("/v1/apps", name="add", response_model=Envelope[AccountDetail], status_code=201, responses=HELD)
     async def add_app(body: NewAppIn, who: Annotated[Caller, Depends(caller)]) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """A custom app, as its first account, which the answer is (its id is the app's): by name with a sign-in kind,
         or an MCP server by its address, whose sign-in is found from the server. No request transaction: the server is
         asked how it signs in."""
         return ok(await apps.add_custom(who, body), 201)
 
-    @r.get("/v1/app-credentials", response_model=Envelope[list[AppCredential]])
+    @r.get("/v1/app-credentials", name="list_credentials", response_model=Envelope[list[AppCredential]])
     async def list_app_credentials(  # pyright: ignore[reportUnusedFunction]
         who: Annotated[Caller, Depends(caller)], _: Tx, app: Annotated[str | None, Query(max_length=200)] = None
     ) -> JSONResponse:
@@ -2523,7 +2526,9 @@ def apps_router(apps: Apps, directory: Directory) -> APIRouter:
             [AppCredential.model_validate(c).model_dump(by_alias=True) for c in await app_credentials(apps, who, app)]
         )
 
-    @r.post("/v1/app-credentials", response_model=Envelope[AppCredentialDetail], status_code=201)
+    @r.post(
+        "/v1/app-credentials", name="create_credential", response_model=Envelope[AppCredentialDetail], status_code=201
+    )
     async def create_app_credential(  # pyright: ignore[reportUnusedFunction]
         body: AppCredentialIn, who: Annotated[Caller, Depends(caller)], _: Tx
     ) -> JSONResponse:
@@ -2533,7 +2538,7 @@ def apps_router(apps: Apps, directory: Directory) -> APIRouter:
             AppCredentialDetail.model_validate(await add_app_credential(apps, who, body)).model_dump(by_alias=True), 201
         )
 
-    @r.get("/v1/app-credentials/{credential_id}", response_model=Envelope[AppCredentialDetail])
+    @r.get("/v1/app-credentials/{credential_id}", name="get_credential", response_model=Envelope[AppCredentialDetail])
     async def get_app_credential(credential_id: str, who: Annotated[Caller, Depends(caller)], _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """One app credential's page: its app, client id, permissions, who made it and the accounts signing in with it,
         each with its state. `ops-ai:<app>` is Ops AI's app of one app. Team admins only; no secret."""
@@ -2541,7 +2546,9 @@ def apps_router(apps: Apps, directory: Directory) -> APIRouter:
             AppCredentialDetail.model_validate(await app_credential(apps, who, credential_id)).model_dump(by_alias=True)
         )
 
-    @r.patch("/v1/app-credentials/{credential_id}", response_model=Envelope[AppCredentialChange])
+    @r.patch(
+        "/v1/app-credentials/{credential_id}", name="change_credential", response_model=Envelope[AppCredentialChange]
+    )
     async def change_app_credential(  # pyright: ignore[reportUnusedFunction]
         credential_id: str, body: AppCredentialPatchIn, who: Annotated[Caller, Depends(caller)], _: Tx
     ) -> JSONResponse:
@@ -2552,7 +2559,9 @@ def apps_router(apps: Apps, directory: Directory) -> APIRouter:
         row = await edit_app_credential(apps, who, credential_id, body)
         return ok(AppCredentialChange.model_validate(row).model_dump(by_alias=True))
 
-    @r.delete("/v1/app-credentials/{credential_id}", response_model=Envelope[CredentialDeleted])
+    @r.delete(
+        "/v1/app-credentials/{credential_id}", name="delete_credential", response_model=Envelope[CredentialDeleted]
+    )
     async def delete_app_credential(  # pyright: ignore[reportUnusedFunction]
         credential_id: str,
         who: Annotated[Caller, Depends(caller)],
@@ -2569,7 +2578,11 @@ def apps_router(apps: Apps, directory: Directory) -> APIRouter:
             ).model_dump(by_alias=True)
         )
 
-    @r.put("/v1/app-credentials/{credential_id}/secret", response_model=Envelope[AppCredentialDetail])
+    @r.put(
+        "/v1/app-credentials/{credential_id}/secret",
+        name="set_credential_secret",
+        response_model=Envelope[AppCredentialDetail],
+    )
     async def set_app_credential_secret(  # pyright: ignore[reportUnusedFunction]
         credential_id: str, body: CredentialSecretIn, who: Annotated[Caller, Depends(caller)], _: Tx
     ) -> JSONResponse:
@@ -2577,7 +2590,7 @@ def apps_router(apps: Apps, directory: Directory) -> APIRouter:
         row = await replace_credential_secret(apps, who, credential_id, body.client_secret)
         return ok(AppCredentialDetail.model_validate(row).model_dump(by_alias=True))
 
-    @r.get("/v1/apps/{app_id}", response_model=Envelope[AppPage])
+    @r.get("/v1/apps/{app_id}", name="get", response_model=Envelope[AppPage])
     async def get_app(app_id: str, who: Annotated[Caller, Depends(caller)]) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """One app's page: its card, accounts, the caller's own sign-in, tools, skills and latest runs. No request
         transaction: the page is read in one, then agents-service is asked who uses each tool with none open."""
@@ -2598,7 +2611,7 @@ def apps_router(apps: Apps, directory: Directory) -> APIRouter:
         """Removes a tool from the team: agents are no longer offered it and its calls are refused."""
         return ok(AppTool.model_validate(await apps.remove_tool(who, app_id, tool)).model_dump(by_alias=True))
 
-    @r.patch("/v1/apps/{app_id}", response_model=Envelope[AppKindChanged])
+    @r.patch("/v1/apps/{app_id}", name="change_kind", response_model=Envelope[AppKindChanged])
     async def change_app_kind(  # pyright: ignore[reportUnusedFunction]
         app_id: str, body: AppKindIn, who: Annotated[Caller, Depends(caller)], _: Tx
     ) -> JSONResponse:
@@ -2608,7 +2621,7 @@ def apps_router(apps: Apps, directory: Directory) -> APIRouter:
             AppKindChanged.model_validate(await apps.change_kind(who, app_id, body.kind)).model_dump(by_alias=True)
         )
 
-    @r.delete("/v1/apps/{app_id}", response_model=Envelope[AppDeleted])
+    @r.delete("/v1/apps/{app_id}", name="delete", response_model=Envelope[AppDeleted])
     async def delete_app(  # pyright: ignore[reportUnusedFunction]
         app_id: str, who: Annotated[Caller, Depends(caller)]
     ) -> JSONResponse:
@@ -2617,7 +2630,7 @@ def apps_router(apps: Apps, directory: Directory) -> APIRouter:
         each account."""
         return ok(AppDeleted.model_validate(await apps.delete_app(who, app_id)).model_dump(by_alias=True))
 
-    @r.put("/v1/apps/{app_id}/team", response_model=Envelope[SystemCard])
+    @r.put("/v1/apps/{app_id}/team", name="set_team", response_model=Envelope[SystemCard])
     async def set_team_app(  # pyright: ignore[reportUnusedFunction]
         app_id: str, body: TeamPluginIn, who: Annotated[Caller, Depends(caller)], _: Tx
     ) -> JSONResponse:

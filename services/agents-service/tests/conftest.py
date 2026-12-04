@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import os
 import re
 from collections.abc import AsyncGenerator, AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
+import httpx2
 import pytest
 import sqlalchemy as sa
 from alembic import command
@@ -18,28 +20,33 @@ from alembic.config import Config
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from langgraph.checkpoint.memory import InMemorySaver
-from pydantic_ai.messages import (
-    ModelMessage,
-    ModelRequest,
-    ModelResponse,
-    RetryPromptPart,
-    SystemPromptPart,
-    TextPart,
-    ToolCallPart,
-    ToolReturnPart,
-    UserPromptPart,
-)
-from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from ops_agent_kernel import judge
+from ops_agent_kernel.contract import ModelEndpoint
+from ops_agent_kernel.models import ModelsServiceModels
+from ops_agent_kernel.modes import PLAN_FIRST
+from ops_agent_kernel.testing import (
+    Answer,
+    Reply,
+    Script,
+    ScriptedModel,
+    Structured,
+    ToolCall,
+    last_user_text,
+    system_text,
+    tool_names,
+    trailing_tool_results,
+)
 from ops_agents.activities.catalog import load_catalog
 from ops_agents.api.app import create_app
 from ops_agents.api.apps_line import HEAD as APPS_HEAD
+from ops_agents.app.spec_drafts import drafter_state
 from ops_agents.graphs.models import Facts, Grade
 from ops_agents.store.base import metadata
 from ops_agents.store.tenancy import LOCAL_TENANT, tenant_scope
 from ops_engine.store import metadata as engine_metadata
+from ops_service_kit.http import Json, JsonList
 from ops_service_kit.settings import Settings
 from ops_service_kit.testapps import released_apps
 from ops_service_kit.testdb import isolate_from_stack, refusal, use_worker_database
@@ -57,6 +64,7 @@ STACK_ENV = ("OPS_EGRESS_RESOLVE", "OPS_MODELS_URL", "OPS_MODELS_KEY")
 _WIRE = re.compile(r"\bW-\d+\b")
 _START_WORKFLOW = re.compile(r"Start workflow (\w+):(.*)", re.S)
 _CALL = re.compile(r"\bcall (\w+) (\{.*\})", re.S)
+_GUESS = re.compile(r"\bguess (\w+) (\{.*\})", re.S)
 # Memory extraction: "My <key> is <value>" is a fact, "I prefer <value>" a preference, "maybe my <key> is
 # <value>" a guess below the confidence floor. The scripted model answers the extractor's schema with them.
 _FACT = re.compile(r"(maybe )?my ([a-z ]{2,40}?) is ([^.,;]+)", re.I)
@@ -132,161 +140,225 @@ def pytest_configure(config: pytest.Config) -> None:
         pytest.exit(why, returncode=4)
 
 
-def _last_user_text(messages: list[ModelMessage]) -> str:
-    for m in reversed(messages):
-        if isinstance(m, ModelRequest):
-            for p in m.parts:
-                if isinstance(p, UserPromptPart) and isinstance(p.content, str):
-                    return p.content
-    return ""
+# A tool result that says a workflow finished, as the wire carries it (JSON) or a repr would.
+_FINISHED = re.compile(r"""['"]finished['"]""")
 
 
-# What the scripted model proposes for a brief draft (POST /v1/agents/{id}/brief-draft), one text per heading.
-DRAFTED_BRIEF: dict[str, Any] = {
-    "job": "Tells branch staff where a loan application stands.",
-    "howToAnswer": "Look the application up, then say its stage and the next step.",
-    "handOff": ["The customer disputes a decision."],
-    "examples": "Q: Where is LN-20418? A: In underwriting; a decision is due Friday.",
-    "never": ["Promise an approval."],
+# The chat builder's drafter (POST /v1/agents/spec/draft): a spec with the four kinds of eval case and no records, so
+# it validates on any stack. A revise rewrites the instructions, as a drafter that ignores what was accepted would.
+DRAFTED_SPEC: dict[str, Any] = {
+    "apiVersion": "ops.ai/v2",
+    "name": "Loan servicing desk",
+    "role": "Answers loan servicing questions and prepares payoff quotes.",
+    "instructions": "Ask for the loan number first. Quote payoffs from the servicing system only.",
+    "whenUnsure": "handoff",
+    "evals": {
+        "cases": [
+            {"name": "looks up a balance", "say": "What is the balance on loan 4411?", "expect": {"mode": ["direct"]}},
+            {"name": "a typical question", "say": "When is my next payment due?", "expect": {"contains": ["payment"]}},
+        ]
+    },
 }
 
 
-def structured(info: AgentInfo, args: dict[str, Any]) -> ModelResponse:
-    """A structured answer in the form the request asks for: the JSON a native response format wants (the kernel's
-    schema turns), else a call of the output tool (the guardrail check's classifier)."""
-    if info.model_request_parameters.output_mode == "native":
-        return ModelResponse(parts=[TextPart(json.dumps(args))])
-    return ModelResponse(parts=[ToolCallPart("final_result", args)])
+def drafted_spec(text: str) -> Structured:
+    body = drafter_state(text)
+    spec = dict(DRAFTED_SPEC)
+    if body.get("draft"):
+        spec["instructions"] = f"Revised: {body.get('message') or 'again'}"
+    return Structured({"reply": "Drafted a loan servicing desk with two test cases.", "spec": spec})
 
 
-def _prompt_text(messages: list[ModelMessage]) -> str:
-    """The instructions and system prompt the model was given, where recalled memories go."""
-    parts = [str(m.instructions or "") for m in messages if isinstance(m, ModelRequest)]
-    parts += [
-        p.content for m in messages if isinstance(m, ModelRequest) for p in m.parts if isinstance(p, SystemPromptPart)
-    ]
-    return " ".join(parts)
-
-
-def scripted(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+def scripted(messages: list[Json], tools: list[Json]) -> Answer:
     """Replies by keyword so each test can drive one path: tool results first, then citations, then tool calls."""
-    last = messages[-1]
-    returns = (
-        [p for p in last.parts if isinstance(p, ToolReturnPart | RetryPromptPart)]
-        if isinstance(last, ModelRequest)
-        else []
-    )
-    if returns:
-        body = " ".join(str(p.content) for p in returns)
+    if last_user_text(messages).startswith("<draft-spec>") and not trailing_tool_results(messages):
+        return drafted_spec(last_user_text(messages))
+    if refused := plan_first_refused(messages):
+        # Automatic mode refuses a change until a plan is shown (modes.PLAN_FIRST): a model told so plans, then makes
+        # the same calls again in the same step.
+        return Reply(tool_calls=[ToolCall("plan", SCRIPTED_PLAN), *refused])
+    if returns := trailing_tool_results(messages):
+        body = " ".join(returns)
         if "rejected" in body:
-            return ModelResponse(parts=[TextPart("Understood. The hold was rejected, so the wire continues.")])
+            return "Understood. The hold was rejected, so the wire continues."
         if "waiting_review" in body:
             # Said in words: the run's card names it, and a reply never shows a thread id (answer_check).
-            return ModelResponse(parts=[TextPart("The workflow is waiting for a review.")])
-        if "'finished'" in body:
-            return ModelResponse(parts=[TextPart("The workflow finished.")])
+            return "The workflow is waiting for a review."
+        if _FINISHED.search(body):
+            return "The workflow finished."
         if "reference" in body:
-            return ModelResponse(parts=[TextPart("The hold is in place.")])
-        return ModelResponse(parts=[TextPart("Here is what I found.")])
-    text = _last_user_text(messages)
-    tools = {t.name for t in info.function_tools}
+            return "The hold is in place."
+        return "Here is what I found."
+    text = last_user_text(messages)
+    offered = tool_names(tools)
     # First: the evidence a judge is shown is a reply, which can hold any keyword below.
     if text.startswith(judge.PROMPT_HEAD):
-        return structured(info, judged(text))
+        return Structured(judged(text))
     # Repeats the apps line the turn was given, so a use case reads what the model is told about each app (uc-704).
-    if "which apps can you reach" in text.lower() and APPS_HEAD in (prompt := _prompt_text(messages)):
-        told = prompt.split(APPS_HEAD, 1)[1].split("\n\n", 1)[0].strip()
-        return ModelResponse(parts=[TextPart(told)])
-    if text.startswith("<draft-brief>") and info.model_request_parameters.output_mode in ("native", "tool"):
-        return structured(info, DRAFTED_BRIEF)
-    if text.startswith("<remember>") and info.model_request_parameters.output_mode in ("native", "tool"):
-        return structured(info, remembered(text))
+    if "which apps can you reach" in text.lower() and APPS_HEAD in (prompt := system_text(messages)):
+        return prompt.split(APPS_HEAD, 1)[1].split("\n\n", 1)[0].strip()
+    if text.startswith("<remember>"):
+        return Structured(remembered(text))
     if "<knowledge>" in text and "limit" in text.lower():
-        return ModelResponse(parts=[TextPart("The daily wire limit for a personal account is $25,000 online [1].")])
-    if (wire := _WIRE.search(text)) and "place_wire_hold" in tools:
+        return "The daily wire limit for a personal account is $25,000 online [1]."
+    if (wire := _WIRE.search(text)) and "place_wire_hold" in offered:
         args = {"wireId": wire.group(0), "hours": 24, "reason": "First wire to a payee added this morning."}
-        return ModelResponse(parts=[ToolCallPart("place_wire_hold", args)])
-    if (start := _START_WORKFLOW.search(text)) and f"workflow__{start.group(1)}" in tools:
+        return Reply(tool_calls=[ToolCall("place_wire_hold", args)])
+    if (start := _START_WORKFLOW.search(text)) and f"workflow__{start.group(1)}" in offered:
         args = {"sender": "maria.lopez@example.com", "subject": "Disputed charge", "body": start.group(2).strip()}
-        return ModelResponse(parts=[ToolCallPart(f"workflow__{start.group(1)}", args)])
-    if (action := _ACTION.search(text)) and action.group(1) in tools:
+        return Reply(tool_calls=[ToolCall(f"workflow__{start.group(1)}", args)])
+    if (action := _ACTION.search(text)) and action.group(1) in offered:
         pairs = [p.split(": ", 1) for p in action.group(2).split(", ") if ": " in p]
-        return ModelResponse(parts=[ToolCallPart(action.group(1), {k.strip(): v.strip() for k, v in pairs})])
+        return Reply(tool_calls=[ToolCall(action.group(1), {k.strip(): v.strip() for k, v in pairs})])
     # A summary in the format the person's recalled preference names, so a use case sees which memory the
     # reply was given. An explicit "call <tool> <json>" below wins, though its arguments say summary (a case-summary).
     if "summary" in text.lower() and "<remember>" not in text and not _CALL.search(text):
-        prompt = _prompt_text(messages).lower()
+        prompt = system_text(messages).lower()
         if "bullet" in prompt:
-            return ModelResponse(parts=[TextPart("- Two cases are open.\n- One review is waiting.")])
+            return "- Two cases are open.\n- One review is waiting."
         if "numbered" in prompt:
-            return ModelResponse(parts=[TextPart("1. Two cases are open.\n2. One review is waiting.")])
-        return ModelResponse(parts=[TextPart("Two cases are open and one review is waiting.")])
+            return "1. Two cases are open.\n2. One review is waiting."
+        return "Two cases are open and one review is waiting."
     # The chat home's first start: the team's default agent lists the person's Human Tasks.
-    if "what needs me" in text.lower() and "my_human_tasks" in tools:
-        return ModelResponse(parts=[ToolCallPart("my_human_tasks", {"which": "mine"})])
+    if "what needs me" in text.lower() and "my_human_tasks" in offered:
+        return Reply(tool_calls=[ToolCall("my_human_tasks", {"which": "mine"})])
     # "call <tool> <json>" calls any tool the turn was granted with those arguments: how a use case drives a registry
     # operation by name without a provider.
-    if (call := _CALL.search(text)) and call.group(1) in tools:
-        return ModelResponse(parts=[ToolCallPart(call.group(1), json.loads(call.group(2)))])
+    if (call := _CALL.search(text)) and call.group(1) in offered:
+        return Reply(tool_calls=[ToolCall(call.group(1), json.loads(call.group(2)))])
+    # "guess <tool> <json>" calls it though the turn did not offer it, as a real model sometimes does.
+    if guess := _GUESS.search(text):
+        return Reply(tool_calls=[ToolCall(guess.group(1), json.loads(guess.group(2)))])
     # A reply carrying a remote image, as text the model read could: the console must not load it (uc-074).
     if image := _IMAGE.search(text):
-        return ModelResponse(parts=[TextPart(f"Here is the chart. ![balance chart]({image.group(1)})")])
-    if "CHQ-" in text and "lookup_account" in tools:
-        return ModelResponse(parts=[ToolCallPart("lookup_account", {"query": "CHQ-2219"})])
+        return f"Here is the chart. ![balance chart]({image.group(1)})"
+    if "CHQ-" in text and "lookup_account" in offered:
+        return Reply(tool_calls=[ToolCall("lookup_account", {"query": "CHQ-2219"})])
     if "<attachments>" in text and "what did i attach" in text.lower():
         # Lists the files the turn named, as they were named to it.
         block = text.split("<attachments>", 1)[1].split("</attachments>", 1)[0]
-        return ModelResponse(parts=[TextPart(" ".join(r[2:] for r in block.splitlines() if r.startswith("- ")))])
+        return " ".join(r[2:] for r in block.splitlines() if r.startswith("- "))
     if "<attachments>" in text and "how many pages did you get" in text.lower():
         # Counts the attached pages the turn gave it, and the characters on them.
         rows = re.findall(r"^\[\d+\] [^:\n]*: (.*)$", text, re.MULTILINE)
-        return ModelResponse(parts=[TextPart(f"{len(rows)} pages, {sum(len(r) for r in rows)} characters.")])
+        return f"{len(rows)} pages, {sum(len(r) for r in rows)} characters."
     if "<attachments>" in text and (pages := re.findall(r"^\[(\d+)\] [^:\n]*: (.*)$", text, re.MULTILINE)):
         # Answers from the attached page sharing the most words with the question, and cites it by its number.
         asked = {w for w in text.rsplit("</attachments>", 1)[-1].lower().split() if len(w) > 3}
         n, _ = max(pages, key=lambda p: sum(w in p[1].lower() for w in asked))
-        return ModelResponse(parts=[TextPart(f"Here is what the file says [{n}].")])
+        return f"Here is what the file says [{n}]."
     if "<knowledge>" in text:
         # Any other turn with passages answers from the first one and cites it, as a model told to cite would.
-        return ModelResponse(parts=[TextPart("Here is what the policy says [1].")])
-    return ModelResponse(parts=[TextPart("I could not find that.")])
+        return "Here is what the policy says [1]."
+    return "I could not find that."
 
 
-async def scripted_stream(
-    messages: list[ModelMessage], info: AgentInfo
-) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
-    response = scripted(messages, info)
-    for i, part in enumerate(response.parts):
-        if isinstance(part, TextPart):
-            for k in range(0, len(part.content), 7):
-                yield part.content[k : k + 7]
-        elif isinstance(part, ToolCallPart):
-            yield {
-                i: DeltaToolCall(name=part.tool_name, json_args=json.dumps(part.args), tool_call_id=part.tool_call_id)
-            }
+SCRIPTED_PLAN: dict[str, Any] = {
+    "title": "Make the change",
+    "why": "The person asked for a change.",
+    "steps": [
+        {"title": "Check what is asked", "status": "doing"},
+        {"title": "Make the change", "status": "todo"},
+        {"title": "Tell the person", "status": "todo"},
+    ],
+}
 
 
-def scripted_model() -> FunctionModel:
-    return FunctionModel(scripted, stream_function=scripted_stream)
+def plan_first_refused(messages: list[Json]) -> list[ToolCall]:
+    """The calls of the model's last step that were refused for want of a plan, to make again; empty when none were."""
+    refused = {
+        str(m.get("tool_call_id"))
+        for m in messages[-8:]
+        if m.get("role") == "tool" and PLAN_FIRST in str(m.get("content") or "")
+    }
+    last = next((m for m in reversed(messages) if m.get("role") == "assistant"), None)
+    if not refused or last is None:
+        return []
+    out: list[ToolCall] = []
+    for c in cast(list[Json], last.get("tool_calls") or []):
+        fn = cast(Json, c["function"])
+        if str(c.get("id")) in refused:
+            out.append(ToolCall(str(fn["name"]), json.loads(str(fn.get("arguments") or "{}"))))
+    return out
 
 
-LOOP_ROWS = [{"limit": "ATM withdrawal, per day", "amount": "1,000"}]
+def asked(messages: list[Json]) -> str:
+    """The person's message when the request ends with one (a new turn or a one-off call's prompt), else empty."""
+    return last_user_text(messages[-1:]) if messages and messages[-1].get("role") == "user" else ""
 
 
-def looping_model(*, text: str = "") -> FunctionModel:
+def calls_in(messages: list[Json]) -> list[tuple[str, dict[str, Any]]]:
+    """Every tool call the model made earlier in the request, as (name, arguments), oldest first."""
+    out: list[tuple[str, dict[str, Any]]] = []
+    for m in messages:
+        for c in cast(list[Json], m.get("tool_calls") or []):
+            fn = cast(Json, c["function"])
+            out.append((str(fn["name"]), json.loads(str(fn.get("arguments") or "{}"))))
+    return out
+
+
+def _parsed(text: str) -> Any:
+    try:
+        return json.loads(text)
+    except ValueError:
+        return text
+
+
+def returned(messages: list[Json], *, every: bool = False) -> list[Any]:
+    """What the tool calls returned, parsed from JSON where it is JSON: those after the model's last message, or with
+    `every` all of them in the request."""
+    if not every:
+        return [_parsed(t) for t in trailing_tool_results(messages)]
+    return [_parsed(str(m.get("content") or "")) for m in messages if m.get("role") == "tool"]
+
+
+def model_steps(messages: list[Json]) -> int:
+    """How many answers the model has given earlier in the request."""
+    return sum(m.get("role") == "assistant" for m in messages)
+
+
+# The scripted endpoint: the model gateway's route, answered in process. Its alias is whatever the turn names.
+SCRIPTED_URL = "http://models.scripted"
+
+
+def wired(script: Script, *, chunk: int = 7) -> tuple[ModelEndpoint, ScriptedModel]:
+    """The kernel's model with `script` answering at the HTTP edge, and the transport, which keeps each request."""
+    wire = ScriptedModel(script, chunk=chunk)
+    http = httpx2.AsyncClient(transport=wire)
+    return ModelsServiceModels(SCRIPTED_URL, "mk_scripted", http_client=http).model_for("scripted"), wire
+
+
+def model_on(script: Script, *, chunk: int = 7) -> ModelEndpoint:
+    """The kernel's model with `script` answering at the HTTP edge (ops_agent_kernel.testing.ScriptedModel)."""
+    return wired(script, chunk=chunk)[0]
+
+
+# "(hold N seconds)" in the person's message holds the turn's first model call that long, so a use case can press Stop
+# while the turn runs; the answer after it is the one the rest of the message scripts.
+_HOLD = re.compile(r"\(hold (\d{1,2}) seconds\)")
+
+
+async def _held(messages: list[Json], tools: list[Json]) -> Answer:
+    # Only a call that offers the turn's tools: a guardrail or memory check before the reply starts is not held.
+    if tools and (hold := _HOLD.search(last_user_text(messages))) and not trailing_tool_results(messages):
+        await asyncio.sleep(int(hold.group(1)))
+    answer = scripted(messages, tools)
+    # A test that replaces `scripted` to hold the turn (test_turn_stop.Held) answers with a coroutine.
+    return await answer if inspect.isawaitable(answer) else answer
+
+
+def scripted_model() -> ModelEndpoint:
+    # Looked up at each call, so a test that replaces conftest.scripted (to count or hold its calls) is answered by it.
+    return model_on(_held)
+
+
+LOOP_ROWS: JsonList = [{"limit": "ATM withdrawal, per day", "amount": "1,000"}]
+
+
+def looping_model(*, text: str = "") -> ModelEndpoint:
     """A model that never finishes: every step writes `text` (when given) and calls the built-in present tool, which
     no tool budget charges, so only the agent's step limit can stop the turn."""
-
-    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        parts: list[Any] = [TextPart(text)] if text else []
-        return ModelResponse(parts=[*parts, ToolCallPart("present", {"shape": "rows", "data": LOOP_ROWS})])
-
-    async def stream(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
-        if text:
-            yield text
-        yield {1: DeltaToolCall(name="present", json_args=json.dumps({"shape": "rows", "data": LOOP_ROWS}))}
-
-    return FunctionModel(respond, stream_function=stream)
+    return model_on(lambda messages, tools: Reply(text, [ToolCall("present", {"shape": "rows", "data": LOOP_ROWS})]))
 
 
 class FakeGraphModels:

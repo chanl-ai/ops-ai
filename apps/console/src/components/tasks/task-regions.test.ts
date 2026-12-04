@@ -28,6 +28,13 @@ test('a typed task whose proposal is a plain step summary shows no proposal card
   assert.ok(!text.includes('mod_core_banking') && !text.includes('team_platform') && !text.includes('2026-11-12'), text);
 });
 
+test("an agent step's plan review shows the plan's steps on the task", () => {
+  const proposal = 'Reply to the dispute\n1. Read the case\n2. Draft the reply';
+  const view = taskView({ id: 'r4', title: 'Approve the plan for Draft the reply', proposal, question: 'Approve?', options: [], consequence: 'x' } as unknown as Review);
+  const text = JSON.stringify(view.decide);
+  assert.ok(text.includes('Reply to the dispute') && text.includes('Read the case') && text.includes('Draft the reply'), text);
+});
+
 test('a proposal that is a sentence, or malformed JSON, adds nothing', () => {
   assert.deepEqual(proposalNodes('Place a 24-hour hold'), []);
   assert.deepEqual(proposalNodes('{not json'), []);

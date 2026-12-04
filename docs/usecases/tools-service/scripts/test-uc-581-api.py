@@ -14,7 +14,7 @@ from uuid import uuid4
 import httpx
 from fake_salesforce import ACCOUNT_ID, LIST_VIEW_ID, salesforce
 from steps import required
-from usecase_harness import PLUGINS_REPO
+from usecase_harness import in_team, PLUGINS_REPO
 from usecase_harness import (
     PLATFORM_INTERNAL_PORT,
     PLATFORM_PORT,
@@ -50,7 +50,7 @@ def call(gw: httpx.Client, tool: str, args: dict[str, Any]) -> httpx.Response:
         "key": uuid4().hex,
         "runContext": {"environment": "live"},
     }
-    return gw.post("/v1/calls", json=body, headers=headers | {"X-Team-Id": "team_ops"})
+    return gw.post("/v1/calls", json=body, headers=headers | in_team("team_ops"))
 
 
 def out(r: httpx.Response) -> dict[str, Any]:
@@ -222,7 +222,7 @@ with ExitStack() as stack:
     headers = service_headers("tools", tenant=TENANT["id"], service="agents", scopes=["tools:view"], team="team_ops")
     listed = {
         r["name"]: r
-        for r in data(gw.get("/v1/grantable-operations", headers=headers | {"X-Team-Id": "team_ops"})) or []
+        for r in data(gw.get("/v1/grantable-operations", headers=headers | in_team("team_ops"))) or []
     }
     seven = [
         "find_cases",

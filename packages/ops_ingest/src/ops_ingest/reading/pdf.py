@@ -22,6 +22,7 @@ from itertools import pairwise
 from typing import Any, TypedDict, cast
 
 import pdfplumber
+from pdfminer.pdfdocument import PDFPasswordIncorrect
 from pdfminer.pdfparser import PDFSyntaxError
 from pdfplumber.utils.exceptions import PdfminerException
 from PIL import Image
@@ -275,6 +276,10 @@ class PdfFile:
             self._pdf = pdfplumber.open(io.BytesIO(data))
             count = len(self._pdf.pages)
         except (PdfminerException, PDFSyntaxError, ValueError, KeyError, TypeError) as exc:
+            # A PDF that opens without a password (printing or copying restricted) is read; one that needs a
+            # password to open is locked, which the person fixes by sending an unlocked copy.
+            if isinstance(exc.__cause__ or (exc.args[0] if exc.args else None), PDFPasswordIncorrect):
+                raise ReadingError("locked_file", f"{filename} needs a password to open") from exc
             raise ReadingError("unreadable_file", f"{filename} is not a readable PDF: {exc}") from exc
         if count > MAX_PAGES:
             self._pdf.close()

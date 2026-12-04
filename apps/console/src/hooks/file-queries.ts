@@ -195,7 +195,7 @@ export function useFileUpload({ purpose, team, retentionClass, multiple, upload 
 
 type FilesOps = OpsAI['raw']['files'];
 type Data<K extends keyof FilesOps> = Awaited<ReturnType<FilesOps[K]>>;
-export type WatchPage = Data<'watches_list_watches'>;
+export type WatchPage = Data<'watches_list'>;
 export type Watch = WatchPage['data'][number];
 export type WatchLastCheck = NonNullable<Watch['lastCheck']>;
 export type WatchInput = NonNullable<NonNullable<Parameters<FilesOps['watches_create_watch']>[0]>['body']>;
@@ -207,7 +207,7 @@ const CHECK_POLL_MS = 2000;
 export const useWatches = (p: ListParams) =>
   usePagedQuery({
     queryKey: fk.watches(p),
-    queryFn: () => sdk((ops) => ops.raw.files.watches_list_watches({ query: { page: p.page, pageSize: p.pageSize, search: p.search } })),
+    queryFn: () => sdk((ops) => ops.raw.files.watches_list({ query: { page: p.page, pageSize: p.pageSize, search: p.search } })),
     refetchInterval: (q) => (q.state.data?.data.some((w) => w.checking) ? CHECK_POLL_MS : false),
   });
 

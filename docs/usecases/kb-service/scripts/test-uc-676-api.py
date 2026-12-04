@@ -1,18 +1,16 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
 """uc-676 typed text and pushed items become cited knowledge, api layer: docs/usecases/kb-service/typed-text-and-pushed-
-items.md. Own kb-service with its files-service and documents-service; no model is called."""
+items.md. The knowledge service on the target; no model is called. A source that takes its items from Files refusing a write is a service test (tests/test_written_sources.py)."""
 
 from __future__ import annotations
 
 import base64
-import tempfile
 from pathlib import Path
 from typing import Any
 
-from usecase_harness import check, data, finish, kb, put_in_files
+from usecase_harness import check, client, data, finish, person, scratch
 
-OWNER = "maya@harborpine.example"
 ESCROW = {
     "name": "escrow-analysis",
     "title": "Escrow analysis",
@@ -27,7 +25,7 @@ def search(k: Any, kb_id: str, question: str) -> list[dict[str, Any]]:
 
 
 def main() -> None:
-    with tempfile.TemporaryDirectory(prefix="uc-676-") as tmp, kb(Path(tmp) / "files") as k:
+    with scratch() as run, client("kb", "builder", run) as k:
         kinds = data(k.get("/v1/knowledge/source-kinds")) or []
         check(
             "1 Add source lists typed text and push beside files, each starting with a manual schedule",
@@ -35,7 +33,7 @@ def main() -> None:
             == [("file", "manual"), ("text", "manual"), ("push", "manual")],
             kinds,
         )
-        base = data(k.post("/v1/knowledge-bases", json={"name": "Mortgage servicing", "owner": OWNER}))
+        base = data(k.post("/v1/knowledge-bases", json={"name": run.name("mortgage-servicing"), "owner": person("builder")}))
         text = data(k.post("/v1/sources", json={"type": "text", "name": "Servicing notes", "kbIds": [base["id"]]}))
         page = data(k.post(f"/v1/sources/{text['id']}/items", json=ESCROW))
         check(
@@ -118,14 +116,6 @@ def main() -> None:
             and bool(found)
             and found[0].get("url") == address,
             {"item": (web or {}).get("item", {}).get("url"), "found": [(p["title"], p.get("url")) for p in found[:2]]},
-        )
-        fid = put_in_files(k.files_url, "policy.pdf", pdf)
-        files_src = data(k.post("/v1/sources", json={"type": "file", "name": "Policy PDFs", "fileIds": [fid]}))
-        refused = k.post(f"/v1/sources/{files_src['id']}/items", json=rate)
-        check(
-            "7 an item cannot be written into a source that takes its items from Files",
-            refused.status_code == 400 and refused.json()["error"]["code"] == "source_not_written",
-            refused.text[:300],
         )
     finish()
 

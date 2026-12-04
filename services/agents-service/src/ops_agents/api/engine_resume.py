@@ -4,7 +4,8 @@ signed callback or a service event, whichever comes first; and the callback's to
 A resume row is keyed `resume:{run}:{node}:{iteration}`, so a second resume of the same pause finds the first and
 changes nothing; the worker drops a row meant for a pause the run has already left (its interrupt id). The callback
 token is derived when the step parks and derived again to check, never stored, like the approval token minted at the
-call: an HMAC over the run, step, pass, interrupt, tenant, team and expiry with a key derived from the review key.
+call: an HMAC over the run, step, pass, interrupt, tenant, team and expiry with a key derived from the session-token
+key.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, cast
 
+from ops_engine.compiler import shown
 from ops_engine.store import RunStore, WorkQueue
 from ops_engine.store.clock import now_iso
 from ops_policy.tokens import HmacSigner
@@ -32,16 +34,21 @@ _log = get_logger("ops_agents.engine_resume")
 
 
 def resume_key(run_id: str, waiting: Json) -> str:
-    return f"resume:{run_id}:{waiting['node']}:{waiting['iteration']}"
+    # An agent step that stops for a second review in one pass names which one, so its decision is a new row.
+    payload = waiting.get("payload")
+    pause = cast(Json, payload).get("pause") if isinstance(payload, dict) else None
+    return f"resume:{run_id}:{waiting['node']}:{waiting['iteration']}" + (f":{pause}" if pause else "")
 
 
 async def enqueue_resume(
     db: AsyncEngine, run_id: str, waiting: dict[str, Any], resume: dict[str, Any]
 ) -> tuple[dict[str, Any], bool]:
     """The pause's one resume row, and whether this call wrote it (False: something resumed it first)."""
+    # The row and the decided review keep no record of writes sent before the pause; the worker reads those from
+    # the run's own wait when it resumes.
     payload = {
-        "resume": resume,
-        "payload": waiting.get("payload"),
+        "resume": shown(resume),
+        "payload": shown(waiting.get("payload")),
         "at": now_iso(),
         "interruptId": waiting.get("interruptId"),
     }
@@ -75,17 +82,17 @@ def _unb64(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
-def resume_token(review_key: str, claim: ResumeClaim) -> str:
+def resume_token(key: str, claim: ResumeClaim) -> str:
     """`<claim>.<signature>`: the claim names the pause so the route finds the run without a person's token."""
     head = _b64(json.dumps(claim.__dict__, separators=(",", ":")).encode())
-    return f"{head}.{_b64(HmacSigner.derived(review_key, RESUME_PURPOSE).sign(_message(claim)))}"
+    return f"{head}.{_b64(HmacSigner.derived(key, RESUME_PURPOSE).sign(_message(claim)))}"
 
 
 class BadResumeToken(ValueError):
     """The token is not one this service signed, or it has expired."""
 
 
-def read_token(review_key: str, token: str, *, now: float | None = None) -> ResumeClaim:
+def read_token(key: str, token: str, *, now: float | None = None) -> ResumeClaim:
     """The claim a valid, unexpired token carries; BadResumeToken otherwise."""
     try:
         head, sig = token.split(".", 1)
@@ -94,16 +101,14 @@ def read_token(review_key: str, token: str, *, now: float | None = None) -> Resu
         signature = _unb64(sig)
     except (ValueError, TypeError, binascii.Error) as e:
         raise BadResumeToken("not a resume token") from e
-    if not HmacSigner.derived(review_key, RESUME_PURPOSE).verify(_message(claim), signature):
+    if not HmacSigner.derived(key, RESUME_PURPOSE).verify(_message(claim), signature):
         raise BadResumeToken("the signature does not match")
     if claim.expires_at < (time.time() if now is None else now):
         raise BadResumeToken("the token has expired")
     return claim
 
 
-def resume_link(
-    review_key: str, *, tenant: str, team: str, run_id: str, waiting: Json, seconds: float
-) -> dict[str, str]:
+def resume_link(key: str, *, tenant: str, team: str, run_id: str, waiting: Json, seconds: float) -> dict[str, str]:
     """The URL and token an outside system posts its result to, valid a day past the step's own limit."""
     claim = ResumeClaim(
         tenant=tenant,
@@ -114,7 +119,7 @@ def resume_link(
         interrupt_id=str(waiting["interruptId"]),
         expires_at=int(time.time() + seconds + 86400),
     )
-    return {"url": f"/v1/runs/{run_id}/steps/{claim.node}/resume", "token": resume_token(review_key, claim)}
+    return {"url": f"/v1/runs/{run_id}/steps/{claim.node}/resume", "token": resume_token(key, claim)}
 
 
 async def resumed(

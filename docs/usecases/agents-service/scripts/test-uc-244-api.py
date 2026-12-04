@@ -23,6 +23,7 @@ from typing import Any
 
 import httpx
 from usecase_harness import (
+    in_team,
     AGENTS_DIR,
     AGENTS_PORT,
     DB,
@@ -42,7 +43,7 @@ RULES = AGENTS_DIR / "tests" / "fixtures" / "levy-extraction-fake-openai"
 # A comment after the PDF's end keeps it readable and makes it its own file: the seeded levy_notice samples hold the
 # fixture's exact bytes, and a sample's file cannot be deleted.
 NOTICE = (AGENTS_DIR / "tests" / "fixtures" / "mailbox" / "levy_notice.pdf").read_bytes() + b"\n% uc-244\n"
-OPS = {"X-Team-Id": "team_ops"}
+OPS = in_team("team_ops")
 SETTLED = {"succeeded", "failed", "cancelled"}
 
 

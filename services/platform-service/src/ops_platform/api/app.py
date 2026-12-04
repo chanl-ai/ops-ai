@@ -25,7 +25,7 @@ from ops_identity.fastapi import Tx
 from ops_policy import STEP_UP_TTL_S, CredentialStore, Ed25519Signer, TokenError, verify
 from ops_service_kit import narrow
 from ops_service_kit.background import BackgroundHealthOut
-from ops_service_kit.client_address import client_address
+from ops_service_kit.client_address import client_address, counted_address
 from ops_service_kit.credentials import credential_store
 from ops_service_kit.errors import Conflict, Forbidden, NotFound, Unauthorized, ValidationFailed
 from ops_service_kit.http import (
@@ -62,6 +62,7 @@ from ..oauth.metadata import server_metadata
 from ..oauth.token import Tokens
 from ..passwords import Passwords, email_key_from
 from ..policies import Policies
+from ..risk import source_for as risk_source_for
 from ..roles import Roles, permissions_view
 from ..signin_options import SignInOptions
 from ..signin_settings import ProviderMetadata, SignInSettings
@@ -85,6 +86,7 @@ from ..team_usage import AgentsUsage, UsageReader, team_usage
 from ..teams import Members
 from ..tenants import install_account
 from ..workspace_lifecycle import WorkspaceLifecycle
+from .risk_routes import install_risk_routes
 from .schemas import (
     DOMAIN,
     AcceptIn,
@@ -356,11 +358,11 @@ def create_public_app(
         )
     jwks = Jwks.model_validate({"keys": [signer.public_jwk()]})
 
-    @app.get("/v1/health", tags=["health"], response_model=Health)
+    @app.get("/v1/health", name="get", tags=["health"], response_model=Health)
     async def health() -> dict[str, str]:  # pyright: ignore[reportUnusedFunction]
         return {"status": "ok"}
 
-    @app.get("/health/background", tags=["health"], response_model=BackgroundHealthOut)
+    @app.get("/health/background", name="background", tags=["health"], response_model=BackgroundHealthOut)
     async def health_background() -> BackgroundHealthOut:  # pyright: ignore[reportUnusedFunction]
         """This service's background processes and their state; counts and error types only, no record's data."""
         return BackgroundHealthOut.model_validate(
@@ -378,8 +380,9 @@ def create_public_app(
     # call an identity provider, DNS, the credential store, mail or agents-service take none either, so no
     # transaction is open during the call. Every other route reads and writes in one request transaction.
     @app.post("/v1/auth/sign-in", tags=["auth"], response_model=Envelope[SessionOut], responses=ERRORS)
-    async def sign_in(body: SignIn) -> Any:  # pyright: ignore[reportUnusedFunction]
-        return ok(_issued(await auth.sign_in(body.email, body.password, request_id=new_id("req"))))
+    async def sign_in(body: SignIn, request: Request) -> Any:  # pyright: ignore[reportUnusedFunction]
+        source = counted_address(request, sign.trusted_proxies, dev=sign.dev)
+        return ok(_issued(await auth.sign_in(body.email, body.password, request_id=new_id("req"), source=source)))
 
     if demo_password is not None and dev_people is not None:
         _dev_sign_in(app, auth, store, demo_password, _seeded_people(dev_people), sample_teams=sample_teams)
@@ -486,7 +489,13 @@ def create_public_app(
         """The one-time code from the callback and the starting browser's flow key, for a session."""
         return ok(_issued(await sso.complete(code=body.code, flow_key=body.flow_key, request_id=new_id("req"))))
 
-    @app.post("/v1/auth/step-up/sso/start", tags=["auth"], response_model=Envelope[SsoStarted], responses=ERRORS)
+    @app.post(
+        "/v1/auth/step-up/sso/start",
+        name="step_up_start",
+        tags=["auth"],
+        response_model=Envelope[SsoStarted],
+        responses=ERRORS,
+    )
     async def step_up_sso_start(  # pyright: ignore[reportUnusedFunction]
         body: StepUpSsoStartIn, token: Annotated[str, Depends(_bearer)]
     ) -> Any:
@@ -494,7 +503,13 @@ def create_public_app(
         started = await sso.step_up_start(token, next_path=body.next)
         return ok({"redirectUrl": started.redirect_url, "flowKey": started.flow_key})
 
-    @app.post("/v1/auth/step-up/sso/complete", tags=["auth"], response_model=Envelope[StepUpOut], responses=ERRORS)
+    @app.post(
+        "/v1/auth/step-up/sso/complete",
+        name="step_up_complete",
+        tags=["auth"],
+        response_model=Envelope[StepUpOut],
+        responses=ERRORS,
+    )
     async def step_up_sso_complete(  # pyright: ignore[reportUnusedFunction]
         body: SsoCompleteIn, token: Annotated[str, Depends(_bearer)]
     ) -> Any:
@@ -601,6 +616,9 @@ def create_public_app(
             return Actor(str(claims["tenant_id"]), "*", str(claims["sub"]), new_id("req"))
         return await acting(claims, x_team_id)
 
+    app.state.risk_source = risk_source_for(settings)
+    install_risk_routes(app, acting, settings)
+
     readers = services or ServiceAuth(
         audience="platform", verifiers=service_verifiers(settings, "platform"), scopes=settings.service_scopes
     )
@@ -645,7 +663,7 @@ def create_public_app(
     async def everywhere(tenant: str, user: str) -> bool:
         return await RoleStore(store.db).workspace_admin(tenant, user, now=now_iso())
 
-    @app.get("/v1/me", tags=["me"], response_model=Envelope[Me], responses=ERRORS)
+    @app.get("/v1/me", name="get", tags=["me"], response_model=Envelope[Me], responses=ERRORS)
     async def me(_: Tx, claims: Annotated[Claims, Depends(claims_open)]) -> Any:  # pyright: ignore[reportUnusedFunction]
         tenant, user = str(claims["tenant_id"]), str(claims["sub"])
         found = await me_store.read(tenant, user)
@@ -676,7 +694,7 @@ def create_public_app(
             }
         )
 
-    @app.get("/v1/teams", tags=["teams"], response_model=Envelope[ListResult[TeamOut]], responses=ERRORS)
+    @app.get("/v1/teams", name="list", tags=["teams"], response_model=Envelope[ListResult[TeamOut]], responses=ERRORS)
     async def list_teams(_: Tx, q: ListQuery, claims: Annotated[Claims, Depends(claims_of)]) -> Any:  # pyright: ignore[reportUnusedFunction]
         """One page of the teams the caller may switch to, by name, on the shared list contract: their own, and every
         active team for a workspace admin. `search` matches the name; `ids` names exact teams, as the switcher labels
@@ -684,7 +702,13 @@ def create_public_app(
         tenant, user = str(claims["tenant_id"]), str(claims["sub"])
         return ok(await team_store.teams_page(tenant, user, q, everywhere=await everywhere(tenant, user)))
 
-    @app.get("/v1/settings/members", tags=["members"], response_model=Envelope[ListResult[MemberOut]], responses=ERRORS)
+    @app.get(
+        "/v1/settings/members",
+        name="list",
+        tags=["members"],
+        response_model=Envelope[ListResult[MemberOut]],
+        responses=ERRORS,
+    )
     async def list_members(  # pyright: ignore[reportUnusedFunction]
         _: Tx,
         q: ListQuery,
@@ -712,7 +736,13 @@ def create_public_app(
         ]
         return ok(page)
 
-    @app.get("/v1/settings/members/options", tags=["members"], response_model=Envelope[OptionsPage], responses=ERRORS)
+    @app.get(
+        "/v1/settings/members/options",
+        name="options",
+        tags=["members"],
+        response_model=Envelope[OptionsPage],
+        responses=ERRORS,
+    )
     async def member_options(  # pyright: ignore[reportUnusedFunction]
         _: Tx,
         actor: Annotated[Actor, Depends(acting)],
@@ -729,12 +759,22 @@ def create_public_app(
         )
         return ok(options_page([r.model_dump(by_alias=True) for r in rows], offset, limit))
 
-    @app.post("/v1/settings/members/invite", tags=["members"], response_model=Envelope[InviteBulkOut], responses=ERRORS)
+    @app.post(
+        "/v1/settings/members/invite",
+        name="invite",
+        tags=["members"],
+        response_model=Envelope[InviteBulkOut],
+        responses=ERRORS,
+    )
     async def invite_members(_: Tx, body: InviteIn, actor: Annotated[Actor, Depends(acting_as_person)]) -> Any:  # pyright: ignore[reportUnusedFunction]
         return ok(await people.invite(actor, body.emails, body.role))
 
     @app.post(
-        "/v1/settings/members/reinvite", tags=["members"], response_model=Envelope[ReinviteBulkOut], responses=ERRORS
+        "/v1/settings/members/reinvite",
+        name="reinvite",
+        tags=["members"],
+        response_model=Envelope[ReinviteBulkOut],
+        responses=ERRORS,
     )
     async def reinvite_members(_: Tx, body: ReinviteIn, actor: Annotated[Actor, Depends(acting_as_person)]) -> Any:  # pyright: ignore[reportUnusedFunction]
         """A link invite for each member who `needsInvite`, every such member of the team when `ids` is omitted,
@@ -742,7 +782,13 @@ def create_public_app(
         `not_affected`, admins `links_own_session`. Signing in through the provider from it links them, once."""
         return ok(await people.reinvite(actor, body.ids))
 
-    @app.post("/v1/settings/members/unlink", tags=["members"], response_model=Envelope[BulkOut], responses=ERRORS)
+    @app.post(
+        "/v1/settings/members/unlink",
+        name="unlink",
+        tags=["members"],
+        response_model=Envelope[BulkOut],
+        responses=ERRORS,
+    )
     async def unlink_members(_: Tx, body: DeleteIn, actor: Annotated[Actor, Depends(acting_as_person)]) -> Any:  # pyright: ignore[reportUnusedFunction]
         """Removes each member's company sign-in links and ends the sessions they opened, audited; `not_linked` for a
         member with none."""
@@ -759,7 +805,13 @@ def create_public_app(
             await lifecycle.refuse_owner(actor.tenant_id, await users_of(actor, body.ids))
         return ok(await people.set_role(actor, body.ids, body.role))
 
-    @app.post("/v1/settings/members/delete", tags=["members"], response_model=Envelope[BulkOut], responses=ERRORS)
+    @app.post(
+        "/v1/settings/members/delete",
+        name="remove",
+        tags=["members"],
+        response_model=Envelope[BulkOut],
+        responses=ERRORS,
+    )
     async def remove_members(_: Tx, body: DeleteIn, actor: Annotated[Actor, Depends(acting)]) -> Any:  # pyright: ignore[reportUnusedFunction]
         """The owner is never removed here: 409 `owner_must_transfer`."""
         await lifecycle.refuse_owner(actor.tenant_id, await users_of(actor, body.ids))
@@ -767,7 +819,7 @@ def create_public_app(
 
     roles = Roles(RoleStore(store.db), install_account=install_account(settings))
 
-    @app.get("/v1/roles", tags=["roles"], response_model=Envelope[ListResult[RoleOut]], responses=ERRORS)
+    @app.get("/v1/roles", name="list", tags=["roles"], response_model=Envelope[ListResult[RoleOut]], responses=ERRORS)
     async def list_roles(  # pyright: ignore[reportUnusedFunction]
         _: Tx,
         q: ListQuery,
@@ -784,7 +836,7 @@ def create_public_app(
         await people.require_admin(actor, "access", "view")
         return ok(await roles.list(actor.tenant_id, q))
 
-    @app.get("/v1/roles/{role_id}", tags=["roles"], response_model=Envelope[RoleDetail], responses=ERRORS)
+    @app.get("/v1/roles/{role_id}", name="read", tags=["roles"], response_model=Envelope[RoleDetail], responses=ERRORS)
     async def read_role(  # pyright: ignore[reportUnusedFunction]
         _: Tx,
         role_id: Annotated[str, Path(pattern=RECORD_ID)],
@@ -826,7 +878,9 @@ def create_public_app(
         if person_id != actor.user_id:
             await reads_access(actor)
 
-    @app.get("/v1/access/holders", tags=["access"], response_model=Envelope[HoldersOut], responses=ERRORS)
+    @app.get(
+        "/v1/access/holders", name="holders", tags=["access"], response_model=Envelope[HoldersOut], responses=ERRORS
+    )
     async def access_holders(  # pyright: ignore[reportUnusedFunction]
         _: Tx,
         area: Annotated[str, Query(max_length=32)],
@@ -875,7 +929,9 @@ def create_public_app(
             raise ValidationFailed(f"{area}.{action} is not in the catalogue.", code="unknown_cell")
         return ok(await checker.why(actor, area, action))
 
-    @app.post("/v1/access/check", tags=["access"], response_model=Envelope[AccessCheckOut], responses=ERRORS)
+    @app.post(
+        "/v1/access/check", name="check", tags=["access"], response_model=Envelope[AccessCheckOut], responses=ERRORS
+    )
     async def check_access(  # pyright: ignore[reportUnusedFunction]
         _: Tx, body: AccessCheckIn, actor: Annotated[Actor, Depends(acting)]
     ) -> Any:
@@ -933,6 +989,7 @@ def create_public_app(
 
     @app.get(
         "/v1/settings/sign-in/providers",
+        name="list",
         tags=["sign-in-providers"],
         response_model=Envelope[list[ProviderOut]],
         responses=ERRORS,
@@ -943,6 +1000,7 @@ def create_public_app(
 
     @app.post(
         "/v1/settings/sign-in/providers/metadata",
+        name="read_metadata",
         tags=["sign-in-providers"],
         response_model=Envelope[MetadataOut],
         responses=ERRORS,
@@ -956,6 +1014,7 @@ def create_public_app(
 
     @app.post(
         "/v1/settings/sign-in/providers/{provider_id}/refresh",
+        name="refresh",
         tags=["sign-in-providers"],
         response_model=Envelope[ProviderOut],
         responses=ERRORS,
@@ -968,6 +1027,7 @@ def create_public_app(
 
     @app.put(
         "/v1/settings/sign-in/providers/{provider_id}",
+        name="save",
         tags=["sign-in-providers"],
         response_model=Envelope[ProviderOut],
         responses=ERRORS,
@@ -982,6 +1042,7 @@ def create_public_app(
 
     @app.get(
         "/v1/settings/sign-in/secret-names",
+        name="list_secret_names",
         tags=["sign-in-providers"],
         response_model=Envelope[list[str]],
         responses=ERRORS,
@@ -992,6 +1053,7 @@ def create_public_app(
 
     @app.get(
         "/v1/settings/sign-in/secrets",
+        name="list_secrets",
         tags=["sign-in-providers"],
         response_model=Envelope[list[SignInSecretOut]],
         responses=ERRORS,
@@ -1002,6 +1064,7 @@ def create_public_app(
 
     @app.put(
         "/v1/settings/sign-in/secrets/{name}",
+        name="save_secret",
         tags=["sign-in-providers"],
         response_model=Envelope[SignInSecretOut],
         responses=ERRORS,
@@ -1017,6 +1080,7 @@ def create_public_app(
 
     @app.delete(
         "/v1/settings/sign-in/secrets/{name}",
+        name="delete_secret",
         tags=["sign-in-providers"],
         status_code=204,
         responses=ERRORS,
@@ -1031,6 +1095,7 @@ def create_public_app(
 
     @app.post(
         "/v1/settings/sign-in/domains/{domain}/verify",
+        name="verify_domain",
         tags=["sign-in-providers"],
         response_model=Envelope[ProviderOut],
         responses=ERRORS,
@@ -1087,7 +1152,9 @@ def create_public_app(
 
     oauth_errors = {**ERRORS, 400: {"model": OAuthErrorOut, "description": "The request was refused"}}
 
-    @app.get("/v1/oauth/consent", tags=["oauth"], response_model=Envelope[ConsentOut], responses=oauth_errors)
+    @app.get(
+        "/v1/oauth/consent", name="consent", tags=["oauth"], response_model=Envelope[ConsentOut], responses=oauth_errors
+    )
     async def oauth_consent(  # pyright: ignore[reportUnusedFunction]
         _: Tx, request: Request, claims: Annotated[Claims, Depends(claims_of)]
     ) -> Any:
@@ -1096,7 +1163,13 @@ def create_public_app(
         team."""
         return ok(await authorizer.show(claims, dict(request.query_params)))
 
-    @app.post("/v1/oauth/consent", tags=["oauth"], response_model=Envelope[ConsentDecided], responses=oauth_errors)
+    @app.post(
+        "/v1/oauth/consent",
+        name="decide",
+        tags=["oauth"],
+        response_model=Envelope[ConsentDecided],
+        responses=oauth_errors,
+    )
     async def oauth_decide(  # pyright: ignore[reportUnusedFunction]
         body: ConsentIn, claims: Annotated[Claims, Depends(claims_of)]
     ) -> Any:
@@ -1105,13 +1178,19 @@ def create_public_app(
         q = body.model_dump(exclude={"decision"}, exclude_none=True)
         return ok(await authorizer.decide(claims, q, allow=body.decision == "allow", request_id=new_id("req")))
 
-    @app.get("/v1/oauth/grants", tags=["oauth"], response_model=Envelope[list[GrantOut]], responses=ERRORS)
+    @app.get(
+        "/v1/oauth/grants",
+        name="grants_list",
+        tags=["oauth"],
+        response_model=Envelope[list[GrantOut]],
+        responses=ERRORS,
+    )
     async def oauth_grants(_: Tx, claims: Annotated[Claims, Depends(claims_of)]) -> Any:  # pyright: ignore[reportUnusedFunction]
         """The assistants the signed-in person has connected, newest first."""
         found = await store.grants_of(str(claims["tenant_id"]), str(claims["sub"]), now=iso())
         return ok([g.model_dump(by_alias=True) for g in found])
 
-    @app.delete("/v1/oauth/grants/{grant_id}", tags=["oauth"], status_code=204, responses=ERRORS)
+    @app.delete("/v1/oauth/grants/{grant_id}", name="disconnect", tags=["oauth"], status_code=204, responses=ERRORS)
     async def oauth_disconnect(  # pyright: ignore[reportUnusedFunction]
         grant_id: Annotated[str, Path(pattern=RECORD_ID)], claims: Annotated[Claims, Depends(claims_of)]
     ) -> Response:
@@ -1124,7 +1203,7 @@ def create_public_app(
 
     policies = Policies(policy_store, people, guards={REQUIRED: break_glass.guard_policy})
 
-    @app.get("/v1/policies", tags=["policies"], response_model=Envelope[list[PolicyOut]], responses=ERRORS)
+    @app.get("/v1/policies", name="list", tags=["policies"], response_model=Envelope[list[PolicyOut]], responses=ERRORS)
     async def list_policies(_: Tx, actor: Annotated[Actor, Depends(acting)]) -> Any:  # pyright: ignore[reportUnusedFunction]
         """Every policy with its value and open default; whoever holds access.view where the request acts reads them
         (every membership role but Chat user: 403 `admin_required`)."""
@@ -1156,7 +1235,7 @@ def create_public_app(
             raise ValidationFailed(f"{key} is not a policy", code="policy_value")
         return ok(row)
 
-    @app.get("/v1/team-names", tags=["teams"], response_model=Envelope[list[TeamName]], responses=ERRORS)
+    @app.get("/v1/team-names", name="names", tags=["teams"], response_model=Envelope[list[TeamName]], responses=ERRORS)
     async def team_names(  # pyright: ignore[reportUnusedFunction]
         _: Tx,
         request: Request,
@@ -1178,7 +1257,9 @@ def create_public_app(
             tenant = actor.tenant_id
         return ok([t.model_dump(by_alias=True) for t in await team_store.names(tenant, ids)])
 
-    @app.get("/v1/people-names", tags=["people"], response_model=Envelope[list[PersonName]], responses=ERRORS)
+    @app.get(
+        "/v1/people-names", name="names", tags=["people"], response_model=Envelope[list[PersonName]], responses=ERRORS
+    )
     async def people_names(  # pyright: ignore[reportUnusedFunction]
         _: Tx,
         request: Request,
@@ -1209,7 +1290,11 @@ def create_public_app(
         return ok(await policies.set(actor, key, body.value))
 
     @app.delete(
-        "/v1/settings/sign-in/providers/{provider_id}", tags=["sign-in-providers"], status_code=204, responses=ERRORS
+        "/v1/settings/sign-in/providers/{provider_id}",
+        name="delete",
+        tags=["sign-in-providers"],
+        status_code=204,
+        responses=ERRORS,
     )
     async def delete_signin_provider(  # pyright: ignore[reportUnusedFunction]
         provider_id: Annotated[str, Path(pattern=RECORD_ID)], actor: Annotated[Actor, Depends(acting)]
@@ -1219,6 +1304,7 @@ def create_public_app(
 
     @app.post(
         "/v1/settings/sign-in/providers/{provider_id}/test",
+        name="test",
         tags=["sign-in-providers"],
         response_model=Envelope[SignInTestStartOut],
         responses=ERRORS,
@@ -1234,6 +1320,7 @@ def create_public_app(
 
     @app.get(
         "/v1/settings/sign-in/test-results/{flow_id}",
+        name="test_result",
         tags=["sign-in-providers"],
         response_model=Envelope[SignInTestOut],
         responses=ERRORS,
@@ -1294,7 +1381,13 @@ def create_public_app(
         """A workspace route acts on the workspace, not one team: no X-Team-Id, rights read in every team (`*`)."""
         return Actor(str(claims["tenant_id"]), "*", str(claims["sub"]), new_id("req"))
 
-    @app.put("/v1/roles/{role_id}/permissions", tags=["roles"], response_model=Envelope[RoleDetail], responses=ERRORS)
+    @app.put(
+        "/v1/roles/{role_id}/permissions",
+        name="edit",
+        tags=["roles"],
+        response_model=Envelope[RoleDetail],
+        responses=ERRORS,
+    )
     async def edit_role(  # pyright: ignore[reportUnusedFunction]
         _: Tx,
         role_id: Annotated[str, Path(pattern=RECORD_ID)],
@@ -1311,7 +1404,14 @@ def create_public_app(
         edited = await roles.edit(actor.tenant_id, role_id, cells, by=actor.user_id, request_id=actor.request_id)
         return ok(edited | {"canEdit": True})
 
-    @app.post("/v1/roles", tags=["roles"], status_code=201, response_model=Envelope[RoleCreatedOut], responses=ERRORS)
+    @app.post(
+        "/v1/roles",
+        name="create",
+        tags=["roles"],
+        status_code=201,
+        response_model=Envelope[RoleCreatedOut],
+        responses=ERRORS,
+    )
     async def create_role(_: Tx, body: RoleCreateIn, actor: Annotated[Actor, Depends(on_workspace)]) -> Any:  # pyright: ignore[reportUnusedFunction]
         """A custom role, from scratch (`permissions`) or as a copy of another (`copyOf`), less the cells a custom role
         may not hold: secrets, egress and Security-team ones (400 `not_for_custom_roles` when given; named in
@@ -1331,7 +1431,9 @@ def create_public_app(
         )
         return ok(made | {"canEdit": True}, status=201)
 
-    @app.patch("/v1/roles/{role_id}", tags=["roles"], response_model=Envelope[RoleDetail], responses=ERRORS)
+    @app.patch(
+        "/v1/roles/{role_id}", name="rename", tags=["roles"], response_model=Envelope[RoleDetail], responses=ERRORS
+    )
     async def rename_role(  # pyright: ignore[reportUnusedFunction]
         _: Tx,
         role_id: Annotated[str, Path(pattern=RECORD_ID)],
@@ -1353,6 +1455,7 @@ def create_public_app(
 
     @app.get(
         "/v1/roles/{role_id}/holders",
+        name="holders",
         tags=["roles"],
         response_model=Envelope[ListResult[RoleHolderOut]],
         responses=ERRORS,
@@ -1369,7 +1472,11 @@ def create_public_app(
         return ok(await roles.store.holders(actor.tenant_id, role_id, q))
 
     @app.get(
-        "/v1/roles/{role_id}/holder-options", tags=["roles"], response_model=Envelope[OptionsPage], responses=ERRORS
+        "/v1/roles/{role_id}/holder-options",
+        name="holder_options",
+        tags=["roles"],
+        response_model=Envelope[OptionsPage],
+        responses=ERRORS,
     )
     async def role_holder_options(  # pyright: ignore[reportUnusedFunction]
         _: Tx,
@@ -1393,6 +1500,7 @@ def create_public_app(
 
     @app.post(
         "/v1/roles/{role_id}/holders",
+        name="give_to_holder",
         tags=["roles"],
         status_code=201,
         response_model=Envelope[RoleHolderOut],
@@ -1471,7 +1579,7 @@ def create_public_app(
         await roles.store.ungrant(tenant, grant_id, by=actor.user_id, request_id=actor.request_id)
         return Response(status_code=204)
 
-    @app.delete("/v1/roles/{role_id}", tags=["roles"], status_code=204, responses=ERRORS)
+    @app.delete("/v1/roles/{role_id}", name="delete", tags=["roles"], status_code=204, responses=ERRORS)
     async def delete_role(  # pyright: ignore[reportUnusedFunction]
         _: Tx,
         role_id: Annotated[str, Path(pattern=RECORD_ID)],
@@ -1484,7 +1592,9 @@ def create_public_app(
         await roles.delete(actor.tenant_id, role_id, move_to=move_to, by=actor.user_id, request_id=actor.request_id)
         return Response(status_code=204)
 
-    @app.post("/v1/roles/{role_id}/reset", tags=["roles"], response_model=Envelope[RoleDetail], responses=ERRORS)
+    @app.post(
+        "/v1/roles/{role_id}/reset", name="reset", tags=["roles"], response_model=Envelope[RoleDetail], responses=ERRORS
+    )
     async def reset_role(  # pyright: ignore[reportUnusedFunction]
         _: Tx, role_id: Annotated[str, Path(pattern=RECORD_ID)], actor: Annotated[Actor, Depends(on_workspace)]
     ) -> Any:
@@ -1497,6 +1607,7 @@ def create_public_app(
 
     @app.get(
         "/v1/settings/teams",
+        name="list_workspace",
         tags=["teams"],
         response_model=Envelope[ListResult[WorkspaceTeamOut]],
         responses=ERRORS,
@@ -1513,6 +1624,7 @@ def create_public_app(
 
     @app.post(
         "/v1/settings/teams",
+        name="create",
         tags=["teams"],
         status_code=201,
         response_model=Envelope[WorkspaceTeamOut],
@@ -1525,6 +1637,7 @@ def create_public_app(
 
     @app.get(
         "/v1/settings/workspace-teams",
+        name="read_workspace",
         tags=["teams"],
         response_model=Envelope[WorkspaceTeamsOut],
         responses=ERRORS,
@@ -1541,6 +1654,7 @@ def create_public_app(
 
     @app.put(
         "/v1/settings/workspace-teams",
+        name="set_workspace",
         tags=["teams"],
         response_model=Envelope[WorkspaceTeamsOut],
         responses=ERRORS,
@@ -1553,6 +1667,7 @@ def create_public_app(
 
     @app.patch(
         "/v1/settings/workspace",
+        name="rename",
         tags=["workspace"],
         response_model=Envelope[WorkspaceNameOut],
         responses=ERRORS,
@@ -1565,6 +1680,7 @@ def create_public_app(
 
     @app.patch(
         "/v1/settings/teams/{team_id}",
+        name="rename",
         tags=["teams"],
         response_model=Envelope[WorkspaceTeamOut],
         responses=ERRORS,
@@ -1579,6 +1695,7 @@ def create_public_app(
 
     @app.post(
         "/v1/settings/teams/{team_id}/archive",
+        name="archive",
         tags=["teams"],
         response_model=Envelope[WorkspaceTeamOut],
         responses=ERRORS,
@@ -1591,6 +1708,7 @@ def create_public_app(
 
     @app.post(
         "/v1/settings/teams/{team_id}/restore",
+        name="restore",
         tags=["teams"],
         response_model=Envelope[WorkspaceTeamOut],
         responses=ERRORS,
@@ -1604,7 +1722,11 @@ def create_public_app(
         return Actor(str(claims["tenant_id"]), "*", str(claims["sub"]), new_id("req"))
 
     @app.post(
-        "/v1/workspace/transfer", tags=["workspace"], response_model=Envelope[WorkspaceStateOut], responses=ERRORS
+        "/v1/workspace/transfer",
+        name="transfer",
+        tags=["workspace"],
+        response_model=Envelope[WorkspaceStateOut],
+        responses=ERRORS,
     )
     async def transfer_workspace(  # pyright: ignore[reportUnusedFunction]
         _: Tx, body: TransferIn, actor: Annotated[Actor, Depends(on_workspace)]
@@ -1614,14 +1736,20 @@ def create_public_app(
         every team."""
         return ok(await lifecycle.transfer(actor, body.user_id))
 
-    @app.post("/v1/workspace/leave", tags=["workspace"], status_code=204, responses=ERRORS)
+    @app.post("/v1/workspace/leave", name="leave", tags=["workspace"], status_code=204, responses=ERRORS)
     async def leave_workspace(_: Tx, actor: Annotated[Actor, Depends(on_workspace)]) -> Response:  # pyright: ignore[reportUnusedFunction]
         """The caller leaves every team of the workspace and their sessions end; the owner is refused with 409
         `owner_must_transfer` until they transfer."""
         await lifecycle.leave(actor)
         return Response(status_code=204)
 
-    @app.post("/v1/workspace/close", tags=["workspace"], response_model=Envelope[WorkspaceStateOut], responses=ERRORS)
+    @app.post(
+        "/v1/workspace/close",
+        name="close",
+        tags=["workspace"],
+        response_model=Envelope[WorkspaceStateOut],
+        responses=ERRORS,
+    )
     async def close_workspace(  # pyright: ignore[reportUnusedFunction]
         body: WorkspaceCloseIn,
         actor: Annotated[Actor, Depends(on_workspace)],
@@ -1632,12 +1760,18 @@ def create_public_app(
         cannot be checked."""
         return ok(await lifecycle.close(actor, body.name, reader))
 
-    @app.post("/v1/workspace/restore", tags=["workspace"], response_model=Envelope[WorkspaceStateOut], responses=ERRORS)
+    @app.post(
+        "/v1/workspace/restore",
+        name="restore",
+        tags=["workspace"],
+        response_model=Envelope[WorkspaceStateOut],
+        responses=ERRORS,
+    )
     async def restore_workspace(_: Tx, actor: Annotated[Actor, Depends(on_workspace_open)]) -> Any:  # pyright: ignore[reportUnusedFunction]
         """Reopens a closed workspace and the keys its close stopped; 409 `purged` once the purge has started."""
         return ok(await lifecycle.restore(actor))
 
-    @app.post("/v1/settings/teams/{team_id}/leave", tags=["teams"], status_code=204, responses=ERRORS)
+    @app.post("/v1/settings/teams/{team_id}/leave", name="leave", tags=["teams"], status_code=204, responses=ERRORS)
     async def leave_team(  # pyright: ignore[reportUnusedFunction]
         _: Tx, team_id: Annotated[str, Path(pattern=RECORD_ID)], actor: Annotated[Actor, Depends(on_workspace)]
     ) -> Response:
@@ -1647,6 +1781,7 @@ def create_public_app(
 
     @app.get(
         "/v1/settings/teams/{team_id}/delete-check",
+        name="delete_check",
         tags=["teams"],
         response_model=Envelope[TeamDeleteCheckOut],
         responses=ERRORS,
@@ -1660,7 +1795,7 @@ def create_public_app(
         workflows by name, and `usageKnown` false when agents-service did not answer."""
         return ok(await lifecycle.delete_check(actor, team_id, reader))
 
-    @app.delete("/v1/settings/teams/{team_id}", tags=["teams"], status_code=204, responses=ERRORS)
+    @app.delete("/v1/settings/teams/{team_id}", name="delete", tags=["teams"], status_code=204, responses=ERRORS)
     async def delete_team(  # pyright: ignore[reportUnusedFunction]
         team_id: Annotated[str, Path(pattern=RECORD_ID)],
         actor: Annotated[Actor, Depends(on_workspace)],
@@ -1679,7 +1814,9 @@ def create_public_app(
         enforces (`ops_identity.KEY_SCOPES`), so the keys screen never offers one the service refuses."""
         return ok({"apiScopes": [{"value": v, "label": label} for v, label in KEY_SCOPES.items()]})
 
-    @app.get("/v1/api-keys", tags=["api-keys"], response_model=Envelope[ListResult[ApiKeyOut]], responses=ERRORS)
+    @app.get(
+        "/v1/api-keys", name="list", tags=["api-keys"], response_model=Envelope[ListResult[ApiKeyOut]], responses=ERRORS
+    )
     async def list_api_keys(  # pyright: ignore[reportUnusedFunction]
         _: Tx,
         q: ListQuery,
@@ -1694,13 +1831,24 @@ def create_public_app(
         return ok(await keys.list(actor, q))
 
     @app.post(
-        "/v1/api-keys", tags=["api-keys"], status_code=201, response_model=Envelope[ApiKeyCreated], responses=ERRORS
+        "/v1/api-keys",
+        name="create",
+        tags=["api-keys"],
+        status_code=201,
+        response_model=Envelope[ApiKeyCreated],
+        responses=ERRORS,
     )
     async def create_api_key(_: Tx, body: ApiKeyIn, actor: Annotated[Actor, Depends(acting)]) -> Any:  # pyright: ignore[reportUnusedFunction]
         target = body.target.model_dump() if body.target else None
         return ok(await keys.create(actor, body.name, list(body.scopes), body.expires_in_days, target), status=201)
 
-    @app.get("/v1/api-key-summaries", tags=["api-keys"], response_model=Envelope[list[ApiKeySummary]], responses=ERRORS)
+    @app.get(
+        "/v1/api-key-summaries",
+        name="summaries",
+        tags=["api-keys"],
+        response_model=Envelope[list[ApiKeySummary]],
+        responses=ERRORS,
+    )
     async def api_key_summaries(  # pyright: ignore[reportUnusedFunction]
         _: Tx,
         request: Request,
@@ -1719,7 +1867,13 @@ def create_public_app(
             raise Forbidden("This service token does not hold the settings:view scope.", code="scope_required")
         return ok(await keys.summaries(svc.tenant_id))
 
-    @app.post("/v1/api-keys/{key_id}/revoke", tags=["api-keys"], response_model=Envelope[ApiKeyOut], responses=ERRORS)
+    @app.post(
+        "/v1/api-keys/{key_id}/revoke",
+        name="revoke",
+        tags=["api-keys"],
+        response_model=Envelope[ApiKeyOut],
+        responses=ERRORS,
+    )
     async def revoke_api_key(  # pyright: ignore[reportUnusedFunction]
         _: Tx, key_id: Annotated[str, Path(pattern=KEY_ID)], actor: Annotated[Actor, Depends(acting)]
     ) -> Any:
@@ -1727,7 +1881,7 @@ def create_public_app(
 
     reader = AuditReader(AuditLog(store.db), team_store, people)
 
-    @app.get("/v1/audit", tags=["audit"], response_model=Envelope[AuditPage], responses=ERRORS)
+    @app.get("/v1/audit", name="read", tags=["audit"], response_model=Envelope[AuditPage], responses=ERRORS)
     async def read_audit(  # pyright: ignore[reportUnusedFunction]
         _: Tx,
         *,
@@ -1747,11 +1901,19 @@ def create_public_app(
         filters |= {"from": since, "to": until}
         return ok(await reader.page(actor, filters, q))
 
-    @app.get("/v1/invites/{token}", tags=["invites"], response_model=Envelope[InvitePreview], responses=ERRORS)
+    @app.get(
+        "/v1/invites/{token}", name="read", tags=["invites"], response_model=Envelope[InvitePreview], responses=ERRORS
+    )
     async def read_invite(_: Tx, token: Annotated[str, Path(pattern=INVITE_TOKEN)]) -> Any:  # pyright: ignore[reportUnusedFunction]
         return ok(await people.preview(token))
 
-    @app.post("/v1/invites/{token}/accept", tags=["invites"], response_model=Envelope[SessionOut], responses=ERRORS)
+    @app.post(
+        "/v1/invites/{token}/accept",
+        name="accept",
+        tags=["invites"],
+        response_model=Envelope[SessionOut],
+        responses=ERRORS,
+    )
     async def accept_invite(  # pyright: ignore[reportUnusedFunction]
         token: Annotated[str, Path(pattern=INVITE_TOKEN)],
         body: AcceptIn,
@@ -1808,6 +1970,7 @@ def create_internal_app(store: IdentityStore, *, services: ServiceAuth, signer: 
 
     @app.post(
         "/v1/audit-events",
+        name="receive_event",
         tags=["audit"],
         response_model=Envelope[AuditEventOut],
         responses=ERRORS,

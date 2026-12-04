@@ -83,7 +83,7 @@ export function HeaderSearch() {
     ...(pathname.startsWith('/chat') ? [newChat] : []),
     { id: 'mcp-links', label: 'MCP links', flag: 'mcp_gateway', icon: Link2, keywords: 'connect assistant claude cursor copilot chatgpt mcp url address', run: () => go('/build/channels/mcp') },
     { id: 'new-workflow', label: 'New workflow', icon: Route, keywords: 'create add', run: () => go('/build/workflows?create=1') },
-    { id: 'new-agent', label: 'New agent', icon: Bot, keywords: 'create add', run: () => go('/build/agents?create=1') },
+    { id: 'new-agent', label: 'New agent', icon: Bot, keywords: 'create add describe draft', run: () => go('/build/agents/describe') },
     { id: 'generate-skill', label: 'Generate skill', icon: Sparkles, keywords: 'create add skill procedure sop draft ai', run: () => go('/build/skills?create=generate') },
     { id: 'new-skill', label: 'New skill', icon: Sparkles, keywords: 'create add blank skill procedure', run: () => go('/build/skills?create=1') },
     { id: 'connect-system', label: 'Connect a system', icon: Cable, keywords: 'integration connection oauth sharepoint servicenow salesforce credential', run: () => go('/data/connectors?tab=catalog') },

@@ -7,9 +7,9 @@
 // NEXT_PUBLIC_* values are written into the build, and a run's service ports differ every time. The build is made with
 // placeholder URLs, and the run's copy has each placeholder replaced by that run's URL. Which variables exist at all
 // (tools-service, platform sign-in) changes what the code does, so they are part of the cache key.
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const MARKER = '.ops-build-complete';
@@ -71,13 +71,12 @@ export async function ensureConsoleBuild(root: string, publicEnv: Record<string,
   mkdirSync(join(appDir, 'node_modules/.cache'), { recursive: true });
   // One run builds; a run that starts meanwhile waits for it rather than building the same thing twice.
   for (let waited = 0; !existsSync(join(dir, MARKER)); waited += 1) {
-    try {
-      mkdirSync(lock);
-    } catch {
+    if (!claimLock(lock)) {
       if (waited > 900) throw new Error(`console build ${key} did not finish in 15 minutes (lock ${lock})`);
       await new Promise((r) => setTimeout(r, 1000));
       continue;
     }
+    const stopHolding = holdLock(lock);
     try {
       if (!existsSync(join(dir, MARKER))) {
         rmSync(dir, { recursive: true, force: true });
@@ -94,10 +93,74 @@ export async function ensureConsoleBuild(root: string, publicEnv: Record<string,
       rmSync(dir, { recursive: true, force: true });
       throw e;
     } finally {
-      rmSync(lock, { recursive: true, force: true });
+      stopHolding();
+      if (lockOwner(lock) === process.pid) rmSync(lock, { recursive: true, force: true });
     }
   }
   return { dist, placeholders };
+}
+
+/** A lock untouched this long is stale whoever holds it: its holder refreshes it every `LOCK_BEAT_MS` while building. */
+const STALE_LOCK_MS = 30_000;
+const LOCK_BEAT_MS = 5_000;
+
+/** Whether a process exists; EPERM means it runs under another user. */
+export function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/**
+ * Takes the build lock, a directory holding its owner's pid. A dropped box connection kills a build mid-way, and its
+ * lock would otherwise make every later ui run wait 15 minutes and fail, so a lock untouched for `STALE_LOCK_MS` is
+ * moved aside and taken: the rename is atomic, so of several waiters only one moves it.
+ */
+export function claimLock(lock: string, now: number = Date.now()): boolean {
+  try {
+    mkdirSync(lock);
+  } catch {
+    try {
+      if (now - statSync(lock).mtimeMs <= STALE_LOCK_MS) return false;
+      const aside = `${lock}.stale-${process.pid}-${randomBytes(4).toString('hex')}`;
+      renameSync(lock, aside);
+      rmSync(aside, { recursive: true, force: true });
+      mkdirSync(lock);
+    } catch {
+      return false;
+    }
+  }
+  // Written aside and renamed in, so the release check never reads a half-written owner.
+  const tmp = join(lock, `owner.${process.pid}`);
+  writeFileSync(tmp, `${process.pid}\n`);
+  renameSync(tmp, join(lock, 'owner'));
+  return true;
+}
+
+/** Keeps a held lock fresh while the build runs; returns the stop. */
+function holdLock(lock: string): () => void {
+  const beat = setInterval(() => {
+    try {
+      const t = new Date();
+      utimesSync(lock, t, t);
+    } catch {
+      // released or taken: the release check below sees it
+    }
+  }, LOCK_BEAT_MS);
+  beat.unref();
+  return () => clearInterval(beat);
+}
+
+function lockOwner(lock: string): number | undefined {
+  try {
+    const text = readFileSync(join(lock, 'owner'), 'utf8').trim();
+    return /^\d+$/.test(text) && Number(text) > 0 ? Number(text) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Newest builds kept besides the current one: a build is some hundred MB and a new source hash makes another. */

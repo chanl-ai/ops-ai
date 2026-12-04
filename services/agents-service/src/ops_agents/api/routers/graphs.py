@@ -13,7 +13,7 @@ from collections.abc import AsyncIterator
 from decimal import Decimal
 from typing import Annotated, Any, Literal, TypeAlias
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from langgraph.types import Command
@@ -22,6 +22,7 @@ from sse_starlette import EventSourceResponse
 
 from ops_agents.graphs.definition import InvalidDefinitionError, WorkflowDefinition, validate
 from ops_agents.graphs.metering import budget_from
+from ops_contracts.chat import BudgetAnswer, ChatThread, ChatThreadInput, SendInput, ThreadList
 from ops_identity.fastapi import Tx
 from ops_service_kit.errors import (
     Conflict,
@@ -37,6 +38,7 @@ from ops_service_kit.listing import ListQuery
 from ops_service_kit.narrow import an_object, json_object
 from ops_store import isolation
 
+from ...store.graphs import StoredThread
 from ...store.leases import LeaseHeldError
 from ...store.thread_list import threads_page
 from .. import hitl_facade
@@ -55,7 +57,7 @@ from ..auth import (
     started_by,
 )
 from ..chat_budget import cap_at_agent, run_api_answer
-from ..chat_threads import may_read_thread, thread_reader
+from ..chat_threads import CHAT_GRAPH, chat_row, may_read_thread, thread_reader
 from ..child_runs import acting_for
 from ..deps import Runtime, runtime
 from ..envelope import ok
@@ -69,14 +71,18 @@ from ..schemas import (
     GraphVersion,
     Migrated,
     RunJournalEntry,
+    RunStopping,
     ThreadCreated,
     ThreadState,
     ThreadView,
 )
 from ..timers import sla_view
+from ..turn_stop import request_stop, stop_of
 from ..usage import budget_view, totals_view
 from ..workflow_registry import held as registry_held
 from ..workflow_registry import move_pointer, thread_pin
+from . import chat as chat_routes
+from .chat import conversation_turn
 
 router = APIRouter(prefix="/v1/threads", dependencies=[Depends(principal)])
 Rt: TypeAlias = Annotated[Runtime, Depends(runtime)]  # noqa: UP040 - FastAPI reads Annotated aliases
@@ -96,7 +102,10 @@ class BudgetInput(In):
 
 
 class ThreadInput(In):
-    graph: str
+    # The graph to run, or `chat` for a conversation: exactly one of the two.
+    graph: str | None = None
+    # A conversation's start: its agent (the team's default when left out), bases, title, attachments, overrides.
+    chat: ChatThreadInput | None = None
     metadata: dict[str, Any] = Field(default_factory=dict[str, Any])
     # For a definition-built workflow: the version to pin; the latest when left out.
     version: int | None = None
@@ -124,11 +133,20 @@ class Decision(In):
     approval_token: str | None = None
     # Answering a budget_exhausted pause: approved with new caps continues, rejected stops the case (E12).
     budget: BudgetInput | None = None
+    # A conversation's budget pause the answer was made on; a newer pause answers 409 `stale_pause`.
+    pause_id: str | None = None
+
+
+class TurnMessage(In, SendInput):
+    """A conversation's next message: the person's text, and what the chat's composer adds to it."""
 
 
 class RunInput(In):
     run_id: str | None = None
     input: dict[str, Any] | None = None
+    # A conversation's turn; exactly one of input, message and resume. A conversation takes no input (409
+    # chat_needs_message) and any other thread no message (422).
+    message: TurnMessage | None = None
     resume: Decision | None = None
 
 
@@ -147,7 +165,7 @@ def with_children(values: Json, meta: Json) -> Json:
     return {**values, "children": [*children]} if children is not None else values
 
 
-def _thread_view(row: Json) -> Json:
+def thread_view(row: Json) -> Json:
     return {
         "threadId": row["id"],
         "graph": row["graph"],
@@ -161,28 +179,41 @@ def _thread_view(row: Json) -> Json:
 
 @router.post(
     "",
-    response_model=Envelope[ThreadCreated],
+    name="create",
+    tags=["threads"],
+    response_model=Envelope[ThreadCreated | ChatThread],
     status_code=201,
     responses={200: {"model": Envelope[ThreadCreated], "description": "An existing thread with that external key"}},
 )
-async def create_thread(rt: Rt, me: Me, _: Tx, body: ThreadInput) -> JSONResponse:
-    """A thread and its budget, written in the request transaction, so a failure between the two leaves no thread
-    without its budget. Nothing here calls another service: the key admission port answers in this process."""
-    agent_id = body.graph.removeprefix("agent:") if body.graph.startswith("agent:") else None
+async def create_thread(rt: Rt, me: Me, body: ThreadInput) -> JSONResponse:
+    """A conversation (`chat`) is started by the chat's own start, off the request transaction since it asks
+    kb-service for the bases; it answers the conversation. Any other thread and its budget are written in one request
+    transaction, so a failure between the two leaves no thread without its budget; nothing there calls another
+    service, the key admission port answers in this process."""
+    if (body.graph is None) == (body.chat is None):
+        raise ValidationFailed("Send exactly one of graph or chat.")
+    if body.chat is not None:
+        return await chat_routes.create_thread(rt, me, body.chat)
+    async with isolation.request_transaction():
+        return await _create_graph_thread(rt, me, body, body.graph or "")
+
+
+async def _create_graph_thread(rt: Runtime, me: Principal, body: ThreadInput, graph_name: str) -> JSONResponse:
+    agent_id = graph_name.removeprefix("agent:") if graph_name.startswith("agent:") else None
     owners = await registry(rt).tenant_owners({agent_id}) if agent_id is not None else {}
     if agent_id is not None and agent_id not in owners:
         # A deleted agent and another tenant's read the same: the catalogue holds every tenant's.
-        raise ValidationFailed(f"Unknown graph {body.graph}: no such agent.")
+        raise ValidationFailed(f"Unknown graph {graph_name}: no such agent.")
     if agent_id is not None and not me.is_key:
         # A person's thread with an agent is a chat, open to every role of the agent's team (chat.run).
         require_chat_use(me, team_id=owners[agent_id] or None)
     else:
         # A workflow thread, or a key's, is made to run: the run-start rule, in the team it is made in.
-        require_runs_start(me, team_id=None, what=f"graph {body.graph}")
-    key_pin = require_key_reaches(me, *graph_target(body.graph))
+        require_runs_start(me, team_id=None, what=f"graph {graph_name}")
+    key_pin = require_key_reaches(me, *graph_target(graph_name))
     if key_pin is not None and body.version not in (None, key_pin):
-        raise Forbidden(f"This API key starts version {key_pin} of {body.graph} only.", code="key_target")
-    store = _store(rt)
+        raise Forbidden(f"This API key starts version {key_pin} of {graph_name} only.", code="key_target")
+    store = graph_store(rt)
     # The per-key ledger belongs to the models service; until then the port admits every key (E12).
     refusal = await rt.keys.admit(f"user:{me.email}")
     if refusal is not None:
@@ -190,34 +221,34 @@ async def create_thread(rt: Rt, me: Me, _: Tx, body: ThreadInput) -> JSONRespons
     thread_id = new_id("gth")
     version: int | None = None
     digest: str | None = None
-    if body.graph.startswith("agent:") and rt.catalog.agent(body.graph.removeprefix("agent:")) is None:
+    if graph_name.startswith("agent:") and rt.catalog.agent(graph_name.removeprefix("agent:")) is None:
         # Its graph stays compiled while turns under way drain; no new thread starts on it.
-        await refuse_new_turns(rt, body.graph.removeprefix("agent:"))
-        raise ValidationFailed(f"Unknown graph {body.graph}: that agent is not live.", code="agent_not_published")
-    if key_pin is not None and body.graph in rt.graphs:
-        raise Forbidden(f"{body.graph} has no versions, so a key pinned to one cannot start it.", code="key_target")
-    if body.graph not in rt.graphs:
+        await refuse_new_turns(rt, graph_name.removeprefix("agent:"))
+        raise ValidationFailed(f"Unknown graph {graph_name}: that agent is not live.", code="agent_not_published")
+    if key_pin is not None and graph_name in rt.graphs:
+        raise Forbidden(f"{graph_name} has no versions, so a key pinned to one cannot start it.", code="key_target")
+    if graph_name not in rt.graphs:
         # A registry workflow starts on its pointer and refuses while paused or unpublished; other definitions start
         # on their latest version.
-        pinned = await thread_pin(rt, body.graph)
-        versions = await store.versions(body.graph)
+        pinned = await thread_pin(rt, graph_name)
+        versions = await store.versions(graph_name)
         if not versions:
             names = sorted({*rt.graphs, "dispute_email"})
-            raise ValidationFailed(f"Unknown graph {body.graph}. Graphs: {', '.join(names)}.")
+            raise ValidationFailed(f"Unknown graph {graph_name}. Graphs: {', '.join(names)}.")
         # A key's pin outranks the workflow's own pointer.
         wanted = key_pin or body.version or pinned
         chosen = next((v for v in versions if v.version == wanted), None) if wanted else versions[-1]
         if chosen is None:
-            raise NotFound(f"{body.graph} version {body.version}")
+            raise NotFound(f"{graph_name} version {body.version}")
         version, digest = chosen.version, chosen.digest
     if body.external_key is None:
         await store.create_thread(
-            thread_id, body.graph, owned(body.metadata, me), me.team_id, now_iso(), version=version, digest=digest
+            thread_id, graph_name, owned(body.metadata, me), me.team_id, now_iso(), version=version, digest=digest
         )
         await _set_budget(rt, thread_id, body.budget, None)
-        await _agent_budget(rt, thread_id, body.graph)
+        await _agent_budget(rt, thread_id, graph_name)
         return ok(
-            {"threadId": thread_id, "graph": body.graph, "version": version, "digest": digest, "created": True},
+            {"threadId": thread_id, "graph": graph_name, "version": version, "digest": digest, "created": True},
             status=201,
         )
 
@@ -238,7 +269,7 @@ async def create_thread(rt: Rt, me: Me, _: Tx, body: ThreadInput) -> JSONRespons
             return ok({"threadId": existing.id, "graph": existing.graph, "created": False})
     row, created = await store.open_thread(
         thread_id,
-        body.graph,
+        graph_name,
         owned(body.metadata, me),
         me.team_id,
         now_iso(),
@@ -249,12 +280,12 @@ async def create_thread(rt: Rt, me: Me, _: Tx, body: ThreadInput) -> JSONRespons
     )
     if created:
         await _set_budget(rt, row.id, body.budget, default_budget)
-        await _agent_budget(rt, row.id, body.graph)
+        await _agent_budget(rt, row.id, graph_name)
     data = {"threadId": row.id, "graph": row.graph, "version": row.version, "created": created}
     return ok(data, status=201 if created else 200)
 
 
-async def _thread_for(rt: Runtime, me: Principal, thread_id: str) -> tuple[dict[str, Any], Any]:
+async def thread_for(rt: Runtime, me: Principal, thread_id: str) -> tuple[dict[str, Any], Any]:
     """The thread and its graph, not found for a caller who may not read it (`may_read_thread`: a scoped key outside
     its target, a teammate's chat), so the id reveals nothing."""
     row, graph = await _thread(rt, thread_id)
@@ -263,14 +294,42 @@ async def _thread_for(rt: Runtime, me: Principal, thread_id: str) -> tuple[dict[
     return row, graph
 
 
-@router.get("", response_model=Envelope[ListResult[ThreadView]])
-async def list_threads(rt: Rt, me: Me, _: Tx, q: ListQuery, graph: str | None = None) -> JSONResponse:
+@router.get("", name="list", tags=["threads"], response_model=Envelope[ListResult[ThreadView] | ThreadList])
+async def list_threads(  # noqa: PLR0917 - FastAPI reads each query parameter from the signature
+    request: Request,
+    rt: Rt,
+    me: Me,
+    tx: Tx,
+    q: ListQuery,
+    graph: str | None = None,
+    conversation: bool = False,
+    recent: Annotated[int | None, Query(ge=0, le=20)] = None,
+    test: bool = False,
+) -> JSONResponse:
     """The threads the caller may read on the shared list contract, of one graph when `graph` is given: newest update
     first (`sortBy` updatedAt), then by id. Who reads which thread (`may_read_thread`) is decided in the
-    list's SQL (`store.thread_list`), so the page and its total count only readable threads."""
-    del graph  # read from `q.filters`; declared so the document and the SDKs name it
+    list's SQL (`store.thread_list`), so the page and its total count only readable threads.
+    `conversation=true` lists the caller's own conversations instead, hidden ones left out, as the chat list does:
+    search over titles and questions; filters `state`, `agentId`, `kbIds`, `test`; `sortBy` title, createdAt,
+    messageCount or lastMessageAt, pinned first by default; facets; and `recent` for the sidebar's one read (the pinned,
+    then that many of the newest)."""
+    if conversation:
+        return await chat_routes.list_threads(
+            request=request,
+            rt=rt,
+            me=me,
+            _=tx,
+            page=q.page,
+            page_size=q.page_size,
+            search=q.search,
+            sort_by=q.sort_by,
+            sort_order=request.query_params.get("sortOrder"),
+            test=test,
+            recent=recent,
+        )
+    del graph, recent, test  # read from `q.filters`; declared so the document and the SDKs name them
     listed = await threads_page(rt.db, q, thread_reader(me))
-    return ok({**listed, "data": [_thread_view(dict(r)) for r in listed["data"]]})
+    return ok({**listed, "data": [thread_view(dict(r)) for r in listed["data"]]})
 
 
 async def _worded_failure(rt: Runtime, values: Json) -> Json:
@@ -288,13 +347,13 @@ async def _worded_failure(rt: Runtime, values: Json) -> Json:
     return {**values, "tool_error": worded}
 
 
-@router.get("/{thread_id}/state", response_model=Envelope[ThreadState])
+@router.get("/{thread_id}/state", name="state", tags=["threads"], response_model=Envelope[ThreadState])
 async def thread_state(rt: Rt, me: Me, thread_id: str) -> JSONResponse:
     """One transaction for the thread, its checkpoint, timers and usage. The tool directory is asked after it, with
     nothing open, for the wording of a refused call and of a step's options; a step with options then reads its
     workflow version in a second."""
     async with isolation.request_transaction():
-        row, graph = await _thread_for(rt, me, thread_id)
+        row, graph = await thread_for(rt, me, thread_id)
         snap = await graph.aget_state(_config(thread_id))
         pending = _pending(snap)
         sla = await sla_view(rt, thread_id)
@@ -333,15 +392,36 @@ def _frame(event: Json) -> dict[str, str]:
     return {"data": json.dumps(jsonable_encoder(event), ensure_ascii=False)}
 
 
+async def _require_turn(rt: Runtime, me: Principal, row: Json) -> None:
+    """Who may start a turn on the thread, and so stop one: on an agent's thread `require_agent_turn`, on any other
+    `runs.start` in the thread's team."""
+    team = str(row["team_id"] or "") or None
+    what, graph = f"thread {row['id']}", str(row["graph"])
+    if graph.startswith("agent:"):
+        require_agent_turn(
+            me,
+            team_id=team,
+            agent_team_id=await agent_team(rt, graph.removeprefix("agent:")),
+            owner=str(an_object(row["meta"] or {}, "thread meta").get("ownerEmail") or ""),
+            what=what,
+        )
+    else:
+        require_runs_start(me, team_id=team, what=what)
+
+
 @router.post("/{thread_id}/runs/stream", response_model=None, responses=SSE_RESPONSE)
 async def stream_run(rt: Rt, me: Me, thread_id: str, body: RunInput) -> EventSourceResponse:
     """A run of the thread, streamed as it goes. No request transaction: the run calls models and tools while it
     streams, and each step's store call (the run's journal, the lease, the thread's status) commits on its own so a
     frame sent is a frame kept even if the stream breaks."""
-    store = _store(rt)
-    row, graph = await _thread_for(rt, me, thread_id)
-    if (body.input is None) == (body.resume is None):
-        raise ValidationFailed("Send exactly one of input or resume.")
+    if sum(x is not None for x in (body.input, body.message, body.resume)) != 1:
+        raise ValidationFailed("Send exactly one of input, message or resume.")
+    if (conversation := await chat_row(rt, thread_id, None)) is not None:
+        return EventSourceResponse(await _conversation_run(rt, me, conversation, body), sep="\n", ping=15)
+    store = graph_store(rt)
+    row, graph = await thread_for(rt, me, thread_id)
+    if body.message is not None:
+        raise Unprocessable("This thread is not a conversation; start its run with input.", code="not_a_conversation")
     run_id = body.run_id or new_id("run")
 
     existing = await store.run(run_id)
@@ -370,13 +450,9 @@ async def stream_run(rt: Rt, me: Me, thread_id: str, body: RunInput) -> EventSou
             raise Conflict(
                 "This step is decided in Reviews: POST /reviews/{threadId}/decision.", code="resume_via_review"
             )
-        # A spent budget follows the chat's rules on every thread: owner or admin, caps only up from spent. A chat
-        # answers on its budget route; any other thread here, through the same checks (chat_budget.run_api_answer).
+        # A spent budget follows the chat's rules on every thread: owner or admin, caps only up from spent
+        # (chat_budget.run_api_answer); a conversation answers its own in _conversation_run.
         budget_pause = json_object(waiting[0]["payload"]).get("kind") == "budget_exhausted"
-        if budget_pause and an_object(row["meta"] or {}, "thread meta").get("chat"):
-            raise Conflict(
-                "A spent budget is answered with POST /chat/threads/{threadId}/budget.", code="resume_via_budget"
-            )
         answered = (
             await run_api_answer(
                 rt, me, row, json_object(waiting[0]["payload"]), body.resume.model_dump(mode="json", exclude_none=True)
@@ -415,17 +491,7 @@ async def stream_run(rt: Rt, me: Me, thread_id: str, body: RunInput) -> EventSou
     else:
         if waiting:
             raise Conflict("This thread is waiting for a decision; resume it instead.", code="run_waiting")
-        team = str(row["team_id"] or "") or None
-        if row["graph"].startswith("agent:"):
-            require_agent_turn(
-                me,
-                team_id=team,
-                agent_team_id=await agent_team(rt, row["graph"].removeprefix("agent:")),
-                owner=str(an_object(row["meta"] or {}, "thread meta").get("ownerEmail") or ""),
-                what=f"thread {thread_id}",
-            )
-        else:
-            require_runs_start(me, team_id=team, what=f"thread {thread_id}")
+        await _require_turn(rt, me, row)
         # A paused agent takes no new turn on its own graph or the shared wrapper; a turn already under way finishes.
         agent_id = None
         if row["graph"].startswith("agent:"):
@@ -466,10 +532,68 @@ async def stream_run(rt: Rt, me: Me, thread_id: str, body: RunInput) -> EventSou
     return EventSourceResponse(stream(), sep="\n", ping=15)
 
 
-@router.get("/{thread_id}/runs", response_model=Envelope[list[RunJournalEntry]])
+async def _conversation_run(
+    rt: Runtime, me: Principal, row: StoredThread, body: RunInput
+) -> AsyncIterator[dict[str, str]]:
+    """A conversation's run: a message, or a resume that answers its spent budget (continue, or raise with caps).
+    Anything else a conversation waits on is an approval, decided in Reviews."""
+    if body.input is not None:
+        raise Conflict("A conversation takes a message, not input.", code="chat_needs_message")
+    budget: BudgetAnswer | None = None
+    if body.resume is not None:
+        _, graph = await _thread(rt, row.id)
+        waiting = _pending(await graph.aget_state(_config(row.id)))
+        if not waiting:
+            raise Conflict("This conversation is not paused on its budget.", code="not_paused")
+        if json_object(waiting[0]["payload"]).get("kind") != "budget_exhausted":
+            raise Conflict(
+                "This step is decided in Reviews: POST /reviews/{threadId}/decision.", code="resume_via_review"
+            )
+        if body.resume.decision == "rejected":
+            raise Unprocessable("A spent budget is continued or raised; the conversation stays paused.")
+        caps = body.resume.budget
+        budget = BudgetAnswer(
+            action="raise" if caps is not None and (caps.max_calls or caps.max_cost) else "continue",
+            max_calls=caps.max_calls if caps else None,
+            max_cost=caps.max_cost if caps else None,
+            pause_id=body.resume.pause_id,
+        )
+    message = SendInput.model_validate(body.message.model_dump()) if body.message is not None else None
+    return await conversation_turn(rt, me, row, message, budget=budget, run_id=body.run_id)
+
+
+@router.post(
+    "/{thread_id}/runs/{run_id}/cancel", name="cancel_run", tags=["threads"], response_model=Envelope[RunStopping]
+)
+async def cancel_run(rt: Rt, me: Me, thread_id: str, run_id: str) -> JSONResponse:
+    """Stops the thread's run while it runs, from any process: the run's turn makes no further model call, starts no
+    further tool, and ends with stop reason `cancelled` (api/turn_stop.py). Who may start a turn on the thread may stop
+    it, on a chat who may send it a message; a caller who cannot read the thread gets 404. A run that ended or paused is
+    refused (409 run_finished); a second stop of a run still stopping answers as the first did.
+    No request transaction: the flag is written through the store's own, as a routing request is."""
+    row, _ = await thread_for(rt, me, thread_id)
+    store = graph_store(rt)
+    run = await store.run(run_id)
+    if run is None or run.thread_id != thread_id:
+        raise NotFound(f"Run {run_id}")
+    if row["graph"] == CHAT_GRAPH:
+        # A chat reply is stopped by who may send its next message: the thread's owner (`thread_for`), with chat.run
+        # in its agent's team, as the chat route checks.
+        agent = str(an_object(row["meta"] or {}, "thread meta").get("agentId") or "")
+        require_chat_use(me, team_id=await agent_team(rt, agent) if agent else row["team_id"] or None)
+    else:
+        await _require_turn(rt, me, row)
+    if run.status != "running":
+        raise Conflict(f"Run {run_id} has already ended ({run.status}).", code="run_finished")
+    if stop_of(await store.meta(thread_id), run_id) is None:
+        await request_stop(store, thread_id, run_id, me.email)
+    return ok({"threadId": thread_id, "runId": run_id, "status": "stopping"})
+
+
+@router.get("/{thread_id}/runs", name="runs", tags=["threads"], response_model=Envelope[list[RunJournalEntry]])
 async def thread_runs(rt: Rt, me: Me, _: Tx, thread_id: str) -> JSONResponse:
     """The thread's run journal: each run's kind (input, resume, recovery), status and node sequence."""
-    await _thread_for(rt, me, thread_id)
+    await thread_for(rt, me, thread_id)
     rows = await _store(rt).runs(thread_id)
     by_run = await rt.usage.totals_by_run(thread_id) if rt.usage else {}
     return ok(

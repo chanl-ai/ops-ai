@@ -87,6 +87,10 @@ def main() -> int:
             except BlockingIOError:
                 os.close(fd)
                 continue
+            # The slot's number: a run takes its ports from the thousand that slot owns (isolation.ts in
+            # packages/usecase-runner and docs/usecases/lib/usecase_harness.py), so two runs side by side never
+            # choose the same one between choosing and binding it.
+            os.environ["OPS_SLOT_INDEX"] = str(i)
             os.ftruncate(fd, 0)
             os.write(fd, f"{os.getpid()}\n".encode())  # the kernel frees the lock when this process dies
             started = os.environ.get("OPS_SLOT_STARTED_FILE")  # scripts/usecase_batch.py starts its timeout from this

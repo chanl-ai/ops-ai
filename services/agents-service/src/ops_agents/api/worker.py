@@ -105,6 +105,15 @@ async def serve(settings: Settings, stop: asyncio.Event) -> None:
             kb_http = httpx.AsyncClient(base_url=settings.kb_url, timeout=10)
             stack.push_async_callback(kb_http.aclose)
         tools = required_client(settings, http, "tools", timeout=30) if http is not None else None
+        # The client a turn's budgets are asked with; without the models endpoint no budget holds.
+        models: ServiceClient | None = None
+        if settings.models is not None:
+            try:
+                models = ServiceClient.for_settings(settings, service="agents", audience="models")
+            except ValueError as e:
+                log.warning("no service signing key; agent steps run without budgets", extra={"error": str(e)})
+            else:
+                stack.push_async_callback(models.aclose)
         # Agent steps run kernel turns here; with no model configured they fail with that reason.
         agents = kernel_agents(
             settings,
@@ -112,6 +121,7 @@ async def serve(settings: Settings, stop: asyncio.Event) -> None:
             gateway=gateway,
             tools=tools,
             kb=required_client(settings, kb_http, "kb") if kb_http is not None else None,
+            models=models,
         )
         saver = await stack.enter_async_context(open_checkpointer(settings.database_url))
         owner = f"worker:{instance_owner(settings.port)}"
@@ -122,7 +132,10 @@ async def serve(settings: Settings, stop: asyncio.Event) -> None:
             # A takeover raises tools-service's fence first, as the v1 sweeper's does (E2c).
             on_takeover=ToolsFence(gateway, GraphStore(db)) if gateway else None,
         )
-        minter = ApprovalMinter(db, settings.review_key.get_secret_value(), settings.review_token_ttl_seconds)
+        minter = ApprovalMinter(db, gateway) if gateway is not None else None
+        if agents is not None:
+            # An agent step's approved write is sent with a token minted the same way as an approval step's.
+            agents.minter = minter
         # One kernel for agent steps and AI steps: an AI step's call is the agent port's prompt.
         ports = EnginePorts(tools=GatewayTools(gateway, minter), reviews=RunReviews(), agents=agents, prompts=agents)
         if kb_http is not None:
@@ -190,7 +203,7 @@ async def serve(settings: Settings, stop: asyncio.Event) -> None:
             end_turn=end_late(rt) if chats else None,
             turn_limit_s=settings.turn_deadline_seconds,
             resume_link=lambda run, waiting, seconds: resume_link(
-                settings.review_key.get_secret_value(),
+                settings.session_token_key.get_secret_value(),
                 tenant=run.tenant_id,
                 team=run.team_id,
                 run_id=run.id,
@@ -317,7 +330,7 @@ def main() -> None:
     configure_logging(service="agents-worker")
     settings = Settings()
     settings.require(*settings.identity_endpoints)
-    require_keys(settings, "review_key")
+    require_keys(settings, "session_token_key")
     require_current_schema(settings.database_url, MIGRATIONS)
 
     async def run() -> None:

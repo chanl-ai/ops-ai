@@ -28,7 +28,7 @@ import { StoryFeed } from '@/components/workflows/story-feed';
 import { StartedBy } from '@/components/workflows/started-by';
 import { RunStatus } from '@/components/workflows/run-journal/run-status';
 import { StepSheet } from '@/components/workflows/run-journal/step-sheet';
-import { StepsTable } from '@/components/workflows/run-journal/steps-table';
+import { engineStepColumns, engineStepRowId, StepsTable } from '@/components/workflows/run-journal/steps-table';
 import { TERMINAL_RUN, useCancelEngineRun, useDefinition, useEngineRun, useNodeTypes, useRedriveEngineRun, useRetryEngineRun } from '@/hooks/engine-queries';
 import { failureTitle, failureWhere } from '@/lib/failure-words';
 import { relativeTime } from '@/lib/format';
@@ -54,6 +54,7 @@ export default function EngineRunPage() {
   const definition = useDefinition(run?.workflowId ?? '', run?.version);
   const names = React.useMemo(() => new Map((definition.data?.definition.nodes ?? []).map((n) => [n.id, n.name || n.id])), [definition.data]);
   const nodeName = React.useCallback((id: string) => names.get(id) ?? id, [names]);
+  const stepColumns = React.useMemo(() => engineStepColumns(nodeName), [nodeName]);
   const [open, setOpen] = React.useState<number | null>(null);
   const nodeTypes = useNodeTypes();
   const cancel = useCancelEngineRun();
@@ -262,7 +263,7 @@ export default function EngineRunPage() {
             </Section>
             <Section title={`Steps · ${run.steps.length}`} description="In the order they started; a step shows its last attempt." flush>
               <div className="p-2">
-                <StepsTable steps={run.steps} nodeName={nodeName} onOpen={setOpen} />
+                <StepsTable steps={run.steps} columns={stepColumns} rowId={engineStepRowId} onOpen={setOpen} />
               </div>
             </Section>
             {!!run.decisions?.length && (

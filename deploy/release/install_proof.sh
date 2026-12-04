@@ -9,7 +9,7 @@
 #   bash deploy/release/install_proof.sh [<git source> [<ref>]]   source default: this repo; ref default: HEAD
 #   PORT (19890), DBA_PORT (19891), PG_PORT (15611), FAKE_PORT (18757), REG_PORT (15612), KEEP=1 leaves everything running
 # The registry is ghcr.io/chanl-ai/ops-ai, which holds a version only once its vX.Y.Z tag ran release-images.yml.
-# BUILD=1 is for a release or hotfix branch before that tag: images.sh builds the clone's commit at its version and
+# BUILD=1 is for a release candidate or hotfix branch before that tag: images.sh builds the clone's commit at its version and
 # pushes it to a registry container on 127.0.0.1:REG_PORT, and install.sh pulls from there through OPS_IMAGE_REGISTRY
 # (the company-mirror setting), so the install still pulls the release's own images, anonymously, from a clean clone.
 set -euo pipefail
@@ -87,8 +87,10 @@ T0=$(date +%s)
 git clone -q "$SOURCE" "$CLONE"
 git -C "$CLONE" checkout -q "$REF"
 SHA=$(git -C "$CLONE" rev-parse HEAD)
-VERSION=$(tr -d ' \n' <"$CLONE/deploy/release/version")
-say "clone at $SHA; deploy/release/version says $VERSION"
+# The version install.sh installs by default (its checkout_version): the tag on the commit, else the version file. A
+# release candidate commit carries vX.Y.Z-rc.N while the file says X.Y.Z, so built images must use the tag's name.
+if t=$(git -C "$CLONE" describe --tags --exact-match HEAD 2>/dev/null); then VERSION=${t#v}; else VERSION=$(tr -d ' \n' <"$CLONE/deploy/release/version"); fi
+say "clone at $SHA; version $VERSION (deploy/release/version says $(tr -d ' \n' <"$CLONE/deploy/release/version"))"
 
 if [ "$BUILD" = 1 ]; then
   say "2a. BUILD=1: images.sh builds $SHA as $PREFIX/*:$VERSION and pushes it to a registry container on :$REG_PORT"
@@ -249,6 +251,8 @@ DATABASE=postgresql://opsadmin@$HOST:$PG_PORT/ops?sslmode=require
 DB_MODE=dba
 MODEL=http://$HOST:$FAKE_PORT/v1
 MODEL_NAME=fake-chat
+MODEL_INPUT_PRICE=1
+MODEL_OUTPUT_PRICE=1
 MODEL_API_KEY=proof-provider-key-$(secret)
 EOF
 (cd "$CLONE_DBA" && ./install.sh --answers "$WORK/answers-dba.txt" --yes --dba-timeout 900) >"$LOG/install-dba.txt" 2>&1 &

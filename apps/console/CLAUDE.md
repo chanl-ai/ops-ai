@@ -63,7 +63,11 @@ because the route returns it is fixed in the service, never in the hook or compo
 
 - A settings page with no route of its own in `AREAS` (`src/lib/api/index.ts`) falls to the unserved `/settings` entry and shows the sample banner above real data => pass `sample={false}` (or `sample`) on `SettingsPageLayout`; `src/app/settings/live-pages.test.ts` fails otherwise
 - A link built from stored or model-written data => pass it through `safeHref` or `consolePath` (`src/lib/safe-href.ts`); CodeQL does not recognise them as a sanitizer and may still flag the sink, so write no second link check to quiet it and say so on the pull request
+- A chat client call to a `/v1/...` route written as `/threads/...` => the chat client's base is the service root (its `/chat/...` paths carry no prefix), so the call 404s; write the `/v1` in the path as the other area clients do
+- Every page shows "can't reach its services" with no failed request, and a read's error is `ops.raw.<service>.<op> is not a function` => the SDK's dist is older than its generated sources (`make sdk` does not build it); `make restart SVC=console` rebuilds it, or run `sh scripts/ensure-sdk-ts-built.sh`
 - `next dev` exits on an agent-detection security nudge when `AI_AGENT`, `CLAUDECODE` or `CLAUDE_CODE_ENTRYPOINT` are set => unset them for the dev server
+- A record page split into tabs that are routes, with `LeaveGuard` on its form => pass `within` the record's path, or every tab link with unsaved text asks to leave
+- In a worktree, `tsc` or the commit hook misses a field the regenerated SDK has, and the console's node_modules folder is one link to the main checkout => the console reads the main checkout's SDK; remove the node_modules links and run `bash scripts/lane.sh --link <worktree>`, then `sh scripts/ensure-sdk-ts-built.sh`
 
 ## Reference docs
 
@@ -101,7 +105,7 @@ A `feat` that changes this folder needs a What's new fragment (`changelog/<topic
 | Switch between a section's pages | `TitleSwitcher` via `PageLayout` `switcher` (pages from `sectionFor` in `lib/nav.ts`) | a tab strip of sibling routes under the header |
 | List | `DataTableWithViews` + `DataTableColumnHeader` + faceted filters with counts + server pagination via `useListParams` + `selectColumn` + bulk actions; a list that adds rows in place passes `useCreatedRows` as `created`, so the new row shows first, marked New, whatever page or search it is on, until a later write removes or changes it; removes go through a query hook so the table sees them (standards rule 22) | raw `<table>`, client-side paging of full lists |
 | Create one thing (≤ 7 fields) | `DialogShell` size `md`, then navigate to its page to edit | a `/new` page |
-| Create an entity | One-screen New X dialog (name plus one required field) → draft on its detail page; the guided wizard, template or import is the second button | a wizard as the only way in |
+| Create an entity | One-screen New X dialog (name plus one required field) → draft on its detail page; the guided wizard, template or import is the second button | a wizard as the only way in. Exception: New agent opens the chat builder page, and its New X dialogs are Start blank and Upload spec |
 | Sign in / step-up | AuthProvider seam via `hooks/auth-queries`; `useStepUpGate` before money approvals (the API refuses them without a step-up) | importing an adapter directly |
 | Create in steps | `DialogShell` + `Stepper` ("Step X of N", Back/Next, editable review step, fixed body height) | a wizard page |
 | Revisitable settings | Form on the page (`SettingsSection`, sticky unsaved bar, versioned save) | a settings dialog |
