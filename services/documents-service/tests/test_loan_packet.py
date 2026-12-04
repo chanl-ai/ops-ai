@@ -126,7 +126,8 @@ def models_stack(
 ) -> httpx.Client:
     def handle(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/v1/models/provider-types" and types is not None:
-            return httpx.Response(200, json={"success": True, "data": {"data": types}})
+            # The route answers a plain list under data, not a page.
+            return httpx.Response(200, json={"success": True, "data": types})
         if request.url.path == "/v1/models/aliases":
             wanted = request.url.params.get("ids")
             rows = [alias] if alias and alias["name"] == wanted else []

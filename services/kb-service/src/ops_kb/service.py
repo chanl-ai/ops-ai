@@ -2543,6 +2543,7 @@ class KnowledgeService:
                     "title": p.title,
                     "section": p.section,
                     **cast(CitationParts, {"page": p.page} if p.page else {}),
+                    **piece_parts(p.position),
                     "version": f"v{p.version}",
                     "snippet": p.snippet,
                 }
@@ -4249,6 +4250,13 @@ class ChangeListView(TypedDict):
 
 class CitationParts(TypedDict, total=False):
     page: int
+    pieceNumber: int
+
+
+def piece_parts(position: int | None) -> CitationParts:
+    """A piece's number as the pieces tab shows it and a citation names it: its split position counted from 1. The one
+    place the number is derived; a passage with no position has none."""
+    return {"pieceNumber": position + 1} if position is not None else {}
 
 
 class CitationView(CitationParts):
@@ -4356,6 +4364,7 @@ def _chunk_detail(c: ChunkRow, searched: Mapping[str, list[SearchedAs]]) -> Chun
         "tokens": c.tokens,
         "location": _location(c.section, c.page),
         **cast(CitationParts, {"page": c.page} if c.page else {}),
+        **piece_parts(c.position),
         "kind": "content",
         "text": c.text,
         # What search matches for this piece: its own text, its children and its questions.
@@ -4518,6 +4527,7 @@ def passage_out(p: Passage) -> PassageOut:
             **({"page": p.page} if p.page else {}),
             "location": _location(p.section, p.page),
             **({"chunkIndex": p.position} if p.position is not None else {}),
+            **piece_parts(p.position),
             "snippet": p.snippet,
             "text": p.text,
             "score": p.score,

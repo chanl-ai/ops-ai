@@ -8,6 +8,8 @@ belong to another workflow.
 
   python3 scripts/ci_ok.py <needs.json> <jobs.json>     jobs.json: the API's {"jobs": [{"name", "conclusion"}]}
   python3 scripts/ci_ok.py --fetch <jobs.json>          reads this run's jobs with gh (GITHUB_REPOSITORY, GITHUB_RUN_ID)
+  python3 scripts/ci_ok.py --codeql                     a new high or critical CodeQL alert in apps/ or services/
+                                                        (PR_NUMBER, HEAD_SHA, BASE_REF; skipped without a pull request)
   python3 scripts/ci_ok.py --self-test
 
 `actions/runs/<id>/jobs` can answer 502 for every request while the run's check runs still answer, so --fetch tries the
@@ -27,6 +29,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ci_usecases
+import pr_flow
 import quarantine
 
 RED = {"failure", "cancelled", "timed_out"}
@@ -58,9 +61,9 @@ def _gh(*args: str) -> str:
     return done.stdout
 
 
-def _pages(text: str) -> list[dict[str, Any]]:
+def _pages(text: str) -> list[Any]:
     """`gh api --paginate` prints one JSON document per page, back to back."""
-    dec, i, out = json.JSONDecoder(), 0, []
+    dec, i, out = json.JSONDecoder(), 0, list[Any]()
     while i < len(text):
         if text[i].isspace():
             i += 1
@@ -72,21 +75,108 @@ def _pages(text: str) -> list[dict[str, Any]]:
 
 def fetch_jobs(repo: str, run_id: str) -> list[dict[str, Any]]:
     try:
-        return json.loads(_gh(f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100")).get("jobs", [])
+        jobs: list[dict[str, Any]] = (
+            json.loads(_gh(f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100")).get("jobs") or []
+        )
+        if not jobs:
+            # ci-ok's own job is always in the list, so an empty one is a failed read, not a green run.
+            raise RuntimeError("the jobs list came back empty")
+        return jobs
     except (RuntimeError, ValueError) as first:
         print(f"ci-ok: jobs list failed ({first}); reading this run's check runs instead")
     run = json.loads(_gh(f"repos/{repo}/actions/runs/{run_id}"))
     suite, sha = run["check_suite_id"], run["head_sha"]
-    runs = [
+    runs: list[dict[str, Any]] = [
         c
         for page in _pages(_gh(f"repos/{repo}/commits/{sha}/check-runs?per_page=100", "--paginate"))
         for c in page.get("check_runs", [])
         # Another workflow's runs and an older attempt sit on the same commit, in other suites.
-        if (c.get("check_suite") or {}).get("id") == suite
+        if dict[str, Any](c.get("check_suite") or {}).get("id") == suite
     ]
     if not runs:
         raise RuntimeError(f"no check runs in suite {suite}")
     return [{"name": c["name"], "conclusion": c.get("conclusion")} for c in runs]
+
+
+# CodeQL findings that block: high or critical security severity (rule.security_severity_level; rule.severity is the
+# query's own error/warning level) in shipped code. Anything else is printed and passes.
+BLOCKING_SEVERITY = {"high", "critical"}
+GATED_PATHS = ("apps/", "services/", "packages/", "sdk/")
+
+
+def codeql_verdict(pr_alerts: list[dict[str, Any]], base_open: set[int]) -> tuple[list[str], list[str]]:
+    """(blocking, reported) lines for the alerts open on the pull request's merge ref that are not open on its base.
+
+    `?pr=` also lists alerts the base already has (alert 212 shows on develop and on pull requests 370 and 446), and
+    with that filter most_recent_instance names the merge ref, so it cannot tell new from old. An alert keeps its number
+    on every ref, so the base's open numbers are what is subtracted.
+    """
+    blocking: list[str] = []
+    reported: list[str] = []
+    for a in pr_alerts:
+        if a.get("number") in base_open or a.get("state", "open") != "open":
+            continue
+        rule: dict[str, Any] = a.get("rule") or {}
+        instance: dict[str, Any] = a.get("most_recent_instance") or {}
+        loc: dict[str, Any] = instance.get("location") or {}
+        sev = str(rule.get("security_severity_level") or "none")
+        path = str(loc.get("path", "?"))
+        line = f"#{a['number']} {sev} {rule.get('id', '?')} at {path}:{loc.get('start_line', '?')}"
+        (blocking if sev in BLOCKING_SEVERITY and path.startswith(GATED_PATHS) else reported).append(line)
+    return blocking, reported
+
+
+def _alerts(repo: str, query: str) -> list[dict[str, Any]]:
+    endpoint = f"repos/{repo}/code-scanning/alerts?{query}&state=open&per_page=100"
+    try:
+        # Each page of this endpoint is a list of alerts, not an object.
+        return [a for page in _pages(_gh(endpoint, "--paginate")) for a in page]
+    except (RuntimeError, ValueError) as exc:
+        raise RuntimeError(f"could not read {endpoint}: {exc}") from exc
+
+
+def codeql(env: dict[str, str]) -> int:
+    """ci-ok's CodeQL step: red on a new high or critical alert in shipped code (GATED_PATHS) that is not dismissed."""
+    event = env.get("GITHUB_EVENT_NAME", "")
+    pr, sha = env.get("PR_NUMBER", ""), env.get("HEAD_SHA", "")
+    if event != "pull_request" or not pr:
+        # A queue group and a push have no pull request; the pull request's own run judged its alerts.
+        print(f"ci-ok CodeQL: {event or 'no event'}: no pull request, so no new-alert check")
+        return 0
+    if env.get("DRAFT") == "true" or env.get("PLAN_MAY_SKIP") == "true":
+        # A draft runs nothing yet; the rc or hotfix pull request into main is judged by release-gate.
+        print("ci-ok CodeQL: a draft, or an rc or hotfix pull request into main: no new-alert check here")
+        return 0
+    if env.get("TRIVIAL") == "true":
+        print("ci-ok CodeQL: the pull request changes no file, so CodeQL did not run")
+        return 0
+    repo = env["GITHUB_REPOSITORY"]
+    try:
+        # The same wait as pr_flow.py ready; a name maps to its conclusion, or to its status if still running.
+        runs = pr_flow.codeql_runs(sha, int(env.get("CODEQL_WAIT", "600")), int(env.get("CODEQL_POLL", "20")))
+        if not runs or any(v in ("queued", "in_progress", "pending", "waiting", "requested") for v in runs.values()):
+            why = "; ".join(f"{n} is {v}" for n, v in runs.items()) or "no CodeQL analysis reported on this commit"
+            print(f"ci-ok CodeQL: still waiting at the deadline: {why}; rerun ci-ok when it finishes")
+            return 1
+        failed = [f"{n} concluded {v}" for n, v in runs.items() if v not in ("success", "neutral", "skipped")]
+        if failed:
+            # A failed analysis reports no alerts, so an empty alert list would read as clean.
+            print(f"ci-ok CodeQL: {'; '.join(failed)}; an analysis that did not finish cannot clear the pull request")
+            return 1
+        base = env.get("BASE_REF") or "develop"
+        base_open = {a["number"] for a in _alerts(repo, f"ref=refs/heads/{base}")}
+        blocking, reported = codeql_verdict(_alerts(repo, f"pr={pr}"), base_open)
+    except (RuntimeError, ValueError, KeyError, SystemExit) as exc:
+        # Fail closed: an unread alert list must not pass a pull request.
+        print(f"ci-ok CodeQL: {exc}")
+        return 1
+    for line in reported:
+        print(f"ci-ok CodeQL (reported, not gating): {line}")
+    for line in blocking:
+        print(f"ci-ok CodeQL: new alert, fix or dismiss it: {line}")
+    if not blocking:
+        print(f"ci-ok CodeQL: no new high or critical CodeQL alert in {' or '.join(GATED_PATHS)} against {base}")
+    return 1 if blocking else 0
 
 
 def fetch(out_path: str) -> int:
@@ -105,12 +195,13 @@ def fetch_self_test() -> list[str]:
     fake = r"""#!/usr/bin/env bash
 case "$2" in
   */jobs*) [ "$JOBS" = ok ] && echo '{"jobs":[{"name":"checks","conclusion":"success"}]}' && exit 0
+           [ "$JOBS" = empty ] && echo '{"total_count":0,"jobs":[]}' && exit 0
            echo "gh: Server Error (HTTP 502)" >&2; exit 1 ;;
   */check-runs*) [ "$CHECKS" = fail ] && { echo "gh: Server Error (HTTP 502)" >&2; exit 1; }
     echo '{"check_runs":[{"name":"checks","conclusion":"success","check_suite":{"id":7}},
 {"name":"usecases (1)","conclusion":"'"${RED:-success}"'","check_suite":{"id":7}}]}'
     echo '{"check_runs":[{"name":"other workflow","conclusion":"failure","check_suite":{"id":8}}]}' ;;
-  *) echo '{"check_suite_id":7,"head_sha":"abc"}' ;;
+  *) echo '{"check_suite_id":'"${SUITE:-7}"',"head_sha":"abc"}' ;;
 esac
 """
     bad: list[str] = []
@@ -124,6 +215,9 @@ esac
             ("jobs 502, check runs answer, all green", {"JOBS": "502"}, 0, False),
             ("jobs 502, check runs answer, one red", {"JOBS": "502", "RED": "failure"}, 0, True),
             ("jobs and check runs both fail", {"JOBS": "502", "CHECKS": "fail"}, 1, None),
+            # An empty list on a 200 is a failed read: needs alone would pass a run whose shards are red.
+            ("jobs answer an empty list, check runs hold a red", {"JOBS": "empty", "RED": "failure"}, 0, True),
+            ("jobs 502, no check runs in this run's suite", {"JOBS": "502", "SUITE": "9"}, 1, None),
         ]:
             out.unlink(missing_ok=True)
             done = subprocess.run(
@@ -141,6 +235,77 @@ esac
             )
             if done.returncode != want_code or red != want_red:
                 bad.append(f"{name}: exit {done.returncode}, red {red}")
+    return bad
+
+
+CODEQL_FAKE = r"""#!/usr/bin/env bash
+# Alerts: 212 high in apps/ is open on develop too; NEW lists what else the pull request's merge ref holds.
+case "$*" in
+  # pr_flow.codeql_runs asks with --jq for the `analyze *` runs; a running one has no conclusion yet.
+  *check-runs*--jq*) c='"'"${CONCLUSION:-success}"'"'; [ "${STATUS:-completed}" = completed ] || c=null
+    echo '[{"name":"analyze python","status":"'"${STATUS:-completed}"'","conclusion":'"$c"'}]' ;;
+  *alerts*pr=*) [ "$ALERTS" = down ] && { echo "gh: Service Unavailable (HTTP 503)" >&2; exit 1; }
+    # PAGED: 100 old alerts on the first page; the rest comes as a second page, only to a paginated read.
+    if [ -n "$PAGED" ]; then
+      printf '['; for i in $(seq 1000 1099); do [ $i -gt 1000 ] && printf ','
+        printf '{"number":%s,"state":"open"}' $i; done
+      echo ']'; case "$*" in *--paginate*) ;; *) exit 0 ;; esac
+    fi
+    echo '[{"number":212,"state":"open","rule":{"id":"js/xss","security_severity_level":"high"},
+"most_recent_instance":{"location":{"path":"apps/console/src/web-preview.tsx","start_line":3}}}'"${NEW:-}"']' ;;
+  *alerts*ref=refs/heads/develop*) echo '[{"number":212,"state":"open"}]' ;;
+  *) echo "unexpected gh call: $*" >&2; exit 1 ;;
+esac
+"""
+
+
+def _alert(number: int, sev: str, path: str) -> str:
+    return (
+        f',{{"number":{number},"state":"open","rule":{{"id":"py/x","security_severity_level":"{sev}"}},'
+        f'"most_recent_instance":{{"location":{{"path":"{path}","start_line":1}}}}}}'
+    )
+
+
+CODEQL_CASES = 12
+
+
+def codeql_self_test() -> list[str]:
+    """Runs --codeql against a fake gh: (name, env, exit code wanted, a line the output must hold)."""
+    pr = {"GITHUB_EVENT_NAME": "pull_request", "PR_NUMBER": "5", "HEAD_SHA": "abc", "BASE_REF": "develop"}
+    cases = [
+        ("an alert already open on develop", pr, 0, "no new high or critical CodeQL alert"),
+        ("a new high alert in apps/", {**pr, "NEW": _alert(300, "high", "apps/console/a.ts")}, 1, "#300"),
+        ("a new critical alert in services/", {**pr, "NEW": _alert(301, "critical", "services/x/a.py")}, 1, "#301"),
+        ("a new medium alert in services/", {**pr, "NEW": _alert(302, "medium", "services/x/a.py")}, 0, "no new"),
+        ("a new high alert in scripts/ is reported", {**pr, "NEW": _alert(303, "high", "scripts/a.py")}, 0, "#303"),
+        ("the alert API is down", {**pr, "ALERTS": "down"}, 1, "code-scanning/alerts?pr=5"),
+        ("CodeQL still running at the deadline", {**pr, "STATUS": "in_progress"}, 1, "analyze python is in_progress"),
+        ("a new high alert in packages/", {**pr, "NEW": _alert(304, "high", "packages/ops_store/a.py")}, 1, "#304"),
+        ("an analysis that failed", {**pr, "CONCLUSION": "failure"}, 1, "analyze python concluded failure"),
+        ("a new alert on the second page", {**pr, "PAGED": "1", "NEW": _alert(305, "high", "sdk/py/a.py")}, 1, "#305"),
+        ("a merge queue group", {"GITHUB_EVENT_NAME": "merge_group"}, 0, "merge_group: no pull request"),
+        ("a pull request that changes no file", {**pr, "TRIVIAL": "true"}, 0, "changes no file"),
+    ]
+    assert len(cases) == CODEQL_CASES
+    bad: list[str] = []
+    with tempfile.TemporaryDirectory() as tmp:
+        gh = Path(tmp, "gh")
+        gh.write_text(CODEQL_FAKE)
+        gh.chmod(0o755)
+        base = {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}", "GITHUB_REPOSITORY": "o/r"}
+        base.update({"CODEQL_WAIT": "0", "CODEQL_POLL": "0"})
+        for name, env, want_code, want_line in cases:
+            done = subprocess.run(
+                [sys.executable, __file__, "--codeql"],
+                env={**base, **env},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            out = done.stdout + done.stderr
+            print(f"  CodeQL, {name}: exit {done.returncode}")
+            if done.returncode != want_code or want_line not in out:
+                bad.append(f"CodeQL, {name}: exit {done.returncode}, output {out.strip()[-300:]!r}")
     return bad
 
 
@@ -202,7 +367,7 @@ def self_test() -> int:
             False,
         ),
     ]
-    bad = fetch_self_test()
+    bad = fetch_self_test() + codeql_self_test()
     bad += [
         f"{n}: {'red' if got else 'green'}, expected {'red' if want else 'green'}"
         for n, got, want in cases
@@ -213,13 +378,15 @@ def self_test() -> int:
     for b in bad:
         print(f"ci_ok self-test FAILED: {b}")
     if not bad:
-        print(f"ci_ok self-test: {len(cases)} cases and 3 fetch cases passed")
+        print(f"ci_ok self-test: {len(cases)} cases, 5 fetch cases and {CODEQL_CASES} CodeQL cases passed")
     return 1 if bad else 0
 
 
 def main(argv: list[str]) -> int:
     if argv == ["--self-test"]:
         return self_test()
+    if argv == ["--codeql"]:
+        return codeql(dict(os.environ))
     if len(argv) == 2 and argv[0] == "--fetch":
         return fetch(argv[1])
     if len(argv) != 2:
