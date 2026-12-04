@@ -50,7 +50,8 @@ base_hash() {
   { git -C "$repo" rev-parse origin/develop:pnpm-lock.yaml origin/develop:uv.lock
     git -C "$repo" show origin/develop:scripts/box-setup.sh | setup_lines; } | shasum | cut -c1-12
 }
-# Puts the stand-ins' private address on the box (scripts/box-standin-address.sh); a checkpoint restore can drop it.
+# Puts the stand-ins' private address and the side services' host names on the box (scripts/box-standin-address.sh);
+# a checkpoint restore can drop the address and a restart drops the names.
 standin_address() {
   "$(sprite_bin)" exec -o "$org" -s "$1" --no-port-forward -- env BOX_STEP=standin-address bash -s \
     <"$(dirname "$0")/box-standin-address.sh" || die "could not set the stand-in address in $1"
@@ -126,9 +127,10 @@ case "${1:-}" in
     for _ in 1 2 3; do "$(sprite_bin)" config update -o "$org" -s "$sprite" --url-auth public >/dev/null && { ok=1; break; }; sleep 5; done
     [ -n "$ok" ] || die "could not set $sprite's address to public after 3 tries"
     reset_flag=; [ "$verb" = reset ] && reset_flag=1
+    # First: box-setup.sh starts the stack, which needs the side services' host names.
+    standin_address "$sprite"
     "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- \
       env "BRANCH=$branch" "OPS_PUBLIC_ORIGIN=$origin" "BOX_RESET=$reset_flag" bash -s <"$(dirname "$0")/box-setup.sh"
-    standin_address "$sprite"
     ;;
   base)
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh base <name>}")
