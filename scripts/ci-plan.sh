@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Prints what ci.yml runs for the changes since <base sha>, as key=value lines; the suites come from verify-changed.sh's
-# plan so CI and a local run pick the same ones. Keys: full, services, packages (JSON lists), console, docs, scripts, code, mssql,
+# plan so CI and a local run pick the same ones. Keys: full, services, packages (JSON lists), console, docs, scripts, code, usecases, mssql,
 # service_jobs (the service matrix: one job per service, or per test shard and its checks for the long suites), release.
-# A push to release/* or hotfix/* (GITHUB_REF) is always a full plan with release=true: the impact plan once skipped
+# A push to rc/* or hotfix/* (GITHUB_REF) is always a full plan with release=true: the impact plan once skipped
 # jobs on such a push and let a failure reach develop untested. ci.yml then also runs `checks` and release-proof.
 # CI_TESTED=true (ci.yml sets it for a push to develop whose commit a green merge_group run of ci.yml already tested: the
-# queue fast-forwards develop to the group's commit) prints an empty plan, so no test job runs again. A release/* or
+# queue fast-forwards develop to the group's commit) prints an empty plan, so no test job runs again. An rc/* or
 # hotfix/* push, main and [ci full] never skip.
 # heavy=false on a pull request (unless CI_FULL=true): the slow jobs (repo, store-mssql, release-proof) then wait for the merge queue and develop pushes, which run them before anything reaches develop.
 # repo_jobs is the repo job's matrix: one entry per suite of the full plan outside the services, plus the check list,
@@ -16,22 +16,22 @@ set -euo pipefail
 base=${1:?usage: ci-plan.sh <base sha | file of changed paths>}
 cd "$(git rev-parse --show-toplevel)"
 # CI_TRIVIAL=true (ci.yml, from scripts/ci_trivial.py: the pull request changes no file against its base) plans nothing
-# for a pull request or a queue group, so a merge-back of a release that develop already holds is green in about a minute.
+# for a pull request or a queue group, so a pull request that changes nothing is green in about a minute.
 trivial=false
 case "${GITHUB_EVENT_NAME:-}" in pull_request | merge_group) [ "${CI_TRIVIAL:-}" = true ] && trivial=true ;; esac
 if { [ "${CI_TESTED:-}" = true ] && [ "${GITHUB_REF:-}" = refs/heads/develop ] || [ "$trivial" = true ]; } && [ "${CI_FULL:-}" != true ]; then
-  for k in full heavy release console docs scripts code mssql store; do echo "$k=false"; done
+  for k in full heavy release console docs scripts code mssql store usecases; do echo "$k=false"; done
   for k in repo_jobs services packages service_jobs mssql_jobs; do echo "$k=[]"; done
   echo "repo_pool="
   exit 0
 fi
-# A file of changed paths instead of a sha, as verify-changed.sh takes, for scripts/tests/test_ci_plan.py.
-if [ -f "$base" ]; then changed=$(cat "$base"); else changed=$(git diff --name-only "$base" HEAD); fi
+# --no-renames: a moved file counts its old path too. A file of changed paths instead of a sha, as verify-changed.sh takes, for scripts/tests/test_ci_plan.py.
+if [ -f "$base" ]; then changed=$(cat "$base"); else changed=$(git diff --no-renames --name-only "$base" HEAD); fi
 flag() { if grep -qE "$1" <<<"$changed"; then echo true; else echo false; fi; }
 json() { if [ "$#" -eq 0 ]; then echo '[]'; else printf '"%s",' "$@" | sed 's/,$//; s/^/[/; s/$/]/'; fi; }
 
 release=false
-case "${GITHUB_REF:-}" in refs/heads/release/* | refs/heads/hotfix/*) release=true ;; esac
+case "${GITHUB_REF:-}" in refs/heads/rc/* | refs/heads/hotfix/*) release=true ;; esac
 # CI_FULL=true (ci.yml sets it for a pull request titled with [ci full] or labelled ci:full) runs every job.
 # A pull request plans the services and packages whose own files changed; the merge queue's run plans their dependants too,
 # since that is where the combination is gated. Release, hotfix, main pushes and ci:full are not pull requests.
@@ -104,6 +104,18 @@ echo "scripts=$(flag '^(scripts/|\.github/workflows/|docs/usecases/lib/)')"
 # it and runs make checks' usecase-outputs rule, which the docs job does not.
 if [ "$full" = true ] || grep -vqE '(\.md$|^docs/)' <<<"$changed" \
   || grep -qE '^docs/usecases/.*\.(py|mjs|js|ts|sh)$' <<<"$changed"; then echo "code=true"; else echo "code=false"; fi
+# usecases=false for a merge queue group whose diff from develop (the merge-base ci.yml passes) holds only docs (markdown,
+# docs/, use-case scripts included) or tests: each pull request's own run already ran the use cases its diff picks, so
+# the queue skips the four browser runners. Any other file in the group runs them; ci-ok still gates the group. A tests
+# folder counts outside apps/*/src only (the console has a page route named tests), and the use-case harness
+# (docs/usecases/lib) is code the shards run.
+tests_or_docs='(\.md$|^docs/|^(tests|apps/[^/]+/tests|(services|packages|sdk|scripts)/(.*/)?tests)/|(^|/)test_[^/]*\.py$|\.(test|spec)\.[cm]?[jt]sx?$)'
+if [ "${GITHUB_EVENT_NAME:-}" = merge_group ] && [ "$full" != true ] && ! grep -vqE "$tests_or_docs" <<<"$changed" \
+  && ! grep -qE '^docs/usecases/lib/' <<<"$changed"; then
+  echo "usecases=false"
+else
+  echo "usecases=true"
+fi
 # The SQL Server job runs the store, kit and identity suites and, per service, route tests that reach the database too
 # (platform-service's policies and reply pins among them), so any service, package or database script change runs it;
 # documents, the console, the SDK and scripts alone do not.

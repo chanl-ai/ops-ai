@@ -1,6 +1,0 @@
-{
-  "date": "2026-11-28",
-  "title": "Agent pages split into tabs, with Loop and Helpers",
-  "description": "An agent opens on Instructions. Loop picks how it works through a request; Helpers names the agents it may call or hand the chat to.",
-  "tag": "new"
-}

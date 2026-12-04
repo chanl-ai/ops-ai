@@ -16,10 +16,11 @@ from typing import Any, Literal, cast
 
 from jsonschema import Draft202012Validator
 
+from ops_contracts.knowledge_answer import cited_numbers
 from ops_contracts.skill_run import SkillRunState, grant_token
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.ids import action_id, input_hash
-from ops_service_kit.model_calls import CUT_OFF, FILTERED
+from ops_service_kit.model_calls import CUT_OFF, EMPTY, FILTERED
 from ops_service_kit.narrow import json_object
 
 from . import (
@@ -41,7 +42,7 @@ from . import (
 from . import ask as asking
 from . import plan as planner
 from . import skills as skillset
-from .context import UnknownVariableError, assemble, cited_numbers
+from .context import UnknownVariableError, assemble
 from .events import (
     CitationsReady,
     Interrupted,
@@ -59,6 +60,7 @@ from .events import (
 from .ports import BudgetReachedError, KernelPorts, KnowledgeUnavailableError
 from .structured import BUDGET_CODES, refusal_code
 from .types import (
+    ApprovedCall,
     BaseAnswer,
     CitationRef,
     Guardrail,
@@ -70,6 +72,7 @@ from .types import (
     Passage,
     PendingCall,
     Plan,
+    RanCall,
     Skill,
     TokenUsage,
     ToolCallRecord,
@@ -122,6 +125,8 @@ class _TurnState:
     granted_calls: int = 0
     # The last way the answer failed its output schema, for the error when the retries run out.
     schema_problem: str = ""
+    # The start of the reply the schema check failed, for the failure people read; never sent back to the model.
+    schema_reply: str = ""
     # Skills in this turn, always-on first, and what each was loaded for (spec 11 5.3).
     loaded: list[Skill] = field(default_factory=list[Skill])
     # What a guardrail kept from the person, for the audit record (TurnResult.withheld).
@@ -494,6 +499,10 @@ def _response_format(schema: Json | None) -> Json | None:
     }
 
 
+# How much of a reply that is not the asked-for JSON a schema failure keeps.
+REPLY_SHOWN = 200
+
+
 def _schema_check(state: _TurnState, schema: Json | None) -> Callable[[str], str | None] | None:
     """What is wrong with a final answer against the turn's schema, or None when it matches."""
     if schema is None:
@@ -501,6 +510,7 @@ def _schema_check(state: _TurnState, schema: Json | None) -> Callable[[str], str
     validator = Draft202012Validator(schema)
 
     def check(text: str) -> str | None:
+        state.schema_reply = text[:REPLY_SHOWN]
         try:
             value = json.loads(text)
         except ValueError:
@@ -908,6 +918,14 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
             said = kept.for_model if kept.for_model is not None else _numbered(state, kept.output)
             note = await state.step_result(ctx.run_step, at, kept.output, True)
             return _noted({"note": tool_cache.EARLIER, "result": said}, note)
+        rec = state.record(tool_call_id, grant.name, arguments)
+        if grant.access != "read" and (sent := _already_sent(state.req.ran_calls, rec)) is not None:
+            # Sent by an earlier pass of this turn before it paused: answered from that record, never sent twice. Like
+            # a kept read it reaches no system and spends no budget, and a skill step it targets still moves on.
+            rec.status, rec.output = "ok", sent.output
+            note = await state.step_result(ctx.run_step, at, sent.output, True)
+            said = _numbered(state, sent.output)
+            return said if note is None else _noted({"result": said}, note)
         # The agent's tool-call budget counts the calls that reach a system; the built-in present tool reaches none
         # and is bounded by the step limit instead, so an agent with no tool calls can still answer with a widget.
         cap = state.req.settings.max_tool_calls
@@ -921,17 +939,22 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
                 rec.status, rec.output = "error", {"error": NOT_RUN["max_tool_calls"]}
                 return {"error": TOOL_BUDGET_SPENT.format(cap=cap)}
             raise ToolLimitExceeded(f"The agent may make {cap} tool calls a reply.")
-        state.granted_calls += 1
         rec = state.record(tool_call_id, grant.name, arguments)
+        state.granted_calls += 1
         done = state.inflight[(grant.name, asked)] = asyncio.Event()
         try:
             started = time.monotonic()
             # A call a person approved carries the token: a gated write's, or one the gateway sent for review.
             approved = grant.gated or ctx.tool_call_approved
+            given = _given_token(state.req.approved_calls, rec.key, rec.input_hash)
+            if given is None and grant.gated and ctx.tool_call_approved and state.req.resume is None:
+                # Approved before the turn by its input only: a call under another key is not the one approved.
+                rec.status = "gated"
+                raise contract.LoopPause(None)
             outcome = await ports.tools.execute(
-                grant.name, arguments, key=rec.key, approval_token=token if approved else None
+                grant.name, arguments, key=rec.key, approval_token=given or (token if approved else None)
             )
-            if outcome.needs_review is not None and not ctx.tool_call_approved:
+            if outcome.needs_review is not None and not ctx.tool_call_approved and given is None:
                 # The gateway would not send it without a person: the turn pauses for approval with the reason.
                 rec.status = "gated"
                 raise contract.LoopPause(outcome.needs_review, outcome.nested)
@@ -991,7 +1014,19 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
         gated=grant.gated,
         # A change refused for want of a plan is not asked about: its body says what to do first.
         barred=lambda: state.barred(grant.name) or state.plan_first(grant),
+        approved=lambda arguments: any(a.input_hash == input_hash(arguments) for a in state.req.approved_calls),
     )
+
+
+def _already_sent(ran: list[RanCall], rec: ToolCallRecord) -> RanCall | None:
+    """The earlier pass's write this call repeats: the same key, or else the same tool with the same input."""
+    same_key = next((r for r in ran if r.key == rec.key and r.tool == rec.tool), None)
+    return same_key or next((r for r in ran if r.tool == rec.tool and r.input_hash == rec.input_hash), None)
+
+
+def _given_token(approved: list[ApprovedCall], key: str, digest: str) -> str | None:
+    """The token of the write approved before the turn under this key and input, if any."""
+    return next((a.token for a in approved if a.key == key and a.input_hash == digest), None)
 
 
 def _numbered(state: _TurnState, output: JsonValue) -> Any:
@@ -1219,7 +1254,12 @@ CUT_SHORT_STEPS = "\n\n(Reply cut short: the agent reached its step limit for on
 # never as a complete answer and never with the model library's own wording.
 REPLY_CUT_OFF = "The reply was cut off at the model's length limit. Ask again for a shorter answer."
 REPLY_FILTERED = "The model provider's content filter stopped this reply. Rephrase the question and ask again."
-ENDED = {"length": (CUT_OFF, REPLY_CUT_OFF), "content_filter": (FILTERED, REPLY_FILTERED)}
+REPLY_EMPTY = "The model sent no answer: it declined, or replied with nothing. Ask again or try another model."
+ENDED = {
+    "length": (CUT_OFF, REPLY_CUT_OFF),
+    "content_filter": (FILTERED, REPLY_FILTERED),
+    "empty": (EMPTY, REPLY_EMPTY),
+}
 BUDGET_REACHED = "This conversation reached its budget before I could answer."
 BAR_RETRY = "Your answer does not meet the bar it is checked against: {reason} Answer again, using only what you found."
 
@@ -1256,11 +1296,12 @@ def _base_withholds(state: _TurnState, block: int, asked: bool) -> str | None:
     settings withhold an uncited answer has its message said instead. Runs after the end check, so a correction that
     adds citations keeps the answer, and whether or not the agent turns the end check on."""
     rule = next((a for a in state.kb_answers.values() if a.withholds and a.no_answer_message), None)
-    if rule is None or cited_numbers(state.text) or state.req.attached:
+    message = rule.withheld(state.text) if rule is not None else None
+    if message is None or state.req.attached:
         return None
     systems = _system_calls(state)
     from_knowledge = all(r.tool_call_id in state.passage_calls for r in systems) if systems else block > 0 or asked
-    return rule.no_answer_message if from_knowledge else None
+    return message if from_knowledge else None
 
 
 async def _end_check(
@@ -1809,7 +1850,8 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
         yield finish(
             "failed",
             "schema_error",
-            error=f"The answer did not match the step's output schema: {state.schema_problem or e}",
+            error=f"The answer did not match the step's output schema: {state.schema_problem or e}. "
+            f"The reply began: {state.schema_reply}",
             error_code="schema_error",
         )
         return

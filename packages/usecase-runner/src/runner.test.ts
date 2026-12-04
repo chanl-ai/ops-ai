@@ -4,7 +4,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { test as runUseCases } from './cli.ts';
 import { coverage } from './coverage.ts';
@@ -137,6 +137,16 @@ test('a new use case skips an id a job-folder page or another branch already use
   git('update-ref', 'refs/remotes/origin/other', 'HEAD');
   git('reset', '-q', '--hard', 'HEAD~1');
   assert.equal(scaffold(root, parseRegistry(TABLE), 'agents-service', 'Thread list by graph').id, 'uc-005');
+});
+
+test('new skips an id whose script exists without a registry row, and leaves that script as it was', () => {
+  const root = repo();
+  const held = join(root, 'docs/usecases/agents-service/scripts/test-uc-003-ui.mjs');
+  mkdirSync(dirname(held), { recursive: true });
+  writeFileSync(held, 'written');
+  const made = scaffold(root, parseRegistry(TABLE), 'agents-service', 'Thread list by graph');
+  assert.equal(made.id, 'uc-004');
+  assert.equal(readFileSync(held, 'utf8'), 'written');
 });
 
 test('the ui harness starts the services of the tree the runner was invoked from', () => {

@@ -2,7 +2,7 @@
 # ops-ai hook: lint and format of the Python files the pushed commits change, and the console's whole unit suite when the
 # pushed commits change the console or embed app (the commit hook runs only the tests next to the staged files). A
 # checkpoint push reports a red suite and goes on: the head commit's message holds "[skip ci]", or OPS_CHECKPOINT_PUSH=1.
-# The other tests run in CI. A ref whose commits all exist on the remote already (a release branch cut at develop's head,
+# The other tests run in CI. A ref whose commits all exist on the remote already (an rc pointer at a develop commit,
 # a tag on a merged commit) skips the console suite: those commits were tested before they reached the remote, and a
 # fresh worktree has no node_modules to run it with. Lint and format still run.
 cd "$(git rev-parse --show-toplevel)" || exit 1
@@ -22,7 +22,7 @@ printf '%s\n' "$refs" | while read -r _local_ref local_sha remote_ref remote_sha
   branch=${remote_ref#refs/heads/}
   if [ "$branch" != "$remote_ref" ]; then
     case "$branch" in
-      main | develop | release/* | hotfix/* | dependabot/*) ;;
+      main | develop | rc/[0-9]*.[0-9]*.[0-9]* | release/[0-9]*.[0-9]*.[0-9]* | hotfix/* | dependabot/*) ;;
       *)
         if ! printf '%s\n' "$branch" | grep -qE '^(feat|fix|chore|docs|refactor|perf|test|ci)/[a-z0-9]+(-[a-z0-9]+)+$' ||
           printf '%s\n' "${branch#*/}" | grep -qE '(^|-)(wip|tmp|temp|new|old|final|v[0-9]+|misc|stuff|fixes|updates|changes|improvements|cleanup|feedback|lane)(-|$)'; then

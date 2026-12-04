@@ -154,6 +154,7 @@ export const useLiftTombstones = (id: string) => useWrite((ids: string[]) => api
 export const usePauseSource = () => useWrite(({ id, paused }: { id: string; paused: boolean }) => api.knowledge.sources.setPaused(id, paused));
 
 export const useVerifyItem = () => useWrite(({ id, verified }: { id: string; verified: boolean }) => api.knowledge.items.verify(id, verified));
+export const useDeleteItem = () => useWrite((id: string) => api.knowledge.items.remove(id));
 export const useSetItemOwner = () => useWrite(({ id, owner }: { id: string; owner: string }) => api.knowledge.items.setOwner(id, owner));
 
 /** What a screen needs of a knowledge base to name and colour it. */

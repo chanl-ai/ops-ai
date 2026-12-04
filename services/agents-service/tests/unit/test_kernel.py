@@ -8,6 +8,8 @@ import json
 from dataclasses import replace
 from typing import Any
 
+import pytest
+
 from ops_agent_kernel.contract import ModelEndpoint
 from ops_agent_kernel.events import CitationsReady, KernelEvent, TextDelta, ToolOutput, TurnFinished
 from ops_agent_kernel.kernel import run_turn
@@ -15,9 +17,11 @@ from ops_agent_kernel.ports import KernelPorts, ToolOutcome
 from ops_agent_kernel.testing import Answer, Reply, ToolCall, tool_names
 from ops_agent_kernel.types import (
     AgentSettings,
+    ApprovedCall,
     LoopSettings,
     Passage,
     PromptFragment,
+    RanCall,
     Resume,
     ToolGrant,
     TurnRequest,
@@ -131,6 +135,22 @@ async def test_approved_resume_runs_stored_input_once_with_same_key() -> None:
         ("place_wire_hold", first.interrupt.pending_call.input, first.interrupt.pending_call.key, "tok")
     ]
     assert "hold is in place" in result.text
+
+
+async def test_a_turn_run_again_with_its_write_approved_sends_only_that_write_with_its_token() -> None:
+    # A workflow step has no stored history to resume: it runs the same turn again with the write a reviewer approved.
+    asked = TurnRequest("t1", "th1", SETTINGS, [HOLD], user_turn="Hold wire W-88213")
+    tools = RecordingTools()
+    _, first = await run(asked, ports(tools))
+    assert first.interrupt is not None
+    held = first.interrupt.pending_call
+    other = ApprovedCall(held.key, input_hash({"wireId": "W-1"}), "tok")
+    _, again = await run(replace(asked, approved_calls=[other]), ports(tools))
+    assert (again.status, tools.calls) == ("interrupted", []), "a write with another input ran on its approval"
+    approved = ApprovedCall(held.key, held.input_hash, "tok")
+    _, done = await run(replace(asked, approved_calls=[approved]), ports(tools))
+    assert done.status == "completed", done
+    assert tools.calls == [("place_wire_hold", held.input, held.key, "tok")]
 
 
 async def test_rejected_resume_tells_model_and_runs_nothing() -> None:
@@ -450,3 +470,101 @@ async def test_a_resume_in_a_fresh_kernel_repeats_no_model_call() -> None:
     assert [(tool, token) for tool, _, _, token in tools.calls] == [("place_wire_hold", "tok")]
     assert len(after) == 1, f"the resume asked the model {len(after)} times"
     assert any(m.get("role") == "tool" for m in after[0]), "the resume asked the model the paused step again"
+
+
+@pytest.mark.parametrize(
+    "same", ["key", "input"], ids=["matched by its key", "matched by its tool and input under another key"]
+)
+async def test_a_turn_run_again_after_its_review_answers_the_write_it_sent_before_the_pause(same: str) -> None:
+    # The step's turn sends a write that needs no approval, then stops at a held one. Run again with the held write
+    # approved and the model's replay gone (new call ids), the first write is answered from its record, not resent.
+    note = replace(HOLD, name="note_case", description="Note the case", requires_approval=False)
+
+    def model(fresh: str) -> Any:
+        def script(messages: list[Json], tools: list[Json]) -> Answer:
+            answered = sum(1 for m in messages if m.get("role") == "tool")
+            if answered == 0:
+                return Reply(tool_calls=[ToolCall("note_case", {"text": "Holding W-1"}, id=f"{fresh}-1")])
+            if answered == 1:
+                return Reply(tool_calls=[ToolCall("place_wire_hold", {"wireId": "W-1"}, id=f"{fresh}-2")])
+            return "The hold is in place."
+
+        return model_on(script)
+
+    tools = RecordingTools()
+    asked = TurnRequest("run1:step:1", "th1", SETTINGS, [note, HOLD], user_turn="Hold wire W-1", loop=SINGLE)
+    _, first = await run(asked, KernelPorts(model=model("a"), tools=tools, knowledge=FixedKnowledge([])))
+    assert first.interrupt is not None
+    gated = first.interrupt.pending_call
+    sent = [r for r in first.tool_calls if r.tool == "note_case" and r.status == "ok"]
+    ran = [
+        RanCall(r.key if same == "key" else "other-key", r.tool, r.input_hash if same == "input" else "x", r.output)
+        for r in sent
+    ]
+    again = replace(asked, approved_calls=[ApprovedCall(gated.key, gated.input_hash, "tok")], ran_calls=ran)
+    _, done = await run(again, KernelPorts(model=model("b"), tools=tools, knowledge=FixedKnowledge([])))
+    assert done.status == "completed", done
+    assert [c[0] for c in tools.calls] == ["note_case", "place_wire_hold"], "a write sent before the pause ran again"
+
+
+async def test_a_write_answered_from_its_record_is_not_refused_by_a_spent_tool_budget() -> None:
+    # On the rerun the agent reads first, spending its one call, then repeats the note it sent before the pause: the
+    # note reaches no system, so the spent budget must not refuse it.
+    note = replace(HOLD, name="note_case", description="Note the case", requires_approval=False)
+
+    def first(messages: list[Json], tools: list[Json]) -> Answer:
+        if not any(m.get("role") == "tool" for m in messages):
+            return Reply(tool_calls=[ToolCall("note_case", {"text": "Holding W-1"}, id="a-1")])
+        return Reply(tool_calls=[ToolCall("place_wire_hold", {"wireId": "W-1"}, id="a-2")])
+
+    def again(messages: list[Json], tools: list[Json]) -> Answer:
+        answered = sum(1 for m in messages if m.get("role") == "tool")
+        if answered == 0:
+            return Reply(tool_calls=[ToolCall("get_human_task", {}, id="b-1")])
+        if answered == 1:
+            return Reply(tool_calls=[ToolCall("note_case", {"text": "Holding W-1"}, id="b-2")])
+        return "Noted."
+
+    tools = RecordingTools()
+    asked = TurnRequest("run1:step:1", "th1", SETTINGS, [note, HOLD, TASK], user_turn="Hold wire W-1", loop=SINGLE)
+    _, paused = await run(asked, KernelPorts(model=model_on(first), tools=tools, knowledge=FixedKnowledge([])))
+    assert paused.interrupt is not None
+    ran = [RanCall(r.key, r.tool, r.input_hash, r.output) for r in paused.tool_calls if r.tool == "note_case"]
+    capped = replace(asked, settings=replace(SETTINGS, max_tool_calls=1), ran_calls=ran)
+    _, done = await run(capped, KernelPorts(model=model_on(again), tools=tools, knowledge=FixedKnowledge([])))
+    noted = [r.status for r in done.tool_calls if r.tool == "note_case"]
+    assert (done.status, noted) == ("completed", ["ok"]), (done.status, noted, done.text)
+    assert [c[0] for c in tools.calls] == ["note_case", "get_human_task"], "the note was sent again"
+
+
+class SearchFailsOnce:
+    """search_knowledge that fails its first call, as a gateway or kb-service error does, then finds one PDF passage."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def execute(
+        self, tool: str, arguments: dict[str, Any], *, key: str, approval_token: str | None
+    ) -> ToolOutcome:
+        self.calls += 1
+        if self.calls == 1:
+            return ToolOutcome(False, {"code": "upstream_unavailable", "message": "kb-service did not answer"})
+        found = {"itemId": "itm_wire", "title": "Wire Transfer Policy", "section": "3 Limits", "page": 3}
+        return ToolOutcome(True, {"passages": [{**found, "text": "The daily wire limit is $10,000.", "version": "v2"}]})
+
+
+async def test_a_citation_after_a_failed_search_keeps_its_page_and_section() -> None:
+    """The failed call's result takes no passage number, so the answer's [1] is the found passage, with its page."""
+
+    def script(messages: list[Json], tools: list[Json]) -> Answer:
+        searches = sum(1 for m in messages if m.get("role") == "tool")
+        if searches < 2:
+            return Reply(tool_calls=[ToolCall("search_knowledge", {"query": "wire limit"}, id=f"s{searches}")])
+        return "The daily wire limit is $10,000 [1]."
+
+    tools = SearchFailsOnce()
+    req = TurnRequest("t1", "th1", SETTINGS, [SEARCH], user_turn="What is my wire limit?", kb_ids=["kb_people"])
+    _, result = await run(req, KernelPorts(model=model_on(script), tools=tools, knowledge=FixedKnowledge([])))
+    assert tools.calls == 2, tools.calls
+    cited = [(c.n, c.passage.document_id, c.passage.page, c.passage.section) for c in result.citations]
+    assert cited == [(1, "itm_wire", 3, "3 Limits")], result

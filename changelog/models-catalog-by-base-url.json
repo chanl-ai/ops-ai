@@ -1,0 +1,1 @@
+{"date": "2026-12-02", "title": "GPT-5 answers on OpenAI-compatible connections to OpenAI", "description": "An alias on an OpenAI-compatible connection to api.openai.com now sends the output limit GPT-5 and o-series models accept, offers their settings, and lists OpenAI's models.", "tag": "fix"}

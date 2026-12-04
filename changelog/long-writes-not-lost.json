@@ -1,6 +1,0 @@
-{
-  "date": "2026-11-29",
-  "title": "A long write is no longer marked lost",
-  "description": "A write that runs over five minutes now stays running until its own limit, so a slow system is not read as a dead gateway.",
-  "tag": "fix"
-}

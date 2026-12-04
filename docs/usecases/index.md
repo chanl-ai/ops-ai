@@ -190,7 +190,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-256 | console | A case page says what it is about, what it waits on and what is next | ui | `console/case-page-assembled.md` |
 | uc-404 | console | The console says when its services are out of reach, when a session has ended and when a linked task is gone | ui | `console/services-unreachable.md` |
 | uc-450 | console | The demo team shows each case and workflow once, and Dispute Desk finds a seeded dispute's charge at the bank | ui | `console/demo-team-shows-each-once.md` |
-| uc-445 | console | Start a run opens the chosen workflow's form at once, names fields by their titles, offers choices as selects, and uploads or picks a file | ui | `(no doc)` |
+| uc-445 | console | Start a run opens the chosen workflow's form at once, names fields by their titles, offers choices as selects, and uploads or picks a file | ui | `console/start-run-form.md` |
 | uc-466 | console | Start run draws the trigger's start form: a test email runs as a mailbox email does and reaches a Human Task; Files starts a workflow with a file; sub-workflows are not offered; a re-upload under another purpose reuses the file | ui | `console/start-from-the-trigger.md` |
 | uc-469 | console | A person lands on Chat's home, asks what needs them, approves a Human Task from its card and sees the run move on | ui | `console/chat-home.md` |
 | uc-460 | console | A reviewer works Human Tasks grouped by case, decides beside a fixed decision panel with step-up and options, moves to the case's next task, reassigns, and every old task link opens there; each task says its step in words, the approvals it needs and what the reader may do, and search runs on the server | api, ui | `console/human-tasks-queue.md` |
@@ -326,6 +326,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-792 | models-service | An admin connects Anthropic and an agent's model settings reach its chat | api, ui | `models-service/an-admin-connects-anthropic-and-an.md` |
 | uc-agents-1 | agents-service | An agent's tools are chosen by app: searched, opened, all of an app's tools added in one save, and listed by app with counts | api, ui | `(no doc)` |
 | uc-agents-2 | agents-service | An agent is applied from a spec file, read back the same, and a bad file is refused with each field's path | api, sdk, cli, ui | `(no doc)` |
+| uc-agents-3 | agents-service | An agent answers only from the knowledge bases it was given, never from the team's other bases | api | `(no doc)` |
 | uc-950 | agents-service | A workflow stops on a value that never arrives and a review names its deciding role | api | `agents-service/a-workflow-stops-on-a-value.md` |
 | uc-951 | agents-service | A builder adds steps that join the selected one and keys act only on the canvas | ui | `agents-service/a-builder-adds-steps-that-join.md` |
 | uc-952 | models-service | Every account chats on the install's shared default model | api, sdk, ui | `models-service/every-account-chats-on-the-install.md` |
@@ -342,3 +343,16 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-963 | agents-service | A builder brings an agent in from a file or a blank start | api, sdk, cli, ui | `agents-service/a-builder-brings-an-agent-in.md` |
 | uc-964 | agents-service | A workflow step waits for its plan to be approved | api, ui | `agents-service/a-workflow-step-waits-for-its.md` |
 | uc-965 | agents-service | Edit an agent's brief and skills | ui | `agents/edit-an-agents-brief-and-skills.md` |
+| uc-966 | agents-service | A workflow's agent step holds a write for a reviewer, sends it once approved and stops with the reason when rejected | api, ui | `workflows/an-agent-step-holds-a-write-for-approval.md` |
+| uc-980 | tools-service | A builder finds a tool by describing its job | api | `(no doc)` |
+| uc-981 | tools-service | Re-importing an API shows what changed and updates the module | api | `(no doc)` |
+| uc-982 | tools-service | Each app shows the state its test call proves | api | `(no doc)` |
+| uc-983 | tools-service | An app on an address not yet allowed sends Security a request | api | `(no doc)` |
+| uc-967 | platform-service | One caller cannot spend everyone's limits | none | `platform-service/one-caller-cannot-spend-everyone-s.md` |
+| uc-985 | kb-service | A knowledge base writes a cited answer in its test | api | `kb-service/a-knowledge-base-writes-a-cited.md` |
+| uc-986 | kb-service | Delete one document from a knowledge base | api | `kb-service/delete-one-document-from-a-knowledge.md` |
+| uc-987 | platform-service | A person of another team cannot read this team's knowledge or tools | api | `platform-service/a-person-of-another-team-cannot.md` |
+| uc-990 | kb-service | Delete a knowledge base and free its documents | api | `kb-service/delete-a-knowledge-base-and-free.md` |
+| uc-988 | agents-service | Sort a support email and draft the reply: the category and the draft's text are checked, not only the run's end | none | `workflows/sort-a-support-email-and-draft-the-reply.md` |
+| uc-989 | agents-service | Read an invoice file into fields: the values read are checked, not only the run's end | none | `workflows/read-an-invoice-file-into-fields.md` |
+| uc-991 | platform-service | The second line reads the risk portfolio, a project hub and a draft | ui | `platform-service/the-second-line-reads-the-risk.md` |

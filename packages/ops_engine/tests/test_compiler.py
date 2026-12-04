@@ -443,3 +443,58 @@ async def test_an_outage_after_an_approved_plan_ends_the_step_as_a_recorded_fail
         resume = {"decision": "approved", "by": "m", "plan": PlanFirst.PLAN}
         await g.ainvoke(Command(resume=resume), config("r21"), durability="sync")
     assert {r.status for r in journal.rows.values() if r.node_id == "summarise"} == {"error"}
+
+
+class PlanThenWrite:
+    """An agent whose plan is reviewed and whose write is held: a turn without the plan stops at it, one with the plan
+    but without the write's approval stops at the write, and one with both answers."""
+
+    CALL: ClassVar[dict[str, Any]] = {"tool": "freeze_account", "input": {"accountId": "CHQ-1"}, "step": "k1"}
+
+    def __init__(self) -> None:
+        self.requests: list[AgentRequest] = []
+
+    async def turn(self, request: AgentRequest) -> AgentResult:
+        self.requests.append(request)
+        if request.carried_plan is None:
+            return AgentResult(False, error="plan waits", code="plan_review", plan=PlanFirst.PLAN)
+        if not request.approved_calls:
+            return AgentResult(False, text="Freezing.", error="needs review", code="write_review", call=self.CALL)
+        return AgentResult(True, {"customerId": "CUS-1", "summary": "Frozen."})
+
+
+@pytest.mark.parametrize("decision", ["approved", "rejected"])
+async def test_an_agent_steps_held_write_is_its_own_review_after_the_plan_and_runs_the_turn_with_both(
+    decision: str,
+) -> None:
+    agents = PlanThenWrite()
+    ports = EnginePorts(tools=FakeTools(), reviews=FakeReviews(), agents=agents)
+    g = compile_definition(
+        parse(AGENT_FLOW), default_registry(), ports=ports, journal=MemoryJournal(), checkpointer=InMemorySaver()
+    )
+    await g.ainvoke({"input": {"customerId": "CUS-1"}}, config("r22"), durability="sync")
+    (plan,) = (await g.aget_state(config("r22"))).interrupts
+    resume = {"decision": "approved", "by": "m", "plan": plan.value["plan"]}
+    await g.ainvoke(Command(resume=resume), config("r22"), durability="sync")
+    (held,) = (await g.aget_state(config("r22"))).interrupts
+    assert (held.value["step_id"], held.value["pause"], held.value["call"]) == (
+        "r22:summarise:1:1",
+        1,
+        PlanThenWrite.CALL,
+    ), held.value
+    approval = {"step": "k1", "inputHash": "h", "approvers": ["m"]}
+    decided = {"decision": decision, "by": "m", "reason": "Under review", "call": PlanThenWrite.CALL}
+    await g.ainvoke(Command(resume=decided | {"approval": approval}), config("r22"), durability="sync")
+    env = (await g.aget_state(config("r22"))).values[channel("summarise")]
+    if decision == "approved":
+        assert env["port"] == "ok" and env["out"]["summary"] == "Frozen.", env
+        last = agents.requests[-1]
+        assert (last.carried_plan, last.approved_calls) == (
+            PlanFirst.PLAN,
+            ({"call": PlanThenWrite.CALL, "approval": approval},),
+        )
+        # The pass after each decision runs no turn for the pause already decided.
+        assert len(agents.requests) == 3, [(r.carried_plan, r.approved_calls) for r in agents.requests]
+    else:
+        assert (env["port"], env["out"]["code"], env["out"]["error"]) == ("error", "write_rejected", "Under review")
+        assert len(agents.requests) == 2, "a rejected write ran the turn again"

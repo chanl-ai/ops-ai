@@ -1,5 +1,5 @@
-"""POST /v1/chat/completions, streaming and not, GET /v1/models, and Azure OpenAI's two chat paths, answered from a rule
-set.
+"""POST /v1/chat/completions, streaming and not, POST /v1/embeddings, GET /v1/models, and Azure OpenAI's two chat
+paths, answered from a rule set.
 
 When the request offers tools and its last message is the user's, the first rule whose `when` pattern matches that
 message and whose `tool` is offered becomes a tool call with the rule's arguments (with `tools`, several calls in
@@ -28,6 +28,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from ops_models.providers import Completion, ScriptedProvider, completion_chunks
 from ops_service_kit.http import Json
 from ops_service_kit.narrow import json_list, json_object
+from ops_service_kit.scripted_vectors import SCRIPTED_WIDTH, scripted_vector
 
 GIST_WORDS = 12
 # The output tool a structured call (a guardrail or memory check) offers for its answer: not a tool to act with.
@@ -306,7 +307,9 @@ async def answer(script: Script, model: str, body: dict[str, Any]) -> Completion
                 "function": {"name": workflows[0], "arguments": json.dumps(args)},
             }
             return Completion(None, prompt_tokens, 1, [call])
-    if offered and last.get("role") == "user":
+    # Only a turn that scripts its own call or answer reaches the scripted model: its default for a forced call (the
+    # smallest valid arguments) would make a request no rule matches succeed with empty values instead of failing.
+    if offered and last.get("role") == "user" and re.search(r"\b(call \w+|answer \{)", _text(last)):
         scripted = await ScriptedProvider().complete(model, body)
         # A call, or its refusal of arguments that are not one JSON object ("call <tool>: ..."), is the answer.
         if scripted.tool_calls or (scripted.text or "").startswith("call "):
@@ -447,6 +450,21 @@ def create_app(script: Script, api_key: str | None = None, azure_region: str = "
         body: dict[str, Any] = await request.json()
         received.append({k: body[k] for k in _SETTINGS if k in body})
         return await reply(body, str(body.get("model") or "unknown"), azure=False)
+
+    @app.post("/v1/embeddings")
+    async def embeddings(request: Request) -> Response:  # pyright: ignore[reportUnusedFunction]
+        if (refused := wrong_key(request)) is not None:
+            return refused
+        body: dict[str, Any] = await request.json()
+        given = body.get("input")
+        texts = [given] if isinstance(given, str) else [str(t) for t in json_list(given)]
+        width = int(body.get("dimensions") or SCRIPTED_WIDTH)
+        rows = [
+            {"object": "embedding", "index": i, "embedding": scripted_vector(t, width)} for i, t in enumerate(texts)
+        ]
+        tokens = sum(len(t.split()) for t in texts)
+        usage = {"prompt_tokens": tokens, "total_tokens": tokens}
+        return JSONResponse({"object": "list", "data": rows, "model": body.get("model"), "usage": usage})
 
     @app.get("/received")
     async def settings_received() -> list[dict[str, Any]]:  # pyright: ignore[reportUnusedFunction]

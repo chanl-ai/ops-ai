@@ -286,6 +286,12 @@ class Platform:
         return await self.public.post("/v1/auth/sign-in", json={"email": p.email, "password": password})
 
 
+def rig_address() -> dict[str, str]:
+    """A source address of the rig's own, forwarded by its trusted peer: wrong passwords count per address in a
+    database the session's tests share and later runs keep, so one shared address would lock every test out."""
+    return {"X-Forwarded-For": f"10.{secrets.randbelow(256)}.{secrets.randbelow(256)}.{secrets.randbelow(254) + 1}"}
+
+
 @pytest.fixture
 async def platform(engine: AsyncEngine, database_url: str) -> AsyncIterator[Platform]:
     store = IdentityStore.open(database_url)
@@ -297,6 +303,7 @@ async def platform(engine: AsyncEngine, database_url: str) -> AsyncIterator[Plat
             transport=httpx.ASGITransport(app=public),
             base_url="http://platform",
             event_hooks={"response": [response_checker(public)]},
+            headers=rig_address(),
         ) as pub,
         httpx.AsyncClient(
             transport=httpx.ASGITransport(app=internal),
@@ -375,6 +382,9 @@ class SignInRig:
     resolver: RigResolver
     # The engine the app's own stores use (`engine` is the superuser's, for setting rows up).
     app_engine: AsyncEngine
+    # What the rig's app was built with, for a test that builds a second app with one option changed.
+    options: SignInOptions
+    store: IdentityStore
     # A domain of this run's own: email domains are unique across tenants, and the test database outlives a run.
     zone: str = field(default_factory=lambda: f"{secrets.token_hex(4)}.bank.test")
 
@@ -637,6 +647,7 @@ async def signin(engine: AsyncEngine, database_url: str) -> AsyncIterator[SignIn
             transport=httpx.ASGITransport(app=public),
             base_url=PUBLIC_URL,
             event_hooks={"response": [response_checker(public)]},
+            headers=rig_address(),
         ) as pub,
         httpx.AsyncClient(transport=options.transport, base_url=IDP) as idp,
     ):
@@ -647,7 +658,9 @@ async def signin(engine: AsyncEngine, database_url: str) -> AsyncIterator[SignIn
         # The client secret the OIDC providers name, saved by the workspace's Security admin.
         saved = await pub.put(f"/v1/settings/sign-in/secrets/{OIDC_SECRET}", json={"value": "s3cret"}, headers=headers)
         assert saved.status_code == 200, saved.text
-        yield SignInRig(pub, idp, mail, engine, tenant, security, ops, headers, public, resolver, store.db.engine)
+        yield SignInRig(
+            pub, idp, mail, engine, tenant, security, ops, headers, public, resolver, store.db.engine, options, store
+        )
     stop_dns.set()
     await store.close()
 

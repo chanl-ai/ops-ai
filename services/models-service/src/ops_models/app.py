@@ -985,13 +985,13 @@ def create_models_app(
     )
     async def list_catalog_models(provider_id: str, _: Tx, tenant: ActingScope) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """The catalogued models of the connection's provider type, by id, each with its context, output limit, prices
-        and the knobs it takes; empty for a type the catalog does not hold (an OpenAI-compatible URL)."""
+        and the knobs it takes. An OpenAI-compatible connection lists the catalog of the provider its base URL calls,
+        and nothing for any other URL."""
         with isolation.scope(tenant, None):
             row = await providers.get(provider_id)
         if row is None:
             raise refusal(404, "provider_not_found", f"No provider connection {provider_id}.")
-        entry = registry.get(row.type)
-        kind = entry.catalog if entry else None
+        kind = registry.catalog_for(row.type, row.base_url)
         return typed([_catalog_view(i, m, sorted(catalog.ranges_for(kind, m))) for i, m in catalog.listed(kind)])
 
     @app.put(
@@ -1492,8 +1492,7 @@ def create_models_app(
         if held is None:
             raise refusal(404, "alias_not_found", f"No alias {name}.")
         # The joined connection's type: a shared alias's connection is not readable in the caller's account.
-        entry = registry.get(held.type)
-        schema = catalog.knob_schema(entry.catalog if entry else None, held.model_id)
+        schema = catalog.knob_schema(registry.catalog_for(held.type, held.base_url), held.model_id)
         return typed(
             KnobsOut(
                 alias=name,
@@ -2164,8 +2163,7 @@ def create_models_app(
             alias_row = gate.serving
             if alias_row.reasoning_effort and "reasoning_effort" not in body:
                 body["reasoning_effort"] = alias_row.reasoning_effort
-            served_type = registry.get(alias_row.type)
-            body = catalog.fit(body, served_type.catalog if served_type else None, alias_row.model_id)
+            body = catalog.fit(body, registry.catalog_for(alias_row.type, alias_row.base_url), alias_row.model_id)
             # The hold is part of the gate's transaction, taken once the request is fitted: the ceiling is what the
             # provider is sent.
             asked = body.get("max_completion_tokens") or body.get("max_tokens")

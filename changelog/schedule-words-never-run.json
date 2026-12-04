@@ -1,6 +1,0 @@
-{
-  "date": "2026-11-28",
-  "title": "A schedule that never ran says Not run yet",
-  "description": "A schedule the clock has only looked at reads Not run yet, and the every-hour hint shows only while the rule is every hour.",
-  "tag": "fix"
-}

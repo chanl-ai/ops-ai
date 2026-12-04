@@ -1,6 +1,0 @@
-{
-  "date": "2026-11-28",
-  "title": "Knowledge keeps the last good version of a file",
-  "description": "A new document version answers once its scan clears it. A refused version is marked, and the earlier one keeps answering.",
-  "tag": "fix"
-}

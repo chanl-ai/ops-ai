@@ -82,6 +82,8 @@ and `README.md`; the service was removed on 2026-10-16, and Reviews move into th
 
 A service is stale when its process runs from another checkout, when its code differs between the commit it started on and HEAD (its own folder, `packages/` and `uv.lock` for a Python service; `package.json`, the Next config and `pnpm-lock.yaml` for the console and embed app, whose sources `next dev` reloads), or, for a Python service, when it started before the last migration landed: `make migrate` records each chain's revision in `.run/db-heads` and touches `.run/migrated-at` when one moved. `make up` stops stale processes before and after migrating, then starts them.
 
+Before a local use-case run (`usecase-test`, `usecase-run`, `usecase-batch`) and before `agent-ui-walk`, `scripts/stack.sh head-fresh` prints one line a hand-back can quote: `FRESH=1 stack serves <sha>`, or `FRESH=0 <svc> …` for each running service that started from another checkout, on another commit (any commit, docs included), or with no record of its start. It only warns, since most use cases start their own stack; `OPS_REQUIRE_FRESH=1` refuses the run instead. It prints nothing when no stack runs, and `ENV=staging` skips it.
+
 Feedback button: run the ui-feedback collector (`node ~/.claude/skills/ui-feedback/collector.mjs`) before `make up` or the docs `pnpm dev`; development only, a production build never shows it.
 
 ## Naming rules

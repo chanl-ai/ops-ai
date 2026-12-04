@@ -16,10 +16,18 @@ from typing import Any, Protocol, cast
 from ops_access import BY_KEY, who_can
 from ops_agent_kernel import plan as planner
 from ops_agent_kernel.events import TurnFinished
-from ops_agent_kernel.kernel import run_turn
+from ops_agent_kernel.kernel import KERNEL_TOOLS, run_turn
 from ops_agent_kernel.models import ModelsServiceModels, NoModelKeyError, build_model
 from ops_agent_kernel.ports import KernelPorts
-from ops_agent_kernel.types import AgentSettings, LoopSettings, PromptFragment, TurnRequest, TurnResult
+from ops_agent_kernel.types import (
+    AgentSettings,
+    ApprovedCall,
+    LoopSettings,
+    PromptFragment,
+    RanCall,
+    TurnRequest,
+    TurnResult,
+)
 from ops_agents.activities.catalog import AgentDefinition, Catalog, load_catalog
 from ops_agents.activities.gateway import GatewayClient, GatewayToolExecutor, current_run_context, using_accounts
 from ops_agents.activities.knowledge import KbService, Knowledge, NoKnowledgeService
@@ -33,6 +41,8 @@ from ops_identity import ServiceClient
 from ops_metering import Budget
 from ops_service_kit.errors import NotFound, Unprocessable
 from ops_service_kit.http import Json
+from ops_service_kit.ids import input_hash
+from ops_service_kit.model_calls import CUT_OFF, EMPTY, FILTERED
 from ops_service_kit.settings import Settings
 from ops_store import isolation
 
@@ -54,6 +64,10 @@ AI_STEPS_OFF = (
     f"AI steps are off for this team. {_AI_STEPS_BY[0].upper()}{_AI_STEPS_BY[1:]} can turn them on in Settings, "
     "Policies."
 )
+
+
+# The kernel codes for a reply the model ended without a whole answer.
+REPLY_ENDED = (CUT_OFF, FILTERED, EMPTY)
 
 
 @dataclass(frozen=True)
@@ -87,6 +101,7 @@ class KernelPrompts:
         rules = await self.rules.rules(request.run_id) if self.rules is not None else StepRules(True, True)
         if not rules.allowed:
             return AgentResult(False, error=AI_STEPS_OFF, code="ai_steps_off")
+        alias = request.model_alias or self.model_alias
         with outside_call(), step_calls(request.turn_id):
             result = await kernel_call(
                 self.ports,
@@ -94,16 +109,21 @@ class KernelPrompts:
                 instructions=request.instructions,
                 message=request.message,
                 schema=request.output_schema,
-                model_alias=request.model_alias or self.model_alias,
+                model_alias=alias,
                 agent_id="workflow_step",
                 # Real in the step's output, for the steps after it; masked where people read the run.
                 redact_pii=False,
             )
+        # The alias asked for and the one that answered (another only when the alias fell back); models-service names
+        # its aliases, never the provider's model id, so that is the most the step can record.
+        model: Json = {"alias": alias, "model": result.model_name or alias}
         if result.status == "completed":
-            return AgentResult(True, result.output, result.text)
-        if result.stop_reason in ("schema_error", "no_output"):
-            # As an agent step's: a retry repeats the same call and its spend, so the error port takes it at once.
-            return AgentResult(False, text=result.text, error=result.error, code=result.stop_reason)
+            return AgentResult(True, result.output, result.text, model=model)
+        if result.stop_reason in ("schema_error", "no_output") or result.error_code in REPLY_ENDED:
+            # As an agent step's: a retry repeats the same call and its spend, so the error port takes it at once. A
+            # reply cut off, filtered or declined is the model's answer, not an outage.
+            code = result.error_code if result.error_code in REPLY_ENDED else result.stop_reason
+            return AgentResult(False, text=result.text, error=result.error, code=code, model=model)
         raise AgentUnavailableError(result.error or f"the model call stopped: {result.stop_reason}")
 
 
@@ -147,26 +167,52 @@ async def kernel_call(
     return result
 
 
-# A step has nobody in the conversation: a pause other than a plan review (a write waiting for approval) is answered by
-# no one, and running the turn again would pause at the same place.
+# A pause a step's review cannot answer: a helper agent's own held write, decided only in its own thread.
 PAUSED_IN_STEP = (
-    "The agent stopped for a person's approval, and a workflow step has nobody to give it. Turn the approval off for "
-    "this agent's tools, or run it from a chat."
+    "The agent stopped for a person's approval in another conversation, and a workflow step cannot give it. Turn the "
+    "approval off for that agent's tools, or run it from a chat."
 )
 
 
 def _paused(result: TurnResult) -> AgentResult:
-    """A turn stopped for a person. A plan review waits in Human Tasks with the plan the agent proposed (the step
-    resumes with it kept); any other pause takes the step's error port at once, without a retry."""
+    """A turn stopped for a person, who decides in Human Tasks: a plan review with the plan the agent proposed (the
+    step resumes with it kept), or a write with the call as the gateway keys it (the step runs the turn again with the
+    approval, so the write is sent once). A helper's nested pause takes the step's error port, without a retry."""
     assert result.interrupt is not None
     call = result.interrupt.pending_call
     if call.tool == planner.NAME:
         plan, _ = planner.given(call.input)
         if plan is not None:
             return AgentResult(
-                False, text=result.text, error=result.interrupt.needed, code="plan_review", plan=cast(Json, dict(plan))
+                False,
+                text=result.text,
+                error=result.interrupt.needed,
+                code="plan_review",
+                plan=cast(Json, dict(plan)),
+                ran=_ran(result),
             )
-    return AgentResult(False, text=result.text, error=PAUSED_IN_STEP, code="paused")
+    if result.interrupt.nested is not None:
+        return AgentResult(False, text=result.text, error=PAUSED_IN_STEP, code="paused")
+    held: Json = {"tool": call.tool, "input": call.input, "step": call.key}
+    return AgentResult(
+        False, text=result.text, error=result.interrupt.needed, code="write_review", call=held, ran=_ran(result)
+    )
+
+
+def _ran(result: TurnResult) -> tuple[Json, ...]:
+    """The writes the turn sent before it paused, so the rerun after the decision answers them instead of sending
+    them again; reads and the kernel's own tools reach no system that keeps an effect."""
+    return tuple(
+        {"key": r.key, "tool": r.tool, "inputHash": r.input_hash, "output": r.output}
+        for r in result.tool_calls
+        if r.status == "ok" and r.access != "read" and not r.cached and r.tool not in KERNEL_TOOLS
+    )
+
+
+class CallMinter(Protocol):
+    """Mints the token of a write a run's review approved, at the call (engine_host.ApprovalMinter)."""
+
+    async def mint(self, run_id: str, call: Json, approval: Json) -> str | None: ...
 
 
 @dataclass
@@ -184,6 +230,20 @@ class KernelAgents:
     # The agents_v2 flag: on, a step runs its agent's own loop (a plan review pauses the step in Human Tasks); off, the
     # default loop, so an existing workflow behaves after an upgrade as it did before.
     agent_loop: bool = False
+    # Tokens for writes a step's review approved; None without a gateway, when an approved write is held again.
+    minter: CallMinter | None = None
+
+    async def _approved(self, request: AgentRequest) -> list[ApprovedCall]:
+        """The approved writes the turn may send, each with its token; one whose approval no longer holds is left out,
+        so it is held again."""
+        out: list[ApprovedCall] = []
+        run_id = request.turn_id.split(":", 1)[0]
+        for given in request.approved_calls:
+            call, approval = cast(Json, given.get("call") or {}), cast(Json, given.get("approval") or {})
+            token = await self.minter.mint(run_id, call, approval) if self.minter is not None and call else None
+            if token is not None:
+                out.append(ApprovedCall(str(call["step"]), input_hash(call["input"]), token))
+        return out
 
     async def _step_budget(self, agent: AgentDefinition, turn_id: str) -> str | None:
         if self.budgets is None or turn_id.count(":") < 2:
@@ -229,6 +289,10 @@ class KernelAgents:
             # The agent's own loop, so a step reviews plans (and keeps the loop's limits) as the agent does in chat.
             loop=agent.loop_settings() if self.agent_loop else LoopSettings(),
             carried_plan=request.carried_plan,
+            approved_calls=await self._approved(request),
+            ran_calls=[
+                RanCall(str(r["key"]), str(r["tool"]), str(r["inputHash"]), r.get("output")) for r in request.ran_calls
+            ],
         )
         result: TurnResult | None = None
         # The agent's own account per app, under the choice of the chat or agent that started the run.
@@ -242,12 +306,15 @@ class KernelAgents:
                 if isinstance(event, TurnFinished):
                     result = event.result
         assert result is not None, "run_turn always ends with TurnFinished"
+        model: Json = {"alias": settings.model_alias, "model": result.model_name or settings.model_alias}
         if result.status == "completed":
-            return AgentResult(True, result.output, result.text)
-        if result.stop_reason in ("schema_error", "no_output"):
-            # The answer is wrong, or the turn ended without one (a tool limit, a refusal, no knowledge): a retry
-            # repeats the same turn and its spend, so the step's error port takes it at once, with the reason.
-            return AgentResult(False, text=result.text, error=result.error, code=result.stop_reason)
+            return AgentResult(True, result.output, result.text, model=model)
+        if result.stop_reason in ("schema_error", "no_output") or result.error_code in REPLY_ENDED:
+            # The answer is wrong, or the turn ended without one (a tool limit, a refusal, no knowledge, a reply cut
+            # off, filtered or declined): a retry repeats the same turn and its spend, so the step's error port takes
+            # it at once, with the reason.
+            code = result.error_code if result.error_code in REPLY_ENDED else result.stop_reason
+            return AgentResult(False, text=result.text, error=result.error, code=code, model=model)
         if result.status == "interrupted" and result.interrupt is not None:
             return _paused(result)
         # Anything else (no model, a refused call) is a failed attempt: the wrapper retries it, then takes the error
@@ -295,8 +362,9 @@ class KernelModels:
             )
         if result.status == "completed":
             return result.output
-        if result.stop_reason == "schema_error":
-            # The step checks the answer itself and asks again once; an answer it cannot read counts as empty.
+        if result.stop_reason == "schema_error" or result.error_code == EMPTY:
+            # The step checks the answer itself and asks again once; an answer it cannot read, or none, counts as
+            # empty.
             return result.output if result.output is not None else {}
         raise AgentUnavailableError(result.error or f"the model call stopped: {result.stop_reason}")
 

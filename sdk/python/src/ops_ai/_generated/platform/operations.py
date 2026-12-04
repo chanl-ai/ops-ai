@@ -528,6 +528,33 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "risk_assessment_draft": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/risk/assessments/{assessment_id}/draft",
+        "pathParams": ["assessment_id"],
+        "query": [],
+        "stream": False,
+    },
+    "risk_portfolio": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/risk/portfolio",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "risk_project_hub": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/risk/projects/{project_id}/hub",
+        "pathParams": ["project_id"],
+        "query": [],
+        "stream": False,
+    },
     "roles_create": {
         "body": "json",
         "headers": [],
@@ -1201,6 +1228,20 @@ class Operations:
         "Set Policy"
         return self._t.call(SERVICE, OPERATIONS["policies_set_policy"], {"key": key}, {}, {}, body)  # type: ignore[no-any-return]
 
+    def risk_assessment_draft(self, assessment_id: str) -> RiskAssessmentDraft:
+        "Assessment Draft"
+        return self._t.call(
+            SERVICE, OPERATIONS["risk_assessment_draft"], {"assessment_id": assessment_id}, {}, {}, None
+        )  # type: ignore[no-any-return]
+
+    def risk_portfolio(self) -> RiskPortfolio:
+        "Portfolio"
+        return self._t.call(SERVICE, OPERATIONS["risk_portfolio"], {}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def risk_project_hub(self, project_id: str) -> RiskProjectHub:
+        "Project Hub"
+        return self._t.call(SERVICE, OPERATIONS["risk_project_hub"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
+
     def roles_list(
         self,
         *,
@@ -1858,6 +1899,20 @@ class AsyncOperations:
     async def policies_set_policy(self, key: str, body: PolicyIn) -> PolicyOut:
         "Set Policy"
         return await self._t.call(SERVICE, OPERATIONS["policies_set_policy"], {"key": key}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def risk_assessment_draft(self, assessment_id: str) -> RiskAssessmentDraft:
+        "Assessment Draft"
+        return await self._t.call(
+            SERVICE, OPERATIONS["risk_assessment_draft"], {"assessment_id": assessment_id}, {}, {}, None
+        )  # type: ignore[no-any-return]
+
+    async def risk_portfolio(self) -> RiskPortfolio:
+        "Portfolio"
+        return await self._t.call(SERVICE, OPERATIONS["risk_portfolio"], {}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def risk_project_hub(self, project_id: str) -> RiskProjectHub:
+        "Project Hub"
+        return await self._t.call(SERVICE, OPERATIONS["risk_project_hub"], {"project_id": project_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def roles_list(
         self,

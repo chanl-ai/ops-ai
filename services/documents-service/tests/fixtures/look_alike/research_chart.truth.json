@@ -1,0 +1,71 @@
+{
+  "fax": false,
+  "fields": [
+    {
+      "field": "share_walk_or_cycle_2023",
+      "page": 1,
+      "value": "23"
+    },
+    {
+      "field": "share_public_transit_2023",
+      "page": 1,
+      "value": "20"
+    },
+    {
+      "field": "share_car_2023",
+      "page": 1,
+      "value": "57"
+    },
+    {
+      "field": "share_walk_or_cycle_2024",
+      "page": 1,
+      "value": "20"
+    },
+    {
+      "field": "share_public_transit_2024",
+      "page": 1,
+      "value": "34"
+    },
+    {
+      "field": "share_car_2024",
+      "page": 1,
+      "value": "46"
+    },
+    {
+      "field": "share_walk_or_cycle_2025",
+      "page": 1,
+      "value": "34"
+    },
+    {
+      "field": "share_public_transit_2025",
+      "page": 1,
+      "value": "31"
+    },
+    {
+      "field": "share_car_2025",
+      "page": 1,
+      "value": "35"
+    },
+    {
+      "field": "share_walk_or_cycle_2026",
+      "page": 1,
+      "value": "25"
+    },
+    {
+      "field": "share_public_transit_2026",
+      "page": 1,
+      "value": "25"
+    },
+    {
+      "field": "share_car_2026",
+      "page": 1,
+      "value": "50"
+    }
+  ],
+  "format": "pdf",
+  "id": "research_chart",
+  "pages": 1,
+  "scan": false,
+  "seed": 20261204,
+  "type": "research_chart"
+}

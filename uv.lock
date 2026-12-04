@@ -1589,7 +1589,7 @@ requires-dist = [
 
 [[package]]
 name = "ops-ai"
-version = "1.2.1"
+version = "1.3.0"
 source = { editable = "sdk/python" }
 dependencies = [
     { name = "httpx" },
@@ -2021,6 +2021,7 @@ dependencies = [
     { name = "asyncpg" },
     { name = "fastapi" },
     { name = "httpx" },
+    { name = "ops-contracts" },
     { name = "ops-files-client" },
     { name = "ops-identity" },
     { name = "ops-ingest" },
@@ -2043,6 +2044,7 @@ requires-dist = [
     { name = "asyncpg", specifier = ">=0.30" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27" },
+    { name = "ops-contracts", editable = "packages/contracts" },
     { name = "ops-files-client", editable = "packages/ops_files_client" },
     { name = "ops-identity", editable = "packages/ops_identity" },
     { name = "ops-ingest", editable = "packages/ops_ingest" },

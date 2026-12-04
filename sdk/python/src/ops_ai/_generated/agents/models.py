@@ -160,6 +160,10 @@ class AppTool(TypedDict, closed=True):
     requiresApproval: bool
 
 
+class AppToolIds(TypedDict, closed=True):
+    ids: list[str]
+
+
 class AppToolsGiven(TypedDict, closed=True):
     agentId: str
     agentName: str
@@ -851,6 +855,11 @@ class EnvelopeAccountUses(TypedDict, closed=True):
 
 class EnvelopeAgentPrompt(TypedDict, closed=True):
     data: AgentPrompt
+    success: Literal[True]
+
+
+class EnvelopeAppToolIds(TypedDict, closed=True):
+    data: AppToolIds
     success: Literal[True]
 
 

@@ -28,6 +28,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "agents_app_tool_ids": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/agents/{agent_id}/tool-apps/{app_id}/tool-ids",
+        "pathParams": ["agent_id", "app_id"],
+        "query": ["search"],
+        "stream": False,
+    },
     "agents_app_tools": {
         "body": None,
         "headers": [],
@@ -2764,6 +2773,17 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
+    def agents_app_tool_ids(self, agent_id: str, app_id: str, *, search: str | None = None) -> AppToolIds:
+        "App Tool Ids"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["agents_app_tool_ids"],
+            {"agent_id": agent_id, "app_id": app_id},
+            {"search": search},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
     def agents_app_tools(
         self,
         agent_id: str,
@@ -4697,6 +4717,17 @@ class AsyncOperations:
             OPERATIONS["agents_tool_apps"],
             {"agent_id": agent_id},
             {"search": search, "cursor": cursor, "limit": limit, "granted": granted},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
+    async def agents_app_tool_ids(self, agent_id: str, app_id: str, *, search: str | None = None) -> AppToolIds:
+        "App Tool Ids"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["agents_app_tool_ids"],
+            {"agent_id": agent_id, "app_id": app_id},
+            {"search": search},
             {},
             None,
         )  # type: ignore[no-any-return]

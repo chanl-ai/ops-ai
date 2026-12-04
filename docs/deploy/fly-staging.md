@@ -86,9 +86,19 @@ a test team's record is absent from it. `--tool-access` grants the team's workfl
 
 Staging runs with `OPS_ENVIRONMENT = "production"` (`deploy/fly/fly.toml`), so platform-service seeds no people and
 accepts no shared password: the dev people of `services/platform-service/seed/dev-roles.json` do not exist here and
-answer 401. Staging has its own account for each member role (admin, builder, approver, viewer, chat_user) in one team,
-kept in `~/.config/ops-ai/staging-roles.env` (template `deploy/fly/staging-roles.env.example`; the GitHub secret
-`STAGING_ROLES_ENV` on a runner). Emails and passwords are never printed.
+answer 401. Staging has its own account for each member role (admin, builder, approver, viewer, chat_user) in each of
+two roles teams, kept in `~/.config/ops-ai/staging-roles.env` (template `deploy/fly/staging-roles.env.example`; the
+GitHub secret `STAGING_ROLES_ENV` on a runner). Emails and passwords are never printed.
+
+| Team | Keys | Made by |
+|---|---|---|
+| Roles team 1, where use cases write | `STG_ROLES_TEAM`, `STG_ROLE_<ROLE>_EMAIL`, `STG_ROLE_<ROLE>_PASSWORD` | The team id is set by hand; the seed invites the accounts (`walk-<role>@`) |
+| Roles team 2, for checks across teams | `STG_ROLES_TEAM_2`, `STG_ROLE2_<ROLE>_EMAIL`, `STG_ROLE2_<ROLE>_PASSWORD` | The seed makes the team "Roles team 2" as the first admin (found by name on a later run) and invites its own accounts (`walk2-<role>@`) |
+
+A use case acts as a team-2 account with `client(service, role, team=2)` and reads the team's id with `target_team(2)`
+(`docs/usecases/lib/usecase_harness.py`); on a local stack the dev seed's Security team stands in for team 2. The sweep
+after a page or ui run deletes the run's prefix in both roles teams and nowhere else. A file with no `STG_ROLES_TEAM_2`
+(a runner's older secret) skips team 2 with a `SKIP team 2` line instead of failing the deploy.
 
 | To | Do |
 |---|---|
@@ -151,16 +161,17 @@ is replaced by a newer one, a running one finishes). It starts two ways:
 
 | Trigger | When | Pin |
 |---|---|---|
-| A merge to `develop` | `ci.yml` job `staging` calls it once `ci-ok` passed for that commit | Not deployed, and the `staging` job is skipped with a notice naming the reason, while a `release/*` or `hotfix/*` branch exists on origin or a live `STAGING_HOLD` is set (docs/deploy/release.md) |
-| A push to `release/*` or `hotfix/*` | The same job | Not frozen by a branch: it is the release being tested. A live `STAGING_HOLD` still stops it, whatever the ref |
+| A merge to `develop` | `ci.yml` job `staging` calls it once `ci-ok` passed for that commit | Not deployed, and the `staging` job is skipped with a notice naming the reason, while an `rc/*` or `hotfix/*` branch exists on origin or a live `STAGING_HOLD` is set (docs/deploy/release.md) |
+| A push to `hotfix/*` | The same job | Not frozen by a branch: it is the hotfix being tested. A live `STAGING_HOLD` still stops it, whatever the ref |
+| A release candidate | `make release-rc` starts the run for the tag `vX.Y.Z-rc.N` | A run started by hand: deploys anyway |
 | By hand | `make stg-deploy-ci REF=<branch, tag or commit>` (`SKIP_WALK=1`, `REASON=`), or Actions, deploy-staging, Run workflow | Deploys anyway; the summary says which pin it overrode |
 
 | To | Do |
 |---|---|
 | Put another commit, tag or branch on staging | `make stg-deploy-ci REF=<ref>`; it starts the run and watches it to the end |
 | Keep it there through later merges | Set the repository variable `STAGING_HOLD` to `X.Y.Z: reason` (the release it waits for; ignored once tag `vX.Y.Z` exists); merges are still checked but not deployed |
-| Test a release on staging | The push to `release/X.Y.Z` or `hotfix/*` deploys it; `make release-rc` tags the candidate once it passed. The branch freezes merges to `develop` until it is finished (`docs/deploy/release.md`) |
-| Go back to `develop` | Delete the hotfix branch after its merge and clear `STAGING_HOLD`; the next merge to `develop` deploys, or `make stg-deploy-ci` now |
+| Test a release on staging | `make release-rc V=X.Y.Z` tags a develop commit and deploys the tag; a push to `hotfix/*` deploys the hotfix. `rc/X.Y.Z` or the hotfix branch freezes merges to `develop` until it is finished (`docs/deploy/release.md`) |
+| Go back to `develop` | The merge into `main` deletes `rc/X.Y.Z`; delete the hotfix branch after its merge and clear `STAGING_HOLD`; the next merge to `develop` deploys, or `make stg-deploy-ci` now |
 
 `REF` is what is deployed; the workflow file runs from `develop` (`WORKFLOW_REF=` changes that). GitHub offers a
 hand-started run only for a workflow that is also on the default branch, `main`, so the button and `make stg-deploy-ci`
@@ -173,7 +184,7 @@ shows the commit, the trigger, the reason, any pin it overrode, the URL, each st
 check's last line (passed and failed counts, and the step and reason when a request stopped it) and the rollback's result. A release is tagged by `release-finish.yml` when its pull request merges into `main`.
 
 The local pin (`staging-pin` in the config folder, written by `repo.sh snapshot`) still stops `make stg-deploy` on the
-owner's machine; the runner has no such file, so it lists the release and hotfix branches on origin (`git ls-remote`) and reads `STAGING_HOLD` instead.
+owner's machine; the runner has no such file, so it lists the rc and hotfix branches on origin (`git ls-remote`) and reads `STAGING_HOLD` instead.
 
 The job runs in the GitHub environment `staging` (Settings, Environments) and fails, naming what is missing, while any of
 these is unset. The variables are the app names, written into `staging.env` on the runner; the secrets are written to
@@ -242,8 +253,9 @@ same prices (nine 256 MB and four 512 MB machines). **Unverified** against an in
 
 No step after a deploy. While public sign-up is off, models-service writes the install's shared default model at
 start-up from `[env]` in `deploy/fly/fly.toml`: `OPENAI_API_BASE` (the keyless fake on this machine,
-`http://127.0.0.1:8746/v1`), `OPS_PROVIDER_MODEL_ID` (`fake-chat`) and `OPS_PRICES` (the price of `default` and
-`assistant`). Every account with no default of its own calls it, so Chat answers on a fresh database with no one's
+`http://127.0.0.1:8746/v1`), `OPS_PROVIDER_MODEL_ID` (`fake-chat`), `OPS_PROVIDER_EMBEDDING_MODEL_ID` (`fake-embed`, for
+the `bank-embed` alias knowledge search embeds with) and `OPS_PRICES` (the price of `default`, `assistant` and
+`bank-embed`). Every account with no default of its own calls it, so Chat answers on a fresh database with no one's
 action. Check it with `GET /v1/models/providers/shared` as any account admin, or on Settings, Models, Connections.
 
 | To | Do |

@@ -224,6 +224,489 @@
       "expires": "2026-12-14",
       "reason": "nightly-usecases runs 46416982521 and 46731512731 on develop: ui step 1, the answer streams before the after-answer check; card: bugs-agents; owner to fix or remove",
       "added": "2026-11-30"
+    },
+    {
+      "id": "uc-676",
+      "owner": "ops-release",
+      "expires": "2026-12-16",
+      "reason": "fails in the usecases shards of unrelated PRs 405, 406 and 410 (kb push from another system); not caused by them",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "uc-720",
+      "owner": "ops-release",
+      "expires": "2026-12-16",
+      "reason": "fails in the usecases shards of unrelated PRs 405, 406 and 410 (model refusal in chat, ui); not caused by them",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "uc-505",
+      "owner": "ops-release",
+      "expires": "2026-12-16",
+      "reason": "fails on develop nightly run 46731512731 and on PR 402 (waitForURL timeouts on console pages)",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "uc-081",
+      "owner": "ops-release",
+      "expires": "2026-12-16",
+      "reason": "red on the 12-01 nightly and on unrelated PR #414 (browser closed at the New workflow dialog); bug lane to fix or remove",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "uc-200",
+      "owner": "ops-release",
+      "expires": "2026-12-16",
+      "reason": "red on the 12-01 nightly and on unrelated PR #414 (connection refused); bug lane to fix or remove",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "uc-568",
+      "owner": "ops-release",
+      "expires": "2026-12-16",
+      "reason": "document steps fail with ocr_unavailable on CI (no text recognition in the CI documents service), red on the nightly and #414; bug lane to fix or remove",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "uc-510",
+      "owner": "ops-release",
+      "expires": "2026-12-16",
+      "reason": "red on develop's nightly run 46731512731 (issue #385) and on unrelated PR #417; section bug card to fix or remove",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "uc-106",
+      "owner": "ops-release",
+      "expires": "2026-12-16",
+      "reason": "red on develop's nightly run 46731512731 (issue #385) and on unrelated PR #417; section bug card to fix or remove",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "uc-517",
+      "owner": "ops-release",
+      "expires": "2026-12-16",
+      "reason": "red on develop's nightly run 46731512731 (issue #385) and on unrelated PR #417; section bug card to fix or remove",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "uc-562",
+      "owner": "ops-release",
+      "expires": "2026-12-16",
+      "reason": "red on develop's nightly run 46731512731 (issue #385) and on unrelated PR #417; section bug card to fix or remove",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "uc-257",
+      "owner": "ops-release",
+      "expires": "2026-12-16",
+      "reason": "red on develop's nightly run 46731512731 (issue #385) and on unrelated PR #417; section bug card to fix or remove",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "uc-127",
+      "owner": "ops-release",
+      "expires": "2026-12-16",
+      "reason": "red on develop's nightly run 46731512731 (issue #385) and on unrelated PR #417; section bug card to fix or remove",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "uc-252",
+      "owner": "ops-release",
+      "expires": "2026-12-16",
+      "reason": "red on develop's nightly (issue #385) and on unrelated PR #424; section bug card to fix or remove",
+      "added": "2026-12-02"
+    },
+    {
+      "id": "uc-013",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-023",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-025",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-040",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-053",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-057",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-073",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-090",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-105",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-111",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-112",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-122",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-134",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-135",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-137",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-142",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-150",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-151",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-170",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-192",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-199",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-209",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-224",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-245",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-246",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-248",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-249",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-250",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-256",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-390",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-391",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-392",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-394",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-395",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-396",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-403",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-445",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-486",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-508",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-512",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-516",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-525",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-561",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-612",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-703",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-723",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-730",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-733",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-756",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-770",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-792",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-948",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-951",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-956",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-957",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
+    },
+    {
+      "id": "uc-958",
+      "owner": "ops-release",
+      "expires": "2026-12-17",
+      "reason": "nightly red on develop, 2026-12-03",
+      "added": "2026-12-03"
     }
   ]
 }

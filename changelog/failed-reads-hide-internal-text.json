@@ -1,1 +1,0 @@
-{"date": "2026-11-29", "title": "Failed reads no longer show internal error text", "description": "A read that fails on something other than its file now shows a fixed message, and the detail stays in the log.", "tag": "fix"}
