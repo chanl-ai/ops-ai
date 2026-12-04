@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-04",
+  "title": "A tool's security review opens once",
+  "description": "Publishing a new version of a tool right after the last one was approved no longer stops on a review that was opened twice.",
+  "tag": "fix"
+}
