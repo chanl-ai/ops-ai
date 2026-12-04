@@ -489,6 +489,9 @@ class ChatMessage(ReplyShape):
     turn: TurnBlocks | None = None
     # The run that wrote this reply, for its trace; absent on a message no run wrote.
     run_id: str | None = None
+    # Retry may run this reply again from the call that failed: it is the latest reply, it failed on a retryable
+    # error, and its run stored a question. Decided by the service, so the console never repeats the rule.
+    can_retry: bool = False
 
 
 class ChatThreadBase(ReplyShape):

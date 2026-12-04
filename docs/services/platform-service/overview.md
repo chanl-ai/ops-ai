@@ -125,7 +125,7 @@ by password, so turning off its only SSO provider never locks everyone out. A `s
 email domain for one provider, with a token: it routes sign-in and makes people only once `POST
 /v1/settings/sign-in/domains/{domain}/verify` has seen `ops-ai-verify=<token>` in the domain's TXT records (
 migration 0017; resolvers from `OPS_SIGNIN_DNS_SERVERS`). One workspace can hold a domain verified, and another's
-pending claim blocks nobody. Settings → Sign-in in the console sets providers and verifies domains. The
+pending claim blocks nobody. Settings → Govern → Security → Sign-in in the console sets providers and verifies domains. The
 console asks `POST /v1/auth/options` for the typed email and shows those methods. Wrong passwords at sign-in and
 step-up count together per person in `signin_lockouts` (migration 0019): five in fifteen minutes lock both for
 fifteen (429 `signin_locked` with `Retry-After`), a right password clears the count and a used reset link ends the

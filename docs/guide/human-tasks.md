@@ -23,7 +23,7 @@ Approval by email, or a sign-off on a summary, does not show later what the appr
 In this walkthrough you make every action that changes data in your team wait for a person, and then you approve one.
 
 <!-- site: steps -->
-1. **Turn on approvals.** As a team admin, open **Settings › Approvals**, turn on **Ask before an agent changes anything in
+1. **Turn on approvals.** As a team admin, open **Settings › Govern › Policies › Approvals**, turn on **Ask before an agent changes anything in
    an app** in the console, set **Who answers** to **Ask a reviewer**, and pick the role that reviews.
 2. **Ask the agent to change something.** You need an agent that holds a write tool from an app your team has turned
    on ([Tools and apps](apps.md)). In a chat, ask it to do something, for example "Add a note to case 1042
@@ -82,15 +82,15 @@ can take. Ops AI comes with five types. A builder can copy one to make a more sp
 
 | Setting | Where | What it does | Default |
 |---|---|---|---|
-| Ask before an agent changes anything in an app | Settings › Approvals | Writes wait for a person, for the whole team | Off |
-| Per app | Settings › Approvals | A different answer for the apps you pick | The team setting |
+| Ask before an agent changes anything in an app | Settings › Govern › Policies › Approvals | Writes wait for a person, for the whole team | Off |
+| Per app | Settings › Govern › Policies › Approvals | A different answer for the apps you pick | The team setting |
 | Per tool | The tool's page, **Access and approval** | A different answer for one tool; the most specific level wins | The app's setting |
 | Who answers | Each level above | Don't ask, ask the person in the chat, or ask a reviewer with a role you choose | Don't ask |
-| Two-person rule | Settings › Approvals › Advanced | When on, someone other than the person who asked must decide. Team admins can still decide their own requests | Off, so the person who asked may decide |
-| Test runs on live accounts ask first | Settings › Approvals | A test run that has no sandbox account asks before each write | On |
-| Step-up | Govern › Policies, or a tool's approval policy | The approver signs in again (within five minutes) before the decision counts | Off |
+| Two-person rule | Settings › Govern › Policies › Approvals › Advanced | When on, someone other than the person who asked must decide. Team admins can still decide their own requests | Off, so the person who asked may decide |
+| Test runs on live accounts ask first | Settings › Govern › Policies › Approvals | A test run that has no sandbox account asks before each write | On |
+| Step-up | Governance › Policies, or a tool's approval policy | The approver signs in again (within five minutes) before the decision counts | Off |
 | Two approvers | A tool's approval policy | Two different people must approve; the same person twice is refused. Use it for anything that moves money | Off |
-| Task assist | Govern › Policies | A model summarises the task and suggests an action, marked as AI | Off |
+| Task assist | Governance › Policies | A model summarises the task and suggests an action, marked as AI | Off |
 
 Whatever these settings say, every write an AI assistant makes over MCP waits for a person. Whether someone may decide
 at all depends on their role's decide permission ([Teams and access](teams-and-access.md)).

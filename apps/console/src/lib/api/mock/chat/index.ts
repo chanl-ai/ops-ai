@@ -421,14 +421,15 @@ export function createChatMock(deps: Deps): ChatApi {
       const failPart = takeFailNext();
       const t = threadOr404(tid);
       if (t.owner !== deps.me) throw new ApiError('Only the owner can continue this conversation.', 403);
-      if (!input.content.trim() && !input.regenerate) throw new ApiError('Type a message first.', 400);
+      if (!input.content.trim() && !input.regenerate && !input.retry) throw new ApiError('Type a message first.', 400);
       for (const a of input.attachments ?? []) deps.files.link(a.fileId, { type: 'chat', id: t.id, name: t.title === NEW_TITLE ? input.content.trim().slice(0, 48) : t.title, href: `/chat/${t.id}` }, ['chat_attachment']);
       const now = () => new Date().toISOString();
 
       let question = input.content.trim();
       let userMessage: ChatMessage | undefined;
-      if (input.regenerate) {
-        const i = t.messages.findIndex((x) => x.id === input.regenerate);
+      const replaced = input.regenerate ?? input.retry;
+      if (replaced) {
+        const i = t.messages.findIndex((x) => x.id === replaced);
         if (i < 0) notFound('Message');
         question = [...t.messages.slice(0, i)].reverse().find((x) => x.role === 'user')?.content ?? '';
         t.messages.splice(i);
@@ -489,7 +490,7 @@ export function createChatMock(deps: Deps): ChatApi {
 
       // A granted workflow tool the question is about runs instead of the scripted plan: the agent starts the workflow
       // and the thread shows the run, plus its gate when the run paused for a person.
-      const started = input.regenerate ? [] : deps.workflowTools(t.agentId, question);
+      const started = replaced ? [] : deps.workflowTools(t.agentId, question);
       if (started.length) {
         plan.steps = [];
         plan.ground = false;
@@ -612,6 +613,7 @@ export function createChatMock(deps: Deps): ChatApi {
         // As models-service answers: its own role-neutral message and the code, which the message view words per reader.
         msg.error = failPart.code ? `models-service refused the call (${failPart.code}).` : 'The connection to the model dropped. The text above is what arrived.';
         msg.errorCode = failPart.code;
+        msg.canRetry = true;
         touch(t);
         yield { type: 'error', message: msg.error, partial: snapshot(), code: failPart.code };
         return;

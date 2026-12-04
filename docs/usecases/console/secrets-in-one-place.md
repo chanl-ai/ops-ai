@@ -2,7 +2,7 @@
 
 Status: current. Id: `uc-107`. Service: `console`. Layers: ui.
 
-Secrets management and connectivity with tools, and a secret belongs to one team. Settings > Secrets shows
+Secrets management and connectivity with tools, and a secret belongs to one team. Data > Secrets shows
 the current team's secrets with the operations that read each, rotates one for all of them at once, refuses a delete
 while one reads it, and lists the storage credentials files-service keeps beside them. Another team that calls the same
 system keeps its own secret under the same name.
@@ -20,7 +20,7 @@ system keeps its own secret under the same name.
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | James opens Settings > Secrets in Operations and finds the secret, which five operations read | three operation chips, each linked to its workbench, then "and 2 more" with the rest in its tooltip |
+| 1 | James opens Data > Secrets in Operations and finds the secret, which five operations read | three operation chips, each linked to its workbench, then "and 2 more" with the rest in its tooltip |
 | 1b | Sam, in Security, opens the page while the storage credentials answer slowly | the Storage credentials section shows skeleton rows while they load, not a line of text |
 | 2 | James opens the row's menu | Delete is off with "Read by 5 operations" as the reason; tools-service refuses the delete with 409 |
 | 3 | James runs one operation live, rotates the secret to the bank's key, and runs both | 401 before; both 200 after; no response carries the key |
