@@ -25,6 +25,7 @@ import pdfplumber
 from pdfminer.pdfdocument import PDFPasswordIncorrect
 from pdfminer.pdfparser import PDFSyntaxError
 from pdfplumber.utils.exceptions import PdfminerException
+from pdfplumber.utils.text import WordExtractor
 from PIL import Image
 
 from ops_ingest.reading.forms import page_fields
@@ -216,9 +217,30 @@ class _Layer:
     words: list[_Word]
 
 
+# How a /Rotate page's text runs as shown: drawn upright on the unturned page, its letters run top to bottom at 90,
+# right to left at 180 and bottom to top at 270, so pdfplumber reads them in that order or they come out reversed.
+_TURNED: dict[int, dict[str, Any]] = {
+    90: {"char_dir_rotated": "ttb", "line_dir_rotated": "rtl"},
+    180: {"char_dir": "rtl", "line_dir": "btt"},
+    270: {"char_dir_rotated": "btt", "line_dir_rotated": "ltr"},
+}
+
+
+def _words(page: Any) -> list[_Word]:
+    """The page's words in page points as shown, with the font size each was set in."""
+    turn = int(page.rotation or 0) % 360
+    chars = page.chars
+    if turn in (90, 270):
+        # pdfplumber gives a sideways letter's advance as its `size`, so every letter would differ and end its own
+        # word; across the line its box is the font size.
+        chars = [{**c, "size": float(c["x1"]) - float(c["x0"])} if not c["upright"] else c for c in chars]
+    found = WordExtractor(extra_attrs=["size"], **_TURNED.get(turn, {})).extract_words(chars)
+    return [cast(_Word, w) for w in found]
+
+
 def _layer(page: Any, number: int) -> _Layer:
     tables = _tables(page, number)
-    words = [cast(_Word, w) for w in page.extract_words(extra_attrs=["size"])]
+    words = _words(page)
     rects = [t.box for t in tables]
     outside = [w for w in words if not _centre_in(_word_rect(w), rects)]
     return _Layer(_segments(outside) if outside else [], tables, words)
