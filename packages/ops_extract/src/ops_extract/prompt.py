@@ -115,5 +115,11 @@ def reask(user: str, errors: list[str]) -> str:
 
 
 def schema_errors(answer: JsonValue, schema: Json) -> list[str]:
+    """Why the answer does not fit the schema. An empty object counts as unfit when the schema names any property:
+    the model client turns a reply that is not JSON into {}, which would otherwise pass as a read that found nothing."""
     validator = cast(Any, jsonschema.Draft202012Validator(schema))
-    return [f"{'/'.join(str(p) for p in e.path) or '(root)'}: {e.message}" for e in validator.iter_errors(answer)][:20]
+    empty = ["(root): the reply is empty"] if answer == {} and schema.get("properties") else []
+    return [
+        *empty,
+        *(f"{'/'.join(str(p) for p in e.path) or '(root)'}: {e.message}" for e in validator.iter_errors(answer)),
+    ][:20]

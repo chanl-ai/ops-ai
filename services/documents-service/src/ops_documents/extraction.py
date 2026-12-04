@@ -377,6 +377,26 @@ class Pictures:
 LOW_CONFIDENCE = "was read with too little confidence to trust"
 
 
+class UnfitReply(Exception):
+    """A model's reply that still does not fit its schema after the one re-ask."""
+
+    def __init__(self, errors: list[str], said: str) -> None:
+        super().__init__(said)
+        self.errors: JsonList = [*errors]
+        self.said = said
+
+
+def _in_doubt(out: Json, keys: list[str], outcome: str) -> str:
+    """Sends the fields the readers disagreed on and the judge left unsettled to review, with the first reader's value
+    kept; the read's outcome becomes review when it was ok."""
+    fields = an_object(out.get("fields") or {}, "fields")
+    for key in keys:
+        if key in fields:
+            an_object(fields[key], f"field {key}")["needsReview"] = True
+    out["needsReview"] = [k for k, r in fields.items() if an_object(r, f"field {k}").get("needsReview")]
+    return "review" if outcome == "ok" and out["needsReview"] else outcome
+
+
 def fingerprint_of(out: Json, layout: Layout) -> str:
     """A single-record read's layout without its values, from the boxes its fields were found in."""
     fields = an_object(out.get("fields") or {}, "fields")
@@ -1006,6 +1026,8 @@ class Extractor:
                 proposal = await self._propose(row, pages, usage)
             except ModelCallError as e:
                 return await self._refused(row, e, usage)
+            except UnfitReply as e:
+                return await self._fail(row, "schema_error", e.said, {"details": e.errors}, usage=usage)
             fields = [FIELD(f) for f in entries(proposal["fields"])]
             if not fields:
                 out: Json = {
@@ -1065,6 +1087,8 @@ class Extractor:
             word_confidence=pages.confidence,
         )
         if not many:
+            if doubted := second_read.unsettled(reads):
+                outcome = _in_doubt(out, doubted, outcome)
             outcome, out = await self._ruled(row, out, pages, usage, floor, pictures=pictures)
         if pages.layout is not None:
             out = boxes.with_boxes(out, pages.layout)
@@ -1324,6 +1348,13 @@ class Extractor:
             prompt.PROPOSE_SYSTEM, user, prompt.PROPOSAL_SCHEMA, run=row.id, step="propose", tenant=row.tenant_id,
             usage=usage,
         )  # fmt: skip
+        if errors := prompt.schema_errors(answer, prompt.PROPOSAL_SCHEMA):
+            answer = await self.models.structured(
+                prompt.PROPOSE_SYSTEM, prompt.reask(user, errors), prompt.PROPOSAL_SCHEMA, run=row.id,
+                step="propose:reask", tenant=row.tenant_id, usage=usage,
+            )  # fmt: skip
+            if errors := prompt.schema_errors(answer, prompt.PROPOSAL_SCHEMA):
+                raise UnfitReply(errors, "The proposed fields did not match the shape asked for.")
         raw = narrow.json_object(answer)
         kept: list[Json] = []
         for f in entries(raw.get("fields")):

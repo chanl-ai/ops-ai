@@ -93,12 +93,21 @@ def compared(fields: list[FieldDefinition], first: Json, second: Json, markdown:
 
 
 def settled(first: Json, judged: Json, reads: dict[str, Json]) -> Json:
-    """The first reader's answer with each doubted field replaced by the judge's, as the judge printed it."""
+    """The first reader's answer with each doubted field replaced by the judge's, as the judge printed it. A judge with
+    no value for a field leaves the first reader's, so the field goes to review (`unsettled`) instead of being
+    blanked."""
     answer: Json = dict(first)
     for key, read in reads.items():
         if not read["doubts"]:
             continue
         said = judged.get(key)
         read["judge"] = value(said)
+        if read["judge"] is None:
+            continue
         answer[key] = said if isinstance(said, dict) else {"value": None, "quote": None, "page": None}
     return answer
+
+
+def unsettled(reads: dict[str, Json]) -> list[str]:
+    """The fields in doubt that the judge gave no value for, or never answered."""
+    return [k for k, r in reads.items() if r["doubts"] and r.get("judge") is None]
