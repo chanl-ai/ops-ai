@@ -2280,6 +2280,8 @@ export interface components {
          * @description Who read a page's text: the vision model, the file's text layer or OCR.
          */
         TierPage: {
+            /** Missed */
+            missed?: string | null;
             /** Page */
             page: number;
             /**

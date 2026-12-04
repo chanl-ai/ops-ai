@@ -105,35 +105,45 @@ def paged(mime: str) -> bool:
     return mime in PAGED
 
 
-def readers(units: dict[int, str], ocr: set[int], *, vision: bool) -> list[JsonValue]:
+def readers(
+    units: dict[int, str], ocr: set[int], *, vision: bool, missed: dict[int, str] | None = None
+) -> list[JsonValue]:
     """Who read each page's text, for ReadingTierUsed.pages: the vision model, or the text layer or OCR for a page it
-    did not transcribe (marked TEXT_LAYER). Kept Markdown pages are all stored as source model, so this is read from
-    the marker, never from the stored source."""
+    did not transcribe (marked TEXT_LAYER), with `missed`, how the vision model ended on a page it was asked for and
+    never transcribed. Kept Markdown pages are all stored as source model, so this is read from the marker, never from
+    the stored source."""
     out: list[JsonValue] = []
     for n, text in sorted(units.items()):
         reader = "model" if vision and not text.startswith(TEXT_LAYER) else ("ocr" if n in ocr else "text")
-        out.append({"page": n, "reader": reader})
+        entry: dict[str, JsonValue] = {"page": n, "reader": reader}
+        if missed and n in missed:
+            entry["missed"] = missed[n]
+        out.append(entry)
     return out
 
 
 async def vision_page(
     ask: Callable[[], Awaitable[Any]], page: int, *, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
-) -> str | None:
-    """One page's Markdown from the vision model, tried again on a failure that passes; None when it never came."""
+) -> tuple[str | None, str | None]:
+    """One page's Markdown from the vision model, tried again on a failure that passes. With no Markdown, the code of
+    how the model last ended (its refusal, or reply_empty for an answer holding none), so the read can name it."""
+    code = "reply_empty"
     for attempt in range(VISION_TRIES):
         try:
             answer = await ask()
         except ModelCallError as e:
+            code = e.code or "model_unavailable"
             if e.code not in PASSING or attempt == VISION_TRIES - 1:
                 log.info("vision page kept its text layer", extra={"page": page, "code": e.code})
-                return None
+                return None, code
             await sleep(2.0 * (attempt + 1))
             continue
         said: dict[str, Any] = cast(dict[str, Any], answer) if isinstance(answer, dict) else {}
         text = said.get("markdown")
         if isinstance(text, str) and text.strip():
-            return text
-    return None
+            return text, None
+        code = "reply_empty"
+    return None, code
 
 
 def native(data: bytes, name: str, mime: str) -> dict[int, str] | None:

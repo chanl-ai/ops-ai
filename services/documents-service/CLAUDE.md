@@ -67,6 +67,7 @@ make api GET /v1/templates AS=builder SVC=documents
 - A migration that makes SQL Server team functions => name the service's system user (`ops_documents_system`), or its background passes read no rows
 - A queue that reads in the background => hold `supervisor()` in the lifespan; without it a queued reading is a 500 outside tests
 - A cancelled or unreadable extraction => settle it as failed so a retry runs; a stuck count blocks the queue
+- A page a model step skips (a cap, a cut-off reply) => read it another way or name it on the read; a page that silently drops reads as fields not found
 - A list route that accepts `search` => pass the search columns to `list_page`
 - A reply that gains a field => update `tests/fixtures/reply-pins.json` and read the diff
 - A new `GET` route => add its row to `budgets.toml`, and open no second transaction in its session check; `tests/test_statement_budget.py` fails any route without a row

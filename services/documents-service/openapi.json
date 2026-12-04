@@ -4543,6 +4543,17 @@
         "additionalProperties": false,
         "description": "Who read a page's text: the vision model, the file's text layer or OCR.",
         "properties": {
+          "missed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missed"
+          },
           "page": {
             "title": "Page",
             "type": "integer"

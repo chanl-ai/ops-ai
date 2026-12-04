@@ -184,6 +184,9 @@ class TierPage(Out):
 
     page: int
     reader: Literal["model", "text", "ocr"]
+    # How the vision model ended on a page it was asked for and never transcribed (reply_cut_off, reply_declined, ...,
+    # or page_limit past the pages it reads); the page was read from its text layer or OCR instead.
+    missed: str | None = None
 
 
 class ReadingTierUsed(Out):

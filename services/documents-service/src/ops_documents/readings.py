@@ -127,8 +127,10 @@ def next_tries(wait: str | None, tries: int) -> int | None:
     return tries + 1 if tries < PICTURE_RETRIES else None
 
 
-# The most pages of one file the vision model transcribes; later pages keep their text layer.
+# The most pages of one file the vision model transcribes; later pages keep their text layer, and one with none is
+# named on the read as PAST_LIMIT.
 MARKDOWN_PAGES = 50
+PAST_LIMIT = "page_limit"
 # Pages transcribed at once for one read.
 MARKDOWN_SLOTS = 4
 
@@ -387,13 +389,14 @@ class Readings:
     async def markdown(
         self, who: Who, file: FileInfo, tier: Literal["fast", "accurate"], *, settings: ReadingSettings, pages: Pages,
         pictures: md.UprightPages | None, run: str, usage: Any = None, limited: bool = False, alias: str = "",
-    ) -> dict[int, str]:  # fmt: skip
+    ) -> tuple[dict[int, str], dict[int, str]]:  # fmt: skip
         """The file as annotated Markdown by page (ops_documents.markdown), the text every reader reads. `pages` is the
         file's reading as text, for page numbers and each page the vision model does not transcribe. Accurate sends a
         paged file's pages, turned upright, to the vision model (`alias`); fast keeps their text layer. Made once per
         team, file, OCR settings, Markdown version, tier and (accurate only) alias, and kept with the file's readings,
         so it is never converted twice. A limited read
-        (`limited`, some pages only) converts only its pages and keeps nothing."""
+        (`limited`, some pages only) converts only its pages and keeps nothing. With it, the pages the vision model
+        was asked for and never transcribed, each with how it ended (ops_documents.markdown.vision_page)."""
         accurate = tier == "accurate" and md.paged(file.mime) and pictures is not None
         key = "" if limited else markdown_key(settings, accurate=accurate, alias=alias)
         # Accurate Markdown is kept per vision alias. One kept before the alias joined the key still stands, so a
@@ -403,21 +406,22 @@ class Readings:
         if kept is None and before:
             kept = await self.markdown_kept(who, file, before)
         if kept is not None:
-            return kept
-        made, whole = await self._converted(
+            return kept, {}
+        made, missed = await self._converted(
             who, file, pages, pictures if accurate else None, run=run, usage=usage, limited=limited
         )
         # A page the vision model failed on holds its text layer only for this read; kept, it would stand in for that
         # page on every later read of the file.
-        if key and whole:
+        if key and not missed:
             await self.keep_markdown(who, file, key, made)
-        return made
+        return made, missed
 
     async def _converted(
         self, who: Who, file: FileInfo, pages: Pages, pictures: md.UprightPages | None, *, run: str, usage: Any,
         limited: bool,
-    ) -> tuple[dict[int, str], bool]:  # fmt: skip
-        """The pages' Markdown, and whether every page the vision model was asked for came back."""
+    ) -> tuple[dict[int, str], dict[int, str]]:  # fmt: skip
+        """The pages' Markdown, and each page the vision model was asked for and never transcribed, with how it ended:
+        every page is read, the first MARKDOWN_PAGES by the vision model and the rest from their text layer."""
         if not md.paged(file.mime):
             data = await self.files.read(who, file)
             try:
@@ -425,19 +429,22 @@ class Readings:
             except Exception as e:
                 log.warning("native conversion failed", extra={"run": run, "error": type(e).__name__})
                 units = None
-            return (units if units is not None else dict(pages.texts)), True
+            return (units if units is not None else dict(pages.texts)), {}
         numbers = sorted(pages.texts) if limited else list(range(1, max(pages.count, 1) + 1))
-        numbers = numbers[:MARKDOWN_PAGES]
+
+        def layer(ns: list[int]) -> dict[int, str]:
+            return {n: f"{md.TEXT_LAYER}\n{pages.texts[n]}" for n in ns if n in pages.texts}
+
         if pictures is None or self.models is None:
-            return {n: f"{md.TEXT_LAYER}\n{pages.texts[n]}" for n in numbers if n in pages.texts}, True
+            return layer(numbers), {}
         models = self.models
         slots = asyncio.Semaphore(MARKDOWN_SLOTS)
 
-        async def one(n: int) -> tuple[int, str | None]:
+        async def one(n: int) -> tuple[int, str | None, str | None]:
             async with slots:
                 image = await pictures.upright(n)
                 if image is None:
-                    return n, ""
+                    return n, "", None
 
                 async def ask() -> Any:
                     return await models.structured(
@@ -445,18 +452,22 @@ class Readings:
                         images=[image],
                     )  # fmt: skip
 
-                return n, await md.vision_page(ask, n)
+                return n, *await md.vision_page(ask, n)
 
         out: dict[int, str] = {}
-        whole = True
-        for n, text in await asyncio.gather(*(one(n) for n in numbers)):
+        missed: dict[int, str] = {}
+        for n, text, ended in await asyncio.gather(*(one(n) for n in numbers[:MARKDOWN_PAGES])):
             # "" is a page with no picture to send; None is one the vision model never answered.
-            whole = whole and text is not None
+            if ended is not None:
+                missed[n] = ended
             if text:
                 out[n] = text
             elif n in pages.texts:
                 out[n] = f"{md.TEXT_LAYER}\n{pages.texts[n]}"
-        return out, whole
+        past = numbers[MARKDOWN_PAGES:]
+        out |= layer(past)
+        missed |= {n: PAST_LIMIT for n in past if n not in out}
+        return out, missed
 
     async def markdown_kept(self, who: Who, file: FileInfo, key: str) -> dict[int, str] | None:
         """The file's Markdown kept under `key` (ops_documents.markdown, made for an extraction), by page."""

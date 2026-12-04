@@ -242,10 +242,13 @@ def leaves(fields: list[FieldDefinition], prefix: str = "") -> list[tuple[str, F
     return out
 
 
-def shape_problems(fields: list[JsonValue], *, many: bool, leaf_types: tuple[str, ...]) -> list[str]:
+def shape_problems(
+    fields: list[JsonValue], *, many: bool, leaf_types: tuple[str, ...], capped: bool = True
+) -> list[str]:
     """Every way a type's shape is refused, each naming its path, so one answer lists them all: an unknown type, a
     key named twice at one level, a group or list with no fields, nesting deeper than MAX_DEPTH, a list wider than
-    MAX_COLUMNS, more than MAX_LEAVES leaves, or a group or list on a type reading several records."""
+    MAX_COLUMNS, more than MAX_LEAVES leaves (unless not `capped`: a flat type saved before the cap still reads), or a
+    group or list on a type reading several records."""
     problems: list[str] = []
     count = 0
 
@@ -285,7 +288,7 @@ def shape_problems(fields: list[JsonValue], *, many: bool, leaf_types: tuple[str
             walk(cast(list[JsonValue], inner), f"{path}[*]." if kind == LIST else f"{path}.", depth + 1, True)
 
     walk(fields, "", 0, False)
-    if count > MAX_LEAVES:
+    if capped and count > MAX_LEAVES:
         problems.append(f"(top): a type has at most {MAX_LEAVES} fields, counting those inside groups and lists")
     return problems
 

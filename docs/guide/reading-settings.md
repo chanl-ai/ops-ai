@@ -8,10 +8,12 @@ permission, OCR, the page limits, what a page costs and why a read can end up on
 | Tier | How the pages are read | Who reads the fields |
 |---|---|---|
 | Fast | The file's text layer, and OCR (Tesseract) on pages that have none | Reader 1 reads the page Markdown; the second reader and the judge get the same text |
-| Accurate | A vision model transcribes each page image into Markdown | Reader 1 reads that Markdown; the second reader and the judge also see the page images, turned upright |
+| Accurate | A vision model transcribes each page image into Markdown, up to 50 pages; later pages are read like Fast | Reader 1 reads that Markdown; the second reader and the judge also see the page images, turned upright |
 
 Each read records the tier it used in `readingTier`: `asked`, `used`, a `reason` when the two differ, and `pages`,
-one row per page naming its reader (`model`, `ocr` or `text`). `GET /v1/documents/readings/{fileId}` returns the
+one row per page naming its reader (`model`, `ocr` or `text`). A page the vision model was asked for and did not
+transcribe also has `missed`, how the model ended (for example `reply_cut_off`); it was read from its text layer or
+OCR instead. `GET /v1/documents/readings/{fileId}` returns the
 kept Markdown per page and the tier it was read with, without calling a model.
 
 ## Which tier a read uses
@@ -40,6 +42,10 @@ turning page images on for a document type does; `readingTier: "accurate"` is bo
 | The call names `readingTier: "accurate"` and page images are off | The call is refused with 403 before any model call |
 | The type or the team names Accurate and page images are off | The read runs Fast, and `readingTier.reason` says: "Page images are not allowed in this team, so the pages were read from their text layer and OCR." |
 | The team's reading tier cannot be read (platform-service is out of reach) | The read runs Fast, as if the team had chosen it |
+| The vision model does not transcribe a page (its reply is cut off, declined or empty) | The page is read from its text layer or OCR, and its `readingTier.pages` row has `missed` with the model's ending code |
+| The vision model does not transcribe a page and the page has no text layer or OCR text | The read fails with that ending's code (for example `reply_cut_off`), and the message names the page: "Page 2 was not read. ..." |
+| An Accurate read of a picture-only file longer than 50 pages, with OCR off | The read fails with `page_limit`: the vision model reads the first 50 pages, and OCR reads the rest |
+| A document type saved with more than 150 fields before the cap | It still reads; only saving a new version applies the cap |
 | Page images are on but the model alias is not cleared for images | The read goes on with text alone, and `imageRefused` says: "The model alias `<alias>` is not cleared for page images." |
 
 ## OCR

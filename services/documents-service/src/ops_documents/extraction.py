@@ -34,7 +34,15 @@ from ops_documents.errors import CreateNotAllowedError, IdempotencyConflictError
 from ops_documents.files import Files, Who
 from ops_documents.models import reading_words
 from ops_documents.pending import Pending
-from ops_documents.readings import READING_PROCESS, SYNC_BYTES, SYNC_PAGES, Readings, ocr_of
+from ops_documents.readings import (
+    MARKDOWN_PAGES,
+    PAST_LIMIT,
+    READING_PROCESS,
+    SYNC_BYTES,
+    SYNC_PAGES,
+    Readings,
+    ocr_of,
+)
 from ops_documents.store import ExtractionRow, ExtractionsStore
 from ops_documents.store.document_types import SINGLE
 from ops_documents.store.extractions import CorrectedEvent, NewExample, file_read
@@ -587,9 +595,10 @@ def told(row: ExtractionRow) -> str | None:
     return note if isinstance(note, str) else None
 
 
-def request_of(body: Json) -> Json:
+def request_of(body: Json, *, saved: bool = False) -> Json:
     """The extraction asked for, checked: fields with a key and a known type, and the options that change the answer.
-    A full-text or proposed read names no fields."""
+    A full-text or proposed read names no fields. A `saved` type's version was checked when it was saved, under the
+    rules of its day, so the field cap is not applied to it again."""
     read = body.get("read") or "fields"
     if read not in READS:
         raise InvalidRequestError(f"read is one of {', '.join(READS)}")
@@ -597,7 +606,7 @@ def request_of(body: Json) -> Json:
     if not isinstance(fields, list) or (read == "fields" and not fields):
         raise InvalidRequestError("fields is a list of at least one field")
     # Every problem with the shape at once, each by its path, so a person fixes a nested type in one go.
-    problems = shapes.shape_problems(fields, many=bool(body.get("many")), leaf_types=FIELD_TYPES)
+    problems = shapes.shape_problems(fields, many=bool(body.get("many")), leaf_types=FIELD_TYPES, capped=not saved)
     if not problems:
         for path, leaf in shapes.leaves([FIELD(f) for f in fields]):
             try:
@@ -732,7 +741,8 @@ class Extractor:
 
         may_show_pages(who, asked=bool(body.get("pageImages")) and not body.get("documentTypeId"))
         called = _called_tier(body)
-        if body.get("documentTypeId"):
+        saved = bool(body.get("documentTypeId"))
+        if saved:
             if self.types is None:
                 raise InvalidRequestError("document types are not served here")
             version = body.get("version")
@@ -760,7 +770,7 @@ class Extractor:
             }
         elif called:
             body = {**body, "readingTier": called}
-        request = request_of(body)
+        request = request_of(body, saved=saved)
         row = await self.files.readable(who, file_id)
         extraction_id = f"ext_{uuid.uuid4().hex[:16]}"
         # The asked tier only; the team's part is resolved when the read runs and kept on its result, so a policy
@@ -1273,7 +1283,14 @@ class Extractor:
         if self.models is None:
             return await self._fail(row, "not_configured", "documents-service has no models-service key")
         usage = Usage()
-        pages, tier["pages"] = await self._markdown(row, file, pages, pictures, usage, limited=bool(limited))
+        pages, tier["pages"], lost = await self._markdown(row, file, pages, pictures, usage, limited=bool(limited))
+        if lost:
+            # A page the vision model never transcribed, with no text to stand in: its fields would read as not found.
+            first = min(lost)
+            code, said = _page_lost(lost[first])
+            named = ", ".join(str(n) for n in sorted(lost))
+            where = f"Page {named} was" if len(lost) == 1 else f"Pages {named} were"
+            return await self._fail(row, code, f"{where} not read. {said}", usage=usage)
         if not pages.texts:
             # No text layer and no OCR asked (or OCR found nothing): empty fields would pass as found.
             async with isolation.request_transaction():
@@ -1388,20 +1405,23 @@ class Extractor:
     async def _markdown(
         self, row: ExtractionRow, file: FileInfo, pages: Pages, pictures: Pictures | None, usage: Usage, *,
         limited: bool,
-    ) -> tuple[Pages, list[JsonValue]]:  # fmt: skip
-        """The pages as annotated Markdown (Readings.markdown), the only text the readers read, and who read each
-        page. The layout stays the reading's, for boxes and templates."""
+    ) -> tuple[Pages, list[JsonValue], dict[int, str]]:  # fmt: skip
+        """The pages as annotated Markdown (Readings.markdown), the only text the readers read, who read each page,
+        and each page the vision model never transcribed that has no text to stand in, with how it ended. The layout
+        stays the reading's, for boxes and templates."""
         if self.readings is None:
-            return pages, markdown.readers(pages.texts, pages.ocr, vision=False)
+            return pages, markdown.readers(pages.texts, pages.ocr, vision=False), {}
         who = Who(tenant_id=row.tenant_id, team=row.team, actor=row.asked_by)
         seen = markdown.paged(file.mime) and pictures is not None and await pictures.allowed()
         settings = ocr_of(row.request.get("ocr"))
-        made = await self.readings.markdown(
+        made, missed = await self.readings.markdown(
             who, file, "accurate" if seen else "fast", settings=settings, pages=pages, pictures=pictures, run=row.id,
             usage=usage, limited=limited, alias=VISION_ALIAS,
         )  # fmt: skip
         texts = {n: t for n, t in made.items() if t.strip()}
-        return replace(pages, texts=texts, ocr=set(), confidence={}), markdown.readers(made, pages.ocr, vision=seen)
+        lost = {n: code for n, code in missed.items() if n not in texts}
+        read_by = markdown.readers(made, pages.ocr, vision=seen, missed=missed)
+        return replace(pages, texts=texts, ocr=set(), confidence={}), read_by, lost
 
     async def _second_opinion(
         self, row: ExtractionRow, file: FileInfo, fields: list[FieldDefinition], first: Json, pages: Pages, *,
@@ -1752,6 +1772,16 @@ class Extractor:
         found = await self.store.get(extraction_id)
         assert found is not None
         return found
+
+
+def _page_lost(ended: str) -> tuple[str, str]:
+    """The read's error for a page the vision model never transcribed: its refusal as a read's, or the page limit."""
+    if ended == PAST_LIMIT:
+        return (
+            ended,
+            f"The vision model reads the first {MARKDOWN_PAGES} pages; read the file with OCR on for the rest.",
+        )
+    return REFUSALS.get(ended, ("model_unavailable", "The model could not answer. Try again."))
 
 
 def _limited(pages: Pages, request: Json) -> tuple[Pages, Json]:

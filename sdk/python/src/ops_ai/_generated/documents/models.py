@@ -437,6 +437,7 @@ class TierCost(TypedDict, closed=True):
 
 
 class TierPage(TypedDict, closed=True):
+    missed: NotRequired[str | None]
     page: int
     reader: Literal["model", "text", "ocr"]
 
