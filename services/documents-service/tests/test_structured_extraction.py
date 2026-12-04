@@ -774,3 +774,21 @@ async def test_16c_a_type_saved_with_more_fields_than_the_cap_still_reads(
         fid = await s.stored(b"Invoice INV-77", name="invoice.txt")
         r = await c.post("/v1/documents/extractions", json={"fileId": fid, "documentTypeId": "invoice"}, headers=OPS)
     assert r.status_code == 200, r.text
+
+
+async def test_16d_a_picture_file_past_the_vision_cap_with_ocr_off_fails_and_keeps_nothing(
+    make: Make, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Pages 51 and 52 have no text layer and no OCR: read as done, their fields would pass as not found.
+    monkeypatch.setattr(extraction, "SYNC_BYTES", 10**9)
+    monkeypatch.setattr(extraction, "SYNC_PAGES", 100)
+    models = Models(extract={"mark": leaf("MARK001", "page 1")})
+    s = service(make, models)
+    fid = await s.stored(image_pdf(52), name="scan.pdf", mime=PDF)
+    async with s.client as c:
+        first = await read(c, fid, fields=MARK, ocr=False)
+        again = await read(c, fid, fields=MARK, ocr=False)
+    for body in (first, again):
+        assert (body["status"], body["error"]["code"]) == ("failed", "page_limit"), body
+        assert "Pages 51, 52" in body["error"]["message"] and not body.get("fields"), body
+    assert len(models.seen("read:markdown")) == 100, "the first read's Markdown was kept as if it held every page"
