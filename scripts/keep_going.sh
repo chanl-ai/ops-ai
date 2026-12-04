@@ -19,8 +19,11 @@ if [ "${1:-}" = "--report" ]; then
 fi
 list="$1"
 shift
+# The seconds each check took, on the line after its output: a slow check shows up in the log instead of needing a profiler.
+started=$SECONDS
 "$@"
 code=$?
+echo "keep_going: $((SECONDS - started))s for $*" >&2
 if [ "$code" -ne 0 ]; then
   echo "$* (exit $code) [in $PWD]" >>"$list"
 fi

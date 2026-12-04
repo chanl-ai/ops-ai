@@ -5,9 +5,10 @@
 #
 #   scripts/builder-watch.sh              one table, newest commit first
 #   scripts/builder-watch.sh --watch N    every N seconds, only the rows that changed since the last look
-#   scripts/builder-watch.sh --self-test  plants a stalled, a busy and a clean worktree and checks each is told apart
+#   scripts/builder-watch.sh --self-test  plants a stalled, a busy, a clean and a detached worktree and checks each is told apart
 #
 # WORKTREES=<dir> names another folder of worktrees (default: ops-ai-worktrees beside the main checkout).
+# A worktree on a detached HEAD is a review tree and shows `review`, never `stalled`.
 # Exit 1 when any worktree is stalled, so a loop can act on it.
 set -euo pipefail
 # Run from a git hook these point at the committing checkout; every git call below names its own folder.
@@ -50,7 +51,9 @@ snapshot() {
     dirty=$(git -C "$wt" status --porcelain 2>/dev/null | wc -l | tr -d ' ')
     procs=$(printf '%s\n' "$cwds" | grep -cE "^$(printf '%s' "$wt" | sed 's/[.[\*^$/]/\\&/g')(/|$)" || true)
     state=ok
-    if [ "$dirty" -gt 0 ] && [ "$age" -ge "$STALL_MIN" ] && [ "$procs" -eq 0 ]; then state=stalled
+    # A detached HEAD is a review tree (an old QA checkout), never a builder's branch: listed, not judged.
+    if [ "$branch" = "(detached)" ]; then state=review
+    elif [ "$dirty" -gt 0 ] && [ "$age" -ge "$STALL_MIN" ] && [ "$procs" -eq 0 ]; then state=stalled
     elif [ "$procs" -gt 0 ]; then state=running
     elif [ "$dirty" -gt 0 ]; then state=dirty; fi
     printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "$branch" "$age" "$dirty" "$procs" "$state"
@@ -72,12 +75,14 @@ case "${1:-}" in
     mk busy "$old"; GIT_COMMITTER_DATE="$old" git -C "$root/busy" -c core.hooksPath=/dev/null -c user.name=t -c user.email=t@t commit -q --amend --allow-empty --date="$old" -m init
     echo x > "$root/busy/work.txt"; (cd "$root/busy" && exec sleep 60) & busy_pid=$!
     mk clean "$old"; GIT_COMMITTER_DATE="$old" git -C "$root/clean" -c core.hooksPath=/dev/null -c user.name=t -c user.email=t@t commit -q --amend --allow-empty --date="$old" -m init
+    mk review "$old"; GIT_COMMITTER_DATE="$old" git -C "$root/review" -c core.hooksPath=/dev/null -c user.name=t -c user.email=t@t commit -q --amend --allow-empty --date="$old" -m init
+    echo x > "$root/review/work.txt"; git -C "$root/review" checkout -q --detach
     mk fresh "now"; echo x > "$root/fresh/work.txt"
     sleep 1
     out=$(WORKTREES="$root" "$0" || true)
     echo "$out"
     got() { printf '%s\n' "$out" | awk -v n="$1" '$1 == n { print $NF }'; }
-    if [ "$(got stalled)" = stalled ] && [ "$(got busy)" = running ] && [ "$(got clean)" = ok ] && [ "$(got fresh)" = dirty ]; then
+    if [ "$(got stalled)" = stalled ] && [ "$(got busy)" = running ] && [ "$(got clean)" = ok ] && [ "$(got fresh)" = dirty ] && [ "$(got review)" = review ]; then
       WORKTREES="$root" "$0" >/dev/null && { echo "builder-watch self-test: FAILED, a stalled worktree exited 0"; exit 1; }
       echo "builder-watch self-test: ok, stalled, running, dirty and clean told apart; exit 1 on a stalled one"
     else
