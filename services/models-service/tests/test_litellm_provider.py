@@ -50,6 +50,7 @@ class Upstream:
 
     steps: dict[str, list[str]] = field(default_factory=lambda: {})
     hits: list[tuple[str, str, float]] = field(default_factory=lambda: [])
+    keys: list[str | None] = field(default_factory=lambda: [])
     headers: dict[str, str] = field(default_factory=lambda: {})
     body: dict[str, Any] = field(default_factory=lambda: {"error": {"message": "refused"}})
 
@@ -58,6 +59,7 @@ class Upstream:
         planned = self.steps.get(model) or []
         step = planned.pop(0) if planned else "ok"
         self.hits.append((model, step, time.monotonic()))
+        self.keys.append(request.headers.get("Authorization"))
         if step == "timeout":
             raise httpx.ReadTimeout("timed out", request=request)
         if step == "reset":
@@ -210,6 +212,19 @@ async def test_a_forbidden_answer_is_not_retried(
     found = await rows(rig.models, rig.key_id)
     assert [(c["outcome"], c["reason"]) for c in found] == [("error", "provider_auth_failed")]
     never_leaks(r, found, capfd, caplog.text)
+
+
+async def test_a_keyless_connection_sends_no_authorization(rig: Rig) -> None:
+    conn = {"name": f"local-{uuid4().hex[:8]}", "type": "openai-compatible", "baseUrl": "http://up/v1"}
+    made = await rig.models.client.post("/v1/models/providers", json=conn, headers=ADMIN)
+    assert made.status_code == 201, made.text
+    alias = f"bank-local-{uuid4().hex[:8]}"
+    version = {"name": alias, "providerId": made.json()["data"]["id"], "modelId": "gpt-local"}
+    body = {**version, "clearedSensitivity": "internal", **PRICE}
+    r = await rig.models.client.post("/v1/models/aliases", json=body, headers=ADMIN)
+    assert r.status_code == 201, r.text
+    r = await rig.complete(alias=alias)
+    assert (r.status_code, rig.upstream.keys) == (200, [None]), r.text
 
 
 async def test_many_calls_leave_litellms_callbacks_as_they_were(rig: Rig) -> None:
