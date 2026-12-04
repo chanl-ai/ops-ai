@@ -15,15 +15,15 @@ export interface PickerOption {
   hint?: string;
 }
 
-function List({ options, selected, onPick, noun }: { options: PickerOption[]; selected: string[]; onPick: (v: string) => void; noun: string }) {
+function List({ options, selected, onPick, noun, testId }: { options: PickerOption[]; selected: string[]; onPick: (v: string) => void; noun: string; testId?: string }) {
   return (
     <Command>
-      <CommandInput placeholder={`Search ${noun}…`} />
+      <CommandInput placeholder={`Search ${noun}…`} data-testid={testId ? `${testId}-search` : undefined} />
       <CommandList>
         <CommandEmpty>No {noun} found.</CommandEmpty>
         <CommandGroup>
           {options.map((o) => (
-            <CommandItem key={o.value} value={`${o.label} ${o.hint ?? ''}`} onSelect={() => onPick(o.value)}>
+            <CommandItem key={o.value} value={`${o.label} ${o.hint ?? ''}`} onSelect={() => onPick(o.value)} data-testid={testId ? `${testId}-option-${o.value}` : undefined}>
               <Check className={cn('size-4', selected.includes(o.value) ? 'opacity-100' : 'opacity-0')} />
               <span className="flex-1">{o.label}</span>
               {o.hint && <span className="text-xs text-muted-foreground">{o.hint}</span>}
@@ -39,13 +39,13 @@ function List({ options, selected, onPick, noun }: { options: PickerOption[]; se
  * Pick one of many by searching: a team, an agent, a model alias. A combobox takes no name from its text, so `label`
  * names it unless `id` ties it to a visible <label>.
  */
-export function Combobox({ options, value, onChange, noun, placeholder, id, label }: { options: PickerOption[]; value: string | null; onChange: (v: string) => void; noun: string; placeholder?: string; id?: string; label?: string }) {
+export function Combobox({ options, value, onChange, noun, placeholder, id, label, className, disabled, testId, invalid, onOpenChange }: { options: PickerOption[]; value: string | null; onChange: (v: string) => void; noun: string; placeholder?: string; id?: string; label?: string; className?: string; disabled?: boolean; testId?: string; invalid?: boolean; onOpenChange?: (open: boolean) => void }) {
   const [open, setOpen] = React.useState(false);
   const current = options.find((o) => o.value === value);
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={(o) => (setOpen(o), onOpenChange?.(o))}>
       <PopoverTrigger asChild>
-        <Button id={id} type="button" variant="outline" role="combobox" aria-expanded={open} aria-label={id ? undefined : (label ?? `Choose ${noun}`)} className="w-full justify-between bg-card font-normal">
+        <Button id={id} type="button" variant="outline" role="combobox" aria-expanded={open} aria-label={id ? undefined : (label ?? `Choose ${noun}`)} aria-invalid={invalid || undefined} disabled={disabled} data-testid={testId} className={cn('w-full justify-between bg-card font-normal', className)}>
           <span className={cn('truncate', !current && 'text-muted-foreground')}>{current?.label ?? placeholder ?? `Choose ${noun}`}</span>
           <ChevronsUpDown className="size-4 shrink-0 opacity-50" />
         </Button>
@@ -55,6 +55,7 @@ export function Combobox({ options, value, onChange, noun, placeholder, id, labe
           options={options}
           selected={value ? [value] : []}
           noun={noun}
+          testId={testId}
           onPick={(v) => {
             onChange(v);
             setOpen(false);

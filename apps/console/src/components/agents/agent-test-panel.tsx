@@ -16,7 +16,7 @@ import { RetrievalTraceView } from '@/components/knowledge/retrieval-trace';
 import { DetailSheet } from '@/components/shared/detail-sheet';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Combobox } from '@/components/shared/setting/pickers';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useChatThread, useCreateThread, useLiveTurn, useSendMessage } from '@/hooks/chat-queries';
@@ -169,18 +169,7 @@ export function AgentTestPanel({
           {why ? (
             <div className="flex flex-col gap-3">
               {replies.length > 1 && (
-                <Select value={why.id} onValueChange={setWhyId}>
-                  <SelectTrigger className="w-full" aria-label="Reply">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {replies.map((m, i) => (
-                      <SelectItem key={m.id} value={m.id}>
-                        Reply {i + 1}: {m.content.slice(0, 60) || '(no text)'}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Combobox options={replies.map((m, i) => ({ value: m.id, label: `Reply ${i + 1}: ${m.content.slice(0, 60) || '(no text)'}` }))} value={why.id} onChange={setWhyId} noun="replies" label="Reply" testId="why-reply" />
               )}
               <TestWhy message={why} held={held} />
             </div>

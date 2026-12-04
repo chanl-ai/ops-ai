@@ -20,7 +20,7 @@ import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/componen
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Combobox } from '@/components/shared/setting/pickers';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
@@ -370,18 +370,7 @@ export function GuardrailsSection({ draft, set, shown }: { draft: AgentDraft; se
                           {x.name}
                         </Link>
                         {version !== undefined && published(x).length > 1 ? (
-                          <Select value={String(version)} onValueChange={(v) => pinVersion(x, Number(v))}>
-                            <SelectTrigger className="h-7 w-24 text-xs" aria-label={`${x.name} version`}>
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {published(x).map((n) => (
-                                <SelectItem key={n} value={String(n)}>
-                                  v{n}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                          <Combobox options={published(x).map((n) => ({ value: String(n), label: `v${n}` }))} value={String(version)} onChange={(v) => pinVersion(x, Number(v))} noun="versions" label={`${x.name} version`} className="h-7 w-24 text-xs" />
                         ) : (
                           <span className="text-xs font-normal text-muted-foreground">v{version || x.publishedVersion}</span>
                         )}
@@ -423,18 +412,7 @@ export function GuardrailsSection({ draft, set, shown }: { draft: AgentDraft; se
           {shown.includes('maxCostPerConversation') && <CapField id="g-conversation-cost" label="Cost per conversation" value={g.maxCostPerConversation ?? null} onChange={(v) => put({ maxCostPerConversation: v })} hint="In the price table’s currency. Empty means the platform default, 5.00." placeholder="5.00" decimal />}
           {shown.includes('whenUnsure') && (
           <FormField id="g-unsure" label="When unsure">
-            <Select value={g.whenUnsure} onValueChange={(v) => put({ whenUnsure: v as AgentGuardrails['whenUnsure'] })}>
-              <SelectTrigger id="g-unsure" className="w-full bg-card">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {Object.entries(UNSURE).map(([v, l]) => (
-                  <SelectItem key={v} value={v}>
-                    {l}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Combobox id="g-unsure" options={Object.entries(UNSURE).map(([v, l]) => ({ value: v, label: l }))} value={g.whenUnsure} onChange={(v) => put({ whenUnsure: v as AgentGuardrails['whenUnsure'] })} noun="choices" />
           </FormField>
           )}
         </div>

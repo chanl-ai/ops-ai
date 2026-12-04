@@ -9,7 +9,7 @@ import { ThreadMessages, visibleMessages } from '@/components/chat/thread-messag
 import { useThreadActions } from '@/components/chat/use-thread-actions';
 import { EmptyState } from '@/components/shared/empty-state';
 import { Badge } from '@/components/ui/badge';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Combobox } from '@/components/shared/setting/pickers';
 import { useChatThread, useCreateThread, useLiveTurn, useSendMessage } from '@/hooks/chat-queries';
 import type { AgentVersion } from '@/lib/types/domain';
 import type { RetrievalTrace } from '@/lib/types/knowledge-retrieval';
@@ -98,19 +98,7 @@ export function TestCompare({ agentId, agentName, newest, versions, open }: { ag
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         <span className="shrink-0">Newest v{newest} against</span>
-        <Select value={against !== undefined ? String(against) : undefined} onValueChange={(v) => setAgainst(Number(v))}>
-          <SelectTrigger className="h-8 w-auto" aria-label="Version to compare with" data-testid="compare-version">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {others.map((v) => (
-              <SelectItem key={v.version} value={String(v.version)}>
-                v{v.version}
-                {v.state === 'published' ? ' (published)' : ''}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <Combobox options={others.map((v) => ({ value: String(v.version), label: `v${v.version}${v.state === 'published' ? ' (published)' : ''}` }))} value={against !== undefined ? String(against) : null} onChange={(v) => setAgainst(Number(v))} noun="versions" label="Version to compare with" testId="compare-version" className="h-8 w-auto min-w-28 max-w-full" />
       </div>
       {threads.draft ? (
         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">

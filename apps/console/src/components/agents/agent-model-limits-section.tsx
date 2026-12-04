@@ -10,7 +10,7 @@ import { FormField } from '@/components/shared/form-field';
 import { SettingsSection } from '@/components/shared/settings-section';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Combobox } from '@/components/shared/setting/pickers';
 import { Switch } from '@/components/ui/switch';
 import type { AgentPatterns, ModelAlias, Thinking } from '@/lib/types/domain';
 
@@ -87,18 +87,7 @@ export function AgentModelLimitsSection({
                 control={control}
                 name="thinking"
                 render={({ field }) => (
-                  <Select value={field.value} onValueChange={field.onChange}>
-                    <SelectTrigger id="ag-thinking" className="w-full bg-card">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {THINKING.map((t) => (
-                        <SelectItem key={t.value} value={t.value}>
-                          {t.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <Combobox id="ag-thinking" options={THINKING.map((t) => ({ value: t.value, label: t.label }))} value={field.value} onChange={field.onChange} noun="thinking levels" />
                 )}
               />
             </FormField>

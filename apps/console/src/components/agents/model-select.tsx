@@ -1,8 +1,7 @@
 'use client';
 
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Combobox } from '@/components/shared/setting/pickers';
 import type { ModelAlias } from '@/lib/types/domain';
-import { cn } from '@/lib/utils';
 
 /**
  * models-service charges by its price table and logs an alias priced at zero as costing nothing, so an agent on one
@@ -27,25 +26,9 @@ export function modelHint(aliases: ModelAlias[], value: string, fallback?: React
  */
 export function ModelSelect({ id, value, onValueChange, aliases, className, invalid }: { id: string; value: string; onValueChange: (v: string) => void; aliases: ModelAlias[]; className?: string; invalid?: boolean }) {
   const offered = aliases.some((a) => a.name === value);
-  return (
-    <Select value={value} onValueChange={onValueChange}>
-      <SelectTrigger id={id} className={cn('w-full', className)} aria-invalid={invalid}>
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {value && !offered && (
-          <SelectItem value={value}>
-            {value}
-            {aliases.length > 0 && <span className="text-muted-foreground"> · no longer offered, choose another to publish</span>}
-          </SelectItem>
-        )}
-        {aliases.map((a) => (
-          <SelectItem key={a.name} value={a.name}>
-            {a.name}
-            {isUnpriced(a) && <span className="text-muted-foreground"> · no price</span>}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
+  const options = [
+    ...(value && !offered ? [{ value, label: value, hint: aliases.length > 0 ? 'no longer offered, choose another to publish' : undefined }] : []),
+    ...aliases.map((a) => ({ value: a.name, label: a.name, hint: isUnpriced(a) ? 'no price' : undefined })),
+  ];
+  return <Combobox id={id} options={options} value={value} onChange={onValueChange} noun="models" className={className} invalid={invalid} />;
 }
