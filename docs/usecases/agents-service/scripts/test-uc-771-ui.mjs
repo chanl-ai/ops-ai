@@ -43,6 +43,8 @@ async function step(name, fn) {
   const seconds = (performance.now() - t0) / 1000;
   const used = { clicks: actions.clicks - before.clicks, fields: actions.fields - before.fields, keys: actions.keys - before.keys };
   rows.push({ name, seconds, ok: true, ...used });
+  // One check per step that passes, so the doc's step table shows each step as run.
+  check(`${name} (${seconds.toFixed(1)} s)`, true);
 }
 
 await withUiStack(

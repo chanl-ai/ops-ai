@@ -16,7 +16,6 @@ import { cn } from '@/lib/utils';
 
 import { type MenuBridge, type Trigger, richTextExtensions } from './extensions';
 import { mentionToken, unheldMentions } from '@/lib/mentions';
-import { keepPlainText } from './markdown';
 import { ReferencePickerDialog, type InsertableKind } from './reference-picker-dialog';
 import { type MarkdownIO, blockAtLine, spliceEdit } from './splice';
 import { IF_PATH, RichTextToolbar, type View, insertPath } from './toolbar';
@@ -89,6 +88,7 @@ export function RichTextEditor({ value, onChange, readOnly = false, context, lab
   const latest = React.useRef({ onChange, search, onMissingChange });
   latest.current = { onChange, search, onMissingChange };
 
+  const editorRef = React.useRef<Editor | null>(null);
   const editor = useEditor({
     immediatelyRender: false,
     shouldRerenderOnTransaction: false,
@@ -96,8 +96,21 @@ export function RichTextEditor({ value, onChange, readOnly = false, context, lab
     content: value,
     contentType: 'markdown',
     editable: !readOnly,
-    editorProps: { attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': ariaLabel, 'aria-haspopup': 'listbox', 'data-testid': 'rich-text', class: EDITOR_CLASS } },
-    onCreate: ({ editor: e }) => keepPlainText(e.markdown),
+    editorProps: {
+      // Pasted text is read as the text it is, not as the page's rich HTML, which runs table cells together and drops
+      // images without a word. A table pasted from a sheet arrives with its cells tab-separated and stays so.
+      handlePaste: (_view, event) => {
+        const text = event.clipboardData?.getData('text/plain');
+        if (!text || !event.clipboardData?.types.includes('text/html')) return false;
+        event.preventDefault();
+        editorRef.current?.commands.insertContent(text, { contentType: 'markdown' });
+        return true;
+      },
+      attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': ariaLabel, 'aria-haspopup': 'listbox', 'data-testid': 'rich-text', class: EDITOR_CLASS },
+    },
+    onCreate: ({ editor: e }) => {
+      editorRef.current = e;
+    },
     onUpdate: ({ editor: e }) => {
       // Only the blocks this edit touched are written again; the rest of the stored text keeps its bytes.
       const text = spliceEdit(e.markdown as unknown as MarkdownIO, e.schema, emitted.current, e.getJSON());

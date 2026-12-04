@@ -93,7 +93,11 @@ export function spliceEdit(io: MarkdownIO, schema: Schema, src: string, doc: JSO
   if (!written && before && after) return lead ? before + gap(before, after, lead) + after : joinAround(before, after);
   if (!written && before) return before.replace(/\n+$/, '') + ending;
   if (!written) return after.replace(/^\n+/, '');
-  return before + gap(before, written, lead) + written + ending + gap(written, after, trail) + after;
+  // Where the written blocks sit directly against their neighbours, the text's own line breaks stay as they were, so a
+  // heading directly above a list does not gain a blank line and undoing the edit gives the text back.
+  const start = lead === 0 && replaced.length ? '' : gap(before, written, lead);
+  const end = trail === 0 && replaced.length && after ? '\n'.repeat(newlinesAfter(replaced[replaced.length - 1].raw)) : gap(written, after, trail);
+  return before + start + written + ending + end + after;
 }
 
 /** The line breaks that make `b` a block after `a` with `empties` empty paragraphs between: none where the text has them. */

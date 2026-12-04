@@ -11,7 +11,7 @@ import { PluginKey } from '@tiptap/pm/state';
 import { ReactNodeViewRenderer } from '@tiptap/react';
 import { Suggestion, type SuggestionKeyDownProps, type SuggestionProps } from '@tiptap/suggestion';
 
-import { MarkdownBlock, ReferenceNode } from './markdown';
+import { MarkdownBlock, ReferenceNode, keepPlainText } from './markdown';
 import { MentionView } from './mention-view';
 
 export type Trigger = '@' | '/';
@@ -60,10 +60,19 @@ export const SlashMenu = (bridge: () => MenuBridge | null) =>
     },
   });
 
+/** Narrows the Markdown reader and writer to plain text before the first document is read, which `onCreate` is too late for. */
+const PlainText = Extension.create({
+  name: 'plainText',
+  onBeforeCreate() {
+    keepPlainText(this.editor.markdown);
+  },
+});
+
 export const richTextExtensions = (bridge: () => MenuBridge | null, placeholder: string) => [
   StarterKit.configure({ link: { openOnClick: false } }),
   Placeholder.configure({ placeholder }),
   Markdown,
+  PlainText,
   MarkdownBlock,
   ReferenceMention(bridge),
   SlashMenu(bridge),
