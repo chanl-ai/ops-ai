@@ -114,7 +114,8 @@ await withUiStack(
           await step(`3 ${tag} save state and actions in one row`, async () => {
             await open(agent);
             const m = await page.evaluate(measure);
-            const ok = builder ? m.actionRows === 1 && m.saveTop !== null && Math.abs(m.saveTop - m.saveBtnTop) <= 6 && m.lastCrumb === m.titleText : m.lastCrumb === m.titleText;
+            // At phone width the actions may wrap; 3b holds that layout (no action alone on its row).
+            const ok = builder ? (width < 1024 || m.actionRows === 1) && m.saveTop !== null && Math.abs(m.saveTop - m.saveBtnTop) <= 6 && m.lastCrumb === m.titleText : m.lastCrumb === m.titleText;
             check(`3 ${tag} the agent's actions share one row and the breadcrumb names the agent`, ok, m);
           });
 
