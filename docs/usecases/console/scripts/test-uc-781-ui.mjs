@@ -152,7 +152,8 @@ await withUiStack(
               m.headingLefts.forEach((l) => lefts.add(l));
               info.push(tab + ': ' + m.headingInfo.join(' | '));
               // Limits fills the width it is given: the Settings column, which fills the builder pane beside the test chat
-              // at desktop width and the page at phone width. Both edges are compared, so a Limits narrower or wider fails.
+              // at desktop width and the page at phone width. Every box between them is compared on both edges with its parent's
+              // content box, so a Limits narrower or wider than its room fails.
               if (tab === 'settings') {
                 const off = await page.evaluate(() => {
                   const edges = (el) => {
@@ -161,15 +162,21 @@ await withUiStack(
                     return [r.left + parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth), r.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth)];
                   };
                   const outer = (el) => [el.getBoundingClientRect().left, el.getBoundingClientRect().right];
-                  const limits = document.querySelector('[data-testid=agent-limits]');
+                  // Each box from Limits up to the pane's content fills its parent's content box, edge to edge.
+                  const off = [];
+                  let el = document.querySelector('[data-testid=agent-limits]');
                   const column = document.querySelector('[data-testid=agent-settings-sections]');
-                  const [l1, r1] = outer(limits);
-                  const [l2, r2] = edges(column);
-                  const [l3, r3] = outer(column);
-                  const [l4, r4] = edges(column.parentElement);
-                  return [Math.round(l1 - l2), Math.round(r1 - r2), Math.round(l3 - l4), Math.round(r3 - r4)];
+                  for (;;) {
+                    const parent = el.parentElement;
+                    const [l1, r1] = outer(el);
+                    const [l2, r2] = edges(parent);
+                    if (Math.abs(l1 - l2) > 2 || Math.abs(r1 - r2) > 2) off.push(`${el.tagName.toLowerCase()}${el.dataset.testid ? '#' + el.dataset.testid : ''}:${Math.round(l1 - l2)},${Math.round(r1 - r2)}`);
+                    if (el === column) break;
+                    el = parent;
+                  }
+                  return off;
                 });
-                if (off.some((d) => Math.abs(d) > 2)) notes.push(`limits edges off by ${off.join(',')} (limits vs column, column vs its container)`);
+                if (off.length) notes.push(`limits short of its container: ${off.join(' ')}`);
               }
               if (tab === 'evals' && builder && width >= 1024) {
                 const run = page.getByTestId('add-eval-case-button');
