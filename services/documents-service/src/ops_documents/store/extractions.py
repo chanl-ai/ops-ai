@@ -18,7 +18,6 @@ import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from ops_documents.errors import StateError
 from ops_documents.store.columns import JSON_TEXT
 from ops_documents.store.document_types import EXAMPLES_KEPT_PER_FIELD, document_type_examples
 from ops_documents.store.metadata import RECOVER_PENDING, ROLE, SYSTEM_ROLE, metadata
@@ -116,6 +115,10 @@ extraction_corrections = sa.Table(
     sa.Column("team", sa.String(64), nullable=False),
     info={**TENANT_SCOPED, **team_owned("team")},
 )
+
+
+class RevisionChangedError(Exception):
+    """The extraction's revision moved on since the change was made against it."""
 
 
 class NewExtraction(TypedDict):
@@ -463,7 +466,8 @@ class ExtractionsStore(Store):
         """Records a change's correction rows and writes the extraction's answer (and its outcome, when the verdict was
         worked out again), its event when given and the example it teaches its document type, in one transaction.
         Every change adds 1 to the revision; one made against `revision` writes only while the row still has it, so
-        two people changing the same answer, or one sending the same change twice, cannot both land (StateError)."""
+        two people changing the same answer, or one sending the same change twice, cannot both land
+        (RevisionChangedError)."""
         first = changes[0]
         async with self.tx() as c:
             x = extractions.c
@@ -477,7 +481,7 @@ class ExtractionsStore(Store):
             if outcome is not None:
                 change = change.values(outcome=outcome)
             if (await c.execute(change)).rowcount != 1:
-                raise StateError(f"{first['extraction_id']} changed since revision {revision}; read it again")
+                raise RevisionChangedError(f"{first['extraction_id']} changed since revision {revision}; read it again")
             if example is not None:
                 await _keep_example(c, example)
             if event is not None:

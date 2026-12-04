@@ -30,7 +30,7 @@ from ops_access import team_off, team_on
 from ops_contracts import readings as readings_contract
 from ops_contracts.field_values import FIELD_TYPES
 from ops_documents import markdown, second_read
-from ops_documents.errors import CreateNotAllowedError, IdempotencyConflictError, InvalidRequestError, StateError
+from ops_documents.errors import IdempotencyConflictError, InvalidRequestError, StateError
 from ops_documents.files import Files, Who
 from ops_documents.models import reading_words
 from ops_documents.pending import Pending
@@ -45,7 +45,7 @@ from ops_documents.readings import (
 )
 from ops_documents.store import ExtractionRow, ExtractionsStore
 from ops_documents.store.document_types import SINGLE
-from ops_documents.store.extractions import CorrectedEvent, NewExample, file_read
+from ops_documents.store.extractions import CorrectedEvent, NewExample, RevisionChangedError, file_read
 from ops_extract import boxes, classify, page_images, prompt, result, rules, shapes, templates
 from ops_extract.checks import CLEAN_RULES, DEFAULT_FLOOR, in_quote, threshold
 from ops_extract.floor import FloorUnreadError, PlatformFloor
@@ -722,7 +722,7 @@ class Extractor:
         answers outcome unknown, for a person, when no kind fits or the model is less sure than the floor."""
         # Checked first, so a refused call pays for no classification and writes no row.
         if _called_tier(body) == ACCURATE and not await self._images_allowed(who):
-            raise CreateNotAllowedError(IMAGES_REFUSED)
+            raise InvalidRequestError(IMAGES_REFUSED)
         if body.get("detect") and not body.get("documentTypeId") and not body.get("fields"):
             if idempotency_key is not None:
                 held = await self.store.held(_key_hash(who, idempotency_key))
@@ -1096,29 +1096,32 @@ class Extractor:
         first = made[0]
         top = first[0] if first[1] == "set" and first[0] in fields else None
         before = first[5]
-        await self.store.correct(
-            [
-                {
-                    "tenant_id": who.tenant_id,
-                    "extraction_id": extraction_id,
-                    "field": path,
-                    "action": action,
-                    "record": record,
-                    "original": original,
-                    "original_confidence": confidence,
-                    "corrected": corrected,
-                    "corrected_by": who.actor,
-                    "corrected_at": now,
-                }
-                for path, action, original, corrected, confidence, _ in made
-            ],
-            answer,
-            revision=revision,
-            outcome=outcome,
-            event=await self._corrected_event(who, row, answer, first[0], record),
-            # Only a value put into a whole field teaches the type: a cell or a row has no line of its own to learn.
-            example=self._example(who, row, top, before, value, record=record) if top and before else None,
-        )
+        try:
+            await self.store.correct(
+                [
+                    {
+                        "tenant_id": who.tenant_id,
+                        "extraction_id": extraction_id,
+                        "field": path,
+                        "action": action,
+                        "record": record,
+                        "original": original,
+                        "original_confidence": confidence,
+                        "corrected": corrected,
+                        "corrected_by": who.actor,
+                        "corrected_at": now,
+                    }
+                    for path, action, original, corrected, confidence, _ in made
+                ],
+                answer,
+                revision=revision,
+                outcome=outcome,
+                event=await self._corrected_event(who, row, answer, first[0], record),
+                # Only a value put into a whole field teaches the type: a cell or a row has no line of its own to learn.
+                example=self._example(who, row, top, before, value, record=record) if top and before else None,
+            )
+        except RevisionChangedError as e:
+            raise StateError(str(e)) from e
         return await self.get(who, extraction_id)
 
     def _example(

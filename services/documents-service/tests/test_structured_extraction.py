@@ -500,7 +500,8 @@ async def test_12b_a_call_naming_accurate_where_page_images_are_off_is_refused(m
             json={"fileId": fid, "fields": [{"key": "rate", "type": "text"}], "readingTier": "accurate"},
             headers=OPS,
         )
-    assert r.status_code == 403, r.text
+    # A team setting, not the caller's role: no role would let this call run.
+    assert (r.status_code, r.json()["error"]["code"]) == (400, "validation_failed"), r.text
     assert models.calls == [], models.calls
 
 

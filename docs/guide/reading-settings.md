@@ -39,7 +39,7 @@ turning page images on for a document type does; `readingTier: "accurate"` is bo
 
 | Situation | What happens |
 |---|---|
-| The call names `readingTier: "accurate"` and page images are off | The call is refused with 403 before any model call |
+| The call names `readingTier: "accurate"` and page images are off | The call is refused with 400 `validation_failed` before any model call: a team setting, not a role, stops it |
 | The type or the team names Accurate and page images are off | The read runs Fast, and `readingTier.reason` says: "Page images are not allowed in this team, so the pages were read from their text layer and OCR." |
 | The team's reading tier cannot be read (platform-service is out of reach) | The read runs Fast, as if the team had chosen it |
 | The vision model does not transcribe a page (its reply is cut off, declined or empty) | The page is read from its text layer or OCR, and its `readingTier.pages` row has `missed` with the model's ending code |
