@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { AREAS, NAV, type NavGate, offeredAreas, rowsOfArea, sidebarSections } from './nav.ts';
+import { AREAS, firstPageOf, NAV, type NavGate, offeredAreas, rowsOfArea, sidebarSections } from './nav.ts';
 
 const everything = () => true;
 
@@ -15,7 +15,7 @@ test('an admin sees every section, each holding every row of its area exactly on
   const offered = AREAS.flatMap((a) => rowsOfArea(a, everything).map((i) => i.url));
   assert.deepEqual([...listed].sort(), [...offered].sort());
   assert.equal(new Set(listed).size, listed.length);
-  // Owner, 4 December: Overview first, Chat (drawn as New chat and Chats) after it, then Human Tasks and Cases, My apps last.
+  // Decided 2026-12-04: Overview first, Chat (drawn as New chat and Chats) after it, then Human Tasks and Cases, My apps last.
   assert.deepEqual(NAV[0].items.map((i) => i.title), ['Overview', 'Chat', 'Human Tasks', 'Cases', 'My apps']);
 });
 
@@ -30,6 +30,17 @@ test('no sidebar row carries child pages, and a title repeating its section is s
   const items = sidebarSections(everything).flatMap((s) => s.items);
   assert.deepEqual(items.filter((i) => i.children?.length).map((i) => i.title), []);
   assert.ok(items.some((i) => i.title === 'Knowledge') && !items.some((i) => i.title === 'Knowledge bases'));
+});
+
+// My apps is not a person's home: someone who only chats opens on Chat.
+test('a person who only chats opens Work on Chat, not on My apps', () => {
+  const chatOnly = (needs?: NavGate) => !!needs && 'area' in needs && needs.area === 'chat';
+  assert.equal(firstPageOf('Work', chatOnly), '/chat');
+});
+
+// With the area tabs on, someone who can open the Overview (an admin, a builder who sees workflows) opens Work on it.
+test('a person who can chat and open the Overview opens Work on the Overview', () => {
+  assert.equal(firstPageOf('Work', everything), '/overview');
 });
 
 // The Risk area exists only while the install turns risk_area on: off, it has no section, no area and no row.
