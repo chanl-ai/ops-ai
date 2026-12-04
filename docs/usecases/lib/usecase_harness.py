@@ -1510,6 +1510,21 @@ def scratch() -> Generator[Scratch]:
         run.cleanup()
 
 
+def upload_file(
+    files: httpx.Client, run: Scratch, name: str, body: bytes, mime: str = "application/pdf", purpose: str = "knowledge_source"
+) -> str:
+    """The console's upload (a ticket, the bytes, complete) through a `client("files", ..)`; returns the file id. The file
+    is tracked as soon as the ticket exists, so a failed upload step still deletes what was made. Files keeps one copy
+    per team: the same bytes uploaded again come back as the file already held."""
+    meta = {"name": name, "size": len(body), "mime": mime, "purpose": purpose}
+    ticket = data(files.post("/v1/files/uploads", json={**meta, "digest": hashlib.sha256(body).hexdigest()}))
+    run.track(files, f"/v1/files/{ticket['fileId']}")
+    put = files.put(ticket["uploadUrl"], content=body, headers={"Content-Type": mime, **(ticket.get("headers") or {})})
+    if put.status_code >= 300:
+        raise SystemExit(f"FAIL put {name} in Files: {put.status_code} {put.text[:300]}")
+    return str(data(files.post(f"/v1/files/uploads/{ticket['fileId']}/complete"))["file"]["id"])
+
+
 @contextmanager
 def client(
     service: str, role: str = "admin", run: Scratch | None = None, *, team: int = 1, acts_in: int | None = None

@@ -22,7 +22,7 @@ that cannot be read says why.
 In this example we will add five realistic files to a new knowledge base and ask the questions staff ask: a rate in a
 table on page 4, a rule on page 30 in everyday words, one answer out of a 200-question FAQ, and a closing time from a
 scanned page. It assumes the staging install and its role accounts in their one team. Staging answers on scripted models, so the
-steps that judge what an answer says are skipped there and run in the documents real-model set. Everything the run makes is named `uc984` and deleted at the end, also when a step fails.
+steps that judge what an answer says are skipped there and run in the documents real-model set. Everything the run makes carries the run's own prefix and is deleted at the end, also when a step fails.
 
 The other knowledge use cases (uc-080, uc-096, uc-676, uc-677, uc-772) run on the scripted model, fixture passages
 and questions that repeat the document's own words, so they pass whatever a person would read. This one checks the
