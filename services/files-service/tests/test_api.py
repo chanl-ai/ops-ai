@@ -450,6 +450,27 @@ async def test_the_detail_says_who_may_delete_and_a_chat_only_member_cannot(clie
     assert (refused.status_code, refused.json()["error"]["code"]) == (403, "role_required"), refused.text
 
 
+async def test_a_chat_user_holding_a_file_id_reads_nothing_of_the_file(client: Client) -> None:
+    """A chat user (no files.view) who has a file's id from a citation is refused on every read route, as a
+    knowledge base's search refuses them; the builder who uploaded it still downloads it."""
+    async with client() as builder:
+        ticket = await _upload(builder)
+        f = _data(await builder.post(f"/v1/files/uploads/{ticket['fileId']}/complete", headers=OPS))["file"]
+        assert (await builder.post(f"/v1/files/{f['id']}/download-url", headers=OPS)).status_code == 200
+    async with client(role="chat_user") as chatter:
+        refused = [
+            await chatter.post(f"/v1/files/{f['id']}/download-url", headers=OPS),
+            await chatter.get(f"/v1/files/{f['id']}/content", headers=OPS),
+            await chatter.get(f"/v1/files/{f['id']}", headers=OPS),
+            await chatter.get("/v1/files", headers=OPS),
+            await chatter.get("/v1/files/options", params={"ids": f["id"]}, headers=OPS),
+            await chatter.get(f"/v1/files/{f['id']}/read-requests/k1", headers=OPS),
+            await chatter.get("/v1/watches", headers=OPS),
+        ]
+    assert [r.status_code for r in refused] == [403] * 7, [r.text[:80] for r in refused]
+    assert {r.json()["error"]["code"] for r in refused} == {"role_required"}
+
+
 _MISSING = "fil_missing0000000000000000000000"
 # The bodies the routes accept: (path, body, caller: person, admin or a service scope, the status a parsed body gets).
 # A body model moved to another base that stops taking a field's camelCase or snake_case name, or takes a field it
