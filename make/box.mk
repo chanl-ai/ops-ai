@@ -1,6 +1,6 @@
 # Warm cloud boxes: a Fly Sprite that holds its own checkout and its own running stack, served at its own address.
 # scripts/sprite-lane.sh does the work; scripts/box-setup.sh runs inside the box. Design: docs/architecture/cloud-boxes.md.
-.PHONY: box-up box-url box-status box-check box-sleep box-stop box-reset box-base box-branch box-usecases
+.PHONY: box-up box-url box-status box-check box-sleep box-stop box-reset box-base box-branch box-usecases qa-batch
 
 ##@ Cloud boxes (NAME=ops-ai-box-1)
 
@@ -43,3 +43,6 @@ box-branch: ## Restore the base checkpoint and bring BRANCH up on it (an increme
 box-usecases: ## Run use cases in the box on BRANCH (default develop), UC= and LAYER= optional; logs land in .logs/usecases/
 	@[ -n "$(NAME)" ] || { echo "make box-usecases: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
 	@bash $(ROOT)/scripts/sprite-lane.sh usecases $(NAME) $(or $(BRANCH),develop) "$(UC)" "$(LAYER)"
+
+qa-batch: ## One evidence run for every ready pull request (open, not draft, into develop, ci-ok green): merge them on a throwaway box branch, run the api use cases and the touched ui ones once, attribute reds, comment each PASS; make qa-batch [BOX=ops-ai-box-1] [PRS="12 14"] [DRY=1 prints the comments, posts none]
+	@python3 $(ROOT)/scripts/qa_batch.py --box $(or $(BOX),ops-ai-box-1) $(if $(PRS),--prs "$(PRS)") $(if $(filter 1,$(DRY)),--dry)
