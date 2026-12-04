@@ -134,9 +134,9 @@ await withUiStack(
               const hrefs = tabs.map((t) => t.getAttribute('href'));
               return { hrefs, last: last.right <= r.right + 1, first: first.left >= r.left - 1, tabs: tabs.length, scroll: row.scrollWidth, client: row.clientWidth, list: row.querySelector('[data-slot=tabs-list]')?.getBoundingClientRect().width };
             });
-            // Evals shows only where the team turns evals on.
+            // The seeded team turns evals on (step 5 walks the Evals tab), so all nine tabs are required.
             const want = ['instructions', 'tools', 'knowledge', 'loop', 'helpers', 'evals', 'channels', 'versions', 'settings'].map((t) => `${agent}/${t}`);
-            const linked = JSON.stringify(reach.hrefs) === JSON.stringify(want) || JSON.stringify(reach.hrefs) === JSON.stringify(want.filter((h) => !h.endsWith('/evals')));
+            const linked = JSON.stringify(reach.hrefs) === JSON.stringify(want);
             check(`4 ${tag} the first and last tab can be scrolled into view and each tab links to its page`, reach.last && reach.first && linked, reach);
           });
 
@@ -151,15 +151,25 @@ await withUiStack(
               m.headingSizes.forEach((s) => sizes.add(s));
               m.headingLefts.forEach((l) => lefts.add(l));
               info.push(tab + ': ' + m.headingInfo.join(' | '));
-              // Limits fills the width it is given: the page's at phone width, and at desktop width the builder pane
-              // beside the test chat (the split's left panel), which every builder tab shares.
+              // Limits fills the width it is given: the Settings column, which fills the builder pane beside the test chat
+              // at desktop width and the page at phone width. Both edges are compared, so a Limits narrower or wider fails.
               if (tab === 'settings') {
-                const w = await page.evaluate(() => {
-                  const c = document.querySelector('[data-testid=agent-limits]');
-                  const room = c.closest('[data-panel]') ?? document.querySelector('[data-testid=page-header]');
-                  return [Math.round(c.getBoundingClientRect().width), Math.round(room.getBoundingClientRect().width)];
+                const off = await page.evaluate(() => {
+                  const edges = (el) => {
+                    const r = el.getBoundingClientRect();
+                    const cs = getComputedStyle(el);
+                    return [r.left + parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth), r.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth)];
+                  };
+                  const outer = (el) => [el.getBoundingClientRect().left, el.getBoundingClientRect().right];
+                  const limits = document.querySelector('[data-testid=agent-limits]');
+                  const column = document.querySelector('[data-testid=agent-settings-sections]');
+                  const [l1, r1] = outer(limits);
+                  const [l2, r2] = edges(column);
+                  const [l3, r3] = outer(column);
+                  const [l4, r4] = edges(column.parentElement);
+                  return [Math.round(l1 - l2), Math.round(r1 - r2), Math.round(l3 - l4), Math.round(r3 - r4)];
                 });
-                if (w[0] < w[1] - 16) notes.push(`limits ${w[0]} of ${w[1]}`);
+                if (off.some((d) => Math.abs(d) > 2)) notes.push(`limits edges off by ${off.join(',')} (limits vs column, column vs its container)`);
               }
               if (tab === 'evals' && builder && width >= 1024) {
                 const run = page.getByTestId('add-eval-case-button');
