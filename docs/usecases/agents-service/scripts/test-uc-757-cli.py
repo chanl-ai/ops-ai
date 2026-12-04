@@ -76,7 +76,7 @@ with bank_stack() as s:
         "9 opsai applies and publishes a skill with steps and an agent with a brief, after adding what it mentions",
         live_skill.get("publishedVersion") == 1
         and len(live_skill["content"]["steps"]) == 3
-        and bool(((agent.get("brief") or {}).get("sections")))
+        and bool((live.get("brief") or {}).get("sections"))
         and [p["id"] for p in before["problems"]] == [f"tool:{read}"]
         and [(b["code"], b["field"]) for b in before.get("blockers") or []] == [("missing_reference", "brief.howToAnswer")]
         and (after["canRequest"], after["problems"], after.get("blockers")) == (True, [], [])
@@ -84,7 +84,7 @@ with bank_stack() as s:
         and asked.get("status") in ("pending", "approved")
         # The freeze skill and the confirm skill it hands to are both on the agent.
         and len(live.get("skills") or []) == 2,
-        (live_skill.get("publishedVersion"), bool((agent.get("brief") or {}).get("sections")), before, after, asked.get("status"), live.get("skills")),
+        (live_skill.get("publishedVersion"), bool((live.get("brief") or {}).get("sections")), before, after, asked.get("status"), live.get("skills")),
     )
 
     # 27. The same sections from a file: `apply` takes the brief's `sections`, and `export` prints them as the spec's
