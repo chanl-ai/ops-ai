@@ -2,7 +2,8 @@
 
 import * as React from 'react';
 
-import { InstructionDocument, referencesIn, type Block, type DocumentValue, type InstructionDocumentHandle } from '@/components/shared/instruction-document';
+import { referencesIn, type Block, type DocumentValue } from '@/components/shared/instruction-document';
+import { BriefBands, type BriefBandsHandle } from '@/components/agents/brief-bands';
 import { CUSTOM_ID, CUSTOM_NAME_MAX, offeredSections, placesOf, sectionProblem, titled } from '@/lib/brief-sections';
 import { CUSTOM_PLACEHOLDER, SECTION_PLACEHOLDER } from '@/components/agents/brief-headings';
 import { FormField } from '@/components/shared/form-field';
@@ -11,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useInstructionSections } from '@/hooks/instruction-sections';
-import { useReferenceLabels, useReferenceSearch } from '@/hooks/references-queries';
+import { useReferenceLabels } from '@/hooks/references-queries';
 import type { AgentBrief, BriefSection, InstructionSection, InstructionSectionList, PromptMode } from '@/lib/types/domain';
 import type { PublishBlocker, Ref } from '@/lib/types/references';
 
@@ -114,7 +115,7 @@ export function AgentBriefEditor({
   problems?: PublishBlocker[];
   /** Grants the agent what a pick or "Add it back" names. */
   onInsert: (ref: Ref) => Promise<void> | void;
-  controls?: React.Ref<InstructionDocumentHandle>;
+  controls?: React.Ref<BriefBandsHandle>;
   /** Plain-text mode only: the prompt builder and "Attach always-on skill", and the note under the text. */
   toolbar?: React.ReactNode;
   footer?: React.ReactNode;
@@ -132,7 +133,6 @@ export function AgentBriefEditor({
   const document = React.useMemo(() => toValue(brief, only, entries), [brief, only, entries]);
   const ids = React.useMemo(() => referencesIn(document).map((r) => `${r.kind}:${r.id}`), [document]);
   const labels = useReferenceLabels(context, ids);
-  const search = useReferenceSearch(context);
   const invalid = React.useMemo(
     () =>
       (problems ?? [])
@@ -177,15 +177,17 @@ export function AgentBriefEditor({
           {footer}
         </div>
       )}
-      <InstructionDocument
+      <BriefBands
         label={`${name} brief`}
         value={document}
         onChange={onChange}
-        searchReferences={search}
-        onInsertReference={onInsert}
-        resolved={labels.data}
+        context={context}
+        labels={labels.data}
+        labelsError={labels.isError ? { retry: () => void labels.refetch() } : undefined}
         missing={problems}
         invalid={invalid}
+        onMention={(item) => void onInsert({ kind: item.kind, id: item.id })}
+        onAddBack={(ref) => void onInsert(ref)}
         controls={controls}
         readOnly={readOnly}
         footerSlot={cardFooter}
@@ -193,8 +195,6 @@ export function AgentBriefEditor({
         onRemoveBlock={mode === 'brief' ? removeSection : undefined}
         onChip={mode === 'brief' ? pickChip : undefined}
         belowSlot={mode === 'brief' ? <AddSection sections={sections} workspace={workspace} state={{ loading: listQuery.isPending, error: listQuery.isError, retry: () => void listQuery.refetch() }} onAdd={addSection} /> : undefined}
-        showHint={false}
-        hint="Type @ to add a tool, knowledge, skill or agent"
       />
     </div>
   );
