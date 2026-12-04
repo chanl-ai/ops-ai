@@ -300,9 +300,9 @@ Field misses by kind: application_form signed_date 1/4, the weakest field.
 gpt-5 models refuse `max_tokens`, and models-service sends it on an OpenAI-compatible connection (its type has no
 catalog), so they run only on an OpenAI-type connection; gpt-4.1-nano is retired at OpenAI.
 
-### Layout-first pipeline (standalone, not on any route)
+### Layout-first pipeline (not pursued)
 
-`ops_documents/layout/` is a second way to read a document. It is not on any route.
+Status: not pursued, decided 2026-12-03. `ops_documents/layout/` stays as written and is not on any route. In the real-model run below it matched 117 of 136 fields against the current pipeline's 122, at about 1.7 times the cost and two to four times the seconds per page. Most of its losses came from the Docling reader itself: labels joined to their values, spaces dropped between words, a chart's values kept with their units, and a datasheet whose word list ran the mapping call past its output cap. A vision-model route replaces it: annotated Markdown from two readers, with a judge called only where they disagree. The table and findings below are the evidence for that decision.
 
 | Step | Module | What it does |
 |---|---|---|
