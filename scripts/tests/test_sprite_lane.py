@@ -322,3 +322,12 @@ def test_walk_runs_the_walk_in_the_box_under_the_lock_and_copies_its_evidence_ba
     copied = list(here.glob(".logs/agents/box-walk-ops-ai-box-1-*/report.md"))
     assert len(copied) == 1 and copied[0].read_text() == "OK /work admin 390\n", out.stdout
     assert (copied[0].parent / "run.log").read_text().strip() == "OK /work admin 390"
+
+
+def test_usecases_brings_the_boxs_stack_up_before_the_run(tmp_path: Path) -> None:
+    """Use cases on client() run against the stack `make up` started. After the box restarted, its stack was down and
+    nothing brought it back, so a run went straight to the script and met Connection refused at sign-in."""
+    _, _, log = box_run(tmp_path, "usecases", "ops-ai-box-1", "develop", "uc-984", "api")
+    start, run_at = log.find("make -s up AUTH=platform DEMO_MODEL=fake"), log.find("make usecase-test")
+    assert -1 < start < run_at, log
+    assert "make -s health" in log[:start], log

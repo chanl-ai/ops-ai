@@ -13,8 +13,13 @@ now=${NOW:-$(date +%s)}
 stale=${BOX_LOCK_STALE:-2700}
 owner=${OWNER:-}
 kind=${KIND:-run}
-held_by() { read -r who since was <"$file" 2>/dev/null && was=${was:-run}; }
-write() { printf '%s %s %s\n' "$owner" "$now" "$1" >"$file.tmp" && mv -f "$file.tmp" "$file"; }
+held_by() { [ -f "$file" ] && read -r who since was <"$file" && was=${was:-run}; }
+# A lock that was not written is not held: say so and stop, so the run does not go ahead on an unlocked box.
+write() {
+  { printf '%s %s %s\n' "$owner" "$now" "$1" >"$file.tmp" && mv -f "$file.tmp" "$file"; } 2>/dev/null && return 0
+  echo "box-lock: could not write $file; the box is not locked" >&2
+  exit 1
+}
 case "${VERB:-}" in
   show)
     if held_by; then echo "box held by $who ($was) for $(((now - since) / 60)) min"; else echo "box free"; fi
@@ -24,7 +29,7 @@ case "${VERB:-}" in
   *) echo "box-lock: VERB=take|renew|put|release|show" >&2; exit 2 ;;
 esac
 [[ "$owner" =~ ^[A-Za-z0-9._@-]+$ ]] || { echo "box-lock: name the owner, e.g. OWNER=builder-roles" >&2; exit 2; }
-mkdir -p "$(dirname "$file")"
+mkdir -p "$(dirname "$file")" || { echo "box-lock: could not create $(dirname "$file"); the box is not locked" >&2; exit 1; }
 # The mutex: mkdir is atomic. One left by a killed taker is removed after a minute.
 mutex="$file.mutex"
 got=
