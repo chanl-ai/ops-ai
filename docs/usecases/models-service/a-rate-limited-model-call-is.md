@@ -53,7 +53,7 @@ two retries.
 |---|---|---|
 | api | none; retired, see Status | retired |
 
-In the console: none; the setting is off by default and has no screen.
+In the console: none; retries are on by default (`OPS_MODELS_LITELLM_RETRIES`, 2) and have no screen.
 
 ## Non-vacuous check
 

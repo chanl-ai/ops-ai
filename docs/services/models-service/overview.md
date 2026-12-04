@@ -144,7 +144,8 @@ An `openai-compatible` connection's whole chat, stream and embedding calls go th
 of ours retries. A stream is retried only until its first chunk; a failure after it ends the stream as before, never
 sent again, since the caller already has part of the answer. Each call builds a LiteLLM router holding the one deployment the alias serves, discarded after the call, and sends it on an
 OpenAI client built on the app's own HTTP client with the account's key, so LiteLLM reads no key from the
-environment. A failure is sent again up to `OPS_MODELS_LITELLM_RETRIES` times (default 2), and one call waits `OPS_MODELS_PROVIDER_WAIT_S` seconds (default 60) for the provider's whole answer:
+environment. A failure is sent again up to `OPS_MODELS_LITELLM_RETRIES` times (default 2), and one attempt waits `OPS_MODELS_PROVIDER_WAIT_S` seconds (default 60) to connect and between the parts of its
+answer, so a stream that keeps sending runs past it:
 
 | The provider | Retried |
 |---|---|
@@ -160,6 +161,19 @@ When the retries run out the caller gets the code in the table above, and a 429 
 `Retry-After` (90 stays 90). Each attempt that failed and was retried writes a call-log row of outcome `retried`, its
 reason the attempt's code, at no cost and outside the key's rate limit, with `attempt_of` naming the call's own row.
 The call list and its `byKey` counts read only rows whose `attempt_of` is null, so a call is counted once.
+The `retried` rows are written in the transaction that writes the call's own row. An attempt still running when the
+deadline ends the call is not retried: the call's row is the 504 `provider_timeout` and every earlier failure is a
+`retried` row. A request whose `extra_body` is not a JSON object is refused 400 `validation_failed` before the
+provider is called.
+
+A stream through LiteLLM reaches the caller as LiteLLM rebuilds each chunk, which an OpenAI client reads into the same
+message. Compared with the provider's own chunks: the usage chunk carries `choices: [{index: 0, delta: {}}]` where the
+provider sent `[]`; a chunk holding both content and `finish_reason` is split, the `finish_reason` arriving in a chunk
+of its own with an empty delta; null `finish_reason` and `content`, `logprobs` and `system_fingerprint` are left out;
+`delta.reasoning` is named `delta.reasoning_content`; `usage` gains `completion_tokens_details` with LiteLLM's count of
+`reasoning_tokens`. Other top-level fields the provider adds still reach the caller. Strands and the openai client read
+these chunks unchanged; an outside worker that reads raw SSE should take usage from the last chunk that carries it and
+the end from the first `finish_reason`.
 Use case uc-060 drives this path, including the rebind to a closed port and back.
 
 ## Tests
