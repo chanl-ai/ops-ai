@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-03",
+  "title": "Untitled files are cited by their file name",
+  "description": "A file with no title of its own, or a placeholder such as \"(anonymous)\", is cited by its file name. Titled documents keep their title.",
+  "tag": "fix"
+}

@@ -58,6 +58,14 @@ request line, typed errors, timeouts from settings); `TN4` (tenant from the toke
 | Use cases the change touches | `make uc-impacted BASE=origin/develop`, then `make usecase-test UC=<id> LAYER=api` |
 | Lint, format, types | `uv run ruff check <files>`, `uv run ruff format --check <files>`, `uv run pyright services/<x>` |
 
+## Before any push
+Decided 2026-12-04: the cloud test box was used to guess fixes one run at a time. These hold for every push:
+- The work's card has an approved plan and an architecture review. No plan, no push and no PR.
+- Every check under "Checks before committing" passes locally on this commit.
+- A failing check is measured, not guessed: read every number it prints, fix all of it, rerun it locally.
+- The cloud box is the last proof, never a debugger: at most 2 runs per PR, each after a local pass on the same commit. A third needs the orchestrator's note on the card.
+- Test first: write the failing test, watch it fail locally, then write the fix. Run only the tests the change touches.
+
 ## Checks before committing
 | Check | Fails when |
 |---|---|
