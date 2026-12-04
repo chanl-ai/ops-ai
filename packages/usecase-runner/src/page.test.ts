@@ -145,6 +145,22 @@ for (const [tab, make] of [
   });
 }
 
+// A step that needs what the run lacks (a real model) calls skip(): the runner prints SKIP for it, never PASS, so the
+// report does not count a step that did not run.
+const SKIPPING = PAGE.replace('total += 1\nassert total == 2', 'skip("needs a real model")').replace('total += 1;\nassert.equal(total, 2);', 'skip("needs a real model");').replace('TOTAL=$((TOTAL + 1))\ntest "$TOTAL" = 2', 'skip "needs a real model"');
+const skipping = parsePage(SKIPPING, P);
+test('a skipped step prints SKIP and no PASS, in every tab', () => {
+  for (const [tab, argv] of [
+    ['Python', ['python3', program('program.py', pythonProgram(skipping, '/nowhere'))]],
+    ['TypeScript', [process.execPath, program('program.mts', typescriptProgram(skipping, '/nowhere/index.js'))]],
+    ['CLI', ['bash', program('program.sh', cliProgram(skipping))]],
+  ] as const) {
+    const { out } = run([...argv]);
+    assert.match(out, new RegExp(`^SKIP ${tab} step 1: Adds one \\(${P}:${line('### 1. Adds one')}\\)`, 'm'), tab);
+    assert.doesNotMatch(out, new RegExp(`^PASS ${tab} step 1`, 'm'), tab);
+  }
+});
+
 test('a program that exits without a FAIL line still fails its first unpassed step', () => {
   const extra = stepVerdicts(page, 'CLI', 1, `PASS CLI step 1: Adds one (${P}:${line('### 1. Adds one')})\nboom`);
   assert.deepEqual(extra, [`FAIL CLI step 2: Expects the wrong total (${P}:${line('### 2. Expects the wrong total')}): exited 1: PASS CLI step 1: Adds one (${P}:${line('### 1. Adds one')}) / boom`]);
@@ -173,4 +189,6 @@ test('a deployed run prefixes the names a page says it makes, whole names only, 
   const out = renamed(page, 'uc1234ab12').setup.at(-1)!;
   assert.equal(out.code, 'publish("uc1234ab12_card_form"); publish("card_form_two"); open("uc1234ab12-notice.txt")');
   assert.equal(out.line, 7);
+  page.files.push({ name: 'workflow.yaml', text: 'id: card_form\nname: card_form_two\n' });
+  assert.equal(renamed(page, 'uc1234ab12').files.at(-1)!.text, 'id: uc1234ab12_card_form\nname: card_form_two\n');
 });

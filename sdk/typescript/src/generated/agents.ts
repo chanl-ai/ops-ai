@@ -7197,6 +7197,11 @@ export interface components {
              */
             page: number | null;
             /**
+             * Piecenumber
+             * @default null
+             */
+            pieceNumber: number | null;
+            /**
              * Precedencenote
              * @default null
              */
@@ -7233,6 +7238,8 @@ export interface components {
             kbName?: string | null;
             /** Page */
             page?: number | null;
+            /** Piecenumber */
+            pieceNumber?: number | null;
             /** Quote */
             quote?: string | null;
             /** Section */

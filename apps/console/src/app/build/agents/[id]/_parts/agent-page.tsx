@@ -10,7 +10,7 @@ import Link from 'next/link';
 import { AgentHelpersTab } from './helpers-tab';
 import { AgentLoopTab } from './loop-tab';
 import { useParams, usePathname, useRouter } from 'next/navigation';
-import { ArrowLeft, Bot, CircleAlert, FlaskConical, Info, MoreHorizontal, Pause, Play, RefreshCw, Rocket, Send, Sparkles, Star, Trash2, Users } from 'lucide-react';
+import { ArrowLeft, Bot, CircleAlert, FlaskConical, Hourglass, Info, MoreHorizontal, Pause, Play, RefreshCw, Rocket, Send, Sparkles, Star, Trash2, Users } from 'lucide-react';
 import { toast } from 'sonner';
 
 import {
@@ -62,6 +62,7 @@ import { useInstructionsAssist } from './instructions-assist';
 import { useAgentAutosave } from './use-agent-autosave';
 import { WidgetEmbeds } from '@/components/deployments/widget-embed';
 import { PageLayout } from '@/components/page-layout';
+import { PhoneIconTip, PhoneLabel } from '@/components/shared/phone-icon-tip';
 import { RouteTabs } from '@/components/shared/route-tabs';
 import { BuilderFieldset, ReadOnlyNotice } from '@/components/shared/builder-only';
 import { DangerZone } from '@/components/shared/danger-zone';
@@ -416,28 +417,37 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
               status={specTab ? undefined : <SaveState status={stale ? 'stale' : update.isPending ? 'saving' : saveError ? 'failed' : dirty ? 'unsaved' : 'saved'} detail={stale ?? saveError ?? (dirty && !valid ? 'Fix the highlighted fields to save' : null)} onRetry={saveNow} />}
               save={specTab ? undefined : { onSave: saveNow, disabled: !dirty || !valid || !editable || !!stale, saving: update.isPending, testId: 'agent-save' }}
               test={
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    if (tab !== 'instructions') setTab('instructions');
-                    setPanelWanted(true);
-                  }}
-                  data-testid="test-agent-button"
-                >
-                  <FlaskConical className="size-4" /> Test
-                </Button>
+                <PhoneIconTip label="Test">
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      if (tab !== 'instructions') setTab('instructions');
+                      setPanelWanted(true);
+                    }}
+                    data-testid="test-agent-button"
+                  >
+                    {/* At phone width Test, Publish and In review show their icons alone, which keeps the actions on one row. */}
+                    <FlaskConical className="size-4" /> <PhoneLabel>Test</PhoneLabel>
+                  </Button>
+                </PhoneIconTip>
               }
               primary={
                 <>
                   {newest?.state === 'draft' && agent.canPublish !== false && (
-                    <Button onClick={() => (purposeMissing ? goTo('brief.purpose') : setPublishOpen(true))} disabled={dirty && !purposeMissing} title={dirty && !purposeMissing ? 'Saving your changes first' : preview.data?.reviewRequired ? 'Goes to a reviewer first' : undefined} data-testid="request-agent-publish">
-                      <Rocket className="size-4" /> Publish
-                    </Button>
+                    <PhoneIconTip label="Publish" hint={dirty && !purposeMissing ? 'Saving your changes first' : preview.data?.reviewRequired ? 'Goes to a reviewer first' : undefined}>
+                      <Button onClick={() => (purposeMissing ? goTo('brief.purpose') : setPublishOpen(true))} disabled={dirty && !purposeMissing} data-testid="request-agent-publish">
+                        <Rocket className="size-4" /> <PhoneLabel>Publish</PhoneLabel>
+                      </Button>
+                    </PhoneIconTip>
                   )}
                   {newest?.state === 'in_review' && newest.reviewId && (
-                    <Button variant="outline" asChild title="Opens the request" data-testid="agent-publish-in-review">
-                      <Link href={`/work/tasks?review=${newest.reviewId}`}>In review</Link>
-                    </Button>
+                    <PhoneIconTip label="In review" hint="Opens the request">
+                      <Button variant="outline" asChild data-testid="agent-publish-in-review">
+                        <Link href={`/work/tasks?review=${newest.reviewId}`}>
+                          <Hourglass className="size-4" /> <PhoneLabel>In review</PhoneLabel>
+                        </Link>
+                      </Button>
+                    </PhoneIconTip>
                   )}
                 </>
               }
@@ -564,7 +574,7 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
               ) : tab === 'helpers' ? (
                 <AgentHelpersTab agentId={agent.id} agentName={agent.name} blockedReason={dirty ? 'Your other changes are still saving; helpers change once they are saved.' : undefined} />
               ) : tab === 'settings' ? (
-                <div className="flex flex-col gap-4" data-testid="agent-limits">
+                <div className="flex flex-col gap-4" data-testid="agent-settings-sections">
               <BuilderFieldset canEdit={locked ? false : agent.canEdit}>
                 <WidgetsSection draft={draft} set={set} toolIds={agent.toolIds} />
               </BuilderFieldset>

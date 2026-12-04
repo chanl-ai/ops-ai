@@ -1,0 +1,52 @@
+{
+  "fax": false,
+  "fields": [
+    {
+      "field": "employer",
+      "page": 1,
+      "value": "Coppervale Printing Works"
+    },
+    {
+      "field": "employee_name",
+      "page": 1,
+      "value": "Yevgenia Dunmore-Reyes"
+    },
+    {
+      "field": "employee_id",
+      "page": 1,
+      "value": "ZZ-E-7081"
+    },
+    {
+      "field": "pay_period_end",
+      "page": 1,
+      "value": "06/15/2026"
+    },
+    {
+      "field": "pay_date",
+      "page": 1,
+      "value": "06/20/2026"
+    },
+    {
+      "field": "gross_pay",
+      "page": 4,
+      "value": "$5,940.50"
+    },
+    {
+      "field": "net_pay",
+      "page": 4,
+      "value": "$4,535.57"
+    },
+    {
+      "field": "ytd_gross",
+      "page": 4,
+      "value": "$124,750.50"
+    }
+  ],
+  "format": "pdf",
+  "id": "pay_slip-1",
+  "layout": "lines",
+  "pages": 4,
+  "scan": false,
+  "seed": 2026120321,
+  "type": "pay_slip"
+}

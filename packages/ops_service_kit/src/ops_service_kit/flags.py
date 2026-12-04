@@ -13,7 +13,9 @@ from typing import Literal, TypedDict
 
 # The names, as a type, so the platform answer's schema and the console's generated types carry them; a test keeps
 # this and FLAGS equal.
-FlagName = Literal["mcp_gateway", "tool_search", "plugin_updates", "area_tabs", "agents_v2"]
+FlagName = Literal[
+    "mcp_gateway", "tool_search", "plugin_updates", "area_tabs", "agents_v2", "risk_area", "sample_settings"
+]
 
 
 @dataclass(frozen=True)
@@ -49,6 +51,18 @@ FLAGS: tuple[Flag, ...] = (
         name="agents_v2",
         description="A workflow's agent step runs its agent's own loop, so a plan review pauses the step.",
         remove_when="Agents v2 is released to every install.",
+    ),
+    Flag(
+        name="risk_area",
+        description="The console shows the Risk area: portfolio, project hub and drafts, on sample data.",
+        remove_when="The Risk area reads stored assessments and is released to every install.",
+    ),
+    Flag(
+        name="sample_settings",
+        description=(
+            "The console offers the settings pages still on sample data; off, they are hidden and answer not found."
+        ),
+        remove_when="Each of those pages reads a live service, or is deleted.",
     ),
 )
 

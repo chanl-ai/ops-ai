@@ -14,7 +14,7 @@ export function SaveProblem({ error }: { error: unknown }) {
       <Alert data-testid="host-held">
         <Clock className="size-4" />
         <AlertTitle>Waiting for Security to allow {error.host}</AlertTitle>
-        <AlertDescription>Nothing was saved yet. A Security admin decides in Human Tasks; save again once {error.host} is allowed.</AlertDescription>
+        <AlertDescription>Your request was sent to Security and nothing was saved yet. A Security admin decides in Human Tasks; try again once {error.host} is allowed.</AlertDescription>
       </Alert>
     );
   return (

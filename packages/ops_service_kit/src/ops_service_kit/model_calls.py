@@ -99,6 +99,10 @@ class Embedded:
     model: str = ""
 
 
+# How much of a structured reply a caller keeps to say what the model sent.
+REPLY_SHOWN = 200
+
+
 @dataclass
 class Usage:
     """What a caller's calls spent, as models-service billed them: each call it is passed to adds its count and tokens,
@@ -109,6 +113,9 @@ class Usage:
     output_tokens: int = 0
     # The alias that answered the latest call: a structured call falls back to `default` when its own is not bound.
     alias: str | None = None
+    # The start of the latest structured reply (REPLY_SHOWN characters), so a caller whose schema check fails can say
+    # what the model sent.
+    reply: str | None = None
 
 
 class _Error(TypedDict, total=False):
@@ -203,6 +210,7 @@ def _structured_answer(r: httpx.Response, alias: str, usage: Usage | None) -> An
         usage.input_tokens += tokens[0]
         usage.output_tokens += tokens[1]
         usage.alias = alias
+        usage.reply = raw[:REPLY_SHOWN] if isinstance(raw, str) else None
     answered = isinstance(raw, str) and bool(raw.strip())
     if (ended := _ending(message, choice.get("finish_reason"), answered=answered)) is not None:
         ended.alias = alias

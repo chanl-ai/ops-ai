@@ -276,6 +276,24 @@ def queue_review_reasons() -> list[str]:
         return [f"the review could not be checked ({err}); the queue run fails closed"]
 
 
+def codeql_runs(sha: str, wait: int, poll: int = 20) -> dict[str, str]:
+    """Each `analyze *` check run on the commit with its conclusion, or its status if it is still running at the end of
+    `wait` seconds. Also used by ci_ok.py --codeql."""
+    deadline = time.time() + wait
+    while True:
+        runs = json.loads(
+            gh(
+                "api",
+                f"repos/{repo()}/commits/{sha}/check-runs?per_page=100",
+                "--jq",
+                '[.check_runs[] | select(.name | startswith("analyze "))]',
+            )
+        )
+        if (runs and all(r["status"] == "completed" for r in runs)) or time.time() >= deadline:
+            return {r["name"]: (r["conclusion"] or r["status"]) for r in runs}
+        time.sleep(poll)
+
+
 def cmd_ready() -> int:
     needs = json.loads(os.environ.get("NEEDS") or "{}")
     sha, event = os.environ.get("HEAD_SHA", ""), os.environ.get("GITHUB_EVENT_NAME", "")
@@ -283,20 +301,7 @@ def cmd_ready() -> int:
     # The merge queue tests a pull request on develop's tip, so a stale base is not checked here; CodeQL
     # reports on pull requests only (codeql.yml). A pull request that changes no file runs no CodeQL (TRIVIAL).
     if event == "pull_request" and sha and os.environ.get("TRIVIAL") != "true":
-        deadline = time.time() + int(os.environ.get("CODEQL_WAIT", "2400"))
-        while True:
-            runs = json.loads(
-                gh(
-                    "api",
-                    f"repos/{repo()}/commits/{sha}/check-runs?per_page=100",
-                    "--jq",
-                    '[.check_runs[] | select(.name | startswith("analyze "))]',
-                )
-            )
-            codeql = {r["name"]: (r["conclusion"] or r["status"]) for r in runs}
-            if (runs and all(r["status"] == "completed" for r in runs)) or time.time() > deadline:
-                break
-            time.sleep(20)
+        codeql = codeql_runs(sha, int(os.environ.get("CODEQL_WAIT", "2400")))
         if not codeql:
             codeql = {"analysis": "missing"}
     reasons = ready_reasons(needs, codeql)

@@ -29,10 +29,13 @@ async def test_discovery_lists_the_servers_tools_as_writes(bank_api: Api) -> Non
     assert found["operations"][0]["input"] == [{"name": "caseId", "type": "string", "required": True}]
 
 
-async def test_an_mcp_server_off_the_allow_list_is_never_contacted(bank_api: Api, received: list[Any]) -> None:
+async def test_an_egress_admins_discovery_lists_the_servers_host_in_their_name(bank_api: Api) -> None:
+    """Someone who may manage the allow-list lists a new host by naming it, as saving a module does; anyone else
+    asks Security first (test_egress_refusals_ask_security)."""
     r = await bank_api.call("POST", "/discover", json=SOURCE)
-    assert r.status_code == 400 and r.json()["error"]["code"] == "egress_denied"
-    assert not received
+    assert r.status_code == 200, r.text
+    hosts = (await bank_api.client.get("/v1/egress/hosts", params={"search": HOST})).json()["data"]["data"]
+    assert [h["host"] for h in hosts] == [HOST]
 
 
 async def test_an_imported_tool_runs_through_tools_call(bank_api: Api, gateway_call: Any) -> None:

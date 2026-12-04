@@ -1,0 +1,256 @@
+{
+  "version": "1.3.0",
+  "date": "2026-12-01",
+  "entries": [
+    {
+      "title": "Agent steps wait for approval of a write",
+      "description": "An agent step's write that needs approval now waits in Human Tasks, runs once when approved, or stops with the reviewer's reason.",
+      "tag": "new"
+    },
+    {
+      "title": "Delete one document from a knowledge source",
+      "description": "A builder can delete one document from its sheet. It leaves search in every base, and a sync does not bring it back.",
+      "tag": "new"
+    },
+    {
+      "title": "Select all tools of an app for an agent",
+      "description": "The agent tools picker has Select all and Clear. Select all ticks every matching tool of the app, not only the ones shown.",
+      "tag": "new"
+    },
+    {
+      "title": "Chat on the thread stream",
+      "description": "A conversation can be sent and continued on the documented thread stream, and a dropped reply picks up where it stopped.",
+      "tag": "new"
+    },
+    {
+      "title": "Draft an agent from a description",
+      "description": "New agent opens a chat: describe the job, accept or change each drafted part, try it once, then create it.",
+      "tag": "new"
+    },
+    {
+      "title": "Draft one part of an agent again",
+      "description": "Tools, Knowledge, Helpers and Evals have Draft part: the chat builder drafts that part only, and Accept saves it without touching the others.",
+      "tag": "new"
+    },
+    {
+      "title": "Upload a Python function as a tool",
+      "description": "Publish a Python function as a tool from the SDK or command line; imports the sandbox lacks are refused by name.",
+      "tag": "new"
+    },
+    {
+      "title": "Upload an agent spec or start a blank agent",
+      "description": "New agent can also take a spec file, checked before Create agent turns on, or a name and a role to start from.",
+      "tag": "new"
+    },
+    {
+      "title": "Agent pages split into tabs, with Loop and Helpers",
+      "description": "An agent opens on Instructions. Loop picks how it works through a request; Helpers names the agents it may call or hand the chat to.",
+      "tag": "new"
+    },
+    {
+      "title": "An agent spec's brief reaches the prompt",
+      "description": "A brief saved in an agent spec file now writes the prompt the agent runs on and shows in the brief editor.",
+      "tag": "new"
+    },
+    {
+      "title": "Create an agent from its spec",
+      "description": "POST /v1/agents takes a whole agent spec and creates the agent in one call, or refuses it with each broken rule and creates nothing.",
+      "tag": "new"
+    },
+    {
+      "title": "Eval cases from the agent spec",
+      "description": "Eval runs score the cases written in an agent file, and publishing runs them first and stops when they fail.",
+      "tag": "new"
+    },
+    {
+      "title": "Open the steps of a test chat turn",
+      "description": "A test chat has a Run trace button that opens every step of the turn, in order, with how it ended.",
+      "tag": "new"
+    },
+    {
+      "title": "Stop a reply while it runs",
+      "description": "Stop a reply while it is still working, from the SDK or the command line: it makes no further tool call and shows as stopped.",
+      "tag": "new"
+    },
+    {
+      "title": "Thinking and parallel reads in the agent spec",
+      "description": "An agent spec file sets how hard the model thinks with modelSettings.thinking and whether reads run together with loop.parallelReads, and an export writes both back.",
+      "tag": "new"
+    },
+    {
+      "title": "Agents say how they worked on each reply",
+      "description": "Each reply records how the agent worked. Agents show a plan before changing data, and a helper's change waits for the asker's approval.",
+      "tag": "new"
+    },
+    {
+      "title": "Evals check modes, pauses and typed answers",
+      "description": "An eval case can check modes, approval pauses, typed answer fields, cost and time. A judge runs only once the other checks pass.",
+      "tag": "new"
+    },
+    {
+      "title": "Word files and decks open as pages",
+      "description": "With the page converter on, Word files and decks open as pages beside their text, and a paragraph highlights its whole page or slide.",
+      "tag": "new"
+    },
+    {
+      "title": "An agent can be kept as one file",
+      "description": "Read an agent as one document, check it, preview the change and save a draft. A file breaking a rule is refused, naming each mistake.",
+      "tag": "new"
+    },
+    {
+      "title": "Model calls stay inside each conversation's budget",
+      "description": "Each model call is checked against its conversation's budget first, and a reply repeated after a restart is not paid twice.",
+      "tag": "new"
+    },
+    {
+      "title": "Open a knowledge document beside the text read from it",
+      "description": "A knowledge document opens beside the text read from it; clicking a PDF paragraph highlights its lines, and picture-only pages get a description.",
+      "tag": "new"
+    },
+    {
+      "title": "Search results say where each passage sits",
+      "description": "Each knowledge search result now names its page, section and paragraph, so a citation can open the document at that spot.",
+      "tag": "improved"
+    },
+    {
+      "title": "Agent steps can wait for plan approval, behind a flag",
+      "description": "Behind the agents_v2 install flag: an agent step whose agent reviews plans waits in Human Tasks for approval. Off, steps run as before.",
+      "tag": "improved"
+    },
+    {
+      "title": "Chat replies always carry every field",
+      "description": "A conversation's messages and settings list every field, empty ones as null, so an app reading them never finds one missing.",
+      "tag": "improved"
+    },
+    {
+      "title": "Chat runs on the documented thread routes",
+      "description": "The console's chat now sends, reattaches, renames, pins and rates through the public thread routes and the turn stream. Nothing changes on screen.",
+      "tag": "improved"
+    },
+    {
+      "title": "Conversations work on the public thread calls",
+      "description": "A conversation can be read, renamed, pinned, rated and deleted through the thread calls, and only its owner can change it.",
+      "tag": "improved"
+    },
+    {
+      "title": "SDK and CLI chat on the documented routes",
+      "description": "The SDKs and opsai chat send conversations through the documented thread routes, decide approval cards as tasks, and resume a dropped reply.",
+      "tag": "improved"
+    },
+    {
+      "title": "Every agent setting has a place in its spec",
+      "description": "An agent spec now holds the conversation budget, blocked topics, switchable widgets and what a public key may change, so saving a spec keeps them.",
+      "tag": "improved"
+    },
+    {
+      "title": "Every agent tab saves the agent's spec",
+      "description": "Agent tabs now save the whole agent spec, so a brief keeps its How to answer and Hand off sections.",
+      "tag": "improved"
+    },
+    {
+      "title": "The test chat shows the plan, helpers and hand-overs",
+      "description": "A reply shows its mode, the plan with each step's status, the helper asked and where it handed over. Stop shows its word.",
+      "tag": "improved"
+    },
+    {
+      "title": "Agent replies run on a new engine",
+      "description": "Agents now answer on Strands Agents. A reply waiting for approval resumes on any server without asking the model again, inside its budget.",
+      "tag": "improved"
+    },
+    {
+      "title": "Only the tool gateway can approve a change",
+      "description": "Only the tool gateway issues approvals, after checking the change again. Sign-in and resume links use OPS_SESSION_TOKEN_KEY, which an install must set.",
+      "tag": "improved"
+    },
+    {
+      "title": "Knowledge reads diagrams, scans and Word notes properly",
+      "description": "A picture-only PDF page, such as a diagram, is described and cited like any page, and bold-line Word notes keep their sections.",
+      "tag": "improved"
+    },
+    {
+      "title": "The tool gateway decides a change before sending it",
+      "description": "The gateway can say whether a change waits for a person, and issue its approval. Under the two-person rule it refuses the requester's own approval.",
+      "tag": "improved"
+    },
+    {
+      "title": "Knowledge search by meaning works on a new install",
+      "description": "Start-up adds the embedding model alias knowledge search needs, so a new install embeds its documents and finds passages by meaning.",
+      "tag": "fix"
+    },
+    {
+      "title": "Knowledge tests show the base's written answer",
+      "description": "Testing a knowledge base shows the cited answer it writes from the pieces found. When no model can answer, the pieces show with the reason.",
+      "tag": "fix"
+    },
+    {
+      "title": "A plan review shows the plan's steps",
+      "description": "When a workflow's agent step asks for its plan to be approved, the task in Human Tasks now lists the plan and its steps.",
+      "tag": "fix"
+    },
+    {
+      "title": "Draft with the chat builder on every install",
+      "description": "Drafting an agent part no longer says it is unavailable when the install has only its default model set up.",
+      "tag": "fix"
+    },
+    {
+      "title": "Everyone can rename and hide their own chats",
+      "description": "In older workspaces, every role that can chat, custom roles included, can now rename, pin and hide its own conversations.",
+      "tag": "fix"
+    },
+    {
+      "title": "Renaming a seeded agent's role needs no review",
+      "description": "Under major changes only, a role change on a starter agent now publishes at once, and a viewer editing an agent gets a plain refusal.",
+      "tag": "fix"
+    },
+    {
+      "title": "Test opens the test panel from any agent tab",
+      "description": "On a narrow screen, pressing Test from another tab of an agent now scrolls to the test panel once Instructions has opened.",
+      "tag": "fix"
+    },
+    {
+      "title": "Withdrawing an agent no longer fails at random",
+      "description": "Two changes that set up the same event workflow at once both succeed, instead of one failing with a server error.",
+      "tag": "fix"
+    },
+    {
+      "title": "A held tool call reads as waiting",
+      "description": "A chat tool call held for approval shows as waiting for its reviewers until someone decides it.",
+      "tag": "fix"
+    },
+    {
+      "title": "A set spending cap now holds against calls in flight",
+      "description": "A model call that could pass its key's cap is refused before it runs. Editing a shared model offers your team its own copy.",
+      "tag": "fix"
+    },
+    {
+      "title": "Builders add their own team's secrets",
+      "description": "Builders see Add secret in Settings and can add, change and remove their team's secrets. Only Security adds secrets stays a setting.",
+      "tag": "fix"
+    },
+    {
+      "title": "Importing an OpenAPI document by operation name works again",
+      "description": "The Python and TypeScript SDKs and opsai tools import now read the operations from the stored discovery, so naming operations to import no longer fails.",
+      "tag": "fix"
+    },
+    {
+      "title": "The embedded chat loads less code",
+      "description": "The chat widget on a bank page no longer carries the console's own client and demo data, so it loads faster.",
+      "tag": "fix"
+    },
+    {
+      "title": "A file that cannot be read shows why",
+      "description": "A knowledge file whose reading fails now stops processing and shows its reason, such as a scan that needs OCR on a server without it.",
+      "tag": "fix"
+    },
+    {
+      "title": "Chat answers questions that use a code tool",
+      "description": "A question a code tool answers no longer drops the reply, the conversation reloads, and the terminal chat lists the reply's sources.",
+      "tag": "fix"
+    },
+    {
+      "title": "Continue a chat's budget from the SDK",
+      "description": "The Python and TypeScript SDKs' budget call now reaches the chat, so a conversation paused on its budget can be continued or raised from code.",
+      "tag": "fix"
+    }
+  ]
+}

@@ -1,10 +1,10 @@
-import type { Citation } from './knowledge';
+import type { Citation, CitedPiece } from './knowledge';
 import type { RetrievalTrace } from './knowledge-retrieval';
 import type { ListParams, ListResult } from './query';
 import type { MessagePart } from './widgets';
 import type { AppGroupId, AppStateId } from '@/lib/app-state';
 
-export type { Citation };
+export type { Citation, CitedPiece };
 
 /** A live agent people can chat with, with the knowledge bases it reads by default. */
 export interface ChatAgent {

@@ -1105,7 +1105,9 @@ class ModuleStore(Store):
     ) -> dict[str, ChildrenOf]:
         """The children of the modules `ids`. A read of every module passes the query that chose them as `within`, which
         the children are matched against in SQL: a list of ids is one parameter each, past SQL Server's 2,100 at about
-        2,090 modules."""
+        2,090 modules. `within` runs again for each child table, so it can match a module committed after the rows
+        were read (a team.created event writing the team's defaults during a page's first read); its children are left
+        out, as its row is."""
         chosen = ids if within is None else within
         examples = await self._examples(c, tenant_id, ids, within)
         out: dict[str, ChildrenOf] = {
@@ -1120,6 +1122,8 @@ class ModuleStore(Store):
             )
 
         for r in (await c.execute(rows(module_operations))).mappings():
+            if r["module_id"] not in out:
+                continue
             if r["access"] not in ACCESS_CLASSES:
                 raise RetiredAccessError(
                     f"operation {r['name']} in {r['module_id']} has access {r['access']!r}, which is no longer an "
@@ -1128,9 +1132,11 @@ class ModuleStore(Store):
             stub = examples.get((r["module_id"], str(r["name"])), NO_EXAMPLE)
             out[r["module_id"]]["operations"].append(OPERATION.validate_python({**r, "stub": stub}))
         for r in (await c.execute(rows(module_versions))).mappings():
-            out[r["module_id"]]["versions"].append(VERSION.validate_python(r))
+            if r["module_id"] in out:
+                out[r["module_id"]]["versions"].append(VERSION.validate_python(r))
         for r in (await c.execute(rows(module_approvals))).mappings():
-            out[r["module_id"]]["approvals"].append(APPROVAL.validate_python(r))
+            if r["module_id"] in out:
+                out[r["module_id"]]["approvals"].append(APPROVAL.validate_python(r))
         h = module_egress_hosts.c
         q = (
             sa.select(h.module_id, h.host)
@@ -1138,7 +1144,8 @@ class ModuleStore(Store):
             .order_by(module_egress_hosts.c.module_id, module_egress_hosts.c.position)
         )
         for module_id, host in await c.execute(q):
-            out[module_id]["egress_hosts"].append(host)
+            if module_id in out:
+                out[module_id]["egress_hosts"].append(host)
         return out
 
     @staticmethod
@@ -1211,7 +1218,9 @@ class ModuleStore(Store):
                 .order_by(a.module_id, a.position)
             )
             for r in (await c.execute(q)).mappings():
-                held[r["module_id"]].append(APPROVAL.validate_python(r))
+                # A module committed after the rows were read: its row is not in this answer, so neither are its grants.
+                if r["module_id"] in held:
+                    held[r["module_id"]].append(APPROVAL.validate_python(r))
         return [{"id": r["id"], "team_id": r["team_id"], "approvals": held[r["id"]]} for r in rows]
 
     async def card_modules(
