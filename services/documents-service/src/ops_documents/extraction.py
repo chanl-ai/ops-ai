@@ -386,17 +386,6 @@ class UnfitReply(Exception):
         self.said = said
 
 
-def _in_doubt(out: Json, keys: list[str], outcome: str) -> str:
-    """Sends the fields the readers disagreed on and the judge left unsettled to review, with the first reader's value
-    kept; the read's outcome becomes review when it was ok."""
-    fields = an_object(out.get("fields") or {}, "fields")
-    for key in keys:
-        if key in fields:
-            an_object(fields[key], f"field {key}")["needsReview"] = True
-    out["needsReview"] = [k for k, r in fields.items() if an_object(r, f"field {k}").get("needsReview")]
-    return "review" if outcome == "ok" and out["needsReview"] else outcome
-
-
 def fingerprint_of(out: Json, layout: Layout) -> str:
     """A single-record read's layout without its values, from the boxes its fields were found in."""
     fields = an_object(out.get("fields") or {}, "fields")
@@ -1077,8 +1066,9 @@ class Extractor:
             # With no platform-service configured the catalogue's default applies; a configured one that cannot be
             # read fails the extraction (FloorUnreadError), so a failed read never lowers the bar.
             reads: dict[str, Json] = {}
+            took: set[str] = set()
             if not many and self.second_opinion:
-                answer, reads = await self._second_opinion(
+                answer, reads, took = await self._second_opinion(
                     row, file, fields, an_object(answer, "the answer"), pages, pictures=pictures, usage=usage
                 )
             floor = await self.floors.floor(tenant, row.team) if self.floors is not None else DEFAULT_FLOOR
@@ -1098,14 +1088,16 @@ class Extractor:
             word_confidence=pages.confidence,
         )
         if not many:
-            if doubted := second_read.unsettled(reads):
-                outcome = _in_doubt(out, doubted, outcome)
             outcome, out = await self._ruled(row, out, pages, usage, floor, pictures=pictures)
+            outcome = result.marked(out, took, second_read.unsettled(reads))
         if pages.layout is not None:
             out = boxes.with_boxes(out, pages.layout)
         out["path"] = PATH_MODEL
         if reads:
-            out["reads"] = cast(JsonValue, reads)
+            # A cell keeps its reads only when they disagreed (F7); the type was for the judge's prompt.
+            out["reads"] = {
+                p: {k: v for k, v in r.items() if k != "type"} for p, r in reads.items() if "[" not in p or r["doubts"]
+            }
         _recorded(out, usage)
         out |= limited
         if proposal is not None:
@@ -1141,9 +1133,10 @@ class Extractor:
     async def _second_opinion(
         self, row: ExtractionRow, file: FileInfo, fields: list[FieldDefinition], first: Json, pages: Pages, *,
         pictures: Pictures | None, usage: Usage,
-    ) -> tuple[Json, dict[str, Json]]:  # fmt: skip
-        """The second reader, then the judge for the fields in doubt (ops_documents.second_read). A second reader or
-        judge that cannot answer leaves the first read as it is."""
+    ) -> tuple[Json, dict[str, Json], set[str]]:  # fmt: skip
+        """The second reader, then the judge for the leaves, cells and tables in doubt (ops_documents.second_read):
+        the answer, each path's reads, and the paths the judge settled. A second reader or judge that cannot answer
+        leaves the first read as it is."""
         assert self.models is not None
         tenant, eid = row.tenant_id, row.id
         schema = prompt.schema_for(fields, many=False)
@@ -1157,13 +1150,15 @@ class Extractor:
             )
         except ModelCallError as e:
             log.info("second reader unavailable", extra={"extraction": eid, "code": e.code})
-            return first, {}
+            return first, {}, set()
         if prompt.schema_errors(second, schema):
-            return first, {}
-        reads = second_read.compared(fields, first, an_object(second, "the second read"), text)
-        doubted = [f for f in fields if reads[f["key"]]["doubts"]]
+            return first, {}, set()
+        # Reader 2 saw only the pages it was shown: a cell on another page is one reader's (F7).
+        seen = {i.page for i in images} if images else None
+        reads = second_read.compared(fields, first, an_object(second, "the second read"), text, seen=seen)
+        doubted = second_read.doubted(fields, reads)
         if not doubted:
-            return first, reads
+            return first, reads, set()
         asked = prompt.schema_for(doubted, many=False)
         try:
             judged = await self.models.structured(
@@ -1172,10 +1167,14 @@ class Extractor:
             )  # fmt: skip
         except ModelCallError as e:
             log.info("judge unavailable", extra={"extraction": eid, "code": e.code})
-            return first, reads
-        if prompt.schema_errors(judged, asked):
-            return first, reads
-        return second_read.settled(first, an_object(judged, "the judge's answer"), reads), reads
+            return first, reads, set()
+        # Only the fields asked are read from the judge's answer; one naming more is not refused for it.
+        wanted = {f["key"] for f in doubted}
+        said: Json = {k: v for k, v in an_object(judged, "the judge's answer").items() if k in wanted}
+        if prompt.schema_errors(said, asked):
+            return first, reads, set()
+        answer, took = second_read.settled(fields, first, said, reads)
+        return answer, reads, took
 
     async def _by_template(
         self, row: ExtractionRow, layouts: list[JsonValue], pages: Pages, pictures: Pictures | None
@@ -1281,7 +1280,7 @@ class Extractor:
                     if not r.get("rejected") and r.get("value") is not None:
                         fields[key] = {**r, "reread": True}
         rules.apply(fields, checks)
-        out["needsReview"] = [k for k, r in fields.items() if an_object(r, f"field {k}").get("needsReview")]
+        out["needsReview"] = [*result.flagged(fields)]
         return ("review" if out["needsReview"] else "ok"), out
 
     async def _crops(

@@ -62,6 +62,7 @@
         "confidence": 0.9,
         "extractedValue": "1,250.00 CAD",
         "needsReview": false,
+        "status": "found",
         "value": 1250.0
       },
       "invoice": {
@@ -73,6 +74,7 @@
         "confidence": 1.0,
         "extractedValue": "INV-2207",
         "needsReview": false,
+        "status": "found",
         "value": "INV-2207"
       }
     },
@@ -97,7 +99,14 @@
         "type": "money"
       }
     ],
-    "status": "done"
+    "status": "done",
+    "summary": {
+      "checksFailed": [],
+      "counts": {
+        "found": 2
+      },
+      "rows": {}
+    }
   },
   "layout": {
     "blocks": [

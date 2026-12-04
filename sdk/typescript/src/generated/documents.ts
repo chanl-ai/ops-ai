@@ -1452,12 +1452,12 @@ export interface components {
         ExtractionSummary: {
             /** Checksfailed */
             checksFailed?: string[];
-            /** Rows */
-            rows?: {
+            /** Counts */
+            counts?: {
                 [key: string]: number;
             };
-            /** Statuses */
-            statuses?: {
+            /** Rows */
+            rows?: {
                 [key: string]: number;
             };
         };

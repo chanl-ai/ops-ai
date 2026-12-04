@@ -198,7 +198,7 @@ class ReadingTierUsed(Out):
 class ExtractionSummary(Out):
     """The verdict's parts: how many leaves and cells have each status, the checks that failed and each list's rows."""
 
-    statuses: dict[str, int] = Field(default_factory=dict[str, int])
+    counts: dict[str, int] = Field(default_factory=dict[str, int])
     checks_failed: list[str] = Field(default_factory=list[str])
     rows: dict[str, int] = Field(default_factory=dict[str, int])
 

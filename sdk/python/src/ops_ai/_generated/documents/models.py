@@ -139,8 +139,8 @@ class ExtractionRequest(TypedDict, closed=True):
 
 class ExtractionSummary(TypedDict, closed=True):
     checksFailed: NotRequired[list[str]]
+    counts: NotRequired[dict[str, int]]
     rows: NotRequired[dict[str, int]]
-    statuses: NotRequired[dict[str, int]]
 
 
 class FieldScore(TypedDict, closed=True):

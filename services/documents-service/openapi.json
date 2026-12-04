@@ -2261,18 +2261,18 @@
             "title": "Checksfailed",
             "type": "array"
           },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
           "rows": {
             "additionalProperties": {
               "type": "integer"
             },
             "title": "Rows",
-            "type": "object"
-          },
-          "statuses": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "title": "Statuses",
             "type": "object"
           }
         },

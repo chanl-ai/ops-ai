@@ -84,9 +84,13 @@ def scored(
             for r in rows:
                 held_cells = an_object(an_object(r, "a row")["cells"], "cells")
                 values.append({k: json_object(c).get("value") for k, c in held_cells.items()})
-            if not rows and f.get("required"):
+            empty = not rows and bool(f.get("required"))
+            if empty:
                 flagged.append(path)
-            return {"value": values, "rows": rows, "needsReview": bool(flagged)}, flagged
+            listed: Json = {"value": values, "rows": rows, "needsReview": bool(flagged)}
+            if empty:
+                listed["emptyRequired"] = True
+            return listed, flagged
         if row is not None:
             got = leaf(f, None if said is None else {"value": said, **row})
         else:
@@ -116,3 +120,98 @@ def scored(
     single: Json = {"fileId": file_id, "fields": results, "needsReview": review, "floor": floor}
     single["schema"] = [*asked(fields)]
     return ("review" if review else "ok"), single
+
+
+# A leaf's or cell's status on a read: found by the readers, not printed, settled by the judge, left in doubt by the
+# readers, read by one reader only (its page was not shown to the second), or rejected by one of its rules.
+FOUND, NOT_ON_PAGE, JUDGED, DISAGREED, ONE_READER, REJECTED = (
+    "found", "not_on_page", "judged", "disagreed", "one_reader", "rejected",
+)  # fmt: skip
+
+
+def _container(r: Json) -> str | None:
+    if "citation" in r:
+        return None
+    if isinstance(r.get("rows"), list):
+        return LIST
+    return GROUP if isinstance(r.get("fields"), dict) else None
+
+
+def walked(results: Json, prefix: str = "") -> list[tuple[str, Json]]:
+    """Every leaf and cell result of a scored read with its path (`bill_to.name`, `lines[2].amount`)."""
+    out: list[tuple[str, Json]] = []
+    for key, value in results.items():
+        r, path = json_object(value), f"{prefix}{key}"
+        kind = _container(r)
+        if kind == GROUP:
+            out += walked(json_object(r["fields"]), f"{path}.")
+        elif kind == LIST:
+            for i, row in enumerate(entries(r["rows"])):
+                out += walked(json_object(json_object(row).get("cells")), f"{path}[{i}].")
+        else:
+            out.append((path, r))
+    return out
+
+
+def flagged(results: Json) -> list[str]:
+    """The paths a person must check, each group and list marked when anything inside it is; a required list with no
+    rows names the list itself."""
+    out: list[str] = []
+    for key, value in results.items():
+        r = json_object(value)
+        kind = _container(r)
+        if kind is None:
+            if r.get("needsReview"):
+                out.append(key)
+            continue
+        inner = (
+            flagged(json_object(r["fields"]))
+            if kind == GROUP
+            else [
+                f"[{i}].{p}"
+                for i, row in enumerate(entries(r["rows"]))
+                for p in flagged(json_object(json_object(row).get("cells")))
+            ]
+        )
+        own = [key] if kind == LIST and r.get("emptyRequired") else []
+        mine = own + [f"{key}{'.' if kind == GROUP else ''}{p}" for p in inner]
+        r["needsReview"] = bool(mine)
+        out += mine
+    return out
+
+
+def marked(out: Json, judged: set[str], unsettled: dict[str, str]) -> Status:
+    """Each leaf's and cell's status (and why, when it is not found), the paths that need a person, and the summary:
+    counts per status, the checks that failed and each list's rows. `review` when any path needs a person."""
+    fields = json_object(out["fields"])
+    counts: dict[str, int] = {}
+    failed: list[str] = []
+    for path, r in walked(fields):
+        reason: str | None = None
+        if path in unsettled:
+            status = ONE_READER if ONE_READER_WHY in unsettled[path] else DISAGREED
+            reason = unsettled[path]
+            r["needsReview"] = True
+        elif r.get("rejected"):
+            status, reason = REJECTED, str(r["rejected"])
+            if reason.startswith("check:") and reason[6:] not in failed:
+                failed.append(reason[6:])
+        elif r.get("value") is None:
+            status = NOT_ON_PAGE
+        else:
+            status = JUDGED if path in judged else FOUND
+        r["status"] = status
+        if status == JUDGED:
+            r["source"] = "judge"
+        if reason is not None or r.get("struck"):
+            r["reason"] = reason or f"crossed out on the page: {' '.join(str(w) for w in entries(r.get('struck')))}"
+        counts[status] = counts.get(status, 0) + 1
+    rows = {k: len(entries(json_object(v)["rows"])) for k, v in fields.items() if _container(json_object(v)) == LIST}
+    out["needsReview"] = [*flagged(fields)]
+    summary: Json = {"counts": {**counts}, "checksFailed": [*failed], "rows": {**rows}}
+    out["summary"] = summary
+    return "review" if out["needsReview"] else "ok"
+
+
+# The words second_read gives a cell only one reader saw; matched here so ops_extract does not import the service.
+ONE_READER_WHY = "only one reader saw its page"
