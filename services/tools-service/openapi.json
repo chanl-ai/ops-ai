@@ -17531,6 +17531,16 @@
             },
             "description": "Successful Response"
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_HeldHost_"
+                }
+              }
+            },
+            "description": "The host is not listed; a Security admin was asked"
+          },
           "400": {
             "content": {
               "application/json": {
@@ -32344,6 +32354,16 @@
             },
             "description": "Successful Response"
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_HeldHost_"
+                }
+              }
+            },
+            "description": "The host is not listed; a Security admin was asked"
+          },
           "400": {
             "content": {
               "application/json": {
@@ -35915,6 +35935,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_HeldHost_"
+                }
+              }
+            },
+            "description": "The host is not listed; a Security admin was asked"
           },
           "400": {
             "content": {

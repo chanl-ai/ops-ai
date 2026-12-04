@@ -5,6 +5,7 @@ reaches the model call (so a real model is never asked for it). Through a script
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast
 
@@ -41,8 +42,8 @@ class NoKnowledge:
         return []
 
 
-async def turn(model: Any, schema: dict[str, Any] | None = SCHEMA) -> TurnResult:
-    req = TurnRequest("t1", "r1", SETTINGS, [], user_turn="Card charged twice for 42.50", output_schema=schema)
+async def turn(model: Any, schema: dict[str, Any] | None = SCHEMA, settings: AgentSettings = SETTINGS) -> TurnResult:
+    req = TurnRequest("t1", "r1", settings, [], user_turn="Card charged twice for 42.50", output_schema=schema)
     events = [e async for e in run_turn(req, KernelPorts(model=model, tools=NoTools(), knowledge=NoKnowledge()))]
     return events[-1].result  # type: ignore[attr-defined]
 
@@ -91,6 +92,15 @@ async def test_output_not_matching_the_schema_is_a_schema_error() -> None:
 async def test_free_text_where_a_schema_is_required_is_a_schema_error() -> None:
     result = await turn(answering("It looks like a dispute.")[0])
     assert (result.status, result.error_code, result.output) == ("failed", "schema_error", None), result
+
+
+async def test_a_schema_error_quoting_the_reply_masks_it_when_the_agent_redacts() -> None:
+    """The error quotes how the reply began, and a chat or test-panel turn shows the error; with redactPii on, an
+    email in that reply showed unmasked."""
+    reply = "Ann at ann.lee@example.com says it looks like a dispute."
+    result = await turn(answering(reply)[0], settings=replace(SETTINGS, redact_pii=True))
+    assert result.error_code == "schema_error" and result.error and "The reply began: Ann at" in result.error, result
+    assert "ann.lee@example.com" not in result.error, result.error
 
 
 async def test_a_turn_without_a_schema_still_answers_in_text() -> None:

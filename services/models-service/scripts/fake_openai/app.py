@@ -307,7 +307,9 @@ async def answer(script: Script, model: str, body: dict[str, Any]) -> Completion
                 "function": {"name": workflows[0], "arguments": json.dumps(args)},
             }
             return Completion(None, prompt_tokens, 1, [call])
-    if offered and last.get("role") == "user":
+    # Only a turn that scripts its own call or answer reaches the scripted model: its default for a forced call (the
+    # smallest valid arguments) would make a request no rule matches succeed with empty values instead of failing.
+    if offered and last.get("role") == "user" and re.search(r"\b(call \w+|answer \{)", _text(last)):
         scripted = await ScriptedProvider().complete(model, body)
         # A call, or its refusal of arguments that are not one JSON object ("call <tool>: ..."), is the answer.
         if scripted.tool_calls or (scripted.text or "").startswith("call "):
