@@ -1,6 +1,6 @@
 # Warm cloud boxes: a Fly Sprite that holds its own checkout and its own running stack, served at its own address.
 # scripts/sprite-lane.sh does the work; scripts/box-setup.sh runs inside the box. Design: docs/architecture/cloud-boxes.md.
-.PHONY: box-up box-url box-status box-check box-sleep box-stop box-reset box-base box-branch box-usecases box-lock box-unlock box-lock-status
+.PHONY: box-up box-url box-status box-check box-sleep box-stop box-reset box-base box-branch box-usecases box-lock box-unlock box-lock-status box-walk
 
 ##@ Cloud boxes (NAME=ops-ai-box-1; the verbs that drive a box take its lock for OWNER=, default <user>@<checkout folder>)
 
@@ -43,6 +43,10 @@ box-branch: ## Restore the base checkpoint and bring BRANCH up on it (an increme
 box-usecases: ## Run use cases in the box on BRANCH (default develop), UC= and LAYER= optional; logs land in .logs/usecases/
 	@[ -n "$(NAME)" ] || { echo "make box-usecases: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
 	@OWNER="$(OWNER)" bash $(ROOT)/scripts/sprite-lane.sh usecases $(NAME) $(or $(BRANCH),develop) "$(UC)" "$(LAYER)"
+
+box-walk: ## Walk console routes inside the box against its own console (dev sign-in works there): make box-walk NAME=ops-ai-box-1 ROUTES="/work /tools" [AS=admin,member] [WIDTHS=1440,390] [OWNER=]; screenshots and report land in .logs/agents/
+	@[ -n "$(NAME)" ] && [ -n "$(ROUTES)" ] || { echo "make box-walk: name the box and the routes, e.g. NAME=ops-ai-box-1 ROUTES=/work"; exit 2; }
+	@OWNER="$(OWNER)" bash $(ROOT)/scripts/sprite-lane.sh walk $(NAME) "$(ROUTES)" "$(or $(AS),admin,member)" "$(or $(WIDTHS),1440,390)"
 
 box-lock: ## Hold the box for OWNER= across several runs; refused while another owner holds it (a lock over 45 minutes old is taken over)
 	@[ -n "$(NAME)" ] || { echo "make box-lock: name the box, e.g. NAME=ops-ai-box-1 [OWNER=builder-roles]"; exit 2; }

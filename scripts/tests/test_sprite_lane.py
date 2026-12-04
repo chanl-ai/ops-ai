@@ -222,7 +222,7 @@ def test_walk_runs_the_walk_in_the_box_under_the_lock_and_copies_its_evidence_ba
     evidence = tmp_path / "evidence"
     (evidence / ".logs" / "agents" / "box-walk").mkdir(parents=True)
     (evidence / ".logs" / "agents" / "box-walk" / "report.md").write_text("OK /work admin 390\n")
-    archive = tmp_path / "walk.tgz"
+    archive, shipped = tmp_path / "walk.tgz", tmp_path / "walker.tgz"
     with tarfile.open(archive, "w:gz") as t:
         t.add(evidence / ".logs", arcname=".logs")
     bin_dir, log, here = tmp_path / "bin", tmp_path / "log", tmp_path / "checkout"
@@ -234,7 +234,8 @@ def test_walk_runs_the_walk_in_the_box_under_the_lock_and_copies_its_evidence_ba
         'case "$1" in\n'
         '  list) printf "ops-ai-box-1   \\n" ;;\n'
         '  api) printf \'{"url":"https://b-x.sprites.app/","status":"warm"}\' ;;\n'
-        f'  exec) case "$*" in *VERB=take*) echo "box locked by x" ;; *"tar -cz"*) cat "{archive}" ;;'
+        f'  exec) case "$*" in *VERB=take*) echo "box locked by x" ;; *"tar -xz -C"*) cat > "{shipped}" ;;'
+        f' *"tar -cz"*) cat "{archive}" ;;'
         ' *ui_walk.mjs*) echo "OK /work admin 390" ;; esac ;;\n'
         "esac\n"
     )
@@ -251,7 +252,11 @@ def test_walk_runs_the_walk_in_the_box_under_the_lock_and_copies_its_evidence_ba
     assert out.returncode == 0, out.stdout + out.stderr
     calls = log.read_text()
     walk = calls.index("env ROUTES=/work /tools AS=admin WIDTHS=390 bash -c")
-    assert -1 < calls.find("VERB=take OWNER=qa") < walk < calls.index("ui_walk.mjs"), calls
+    assert (
+        -1 < calls.find("VERB=take OWNER=qa") < calls.find("tar -xz -C") < walk < calls.index("walk-bin/ui_walk.mjs")
+    ), calls
+    with tarfile.open(shipped) as t:
+        assert {"ui_walk.mjs", "project_profile.mjs"} <= set(t.getnames()), t.getnames()
     copied = list(here.glob(".logs/agents/box-walk-ops-ai-box-1-*/report.md"))
     assert len(copied) == 1 and copied[0].read_text() == "OK /work admin 390\n", out.stdout
     assert (copied[0].parent / "run.log").read_text().strip() == "OK /work admin 390"

@@ -214,10 +214,16 @@ case "${1:-}" in
     out=".logs/agents/box-walk-$sprite-$(date +%Y%m%d-%H%M%S)"
     mkdir -p "$out"
     rc=0
+    # The walker is this checkout's, not the box's: the box's ~/ops-ai is on develop and may lack the cookie support.
+    # It lands in the ignored .logs folder so the box's checkout stays clean; packages resolve from ~/ops-ai.
+    tar -cz -C "$(dirname "$0")/agents" ui_walk.mjs project_profile.mjs |
+      "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c \
+        'rm -rf ~/ops-ai/.logs/agents/walk-bin && mkdir -p ~/ops-ai/.logs/agents/walk-bin && tar -xz -C ~/ops-ai/.logs/agents/walk-bin' ||
+      die "could not copy the walker into $sprite"
     "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- env "ROUTES=$routes" "AS=$as" "WIDTHS=$widths" bash -c \
       'cd ~/ops-ai && export PATH="$HOME/box/bin:$PATH" && rm -rf .logs/agents/box-walk &&
        origin=$(sed -n "s/^OPS_PUBLIC_ORIGIN=//p" .env | tail -1) &&
-       OPS_WALK_COOKIE="ops_box=$(cat ~/box/key)" OPS_WALK_COOKIE_URL="$origin" node scripts/agents/ui_walk.mjs \
+       OPS_WALK_API_FROM="$origin" OPS_WALK_API_TO=http://127.0.0.1:8082 node .logs/agents/walk-bin/ui_walk.mjs \
          --routes $ROUTES --as "$AS" --widths "$WIDTHS" --origin http://localhost:3016 --out .logs/agents/box-walk' \
       2>&1 | tee "$out/run.log" || rc=$?
     "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c \
