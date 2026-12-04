@@ -304,6 +304,9 @@ const watched = new WeakSet<BrowserContext>();
 /** Declares that the pages under each path (all pages when none is given) are meant to draw sample data. */
 export function expectSampleData(...paths: string[]): void {
   expectedSample.push(...(paths.length ? paths : ['/']));
+  // Settings pages still on sample data open only with the sample_settings install flag; set before the stack starts.
+  const flags = (process.env.OPS_FLAGS ?? '').split(',').filter(Boolean);
+  if (!flags.includes('sample_settings')) process.env.OPS_FLAGS = [...flags, 'sample_settings'].join(',');
 }
 
 /** Declares that only these exact pages draw sample data; their child pages still fail the run if they do. */

@@ -121,7 +121,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-163 | platform-service | A password in an SSO-only workspace, another provider's answer and a reused code are refused | api | `platform-service/wrong-sign-in-provider-refused.md` |
 | uc-164 | platform-service | Workspace admins create a team with its first admin, rename, archive and restore it; others cannot | api, ui | `platform-service/workspace-admins-manage-teams.md` |
 | uc-212 | platform-service | A workspace sets its security and default teams, and SSO groups put new people in mapped teams | api | `platform-service/workspace-security-default-teams-and-groups.md` |
-| uc-213 | platform-service | A Security admin sets an OIDC provider on Settings > Sign-in, and its domain routes sign-in only once its DNS TXT record is verified | api, ui | `platform-service/sign-in-providers-and-domain-proof.md` |
+| uc-213 | platform-service | A Security admin sets an OIDC provider on Settings > Govern > Security > Sign-in, and its domain routes sign-in only once its DNS TXT record is verified | api, ui | `platform-service/sign-in-providers-and-domain-proof.md` |
 | uc-214 | platform-service | Five wrong passwords lock sign-in and step-up for fifteen minutes, reset mail is capped at three an hour, and a reset ends the lock | api, ui | `platform-service/wrong-passwords-lock-sign-in.md` |
 | uc-215 | platform-service | A SAML provider with signed requests and required encryption signs a person in; another key, old key transport and a plain assertion are refused | api | `platform-service/saml-signed-requests-and-encrypted-assertions.md` |
 | uc-216 | platform-service | A person invited as a viewer reads the team's work, changes none of it, invites nobody and acts in no other team | api, ui | `platform-service/role-viewer.md` |
@@ -356,3 +356,4 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-988 | agents-service | Sort a support email and draft the reply: the category and the draft's text are checked, not only the run's end | none | `workflows/sort-a-support-email-and-draft-the-reply.md` |
 | uc-989 | agents-service | Read an invoice file into fields: the values read are checked, not only the run's end | none | `workflows/read-an-invoice-file-into-fields.md` |
 | uc-991 | platform-service | The second line reads the risk portfolio, a project hub and a draft | ui | `platform-service/the-second-line-reads-the-risk.md` |
+| uc-agents-4 | agents-service | A person retries a chat reply that failed on a busy model | ui | `(no doc)` |

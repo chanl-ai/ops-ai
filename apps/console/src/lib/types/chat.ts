@@ -254,6 +254,8 @@ export interface ChatMessage {
   /** The failure's kind and whether trying again can help, from the stream's error event (the one error model). */
   errorKind?: 'input' | 'refused' | 'upstream' | 'timeout' | 'internal';
   errorRetryable?: boolean;
+  /** The service's answer to whether Retry may run this failed reply again from the call that failed. */
+  canRetry?: boolean;
   /** The pinned guardrail that refused the question (`before`), replaced the answer with its message (`after`) or had it rewritten once (`corrected`). */
   guardrail?: { guardrailId: string; version: number; name: string; topic: string; when: 'before' | 'after' | 'corrected' };
   /** What a guardrail kept back (`withheld`, never shown) or took back after it was shown (`retracted`). Present only
@@ -504,6 +506,8 @@ export interface SendInput {
   overrides?: ChatOverrides;
   /** Replace this assistant message with a new answer to the question before it. */
   regenerate?: string;
+  /** Run this failed assistant reply again from the model call that failed; calls already answered are not paid again. */
+  retry?: string;
   /** Edit this user message: later messages are dropped and the edited question is answered again. */
   edit?: string;
   /** A skill, or one of its parts, picked from the / menu for this reply, with its inputs. */

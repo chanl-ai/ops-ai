@@ -2,7 +2,7 @@
 # scripts/sprite-lane.sh does the work; scripts/box-setup.sh runs inside the box. Design: docs/architecture/cloud-boxes.md.
 # The recipes read NAME, BRANCH, ROUTES and the rest from the environment (make exports what the caller typed), never as
 # $(NAME): a pasted value is shell text, so a quote in it would run the rest in the caller's shell.
-.PHONY: box-up box-url box-status box-check box-sleep box-stop box-reset box-base box-branch box-usecases box-lock box-unlock box-lock-status box-secrets-token box-walk
+.PHONY: box-up box-url box-status box-check box-sleep box-stop box-reset box-base box-branch box-usecases box-lock box-unlock box-lock-status box-secrets-token box-walk qa-batch
 
 ##@ Cloud boxes (NAME=ops-ai-box-1; the verbs that drive a box take its lock for OWNER=, default <user>@<checkout folder>)
 
@@ -65,3 +65,6 @@ box-unlock: ## Give the box back; only the OWNER= that holds it can
 box-lock-status: ## Who holds the box and for how long, or free
 	@[ -n "$${NAME:-}" ] || { echo "make box-lock-status: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
 	@bash $(ROOT)/scripts/sprite-lane.sh lock-status "$$NAME"
+
+qa-batch: ## One evidence run for every ready pull request (open, not draft, into develop, ci-ok green): merge them on a throwaway box branch, run the api use cases and the touched ui ones once, attribute reds, comment each PASS; make qa-batch [BOX=ops-ai-box-1] [PRS="12 14"] [DRY=1 prints the comments, posts none]
+	@python3 $(ROOT)/scripts/qa_batch.py --box $(or $(BOX),ops-ai-box-1) $(if $(PRS),--prs "$(PRS)") $(if $(filter 1,$(DRY)),--dry)

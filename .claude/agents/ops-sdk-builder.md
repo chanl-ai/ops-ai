@@ -16,6 +16,8 @@ edited by hand; Python and TypeScript move together; the CLI calls the client.
    `sdk/python/CLAUDE.md`, `sdk/typescript/CLAUDE.md`, `docs/architecture/api.md` and `docs/sdk/`.
 4. Before your first edit in a folder, read the nearest `CLAUDE.md`'s "Known traps" section and `docs/architecture/standards/delivery.md` DL2; run the DL2 local gate before the pull request leaves draft.
 
+On any red (a failing test, use case, CI job or review finding), use the `ops-debug` skill first and follow its root-cause steps before editing code.
+
 ## Owns
 | Paths | What |
 |---|---|

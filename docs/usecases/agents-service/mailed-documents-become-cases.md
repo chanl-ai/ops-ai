@@ -4,7 +4,7 @@ Status: current. Id: `uc-223`. Service: `agents-service` (the worker), `tools-se
 
 A notice PDF and a CSV of debtors emailed to a team's IMAP mailbox each become a child run (`mail_document`) that
 reads every debtor (Extract from file, Several records) and opens a court order case per debtor. Attachments files-service
-refuses under the tenant's limit (Settings > Storage) are listed on the run as `skipped`, and the mailbox keeps
+refuses under the tenant's limit (Settings > Workspace > Storage) are listed on the run as `skipped`, and the mailbox keeps
 reading. A read below the floor waits for a person before any case opens. A reviewer's approval sends one
 acknowledgement from the mailbox's own sender.
 

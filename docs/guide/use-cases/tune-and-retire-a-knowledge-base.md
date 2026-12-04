@@ -29,11 +29,11 @@ model alias must exist for them ([Models](../models.md)).
 
 | Step | Where | Expected |
 |---|---|---|
-| Search with both off | **Data › Knowledge bases**, open the base, then **Test**. Ask "how late can money leave", then "domestic wire" | Passages come back, possibly with the fees page first, and the trace shows neither a rerank nor a rewrite |
+| Search with both off | **Data Gateway › Knowledge bases**, open the base, then **Test**. Ask "how late can money leave", then "domestic wire" | Passages come back, possibly with the fees page first, and the trace shows neither a rerank nor a rewrite. On a Balanced or Precise base, an answer the base writes from those passages appears above them |
 | Turn on rerank | The base's **Settings** tab, **Search**: switch **Rerank** on and name a **Model alias** (leave it empty to use your installation's default model), then save. Ask "domestic wire" again | The trace says Reranked, shows a **Reranked** column scored 0 to 10, and the page that best answers the question is first |
 | Turn on rewrite | **Settings**: switch **Rerank** off so you see the rewrite on its own, switch **Rewrite the question** on, fill **Rewrite instruction**, save. Ask "how late can money leave" | The trace lists the question as asked and as searched (for example "domestic wire cutoff"), and the cutoff page comes first |
-| Retire the base | The base's page menu or the list row, **Delete** | If an agent uses the base, the dialog names it and keeps **Delete** off until you type the base's name |
-| Check | Open the **Knowledge bases** list | The base is gone from the list, and searching it by id from the command line returns not found |
+| Retire the base | The base's page menu or the list row, **Delete** | If an agent uses the base, the dialog names it and keeps **Delete** off until you type the base's name. A source another base reads stays, and a source that is syncing refuses the delete until its run ends |
+| Check | Open the **Knowledge bases** list | The base is gone from the list, and searching it by id from the command line returns not found. The documents and pages added to it no longer count as in use, so you can delete their files in Files |
 
 From the command line, with the base's id in `$KB`:
 
@@ -45,7 +45,7 @@ opsai kb search "$KB" "how late can money leave"
 opsai kb delete "$KB"
 ```
 
-Each `search` prints the passages, plus a `rerank` or `rewrite` entry when that setting ran. `--query-model` names the
+Each `search` prints the answer the base writes, then one line per passage. With `--json` it also prints a `rerank` or `rewrite` entry when that setting ran. `--query-model` names the
 model alias, and `default` uses your installation's default. `--rewrite rewrite` turns on the one rewrite mode. A mode
 that doesn't exist, such as `expand`, is refused with `invalid_retrieval`.
 
@@ -72,7 +72,7 @@ wording or the base is at fault. If you delete a base without reading the dialog
 - Deleting a base is tested as far as the base disappearing and the dialog naming the agents that use it. It is not yet
   tested that those agents stop using the base afterwards, or that they carry on answering from their other knowledge
   bases.
-- Rerank and rewrite each make a model call on every search, and rerank scores the top 20 pieces.
+- Rerank and rewrite each make a model call on every search, and rerank scores the top 20 pieces. The written answer is one more model call per question in **Test** and on the query route. When no model can write it, the passages come back with the reason.
 
 ## Next
 

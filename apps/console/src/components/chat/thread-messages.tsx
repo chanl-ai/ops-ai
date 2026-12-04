@@ -153,6 +153,7 @@ export function ThreadMessages({
               runTraceHref={m.runId ? `/chat/${threadId}/runs/${m.runId}` : undefined}
               onCopy={(text) => onCopy(text)}
               onRegenerate={m.id === lastAssistant?.id && !streaming ? () => onSend({ content: '', regenerate: m.id }, m.id) : undefined}
+              onRetry={m.id === lastAssistant?.id && !streaming && m.error ? () => onSend({ content: '', retry: m.id }, m.id) : undefined}
               onFeedback={(fb) => onFeedback(m.id, fb)}
               onWidgetAction={(widgetId, action) => onWidgetAction(m.id, widgetId, action)}
               onReply={streaming ? undefined : (text) => onSend({ content: text })}

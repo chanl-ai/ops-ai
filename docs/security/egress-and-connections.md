@@ -11,7 +11,7 @@ In Ops AI, every call to an outside system goes through one data gateway. The ga
 A Security admin allows one host, then a builder connects an app that uses it.
 
 <!-- site: steps -->
-1. As a Security admin, add the host your tools need to reach. In the console, open **Settings › Security › Egress** and choose **Add host**. From the command line:
+1. As a Security admin, add the host your tools need to reach. In the console, open **Settings › Govern › Security › Egress** and choose **Add host**. From the command line:
 
    ```bash
    opsai egress allow-host api.core-banking.example.com
@@ -19,18 +19,29 @@ A Security admin allows one host, then a builder connects an app that uses it.
    ```
 
 2. If the host is on a private network, choose **Add range** and enter the network in CIDR form, for example `10.20.0.0/16`. Public hosts need no range.
-3. As a builder, open the app in **Data › Apps**, turn it on and run one of its tools.
-4. Open **Govern › Activity** and find the call. It shows the tool, who it ran for and what came back.
+3. As a builder, open the app in **Data Gateway › Apps**, turn it on and run one of its tools.
+4. Open **Governance › Activity** and find the call. It shows the tool, who it ran for and what came back.
 
-When a builder connects an app that names an address nobody has allowed, the default is to hold the request and create a human task for the Security team. Approving the task adds the host to the list and the builder's screen retries what it was doing.
+## When an address is not on the list
 
-## A blocked call and an allowed one
+If your workspace is set to **Ask Security**, a person who names an address nobody has allowed does not hit an error. The request waits, and Ops AI opens a human task for the Security team. This applies whenever a builder does one of these:
+
+- Presses **Add custom app** and enters the app's address, or adds an MCP server by its address.
+- Reads an API's description to list its operations, or imports operations from it.
+- Saves a tool operation on an address of its own.
+- Adds a website as a knowledge source.
+
+Nothing is saved or sent to the host while the task waits. The builder sees that Security was asked and the task appears in **Human Tasks**. Once a Security admin approves it, the host is on the list and the builder repeats the action, which now goes through. If Security refuses, the next attempt fails with the reason Security gave, and an admin on the Security team can still list the host under **Egress**. The API answers the waiting case with status 202 and the task's id as `runKey`.
+
+A person who may manage the egress list adds the host in their own name without a task. Under **Builders allow it**, any builder does. Under **Any public address**, a public host needs no listing, and under **Only listed addresses** the action fails at once and names the host.
+
+## Blocked and allowed calls
 
 A tool call to the listed host succeeds and appears in the activity record. A call to any other host fails, and the message names the host that was refused, so a builder knows what to ask Security for. The agent sees the refusal as a tool error and can explain it to the person.
 
-## If you leave the list open
+## An open allow-list
 
-With the "Any public address" choice, tools may call any public host without anyone listing it. The gateway still blocks private, loopback, link-local and cloud metadata addresses, but a tool that a builder points at a host outside your control can send data there. Teams in regulated settings usually keep the default, where a Security admin approves each new host.
+With the **Any public address** choice, tools may call any public host without anyone listing it. The gateway still blocks private, loopback, link-local and cloud metadata addresses, but a tool that a builder points at a host outside your control can send data there. Teams in regulated settings usually keep the default, where a Security admin approves each new host.
 
 ## How a call leaves
 
@@ -61,10 +72,10 @@ A refusal lists every condition that failed.
 
 | Setting | What it does | Default | Who changes it |
 |---|---|---|---|
-| New app addresses | What happens when an app or tool names an address nobody has allowed: ask Security, let builders allow it in their own name, allow any public address, or refuse anything not listed | Ask Security | A Security admin, in Govern › Policies |
-| Allow-list | The hosts and private ranges tools may reach | Empty | A Security admin, in Settings › Security › Egress, or with `opsai egress` |
-| Only Security adds secrets | Builders may not add their team's own secrets | Off: builders add and use their team's secrets | A Security admin, in Govern › Policies |
-| Credentials | Entered once in the console, sealed with AES-256-GCM, never returned by any API, scrubbed from answers and logs, and limited to the teams they are shared with | Not applicable | A Security admin for shared credentials, or a builder for a team's own, in Data › Secrets |
+| New app addresses | What happens when an app or tool names an address nobody has allowed: ask Security, let builders allow it in their own name, allow any public address, or refuse anything not listed | Ask Security. A newly created workspace starts on Any public address, and an older one keeps Ask Security | A Security admin, in Governance › Policies |
+| Allow-list | The hosts and private ranges tools may reach | Empty | A Security admin, in Settings › Govern › Security › Egress, or with `opsai egress` |
+| Only Security adds secrets | Builders may not add their team's own secrets | Off: builders add and use their team's secrets | A Security admin, in Governance › Policies |
+| Credentials | Entered once in the console, sealed with AES-256-GCM, never returned by any API, scrubbed from answers and logs, and limited to the teams they are shared with | Not applicable | A Security admin for shared credentials, or a builder for a team's own, in Data Gateway › Secrets |
 
 ## Limits today
 

@@ -17,8 +17,11 @@
 #   scripts/sprite-lane.sh base <name>          build develop on the box once and save it as the box's base checkpoint
 #   scripts/sprite-lane.sh branch <name> <branch>  restore the base checkpoint, then bring the branch up on it
 #   scripts/sprite-lane.sh usecases <name> [branch] [uc] [layer]  run the use cases on the branch, logs to .logs/usecases/
+#       BOX_LOCAL_BRANCH=1 takes the branch from the box's own clone, not from origin (the qa batch's evidence branches);
+#       a uc holding a space or a colon is a list of id[:layer] run with ci_usecases.py, result in .logs/usecases/qa-batch.json
+#   scripts/sprite-lane.sh qa-batch-up|qa-batch-down|qa-batch-busy <name> [args]  the box half of `make qa-batch` (qa-batch-box.sh)
 #   scripts/sprite-lane.sh walk <name> <routes> [as] [widths]  walk console routes in the box, evidence to .logs/agents/
-#   scripts/sprite-lane.sh lock|unlock <name>  take or give back the box for OWNER (up, reset, base, branch and
+#   scripts/sprite-lane.sh lock|unlock <name>   take or give back the box for OWNER (up, reset, base, branch and
 #                                               usecases take it for their own run; a lock over 45 minutes old is stale)
 # Checkpoints are copy-on-write and belong to one sprite (`sprite checkpoint` has no clone across sprites), so each box
 # in the pool (ops-ai-box-1, ops-ai-try) keeps its own base. No box is created for a branch: the pool is reused.
@@ -188,10 +191,10 @@ case "${1:-}" in
     # A separate worktree of the branch, ~/uc, beside the box's checkout: ~/ops-ai is never cleaned or force-checked-out.
     # It is made once and moved to the branch's tip on each run. Each use case starts its own stack on its own ports and
     # database, so the box's console is not rebuilt. The box must have been set up once (make box-up or box-branch).
-    "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- env "BRANCH=$branch" bash -c \
+    "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- env "BRANCH=$branch" "LOCAL=${BOX_LOCAL_BRANCH:-}" bash -c \
       'export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 CI=true &&
-       git -C ~/ops-ai fetch -q origin "$BRANCH" &&
-       if [ -d ~/uc/.git ] || [ -f ~/uc/.git ]; then git -C ~/uc checkout -q --detach "$(git -C ~/ops-ai rev-parse FETCH_HEAD)"; else git -C ~/ops-ai worktree add -q --detach ~/uc FETCH_HEAD; fi &&
+       if [ -n "$LOCAL" ]; then ref=$(git -C ~/ops-ai rev-parse --verify "refs/heads/$BRANCH"); else git -C ~/ops-ai fetch -q origin "$BRANCH" && ref=$(git -C ~/ops-ai rev-parse FETCH_HEAD); fi &&
+       if [ -d ~/uc/.git ] || [ -f ~/uc/.git ]; then git -C ~/uc checkout -q --detach "$ref"; else git -C ~/ops-ai worktree add -q --detach ~/uc "$ref"; fi &&
        cd ~/uc && make -s install >/dev/null 2>&1 && echo "checked out $BRANCH@$(git rev-parse --short HEAD)"' \
       || die "could not check $branch out in $sprite"
     standin_address "$sprite"
@@ -209,11 +212,22 @@ case "${1:-}" in
       ${APPROVED_REAL_CALLS:+"APPROVED_REAL_CALLS=$APPROVED_REAL_CALLS"} bash -c \
       'cd ~/uc && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 && rm .logs/usecases/*.log 2>/dev/null
        secrets=(); [ -n "${APPROVED_REAL_CALLS:-}" ] && [ -x ~/box/secrets-run ] && [ -f ~/box/secrets-token ] && secrets=(~/box/secrets-run)
-       OPS_PG_PORT=5432 OPS_INFRA=external "${secrets[@]}" make usecase-test ${UC:+UC=$UC} ${LAYER:+LAYER=$LAYER}' 2>&1 | tee "$out/run.log" || rc=$?
+       export OPS_PG_PORT=5432 OPS_INFRA=external
+       case "$UC" in
+         *[\ :]*) rm -rf .logs/usecases/batch .logs/usecases/qa-batch.json; "${secrets[@]}" python3 scripts/ci_usecases.py run --no-gate --out .logs/usecases/qa-batch.json $UC ;;
+         *) "${secrets[@]}" make usecase-test ${UC:+UC=$UC} ${LAYER:+LAYER=$LAYER} ;;
+       esac' 2>&1 | tee "$out/run.log" || rc=$?
     "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c \
       'cd ~/uc && tar -cz .logs/usecases 2>/dev/null' | tar -xz -C "$out" 2>/dev/null || true
     echo "logs: $out"
     exit "$rc"
+    ;;
+  qa-batch-up | qa-batch-down | qa-batch-busy)
+    verb=${1#qa-batch-}
+    sprite=$(sprite_name "${2:?usage: sprite-lane.sh $1 <name> [args]}")
+    exists "$sprite" || die "no box named $sprite"
+    shift 2
+    "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -s -- "$verb" "$@" <"$(dirname "$0")/qa-batch-box.sh"
     ;;
   walk)
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh walk <name> <routes> [as] [widths]}")

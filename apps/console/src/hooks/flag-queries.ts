@@ -31,8 +31,14 @@ export const useFlag = (name: FlagName) => useFlagState(name) === 'on';
 
 /** The items whose flag is on; an item with no `flag` always stays. For lists of pages, actions, kinds and options. */
 export function useFlagged<T extends { flag?: FlagName }>(items: readonly T[]): T[] {
+  const offered = useFlagOffers();
+  return React.useMemo(() => items.filter((i) => offered(i.flag)), [items, offered]);
+}
+
+/** Whether an item carrying `flag` is offered: one with no flag always is. For nested lists `useFlagged` cannot reach. */
+export function useFlagOffers(): (flag?: FlagName) => boolean {
   const me = useMe();
-  // Joined to a string so the list keeps its identity across renders until a flag changes, for memoised columns.
+  // Joined to a string so the answer keeps its identity across renders until a flag changes, for memoised lists.
   const on = (me.data?.flags ?? []).filter((f) => f.on).map((f) => f.name).join(',');
-  return React.useMemo(() => items.filter((i) => !i.flag || on.split(',').includes(i.flag)), [items, on]);
+  return React.useCallback((flag?: FlagName) => !flag || on.split(',').includes(flag), [on]);
 }
