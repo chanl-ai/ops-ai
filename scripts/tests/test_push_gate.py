@@ -12,7 +12,13 @@ ROOT = Path(__file__).resolve().parents[2]
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
 
 
-def repo_with_card(tmp_path: Path, story: dict | None, branch: str = "feat/x-thing") -> tuple[Path, dict[str, str]]:
+def repo_with_card(
+    tmp_path: Path,
+    story: dict | None,
+    branch: str = "feat/x-thing",
+    agents: dict[str, str] | None = None,
+    me: str = "",
+) -> tuple[Path, dict[str, str]]:
     repo = tmp_path / "repo"
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
     subprocess.run(["git", "-C", str(repo), "config", f"branch.{branch}.card", "c-1"], check=True)
@@ -21,7 +27,14 @@ def repo_with_card(tmp_path: Path, story: dict | None, branch: str = "feat/x-thi
     (repo / ".githooks/pre-push").write_text((ROOT / ".githooks/pre-push").read_text())
     (repo / "scripts/push_gate.py").write_text((ROOT / "scripts/push_gate.py").read_text())
     fake = tmp_path / "cl"
-    fake.write_text("#!/bin/sh\n" + (f"echo '{json.dumps({'data': story})}'\n" if story is not None else "exit 1\n"))
+    board = {"data": {"agents": [{"id": i, "name": n} for i, n in (agents or {}).items()]}}
+    reply = f"echo '{json.dumps({'data': story})}'\n" if story is not None else "exit 1\n"
+    fake.write_text(
+        '#!/bin/sh\ncase "$*" in\n'
+        f"*board*) echo '{json.dumps(board)}' ;;\n"
+        f"*whoami*) echo '{json.dumps({'data': {'name': me}})}' ;;\n"
+        f"*) {reply.strip()} ;;\nesac\n"
+    )
     fake.chmod(0o755)
     return repo, {**os.environ, **GIT_ENV, "OPS_CL": str(fake)}
 
@@ -180,3 +193,51 @@ def test_a_merge_commit_that_adds_a_file_is_not_a_plain_develop_merge(tmp_path: 
     git_in(repo, "add", ".")
     git_in(repo, "commit", "-qm", "merge that adds code")
     assert gate_head(repo, env).returncode == 1
+
+
+PLAN = {"approvedBy": "agent-owner", "gated": []}
+NOTE = {"action": "comment", "actor": "agent-dr", "note": "acceptance criteria"}
+NAMES = {"agent-dr": "design-reviewer-c-1 (abc123)", "agent-b": "templates-builder", "agent-owner": "orch"}
+
+
+def test_a_design_reviewer_note_is_the_architecture_review(tmp_path: Path) -> None:
+    story = {"plan": PLAN, "events": [{"action": "plan", "actor": "agent-b"}, NOTE]}
+    assert run_gate(*repo_with_card(tmp_path, story, agents=NAMES, me="templates-builder")).returncode == 0
+
+
+def test_the_builders_own_note_is_no_architecture_review(tmp_path: Path) -> None:
+    own = {"action": "comment", "actor": "agent-b", "note": "reviewed it myself"}
+    story = {"plan": PLAN, "events": [{"action": "plan", "actor": "agent-b"}, own]}
+    done = run_gate(*repo_with_card(tmp_path, story, agents=NAMES, me="templates-builder"))
+    assert done.returncode == 1 and "no architecture review" in done.stderr, done.stderr
+
+
+def test_a_design_reviewer_name_on_the_pusher_does_not_review_its_own_card(tmp_path: Path) -> None:
+    story = {"plan": PLAN, "events": [{"action": "plan", "actor": "agent-b"}, NOTE]}
+    assert run_gate(*repo_with_card(tmp_path, story, agents=NAMES, me="design-reviewer-c-1")).returncode == 1
+
+
+def test_a_plan_held_for_the_owner_and_approved_by_its_pusher_refuses(tmp_path: Path) -> None:
+    held = {"approvedBy": "agent-b", "gated": ["deploy/x"]}
+    story = {"plan": held, "events": [{"action": "plan", "actor": "agent-b"}, NOTE]}
+    done = run_gate(*repo_with_card(tmp_path, story, agents=NAMES, me="templates-builder"))
+    assert done.returncode == 1 and "approved by the identity" in done.stderr, done.stderr
+    story["plan"] = {**held, "approvedBy": "agent-owner"}
+    assert run_gate(*repo_with_card(tmp_path / "ok", story, agents=NAMES, me="templates-builder")).returncode == 0
+
+
+def fake_gh(tmp_path: Path, created: str) -> str:
+    gh = tmp_path / "gh"
+    gh.write_text(f'#!/bin/sh\necho \'[{{"createdAt": "{created}"}}]\'\n')
+    gh.chmod(0o755)
+    return str(gh)
+
+
+def test_a_pull_request_opened_before_the_gate_is_exempt_and_a_later_one_is_not(tmp_path: Path) -> None:
+    repo, env = repo_with_card(tmp_path, {"plan": {}, "events": []})
+    env["OPS_GH"] = fake_gh(tmp_path, "2026-12-04T04:40:00Z")
+    assert run_gate(repo, env).returncode == 0
+    env["OPS_GH"] = fake_gh(tmp_path, "2026-12-06T09:00:00Z")
+    assert run_gate(repo, env).returncode == 1
+    env["OPS_GH"] = str(tmp_path / "missing-gh")  # gh unreachable: no exemption
+    assert run_gate(repo, env).returncode == 1
