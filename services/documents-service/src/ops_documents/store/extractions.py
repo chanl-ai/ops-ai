@@ -56,6 +56,8 @@ extractions = sa.Table(
     sa.Column("attempts", sa.Integer, nullable=False),
     sa.Column("key_hash", sa.String(64), nullable=False),
     sa.Column("request_hash", sa.String(64), nullable=False),
+    # Raised by every change to the answer, so a correction made against an older answer is refused (409).
+    sa.Column("revision", sa.Integer, nullable=False, server_default="0"),
     sa.Column("asked_by", sa.String(320), nullable=False),
     sa.Column("asked_at", sa.DateTime(timezone=True), nullable=False),
     sa.Column("started_at", sa.DateTime(timezone=True)),
@@ -97,7 +99,10 @@ extraction_corrections = sa.Table(
     sa.Column("id", sa.Integer, primary_key=True, autoincrement=True),
     sa.Column("tenant_id", sa.String(64), nullable=False),
     sa.Column("extraction_id", sa.String(64), nullable=False),
-    sa.Column("field", sa.String(128), nullable=False),
+    # The leaf's path: a top-level key, or a group or list path such as line_items[2].amount.
+    sa.Column("field", sa.String(256), nullable=False),
+    # set | confirm | add_row | remove_row; rows written before actions existed are set.
+    sa.Column("action", sa.String(16), nullable=False, server_default="set"),
     # The record's position for an extraction of several records; null for a single one.
     sa.Column("record", sa.Integer),
     sa.Column("original", sa.Text, nullable=False),
@@ -208,6 +213,7 @@ class ExtractionRow(Out):
     error: str | None
     attempts: int
     request_hash: str
+    revision: int = 0
     asked_by: str
     asked_at: datetime
     finished_at: datetime | None
@@ -218,6 +224,7 @@ class CorrectionRow(Out):
     """One correction: the value it replaced, with its confidence, and the one a person put in its place."""
 
     field: str
+    action: str = "set"
     record: int | None
     original: Annotated[Any, JSON_TEXT]
     original_confidence: float
@@ -292,7 +299,15 @@ class ExtractionsStore(Store):
             await c.execute(
                 sa.update(extractions)
                 .where(extractions.c.tenant_id == tenant, extractions.c.id == extraction_id)
-                .values(status="queued", error_code=None, error=None, result=None, outcome=None, finished_at=None)
+                .values(
+                    status="queued",
+                    error_code=None,
+                    error=None,
+                    result=None,
+                    outcome=None,
+                    finished_at=None,
+                    revision=extractions.c.revision + 1,
+                )
             )
         found = await self.get(extraction_id)
         assert found is not None
@@ -322,6 +337,8 @@ class ExtractionsStore(Store):
                 error_code=error_code,
                 error=error,
                 finished_at=at,
+                # A finished answer is a new answer: a correction made against the one before is stale.
+                revision=extractions.c.revision + 1,
             )
         )
         if tokens is not None:
