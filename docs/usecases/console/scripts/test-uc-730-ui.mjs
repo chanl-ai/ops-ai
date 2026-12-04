@@ -4,7 +4,6 @@
 // approval rows and "Requester may decide" are no longer on Policies. Advanced holds the two-person rule, off until a team
 // turns it on, and the "Test accounts never ask" checkbox, which is on until a team saves it off.
 import { PLATFORM_PORT, TOOLS_PORT, approveToolReview, check, chromium, finish, consoleSignIn, withUiStack } from '@ops-ai/usecase-runner/harness';
-import { twoPersonRuleOn } from '../../lib/workflow_ui.mjs';
 
 const tools = `http://127.0.0.1:${TOOLS_PORT}`;
 const TAG = Math.random().toString(36).slice(2, 6);
@@ -114,27 +113,10 @@ await withUiStack(async (consoleUrl, stack) => {
       check('4 the approval rows moved to Approvals', old === 0, old);
     });
 
-    await step('5 A saved two-person rule survives a reload', async () => {
-      await page.goto(`${consoleUrl}/settings/approvals`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      await page.getByTestId('approvals-advanced').click();
-      const rule = page.getByRole('switch', { name: TWO_PERSON });
-      await rule.waitFor();
-      check('5 the two-person rule is off by default', (await rule.getAttribute('aria-checked')) === 'false');
-      await rule.click();
-      await page.getByTestId('setting-approvals-two-person').getByRole('button', { name: 'Save' }).click();
-      await page.getByText(/Saved: Two-person rule/).first().waitFor();
-      await page.reload({ waitUntil: 'domcontentloaded' });
-      await page.getByTestId('approvals-advanced').click();
-      const again = page.getByRole('switch', { name: TWO_PERSON });
-      await again.waitFor();
-      check('5 the two-person rule is still on after a reload', (await again.getAttribute('aria-checked')) === 'true');
-    });
-
-    // With the two-person rule off (the default), a person holding reviews.decide approves their own write and no card
-    // shows, so James's team turns it on first, as step 5 does for Wanjiru's.
+    // Steps 7 and 7b run on the team's defaults (nothing saved, two-person rule off), so they come before step 5 saves it.
+    let held = null;
     await step('7 A test run of a write on a live account shows the approval card; no refuses it, yes runs it', async () => {
       // A published Operations module with one write, on the fake bank, and no account of its own: a live account.
-      await twoPersonRuleOn('team_ops');
       const S = await as('s.adeyemi@harborpine.example', 'team_security');
       const J = await as('j.richardson@harborpine.example', 'team_ops');
       const N = await as('n.petrov@harborpine.example', 'team_security');
@@ -161,6 +143,7 @@ await withUiStack(async (consoleUrl, stack) => {
         return (await answered).json();
       };
       const first = await run();
+      held = { id, body: runs[0] };
       check('7 the first run is held for the person, nothing sent', first.data?.denyReason === 'approval_token_missing', first.data);
       const card = panel.getByTestId('ask-first-card');
       await card.waitFor({ timeout: 15_000 }).catch(async (e) => {
@@ -180,6 +163,38 @@ await withUiStack(async (consoleUrl, stack) => {
       const answer = await yes;
       // The fake bank answers this route 401 (no key on a blank module); what matters is that the gateway sent the write.
       check('7 Allow sends the write to the app', answer.data?.decision === 'allow' && answer.data?.stubbed === false && answer.data?.reachedHost === stack.bank.host && answer.data?.request?.method === 'POST', answer.data);
+    });
+
+    await step('7b Under the defaults, a tester who decides reviews and one who does not are both asked first', async () => {
+      if (!held?.body) throw new Error('step 7 made no test run to repeat');
+      // Lena holds no role that decides reviews; a custom role lets her run tools, and nothing more.
+      const P = await as('w.kamau@harborpine.example', 'team_ops');
+      const role = (await json(await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/roles`, { method: 'POST', headers: P, body: JSON.stringify({ name: `Tool tester ${TAG}`, description: 'Runs tools in tests', permissions: [{ area: 'tools', action: 'view', scope: 'all' }, { area: 'tools', action: 'run', scope: 'all' }] }) })));
+      if (!role?.id) throw new Error(`setup: the tester role was not made: ${JSON.stringify(role).slice(0, 300)}`);
+      const gave = await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/roles/${role.id}/holders`, { method: 'POST', headers: P, body: JSON.stringify({ kind: 'person', id: 'usr_chat' }) });
+      if (gave.status !== 201) throw new Error(`setup: the tester role was not given: ${gave.status} ${(await gave.text()).slice(0, 200)}`);
+      const unconfirmed = { ...held.body, confirmed: undefined };
+      for (const [who, email] of [['James, who decides reviews', 'j.richardson@harborpine.example'], ['Lena, who does not', 'l.brandt@harborpine.example']]) {
+        const r = await fetch(`${tools}/v1/tool-modules/${held.id}/test`, { method: 'POST', headers: await as(email, 'team_ops'), body: JSON.stringify(unconfirmed) });
+        const out = r.ok ? (await r.json()).data : { status: r.status, body: (await r.text()).slice(0, 300) };
+        check(`7b ${who}: the live-account test run waits for their yes, nothing sent`, out?.decision === 'deny' && out?.denyReason === 'approval_token_missing', out);
+      }
+    });
+
+    await step('5 A saved two-person rule survives a reload', async () => {
+      await page.goto(`${consoleUrl}/settings/approvals`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await page.getByTestId('approvals-advanced').click();
+      const rule = page.getByRole('switch', { name: TWO_PERSON });
+      await rule.waitFor();
+      check('5 the two-person rule is off by default', (await rule.getAttribute('aria-checked')) === 'false');
+      await rule.click();
+      await page.getByTestId('setting-approvals-two-person').getByRole('button', { name: 'Save' }).click();
+      await page.getByText(/Saved: Two-person rule/).first().waitFor();
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.getByTestId('approvals-advanced').click();
+      const again = page.getByRole('switch', { name: TWO_PERSON });
+      await again.waitFor();
+      check('5 the two-person rule is still on after a reload', (await again.getAttribute('aria-checked')) === 'true');
     });
 
         await step('6 A member reads why a setting is locked, from the permission check', async () => {
