@@ -7819,6 +7819,15 @@ export interface operations {
                     "application/json": components["schemas"]["Envelope_AccountDetail_"];
                 };
             };
+            /** @description The host is not listed; a Security admin was asked */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_HeldHost_"];
+                };
+            };
             /** @description Invalid request */
             400: {
                 headers: {
@@ -14759,6 +14768,15 @@ export interface operations {
                     "application/json": components["schemas"]["Envelope_DiscoveryResult_"];
                 };
             };
+            /** @description The host is not listed; a Security admin was asked */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_HeldHost_"];
+                };
+            };
             /** @description Invalid request */
             400: {
                 headers: {
@@ -16643,6 +16661,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_ToolModuleDetail_"];
+                };
+            };
+            /** @description The host is not listed; a Security admin was asked */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_HeldHost_"];
                 };
             };
             /** @description Invalid request */

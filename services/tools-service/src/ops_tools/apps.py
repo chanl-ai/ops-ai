@@ -93,6 +93,7 @@ from .connections.service import (
 )
 from .connectors import MyConnector, my_connectors
 from .defaults import DEFAULTS_VERSION, ensure_defaults
+from .held_hosts import HELD
 from .modules.directory import Directory
 from .modules.executions import CallRowJson
 from .modules.policy import WriteApprovals, tool_mode
@@ -2507,7 +2508,7 @@ def apps_router(apps: Apps, directory: Directory) -> APIRouter:
         approval policies and who uses each tool are asked of the platform and agents-service."""
         return ok(await my_connectors(apps, who, app))
 
-    @r.post("/v1/apps", name="add", response_model=Envelope[AccountDetail], status_code=201)
+    @r.post("/v1/apps", name="add", response_model=Envelope[AccountDetail], status_code=201, responses=HELD)
     async def add_app(body: NewAppIn, who: Annotated[Caller, Depends(caller)]) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """A custom app, as its first account, which the answer is (its id is the app's): by name with a sign-in kind,
         or an MCP server by its address, whose sign-in is found from the server. No request transaction: the server is
