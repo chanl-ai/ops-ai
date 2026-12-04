@@ -131,10 +131,55 @@ def test_usecases_passes_the_approved_real_calls_to_the_run_on_the_box(tmp_path:
     for approved in ("3", ""):
         args = ("usecases", "ops-ai-b-x", "develop", "uc-988", "sdk")
         result = run(tmp_path / (approved or "unset"), *args, box=("ops-ai-b-x", "warm"), APPROVED_REAL_CALLS=approved)
-        run_line = [c for c in result.log.splitlines() if "usecase-test" in c]
+        run_line = [c for c in result.log.splitlines() if "env UC=uc-988" in c]
         assert run_line, result.log
         forwarded = [w for w in run_line[0].split() if w.startswith("APPROVED_REAL_CALLS=")]
         assert forwarded == ([f"APPROVED_REAL_CALLS={approved}"] if approved else []), run_line
+
+
+def box_usecases_in_a_fake_home(tmp_path: Path, token: str | None) -> list[str]:
+    """Runs `usecases` with a sprite whose use-case exec really runs, in a fake box home, against a fake make. A box
+    with a token also has the secrets runner `make box-secrets-token` writes. Every other exec is only logged."""
+    home, bin_dir, log = tmp_path / "home", tmp_path / "bin", tmp_path / "log"
+    (home / "uc").mkdir(parents=True)
+    (home / "box").mkdir()
+    if token is not None:
+        (home / "box" / "secrets-token").write_text(token + "\n")
+        runner = home / "box" / "secrets-run"
+        runner.write_text(f'#!/usr/bin/env bash\necho "secrets-run $(cat ~/box/secrets-token)" >>"{log}"\nexec "$@"\n')
+        runner.chmod(0o755)
+    bin_dir.mkdir()
+    tools = {
+        "sprite": 'case "$1" in\n'
+        '  list) echo "ops-ai-b-x" ;;\n'
+        '  api) printf \'Calling API\\n{"url":"https://b-x.sprites.app/","status":"warm"}\' ;;\n'
+        '  exec) while [ "$1" != "--" ]; do shift; done; shift\n'
+        f'    case "$*" in *usecase-test*) HOME="{home}" "$@" ;; *) echo "exec $*" >>"{log}" ;; esac ;;\n'
+        "esac",
+        "make": f'echo "make $*" >>"{log}"',
+    }
+    for name, body in tools.items():
+        (bin_dir / name).write_text(f"#!/usr/bin/env bash\n{body}\n")
+        (bin_dir / name).chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "SPRITE_ORG": "chanl", "OWNER": "a"}
+    subprocess.run(
+        ["bash", str(SCRIPT), "usecases", "ops-ai-b-x", "develop", "uc-988", "sdk"],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return [c for c in log.read_text().splitlines() if c.startswith(("secrets-run ", "make "))]
+
+
+def test_usecases_reads_the_box_secrets_token_only_when_the_box_has_one(tmp_path: Path) -> None:
+    """Each box holds its own read-only token; a box without one runs as before, with no secrets manager."""
+    assert box_usecases_in_a_fake_home(tmp_path / "with", "tok-box-1") == [
+        "secrets-run tok-box-1",
+        "make usecase-test UC=uc-988 LAYER=sdk",
+    ]
+    assert box_usecases_in_a_fake_home(tmp_path / "without", None) == ["make usecase-test UC=uc-988 LAYER=sdk"]
 
 
 def test_the_base_key_moves_when_the_apt_list_changes(tmp_path: Path) -> None:

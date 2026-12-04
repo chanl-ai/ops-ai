@@ -1,6 +1,6 @@
 # Warm cloud boxes: a Fly Sprite that holds its own checkout and its own running stack, served at its own address.
 # scripts/sprite-lane.sh does the work; scripts/box-setup.sh runs inside the box. Design: docs/architecture/cloud-boxes.md.
-.PHONY: box-up box-url box-status box-check box-sleep box-stop box-reset box-base box-branch box-usecases box-lock box-unlock box-lock-status
+.PHONY: box-up box-url box-status box-check box-sleep box-stop box-reset box-base box-branch box-usecases box-lock box-unlock box-lock-status box-secrets-token
 
 ##@ Cloud boxes (NAME=ops-ai-box-1; the verbs that drive a box take its lock for OWNER=, default <user>@<checkout folder>)
 
@@ -40,9 +40,13 @@ box-branch: ## Restore the base checkpoint and bring BRANCH up on it (an increme
 	@[ -n "$(NAME)" ] && [ -n "$(BRANCH)" ] || { echo "make box-branch: name the box and the branch, e.g. NAME=ops-ai-box-1 BRANCH=feat/x"; exit 2; }
 	@OWNER="$(OWNER)" bash $(ROOT)/scripts/sprite-lane.sh branch $(NAME) $(BRANCH)
 
-box-usecases: ## Run use cases in the box on BRANCH (default develop), UC= and LAYER= optional, APPROVED_REAL_CALLS=<n> for real model calls (needs a model key on the box); logs land in .logs/usecases/
+box-usecases: ## Run use cases in the box on BRANCH (default develop), UC= and LAYER= optional, APPROVED_REAL_CALLS=<n> for real model calls (the model key comes through the box's token, make box-secrets-token); logs land in .logs/usecases/
 	@[ -n "$(NAME)" ] || { echo "make box-usecases: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
 	@OWNER="$(OWNER)" bash $(ROOT)/scripts/sprite-lane.sh usecases $(NAME) $(or $(BRANCH),develop) "$(UC)" "$(LAYER)"
+
+box-secrets-token: ## Give the box its own read-only secrets token (SECRETS_PROJECT/SECRETS_CONFIG, default ops-ai/dev, named after the box) in ~/box/secrets-token; never printed; needs OPS_BOX_TOKEN_CMD and OPS_BOX_SECRETS_RUN; FORCE=1 replaces one
+	@[ -n "$(NAME)" ] || { echo "make box-secrets-token: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
+	@bash $(ROOT)/scripts/box-secrets-token.sh $(NAME)
 
 box-lock: ## Hold the box for OWNER= across several runs; refused while another owner holds it (a lock over 45 minutes old is taken over)
 	@[ -n "$(NAME)" ] || { echo "make box-lock: name the box, e.g. NAME=ops-ai-box-1 [OWNER=builder-roles]"; exit 2; }

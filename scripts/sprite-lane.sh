@@ -196,10 +196,13 @@ case "${1:-}" in
     mkdir -p "$out"
     rc=0
     # The runner keeps the model keys only when APPROVED_REAL_CALLS reaches it. Unset stays unset, because a page reads
-    # any value, even 0, as a real run.
+    # any value, even 0, as a real run. A box given its own read-only token (make box-secrets-token) runs through
+    # ~/box/secrets-run, so the model key reaches the run without being written on the box.
     "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- env "UC=$uc" "LAYER=$layer" \
       ${APPROVED_REAL_CALLS:+"APPROVED_REAL_CALLS=$APPROVED_REAL_CALLS"} bash -c \
-      'cd ~/uc && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 && rm .logs/usecases/*.log 2>/dev/null; OPS_PG_PORT=5432 OPS_INFRA=external make usecase-test ${UC:+UC=$UC} ${LAYER:+LAYER=$LAYER}' 2>&1 | tee "$out/run.log" || rc=$?
+      'cd ~/uc && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 && rm .logs/usecases/*.log 2>/dev/null
+       secrets=(); [ -x ~/box/secrets-run ] && [ -f ~/box/secrets-token ] && secrets=(~/box/secrets-run)
+       OPS_PG_PORT=5432 OPS_INFRA=external "${secrets[@]}" make usecase-test ${UC:+UC=$UC} ${LAYER:+LAYER=$LAYER}' 2>&1 | tee "$out/run.log" || rc=$?
     "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c \
       'cd ~/uc && tar -cz .logs/usecases 2>/dev/null' | tar -xz -C "$out" 2>/dev/null || true
     echo "logs: $out"
