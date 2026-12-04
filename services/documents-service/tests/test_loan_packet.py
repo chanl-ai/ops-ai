@@ -110,6 +110,13 @@ def test_f2_a_page_never_read_is_never_correct() -> None:
     assert statuses(read((5, "Guarantor"), (7, "Date")), answer(40))["guarantor"] == "wrong"
 
 
+def test_f7_a_wrong_value_cited_on_the_right_page_is_wrong() -> None:
+    # The page was read and the citation is in range; only the value differs, so the value check alone decides.
+    got = answer(5)
+    got["fields"]["guarantor"]["value"] = "Tobias Renfrew"
+    assert statuses(read((5, "Guarantor"), (7, "Date")), got)["guarantor"] == "wrong"
+
+
 CATALOGUED = [{"id": "openai", "catalogued": True}, {"id": "scripted", "catalogued": False},
               {"id": "openai-compatible", "catalogued": False}]  # fmt: skip
 
