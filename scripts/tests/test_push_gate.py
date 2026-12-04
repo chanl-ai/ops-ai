@@ -1,0 +1,243 @@
+"""scripts/push_gate.py and the pre-push hook's call to it: a branch is pushed only when its card has an approved plan
+and an architecture review. cl is a fake program printing a canned card."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+
+
+def repo_with_card(
+    tmp_path: Path,
+    story: dict | None,
+    branch: str = "feat/x-thing",
+    agents: dict[str, str] | None = None,
+    me: str = "",
+) -> tuple[Path, dict[str, str]]:
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    subprocess.run(["git", "-C", str(repo), "config", f"branch.{branch}.card", "c-1"], check=True)
+    (repo / ".githooks").mkdir()
+    (repo / "scripts").mkdir()
+    (repo / ".githooks/pre-push").write_text((ROOT / ".githooks/pre-push").read_text())
+    (repo / "scripts/push_gate.py").write_text((ROOT / "scripts/push_gate.py").read_text())
+    fake = tmp_path / "cl"
+    board = {"data": {"agents": [{"id": i, "name": n} for i, n in (agents or {}).items()]}}
+    reply = f"echo '{json.dumps({'data': story})}'\n" if story is not None else "exit 1\n"
+    fake.write_text(
+        '#!/bin/sh\ncase "$*" in\n'
+        f"*board*) echo '{json.dumps(board)}' ;;\n"
+        f"*whoami*) echo '{json.dumps({'data': {'name': me}})}' ;;\n"
+        f"*) {reply.strip()} ;;\nesac\n"
+    )
+    fake.chmod(0o755)
+    return repo, {**os.environ, **GIT_ENV, "OPS_CL": str(fake)}
+
+
+def run_gate(repo: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["python3", "scripts/push_gate.py", "feat/x-thing"],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+APPROVED = {"plan": {"approvedBy": "agent-1"}, "events": [{"action": "review-approve"}]}
+
+
+def test_an_unapproved_plan_refuses_the_push(tmp_path: Path) -> None:
+    repo, env = repo_with_card(tmp_path, {"plan": {"approvedBy": None}, "events": [{"action": "review-approve"}]})
+    done = run_gate(repo, env)
+    assert done.returncode == 1 and "plan is not approved" in done.stderr, done.stderr
+
+
+def test_a_plan_with_no_approving_architecture_review_refuses_the_push(tmp_path: Path) -> None:
+    story = {"plan": {"approvedBy": "agent-1"}, "events": [{"action": "review-approve"}, {"action": "review-changes"}]}
+    repo, env = repo_with_card(tmp_path, story)
+    done = run_gate(repo, env)
+    assert done.returncode == 1 and "architecture review" in done.stderr, done.stderr
+    assert run_gate(*repo_with_card(tmp_path / "ok", APPROVED)).returncode == 0
+    assert run_gate(*repo_with_card(tmp_path / "down", None)).returncode == 1  # cl unreachable fails closed
+
+
+def test_the_hook_gates_a_feature_branch_and_lets_develop_through(tmp_path: Path) -> None:
+    repo, env = repo_with_card(tmp_path, {"plan": {}, "events": []})
+    sha = "1" * 40
+    zero = "0" * 40
+
+    def push(ref: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["sh", ".githooks/pre-push"],
+            cwd=repo,
+            env=env,
+            input=f"refs/heads/x {sha} {ref} {zero}\n",
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    blocked = push("refs/heads/feat/x-thing")
+    assert blocked.returncode == 1 and "push_gate" in blocked.stderr, blocked.stdout + blocked.stderr
+    assert push("refs/heads/develop").returncode == 0
+
+
+def test_a_plan_touching_no_shared_part_needs_no_owner_approval(tmp_path: Path) -> None:
+    # cl records such a plan as claimable with the owner reviewing the result; a plan held for the owner is not.
+    story = {"plan": {"gated": []}, "wait": None, "events": [{"action": "review-approve"}]}
+    assert run_gate(*repo_with_card(tmp_path / "free", story)).returncode == 0
+    held = {"plan": {"gated": ["deploy/x"]}, "wait": "plan", "events": [{"action": "review-approve"}]}
+    assert run_gate(*repo_with_card(tmp_path / "held", held)).returncode == 1
+
+
+def git_in(repo: Path, *args: str) -> str:
+    done = subprocess.run(
+        ["git", "-C", str(repo), *args], capture_output=True, text=True, check=True, env={**os.environ, **GIT_ENV}
+    )
+    return done.stdout.strip()
+
+
+def repo_on_develop(tmp_path: Path) -> tuple[Path, dict[str, str]]:
+    repo, env = repo_with_card(tmp_path, None)  # cl is down: only an exemption can let a push through
+    git_in(repo, "checkout", "-q", "-b", "develop")
+    (repo / "a.txt").write_text("a")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-qm", "base")
+    git_in(repo, "update-ref", "refs/remotes/origin/develop", "HEAD")
+    git_in(repo, "checkout", "-q", "-b", "feat/x-thing")
+    return repo, env
+
+
+def gate_head(repo: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    head = git_in(repo, "rev-parse", "HEAD")
+    return subprocess.run(
+        ["python3", "scripts/push_gate.py", "feat/x-thing", "feat/x-thing", head],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_a_docs_only_branch_needs_no_card_but_an_agent_guide_does(tmp_path: Path) -> None:
+    repo, env = repo_on_develop(tmp_path)
+    (repo / "docs").mkdir()
+    (repo / "docs/page.md").write_text("x")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-qm", "docs")
+    assert gate_head(repo, env).returncode == 0
+    (repo / "CLAUDE.md").write_text("rule")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-qm", "guide")
+    assert gate_head(repo, env).returncode == 1
+
+
+def test_a_branch_that_only_merges_develop_needs_no_card(tmp_path: Path) -> None:
+    repo, env = repo_on_develop(tmp_path)
+    git_in(repo, "checkout", "-q", "develop")
+    (repo / "b.py").write_text("print(1)")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-qm", "develop moves")
+    git_in(repo, "update-ref", "refs/remotes/origin/develop", "HEAD")
+    git_in(repo, "checkout", "-q", "feat/x-thing")
+    git_in(repo, "merge", "-q", "--no-ff", "-m", "merge develop", "origin/develop")
+    assert gate_head(repo, env).returncode == 0
+    (repo / "c.py").write_text("print(2)")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-qm", "code")
+    assert gate_head(repo, env).returncode == 1
+
+
+def test_a_code_file_renamed_to_a_document_still_counts_as_code(tmp_path: Path) -> None:
+    repo, env = repo_on_develop(tmp_path)
+    (repo / "docs").mkdir()
+    (repo / "docs/page.md").write_text("x")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-qm", "docs")
+    (repo / "svc.py").write_text("print(1)\n" * 20)
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-qm", "code")
+    git_in(repo, "update-ref", "refs/remotes/origin/develop", "HEAD")
+    git_in(repo, "checkout", "-q", "-b", "feat/x-thing2")
+    git_in(repo, "mv", "svc.py", "docs/svc.md")
+    git_in(repo, "commit", "-qm", "rename")
+    head = git_in(repo, "rev-parse", "HEAD")
+    done = subprocess.run(
+        ["python3", "scripts/push_gate.py", "feat/x-thing2", "feat/x-thing2", head],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 1, done.stderr
+
+
+def test_a_merge_commit_that_adds_a_file_is_not_a_plain_develop_merge(tmp_path: Path) -> None:
+    repo, env = repo_on_develop(tmp_path)
+    git_in(repo, "checkout", "-q", "-b", "side")
+    (repo / "side.md").write_text("s")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-qm", "side")
+    git_in(repo, "checkout", "-q", "feat/x-thing")
+    git_in(repo, "merge", "-q", "--no-ff", "--no-commit", "side")
+    (repo / "b.py").write_text("print(1)")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-qm", "merge that adds code")
+    assert gate_head(repo, env).returncode == 1
+
+
+PLAN = {"approvedBy": "agent-owner", "gated": []}
+NOTE = {"action": "comment", "actor": "agent-dr", "note": "acceptance criteria"}
+NAMES = {"agent-dr": "design-reviewer-c-1 (abc123)", "agent-b": "templates-builder", "agent-owner": "orch"}
+
+
+def test_a_design_reviewer_note_is_the_architecture_review(tmp_path: Path) -> None:
+    story = {"plan": PLAN, "events": [{"action": "plan", "actor": "agent-b"}, NOTE]}
+    assert run_gate(*repo_with_card(tmp_path, story, agents=NAMES, me="templates-builder")).returncode == 0
+
+
+def test_the_builders_own_note_is_no_architecture_review(tmp_path: Path) -> None:
+    own = {"action": "comment", "actor": "agent-b", "note": "reviewed it myself"}
+    story = {"plan": PLAN, "events": [{"action": "plan", "actor": "agent-b"}, own]}
+    done = run_gate(*repo_with_card(tmp_path, story, agents=NAMES, me="templates-builder"))
+    assert done.returncode == 1 and "no architecture review" in done.stderr, done.stderr
+
+
+def test_a_design_reviewer_name_on_the_pusher_does_not_review_its_own_card(tmp_path: Path) -> None:
+    story = {"plan": PLAN, "events": [{"action": "plan", "actor": "agent-b"}, NOTE]}
+    assert run_gate(*repo_with_card(tmp_path, story, agents=NAMES, me="design-reviewer-c-1")).returncode == 1
+
+
+def test_a_plan_held_for_the_owner_and_approved_by_its_pusher_refuses(tmp_path: Path) -> None:
+    held = {"approvedBy": "agent-b", "gated": ["deploy/x"]}
+    story = {"plan": held, "events": [{"action": "plan", "actor": "agent-b"}, NOTE]}
+    done = run_gate(*repo_with_card(tmp_path, story, agents=NAMES, me="templates-builder"))
+    assert done.returncode == 1 and "approved by the identity" in done.stderr, done.stderr
+    story["plan"] = {**held, "approvedBy": "agent-owner"}
+    assert run_gate(*repo_with_card(tmp_path / "ok", story, agents=NAMES, me="templates-builder")).returncode == 0
+
+
+def fake_gh(tmp_path: Path, created: str) -> str:
+    gh = tmp_path / "gh"
+    gh.write_text(f'#!/bin/sh\necho \'[{{"createdAt": "{created}"}}]\'\n')
+    gh.chmod(0o755)
+    return str(gh)
+
+
+def test_a_pull_request_opened_before_the_gate_is_exempt_and_a_later_one_is_not(tmp_path: Path) -> None:
+    repo, env = repo_with_card(tmp_path, {"plan": {}, "events": []})
+    env["OPS_GH"] = fake_gh(tmp_path, "2026-12-04T04:40:00Z")
+    assert run_gate(repo, env).returncode == 0
+    env["OPS_GH"] = fake_gh(tmp_path, "2026-12-06T09:00:00Z")
+    assert run_gate(repo, env).returncode == 1
+    env["OPS_GH"] = str(tmp_path / "missing-gh")  # gh unreachable: no exemption
+    assert run_gate(repo, env).returncode == 1

@@ -36,6 +36,8 @@ def make_repo(tmp_path: Path) -> tuple[Path, str]:
     (repo / ".githooks/pre-push").write_text((ROOT / ".githooks/pre-push").read_text())
     (repo / "pyproject.toml").write_text('[tool.ruff]\nline-length = 100\n[tool.ruff.lint]\nselect = ["E", "I"]\n')
     (repo / "ok.py").write_text("x = 1\n")
+    (repo / "scripts").mkdir()
+    (repo / "scripts/push_gate.py").write_text((ROOT / "scripts/push_gate.py").read_text())
     git(tmp_path, "init", "-q", str(repo))
     git(repo, "add", ".")
     git(repo, "commit", "-qm", "base")
@@ -85,7 +87,7 @@ def test_a_real_push_runs_the_trees_hook_and_skips_an_unfinished_change_to_a_pus
     # until someone reinstalled. Installed while the tree's hook is still a stub that refuses every push, then given
     # the real hook: a push of clean commits passes although the same file carries an unfinished lint error.
     repo, _ = make_repo(tmp_path)
-    (repo / "scripts").mkdir()
+    (repo / "scripts").mkdir(exist_ok=True)
     (repo / "scripts/install-hooks.sh").write_text((ROOT / "scripts/install-hooks.sh").read_text())
     real = (repo / ".githooks/pre-push").read_text()
     (repo / ".githooks/pre-push").write_text("#!/bin/sh\n# ops-ai hook: an old copy\necho old hook ran; exit 1\n")
@@ -195,7 +197,14 @@ def test_a_console_push_from_a_worktree_without_node_modules_names_the_missing_i
 
 def push_to(repo: Path, since: str, to: str, branch: str) -> subprocess.CompletedProcess[str]:
     refs = f"refs/heads/x {to} refs/heads/{branch} {since}\n"
-    env = {"PATH": "/usr/bin:/bin", "OPS_RUFF": RUFF, "HOME": str(repo)}
+    # A card with an approved plan and review, so these cases test the branch name and not the push gate.
+    fake_cl = repo.parent / "cl"
+    fake_cl.write_text(
+        '#!/bin/sh\necho \'{"data": {"plan": {"approvedBy": "a"}, "events": [{"action": "review-approve"}]}}\'\n'
+    )
+    fake_cl.chmod(0o755)
+    git(repo, "config", f"branch.{branch}.card", "c-1")
+    env = {"PATH": "/usr/bin:/bin", "OPS_RUFF": RUFF, "HOME": str(repo), "OPS_CL": str(fake_cl)}
     return subprocess.run(
         ["sh", str(repo / ".githooks/pre-push")],
         cwd=repo,

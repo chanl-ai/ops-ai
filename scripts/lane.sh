@@ -4,6 +4,7 @@
 # gigabytes), and the lane is written to <git common dir>/lanes.tsv (time, branch, path), which `git worktree list` cannot
 # tell apart from a review or throwaway tree.
 #   lane.sh <branch>        create the lane
+#   lane.sh --card <id> <branch>  create the lane and link the branch to its card; --set-card <branch> <id> links an existing branch
 #   lane.sh --link <dir>    link the main checkout's environments into an existing worktree (verify-staged.sh calls
 #                           this when a worktree has no .venv)
 #   lane.sh --self-test     both, in a throwaway repository
@@ -118,6 +119,14 @@ self_test() {
 case "${1:-}" in
   --self-test) self_test ;;
   --link) link_envs "${2:?usage: lane.sh --link <worktree>}" ;;
-  "" | -*) echo "usage: lane.sh <branch> | --link <worktree> | --self-test"; exit 2 ;;
+  # The card behind a branch (git config branch.<branch>.card, in the clone only): scripts/push_gate.py reads it, so a
+  # push needs the card's approved plan and review and no card id reaches a branch name or a pull request.
+  --set-card) git config "branch.${2:?usage: lane.sh --set-card <branch> <card id>}.card" "${3:?usage: lane.sh --set-card <branch> <card id>}" ;;
+  --card)
+    card=${2:?usage: lane.sh --card <card id> <branch>}
+    create "${3:?usage: lane.sh --card <card id> <branch>}"
+    git config "branch.$3.card" "$card"
+    ;;
+  "" | -*) echo "usage: lane.sh [--card <id>] <branch> | --set-card <branch> <id> | --link <worktree> | --self-test"; exit 2 ;;
   *) create "$1" ;;
 esac
