@@ -3,8 +3,9 @@ failures for us, by failure mode: a rate limit or a failure on the provider's si
 waited for; a request the provider refuses as sent, a refused key or a forbidden answer retried; the key a refusal
 echoes reaching the answer or a log line; a call's attempts counted as calls in the list or the rate limit, charged,
 or written to another call's or another team's rows; a recorded answer sent to the provider again; importing the app
-loading LiteLLM; and each call leaving LiteLLM's callback lists longer. Every test counts the provider's hits against
-the rows written."""
+loading LiteLLM; each call leaving LiteLLM's callback lists longer; a stream not retried before its first chunk, or
+sent again after it; and a call that waits past its deadline. Every test counts the provider's hits against the rows
+written."""
 
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ import subprocess
 import sys
 import time
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
@@ -55,7 +57,8 @@ class Upstream:
     body: dict[str, Any] = field(default_factory=lambda: {"error": {"message": "refused"}})
 
     def handle(self, request: httpx.Request) -> httpx.Response:
-        model = str(json.loads(request.content).get("model"))
+        sent = json.loads(request.content)
+        model = str(sent.get("model"))
         planned = self.steps.get(model) or []
         step = planned.pop(0) if planned else "ok"
         self.hits.append((model, step, time.monotonic()))
@@ -64,13 +67,44 @@ class Upstream:
             raise httpx.ReadTimeout("timed out", request=request)
         if step == "reset":
             raise httpx.RemoteProtocolError("peer closed connection", request=request)
+        if step.startswith("chunk-then-reset:"):
+            return httpx.Response(200, stream=Broken(step.removeprefix("chunk-then-reset:"), request))
         if step != "ok":
             return httpx.Response(int(step), json=self.body, headers=self.headers)
         if request.url.path.endswith("/embeddings"):
             vector = {"object": "embedding", "index": 0, "embedding": [0.1, 0.2]}
             used = {"prompt_tokens": 2, "total_tokens": 2}
             return httpx.Response(200, json={"object": "list", "model": model, "data": [vector], "usage": used})
+        if sent.get("stream"):
+            return httpx.Response(200, content=streamed(model), headers={"content-type": "text/event-stream"})
         return httpx.Response(200, json={**ANSWER, "model": model})
+
+
+def frame(chunk: dict[str, Any]) -> bytes:
+    return f"data: {json.dumps(chunk)}\n\n".encode()
+
+
+def chunk(model: str, delta: dict[str, Any]) -> dict[str, Any]:
+    choice = {"index": 0, "delta": delta, "finish_reason": None}
+    return {"id": "up-1", "object": "chat.completion.chunk", "created": 1, "model": model, "choices": [choice]}
+
+
+def streamed(model: str) -> bytes:
+    """The provider's stream: the answer's text, then the usage chunk the request's include_usage asks for."""
+    text = chunk(model, {"role": "assistant", "content": "The case is open."})
+    usage = {**chunk(model, {}), "choices": [], "usage": ANSWER["usage"]}
+    return frame(text) + frame(usage) + b"data: [DONE]\n\n"
+
+
+class Broken(httpx.AsyncByteStream):
+    """A stream that sends one chunk carrying `content`, then drops the connection."""
+
+    def __init__(self, content: str, request: httpx.Request) -> None:
+        self.content, self.request = content, request
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield frame(chunk("gpt-up", {"role": "assistant", "content": self.content}))
+        raise httpx.RemoteProtocolError("peer closed connection", request=self.request)
 
 
 @dataclass
@@ -85,6 +119,18 @@ class Rig:
         body = {"model": alias or self.alias, "messages": [{"role": "user", "content": "Is case DSP-2210 open?"}]}
         sent = {"Authorization": f"Bearer {self.secret}", "X-Tenant-Id": tenant, **headers}
         return await self.models.client.post("/v1/models/chat/completions", json=body, headers=sent)
+
+    async def stream(self) -> tuple[int, list[str]]:
+        """A streamed call: its status and the data of each event it sent."""
+        body = {
+            "model": self.alias,
+            "stream": True,
+            "messages": [{"role": "user", "content": "Is case DSP-2210 open?"}],
+        }
+        sent = {"Authorization": f"Bearer {self.secret}", "X-Tenant-Id": "local"}
+        async with self.models.client.stream("POST", "/v1/models/chat/completions", json=body, headers=sent) as r:
+            events = [line.removeprefix("data: ") async for line in r.aiter_lines() if line.startswith("data: ")]
+            return r.status_code, events
 
 
 async def connect(client: httpx.AsyncClient, model: str, headers: dict[str, str]) -> str:
@@ -105,7 +151,13 @@ async def connect(client: httpx.AsyncClient, model: str, headers: dict[str, str]
 
 @pytest.fixture
 async def rig(models: Models) -> AsyncIterator[Rig]:
-    """The models app, its provider the fake `Upstream`."""
+    async with rigged(models) as made:
+        yield made
+
+
+@asynccontextmanager
+async def rigged(models: Models) -> AsyncIterator[Rig]:
+    """The models app, its provider the fake `Upstream`, built with the settings the environment holds now."""
     upstream = Upstream()
     app = create_models_app(models.engine, upstream=httpx.AsyncClient(transport=httpx.MockTransport(upstream.handle)))
     app.dependency_overrides[current_principal] = admins(current_principal)
@@ -326,3 +378,50 @@ def test_importing_the_app_does_not_load_litellm() -> None:
         check=True,
     )
     assert loaded.stdout.strip() == "False", "importing the app loaded LiteLLM"
+
+
+async def test_a_stream_refused_before_its_first_chunk_is_retried_and_charged_once(rig: Rig) -> None:
+    rig.upstream.steps["gpt-up"] = ["429"]
+    rig.upstream.headers = {"Retry-After": "1"}
+    status, events = await rig.stream()
+    assert (status, len(rig.upstream.hits)) == (200, 2), events
+    assert events[-1] == "[DONE]", events
+    said = "".join(
+        json.loads(e)["choices"][0]["delta"].get("content") or "" for e in events[:-1] if json.loads(e)["choices"]
+    )
+    assert said == "The case is open."
+    found = await rows(rig.models, rig.key_id)
+    assert len(found) == len(rig.upstream.hits)
+    retried_then_ok(found, "provider_rate_limited")
+    ok = next(row for row in found if row["outcome"] == "ok")
+    assert await rig.models.spent(rig.key_id) == Decimal(str(ok["cost"])) > 0, "the stream is charged once"
+
+
+@pytest.mark.parametrize("content", ["", "The case"])
+async def test_a_stream_that_fails_after_its_first_chunk_is_never_sent_again(rig: Rig, content: str) -> None:
+    # An empty first chunk counts: the caller has had an answer start, so sending again would answer twice.
+    rig.upstream.steps["gpt-up"] = [f"chunk-then-reset:{content}"]
+    status, events = await rig.stream()
+    assert (status, len(rig.upstream.hits)) == (200, 1), events
+    assert "[DONE]" not in events, "a broken stream ends without [DONE]"
+    found = await rows(rig.models, rig.key_id)
+    assert [(c["outcome"], c["attempt_of"]) for c in found] == [("error", None)], found
+
+
+async def test_a_retry_after_past_the_deadline_ends_the_call(models: Models, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPS_MODELS_CALL_DEADLINE_S", "5")
+    monkeypatch.setenv("OPS_MODELS_LITELLM_RETRIES", "5")
+    async with rigged(models) as rig:
+        rig.upstream.steps["gpt-up"] = ["429"] * 6
+        rig.upstream.headers = {"Retry-After": "90"}
+        started = time.monotonic()
+        r = await rig.complete()
+        took = time.monotonic() - started
+        assert (r.status_code, r.json()["error"]["code"], r.headers.get("retry-after")) == (
+            429,
+            "provider_rate_limited",
+            "90",
+        ), r.text
+        assert took < 5, f"the call took {took:.1f}s past its 5s deadline"
+        assert len(rig.upstream.hits) == 1, "a Retry-After longer than the time left is not waited out by retrying"
+        assert await rig.models.spent(rig.key_id) == 0
