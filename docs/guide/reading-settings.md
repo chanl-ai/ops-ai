@@ -68,7 +68,7 @@ show it yet.
 ## Checks that reject a document
 
 A document type's check with `onFail: reject` ends the read as failed when the check fails, with the error code
-`check_rejected` and the check's id in the error's details. Neither the judge nor review runs for that document.
+`check_rejected` and the check's id in the error's details. Neither the judge nor review runs for that document. In a workflow, the Extract step takes its error port with that code.
 `onFail: judge` sends what the check names to the judge, and `onFail: review` sends it to a person.
 
 ## Correcting a read
