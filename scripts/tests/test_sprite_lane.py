@@ -39,7 +39,7 @@ class Run:
     log: str
 
 
-def run(tmp_path: Path, *args: str, box: tuple[str, str] | None = None) -> Run:
+def run(tmp_path: Path, *args: str, box: tuple[str, str] | None = None, **extra: str) -> Run:
     log = tmp_path / "log"
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(parents=True)
@@ -54,6 +54,7 @@ def run(tmp_path: Path, *args: str, box: tuple[str, str] | None = None) -> Run:
         "BOX_SLEEP_WAIT": "1",
         "BOX_SLEEP_POLL": "1",
         "OWNER": "builder-a",
+        **extra,
     }
     result = subprocess.run(
         ["bash", str(SCRIPT), *args],
@@ -122,6 +123,18 @@ def test_usecases_puts_the_stand_in_address_back_before_the_run(tmp_path: Path) 
     standin = [i for i, c in enumerate(calls) if "BOX_STEP=standin-address" in c]
     run_at = [i for i, c in enumerate(calls) if "usecase-test" in c]
     assert standin and run_at and standin[0] < run_at[0], calls
+
+
+def test_usecases_passes_the_approved_real_calls_to_the_run_on_the_box(tmp_path: Path) -> None:
+    """The runner drops the model keys unless APPROVED_REAL_CALLS reaches it, so a box run stayed on the scripted model.
+    Unset stays unset: a page reads any value, even 0, as a real run."""
+    for approved in ("3", ""):
+        args = ("usecases", "ops-ai-b-x", "develop", "uc-988", "sdk")
+        result = run(tmp_path / (approved or "unset"), *args, box=("ops-ai-b-x", "warm"), APPROVED_REAL_CALLS=approved)
+        run_line = [c for c in result.log.splitlines() if "usecase-test" in c]
+        assert run_line, result.log
+        forwarded = [w for w in run_line[0].split() if w.startswith("APPROVED_REAL_CALLS=")]
+        assert forwarded == ([f"APPROVED_REAL_CALLS={approved}"] if approved else []), run_line
 
 
 def test_the_base_key_moves_when_the_apt_list_changes(tmp_path: Path) -> None:
