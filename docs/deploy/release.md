@@ -29,47 +29,6 @@ notice naming the branch, so the candidate on staging is not overwritten. The br
 | `vX.Y.Z-rc.N` | A candidate: a commit on `develop`. Publishes nothing. `rc/X.Y.Z` points at the newest one |
 | Publishing | A tag builds and checks the images and SDKs but pushes nothing until the variables `IMAGES_PUBLISH` and `SDK_PUBLISH` are 1 (images also need write access of the repository to the ghcr packages) |
 
-## Plugins in the image
-
-This section is for the maintainer who cuts a release. The release image carries the plugins pinned in the repository, and a laptop or a cloud development machine can follow the same list.
-
-### Pin a plugin in the image
-
-The release image can carry plugins of its own, in `/app/plugins`, which is its `OPS_PLUGINS_DIR`. It bakes in the
-plugins pinned in `deploy/plugins.json`. That list is empty today, so a release image holds no plugin until
-you install one or mount a folder at `OPS_PLUGINS_DIR`. Each pin names a GitHub repository, a full commit, the plugin's
-folder in it and the sha256 digest of that folder:
-
-```json
-{"source": "https://github.com/chanl-ai/ops-ai-plugins", "ref": "<40-character commit>", "path": "plugins/salesforce",
- "sha256": "<64-character digest>"}
-```
-
-The image build fetches each commit as a tarball, checks the plugin folder against its digest before it installs
-anything, validates the plugin as `opsai plugin install` does, and stops on any problem. A pin with no digest, or a
-download whose folder differs from its digest, stops the build, so a swapped or altered archive never reaches an image.
-The digest covers each file's path and bytes rather than the archive, so it does not change when GitHub recompresses a
-tarball. A branch or tag is refused, so an image built twice from the same commit holds the same plugins.
-
-To ship a newer plugin, run `make plugins-bump`, which writes the commit and the digest together. Review the plugin's
-change between the two commits and rebuild the image. To bake the pinned plugins into a folder yourself, run
-`uv run python deploy/images/bake_plugins.py --into ./plugins`.
-
-### Keep every machine on one list
-
-`deploy/plugins.json` is the one list of plugins for the image, a laptop and a cloud development machine (a box, started with `make box-up`). These commands keep the
-plugins folder equal to that list:
-
-| Command | What it does |
-|---|---|
-| `make plugins-sync` | Puts the pinned plugins into `OPS_PLUGINS_DIR` (by default the main checkout's `plugins/`). Plugins that are already there and were not put there by this command move to `plugins.bak-<date>/`, and are never deleted. `make box-up` runs it in a box |
-| `make plugins-sync PLUGINS_DEV=../ops-ai-plugins` | Links the plugin folders of a working copy instead of the pinned commit, so an edit shows after the next restart. Run `make plugins-sync` without `PLUGINS_DEV` to go back to the pinned ones |
-| `make plugins-bump` | Moves every pin to the current main of the plugins repository and prints the old and new commit for each plugin. `REF=<branch\|tag\|sha>` moves to that instead. The file always records the full commit and the plugin folder's sha256 digest at it |
-
-Restart the tools and kb services after a sync. The staging deploy (`make stg-deploy`) checks the running app and fails
-unless the plugins in its `OPS_PLUGINS_DIR` match `deploy/plugins.json` by id and version (see
-[Fly staging](fly-staging.md)).
-
 ## When something is stuck
 
 | Symptom | Command |

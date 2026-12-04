@@ -47,8 +47,6 @@ Compose mounts the checkout's `plugins/` read-only at `/plugins` in the tools an
 The tools and kb services load every plugin when they start. A plugin that fails validation is left out and logged at
 start as `plugin_failed` with its error, and every other plugin still loads.
 
-If you maintain Ops AI and cut releases, [Plugins in the image](../deploy/release.md#plugins-in-the-image) shows how a release image carries pinned plugins and how to keep a developer's machine on the same list.
-
 ## Turn a plugin on
 
 Until you install a plugin, there is nothing to turn on. The plugin routes answer 404, and the kb service refuses a plugin

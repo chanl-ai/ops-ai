@@ -32,8 +32,8 @@ model alias must exist for them ([Models](../models.md)).
 | Search with both off | **Data Gateway › Knowledge bases**, open the base, then **Test**. Ask "how late can money leave", then "domestic wire" | Passages come back, possibly with the fees page first, and the trace shows neither a rerank nor a rewrite. On a Balanced or Precise base, an answer the base writes from those passages appears above them |
 | Turn on rerank | The base's **Settings** tab, **Search**: switch **Rerank** on and name a **Model alias** (leave it empty to use your installation's default model), then save. Ask "domestic wire" again | The trace says Reranked, shows a **Reranked** column scored 0 to 10, and the page that best answers the question is first |
 | Turn on rewrite | **Settings**: switch **Rerank** off so you see the rewrite on its own, switch **Rewrite the question** on, fill **Rewrite instruction**, save. Ask "how late can money leave" | The trace lists the question as asked and as searched (for example "domestic wire cutoff"), and the cutoff page comes first |
-| Retire the base | The base's page menu or the list row, **Delete** | If an agent uses the base, the dialog names it and keeps **Delete** off until you type the base's name |
-| Check | Open the **Knowledge bases** list | The base is gone from the list, and searching it by id from the command line returns not found |
+| Retire the base | The base's page menu or the list row, **Delete** | If an agent uses the base, the dialog names it and keeps **Delete** off until you type the base's name. A source another base reads stays, and a source that is syncing refuses the delete until its run ends |
+| Check | Open the **Knowledge bases** list | The base is gone from the list, and searching it by id from the command line returns not found. The documents and pages added to it no longer count as in use, so you can delete their files in Files |
 
 From the command line, with the base's id in `$KB`:
 

@@ -116,7 +116,7 @@ OK acme.ticketdesk 0.1.0: 1 tools, 0 knowledge sources, 0 templates
 
 `install` validates the plugin again and copies it into the install's plugins folder. A plugin that fails validation is not copied. Unless you pass `--into`, `install` copies into `./plugins`. To take a plugin out again, run `opsai plugin remove <id>`.
 
-Restart tools-service and kb-service after installing. The app then shows in **Data Gateway › Apps** for every team, and a team admin turns it on like any other app. [Install and turn on a plugin](../plugins-install.md) shows how an operator installs plugins on Compose and Kubernetes, and [Plugins in the image](../../deploy/release.md#plugins-in-the-image) shows how they are pinned.
+Restart tools-service and kb-service after installing. The app then shows in **Data Gateway › Apps** for every team, and a team admin turns it on like any other app. [Install and turn on a plugin](../plugins-install.md) shows how an operator installs plugins on Compose and Kubernetes,.
 
 ## Manifest fields
 

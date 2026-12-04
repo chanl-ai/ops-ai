@@ -72,9 +72,12 @@ or it may not have answered at all. The **Test** sheet shows the same reason abo
 only never writes an answer and returns passages alone.
 
 Each passage in a search result names where it sits. `location` holds the page and section, such as `p. 3, Fees`, and
-`chunkIndex` is the passage's place in the document's reading order, counted from 0. The **Pieces** tab numbers the
-same passages from 1, so a passage with `chunkIndex` 4 is piece #5 there. Your own app can use these two fields to open
-the document at the cited paragraph.
+`chunkIndex` is the passage's place in the document's reading order, counted from 0. `pieceNumber` is the same
+place counted from 1, which is the number the **Pieces** tab shows, so a passage with `chunkIndex` 4 has `pieceNumber` 5
+and is piece #5 there. Citations in a query answer, in chat and in an agent's **Test** panel carry `pieceNumber` too,
+so a reader can find the cited piece without adding 1. A passage with no position has no piece number, and neither does
+a citation of a file attached in a chat or a message sent before this field existed. Your own app can use these fields to
+open the document at the cited paragraph.
 
 ## Open a document beside its text
 
@@ -93,8 +96,13 @@ Word files and slide decks open as pages as well, when your operator has set up 
 drawn on. Choosing a paragraph highlights its whole slide or page. Without the converter, a Word file or deck shows its
 text only, and a slide that is only a picture is not described.
 
-A file that cannot be read stops processing and shows the reason on the document, such as a scan on a server that has
-no OCR.
+A file that cannot be read stops processing and shows the reason on the document, in plain words:
+
+| Reason shown | What to do |
+|---|---|
+| The file is locked with a password. This covers a PDF that needs a password to open and a Word, Excel or PowerPoint file saved with one | Upload a copy saved without a password |
+| A number of pages have no text that could be read | Upload a PDF with selectable text, or the original document. A scan on a server without OCR gets the same message without a page count |
+| The document has no text to index | Check that the file is the right one |
 
 ## Delete one document
 
