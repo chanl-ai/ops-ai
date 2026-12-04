@@ -48,7 +48,8 @@ await withUiStack(
     try {
       const admin = await consoleSignIn(browser, consoleUrl, ADMIN, PASSWORD, errors);
       admin.setDefaultTimeout(30_000);
-      const card = admin.getByText('Shared default model', { exact: true }).first();
+      // The card's title also shows over its loading skeleton; the field list exists only once the read has answered.
+      const card = admin.getByTestId('shared-model');
 
       await step('5 an admin of an account with no model of its own sees the shared default in use, never its endpoint or key, and no setup card', async () => {
         await open(admin, consoleUrl, card);
@@ -89,7 +90,7 @@ await withUiStack(
       const holder = await consoleSignIn(browser, consoleUrl, HOLDER, PASSWORD, errors);
       holder.setDefaultTimeout(30_000);
       await step('6 the install account\'s Owner alone sees the endpoint, region and key name, and a Change button', async () => {
-        await open(holder, consoleUrl, holder.getByText('Shared default model', { exact: true }).first());
+        await open(holder, consoleUrl, holder.getByTestId('shared-model'));
         const seen = await text(holder);
         await holder.screenshot({ path: join(SHOTS, 'holder-1440.png') });
         const change = await holder.getByRole('button', { name: 'Change' }).count();
