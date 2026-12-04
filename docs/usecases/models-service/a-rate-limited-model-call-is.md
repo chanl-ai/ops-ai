@@ -18,7 +18,7 @@ agent's turn does not fail on a limit that clears in a second.
 
 ## In this example
 
-In this example models-service runs with `OPS_MODELS_CALL_THROUGH_LITELLM=true` against the fake OpenAI, whose
+In this example models-service, which sends openai-compatible calls through LiteLLM, runs against the fake OpenAI, whose
 `throttled-<n>-` models answer 429 (Retry-After 0) on their first n requests, then answer. It assumes the default of
 two retries.
 
@@ -56,5 +56,5 @@ In the console: none; the setting is off by default and has no screen.
 
 ## Non-vacuous check
 
-Step 2: with `OPS_MODELS_CALL_THROUGH_LITELLM` off, the same call answers 429, because nothing else retries. Step 3
+Step 2: with LiteLLM's retries at 0 (`OPS_MODELS_LITELLM_RETRIES=0`), the same call answers 429. Step 3
 proves the fake keeps limiting past two retries, so step 2's answer came from a retry.

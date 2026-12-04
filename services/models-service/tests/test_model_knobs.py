@@ -27,7 +27,15 @@ HAIKU = "claude-haiku-4-5"
 async def _rig(models: Models, sent: list[dict[str, Any]]) -> tuple[httpx.AsyncClient, Models]:
     def provider(request: httpx.Request) -> httpx.Response:
         sent.append(json.loads(request.content))
-        answer: dict[str, Any] = {"choices": [{"message": {"role": "assistant", "content": "ok"}}], "usage": {}}
+        # A whole OpenAI answer: LiteLLM, which every openai-compatible call goes through, reads no less.
+        answer: dict[str, Any] = {
+            "id": "chatcmpl-knobs",
+            "object": "chat.completion",
+            "created": 1,
+            "model": "m",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+        }
         return httpx.Response(200, json=answer)
 
     app = create_models_app(models.engine, upstream=httpx.AsyncClient(transport=httpx.MockTransport(provider)))

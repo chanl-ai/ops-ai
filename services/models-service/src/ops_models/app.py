@@ -2100,7 +2100,8 @@ def create_models_app(
         try:
             secrets_by_ref = {str(ref): provider_key} if ref and provider_key else {}
             gate.provider = provider_for(alias_row, secrets_by_ref, http, registry)
-            if settings.models_call_through_litellm and type(gate.provider) is OpenAICompatibleProvider:
+            # Every openai-compatible chat and embedding call goes through LiteLLM; a stream keeps the parent's client.
+            if type(gate.provider) is OpenAICompatibleProvider:
                 gate.provider = LiteLLMProvider(
                     gate.provider.base_url,
                     gate.provider.api_key,

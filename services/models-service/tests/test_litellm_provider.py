@@ -1,9 +1,10 @@
-"""A chat call on an openai-compatible connection sent through LiteLLM (`models_call_through_litellm`), which retries
-the provider's passing failures for us, by failure mode: a rate limit or a failure on the provider's side not retried;
-a Retry-After not waited for; a request the provider refuses as sent, or a refused key, retried; the key a 401 echoes
-reaching the answer or a log line; a call's attempts counted as calls in the list or the rate limit, charged, or
-written to another call's or another team's rows; a recorded answer sent to the provider again; and the setting off
-loading LiteLLM or changing a call. Every test counts the provider's hits against the rows written."""
+"""A chat call on an openai-compatible connection, always sent through LiteLLM, which retries the provider's passing
+failures for us, by failure mode: a rate limit or a failure on the provider's side not retried; a Retry-After not
+waited for; a request the provider refuses as sent, a refused key or a forbidden answer retried; the key a refusal
+echoes reaching the answer or a log line; a call's attempts counted as calls in the list or the rate limit, charged,
+or written to another call's or another team's rows; a recorded answer sent to the provider again; importing the app
+loading LiteLLM; and each call leaving LiteLLM's callback lists longer. Every test counts the provider's hits against
+the rows written."""
 
 from __future__ import annotations
 
@@ -97,9 +98,8 @@ async def connect(client: httpx.AsyncClient, model: str, headers: dict[str, str]
 
 
 @pytest.fixture
-async def rig(models: Models, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Rig]:
-    """The models app with calls through LiteLLM on, its provider the fake `Upstream`."""
-    monkeypatch.setenv("OPS_MODELS_CALL_THROUGH_LITELLM", "true")
+async def rig(models: Models) -> AsyncIterator[Rig]:
+    """The models app, its provider the fake `Upstream`."""
     upstream = Upstream()
     app = create_models_app(models.engine, upstream=httpx.AsyncClient(transport=httpx.MockTransport(upstream.handle)))
     app.dependency_overrides[current_principal] = admins(current_principal)
@@ -288,15 +288,3 @@ def test_importing_the_app_does_not_load_litellm() -> None:
         check=True,
     )
     assert loaded.stdout.strip() == "False", "importing the app loaded LiteLLM"
-
-
-async def test_with_the_setting_off_a_failure_is_not_retried(models: Models) -> None:
-    upstream = Upstream(steps={"gpt-up": ["500"]})
-    app = create_models_app(models.engine, upstream=httpx.AsyncClient(transport=httpx.MockTransport(upstream.handle)))
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://models") as client:
-        alias = await connect(client, "gpt-up", ADMIN)
-        on_app = Models(client, models.engine, app)
-        key_id, secret = await on_app.key(budget="5")
-        r = await Rig(on_app, upstream, alias, key_id, secret).complete()
-    assert (r.status_code, r.json()["error"]["code"], len(upstream.hits)) == (502, "provider_error", 1)
-    assert [(c["outcome"], c["attempt_of"]) for c in await rows(models, key_id)] == [("error", None)]

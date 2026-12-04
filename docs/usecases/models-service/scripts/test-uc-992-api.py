@@ -38,7 +38,7 @@ folder = Path(tempfile.mkdtemp(prefix="uc-992-"))
 
 with (
     fake_openai(folder) as fake_url,
-    models({"OPS_MODELS_FAKE_OPENAI_URL": fake_url, "OPS_MODELS_CALL_THROUGH_LITELLM": "true"}) as models_url,
+    models({"OPS_MODELS_FAKE_OPENAI_URL": fake_url}) as models_url,
     httpx.Client(base_url=models_url, timeout=60) as api,
 ):
     conn = {"name": f"fake-{TAG}", "type": "openai-compatible", "baseUrl": fake_url}

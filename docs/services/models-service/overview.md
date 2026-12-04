@@ -139,10 +139,9 @@ refusal: those statuses mean the caller's model key or clearance.
 
 ### Retries through LiteLLM
 
-With `OPS_MODELS_CALL_THROUGH_LITELLM` on (off by default), an `openai-compatible` connection's whole chat and
-embedding calls go through LiteLLM 1.108.0, embedded in models-service as a package (`LiteLLMProvider` in
+An `openai-compatible` connection's whole chat and embedding calls go through LiteLLM 1.108.0, embedded in models-service as a package (`LiteLLMProvider` in
 `providers.py`). Streams, Azure OpenAI, Bedrock and the scripted provider keep models-service's own client, and nothing
-of ours retries. Each call builds a LiteLLM router holding the one deployment the alias serves, and sends it on an
+of ours retries. Each call builds a LiteLLM router holding the one deployment the alias serves, discarded after the call, and sends it on an
 OpenAI client built on the app's own HTTP client with the account's key, so LiteLLM reads no key from the
 environment. A failure is sent again up to `OPS_MODELS_LITELLM_RETRIES` times (default 2):
 

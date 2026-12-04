@@ -465,10 +465,8 @@ class Settings(BaseSettings):
     # Refuse a model key of kind agent, workflow or purpose that sends no X-Budget-Id (422 budget_required). Off
     # until every caller sends the budget headers.
     models_require_budget: bool = False
-    # Send an openai-compatible connection's whole chat and embedding calls through LiteLLM, embedded in
-    # models-service, which retries a rate limit or a failure on the provider's side. Off: models-service's own client.
-    models_call_through_litellm: bool = False
-    # With LiteLLM on: how many times a call the provider failed as passing (a 429, a 5xx, a timeout) is sent again.
+    # How many times LiteLLM sends again an openai-compatible call the provider failed as passing (a 429, a 5xx, a
+    # timeout, a dropped connection).
     models_litellm_retries: int = Field(default=2, ge=0, le=5)
     # platform-service: the identity issuer. The public port serves sign-in and the key set; the internal port serves
     # API-key introspection and is never exposed by the public host.

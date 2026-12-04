@@ -13,6 +13,7 @@ deltas, in OpenAI's chunk shape.
 from __future__ import annotations
 
 import json
+import logging
 import re
 from collections.abc import AsyncIterator, Iterator, Mapping
 from dataclasses import dataclass, field
@@ -489,18 +490,44 @@ def _failure(e: BaseException) -> tuple[str, str | None]:
     key."""
     headers = getattr(e, "litellm_response_headers", None)
     status = getattr(e, "status_code", None)
+    if isinstance(e, litellm_module().Timeout) and headers is None:
+        return "provider_timeout", None
+    if _unread(e):
+        return "provider_error", None
     if headers is None or not isinstance(status, int) or status < 400:
-        return ("provider_timeout" if isinstance(e, litellm_module().Timeout) else "provider_unreachable"), None
+        return "provider_unreachable", None
     found = headers.get("retry-after")
     return answered(status), str(found) if found else None
 
 
+def _unread(e: BaseException) -> bool:
+    """An answer LiteLLM could not read (content in a shape it does not parse): no provider headers and no failure to
+    reach the provider anywhere in the exception's chain. It is answered `provider_error`, as models-service's own
+    client answers an unreadable reply, and never sent again, since the provider answered and charged for it."""
+    import openai  # noqa: PLC0415
+
+    if getattr(e, "litellm_response_headers", None) is not None:
+        return False
+    seen: BaseException | None = e
+    while seen is not None:
+        if isinstance(seen, (openai.APIConnectionError, httpx.TransportError)):
+            return False
+        seen = seen.__cause__ or seen.__context__
+    return True
+
+
+def _refused_fields(e: BaseException) -> str:
+    """The provider's `error.code` and `error.param`, as LiteLLM keeps them, for the log line; never the message, which
+    can echo the key."""
+    return f"code={getattr(e, 'code', None)} param={getattr(e, 'param', None)}"
+
+
 @cache
 def litellm_module() -> ModuleType:
-    """LiteLLM, imported on the first call that uses it, so an install with `models_call_through_litellm` off never
-    loads it. No prompt or answer text in its own logging, none of its callbacks but the one that records attempts."""
+    """LiteLLM, imported on the first call, so a service that makes none (or a test of another route) never loads it.
+    No prompt or answer text in its own logging, none of its callbacks but the one that records attempts."""
     litellm_import_switches()
-    # Imported here, not at the top: with the setting off the service never pays LiteLLM's import.
+    # Imported here, not at the top: importing the app does not pay LiteLLM's import.
     import litellm  # noqa: PLC0415
     from litellm.integrations.custom_logger import CustomLogger  # noqa: PLC0415
 
@@ -521,6 +548,9 @@ def litellm_module() -> ModuleType:
             took = int((end_time - start_time).total_seconds() * 1000)
             held.append(Attempt(code, took, retry_after))
 
+    # Its router logs the provider's error text at INFO, and a provider's 401 or 403 body can echo the key.
+    for name in ("LiteLLM", "LiteLLM Router", "LiteLLM Proxy"):
+        logging.getLogger(name).setLevel(logging.WARNING)
     litellm.turn_off_message_logging = True
     litellm.suppress_debug_info = True
     litellm.success_callback, litellm.failure_callback = [], []
@@ -531,20 +561,32 @@ def litellm_module() -> ModuleType:
 @cache
 def _router_class() -> Any:
     """LiteLLM's Router, refusing to retry a 403. With no retry policy, LiteLLM's own rules decide the rest: a 400,
-    401 or 404 is answered after one attempt, a 429, 5xx, timeout or dropped connection is sent again. It reads an
-    openai-compatible 403 as a generic API error, which its retry policy counts with a 502 and its own rules retry, so
-    the 403 is refused here, before the retry, as a 401 is. No openai-compatible provider served here is known to
-    answer a rate limit with 403; one that does gets its own exception here, named."""
+    401 or 404 is answered after one attempt, a 429, 5xx, timeout or dropped connection is sent again. For the openai
+    provider LiteLLM maps a 403 to none of its named errors: it raises its base `APIError` with status 403, which is
+    not an `openai.PermissionDeniedError`, so its own rules retry it, and a retry policy would give it DefaultRetries,
+    the count a 502 (`BadGatewayError`, also unnamed in the policy) gets. The 403 is refused here, before the retry,
+    as a 401 is. No openai-compatible provider served here is known to answer a rate limit with 403; one that does
+    gets its own exception here, named."""
     litellm = litellm_module()
 
     class _Router(litellm.Router):
         def should_retry_this_error(self, error: Exception, *args: Any, **kwargs: Any) -> Any:
-            if getattr(error, "status_code", None) == 403:
+            if getattr(error, "status_code", None) == 403 or _unread(error):
                 raise error
             parent: Any = super()
             return parent.should_retry_this_error(error, *args, **kwargs)
 
     return _Router
+
+
+@cache
+def _openai_arguments() -> frozenset[str]:
+    """The arguments the OpenAI client's chat call takes by name."""
+    import inspect  # noqa: PLC0415
+
+    from openai.resources.chat.completions import AsyncCompletions  # noqa: PLC0415
+
+    return frozenset(inspect.signature(AsyncCompletions.create).parameters) - {"self"}
 
 
 class LiteLLMProvider(OpenAICompatibleProvider):
@@ -590,23 +632,35 @@ class LiteLLMProvider(OpenAICompatibleProvider):
         `attempts`, the last one left out when the call failed, as the call's own row records it."""
         failed: list[Attempt] = []
         _ATTEMPTS[self.call] = failed
+        router = self._router(model_id)
         try:
-            r = await getattr(self._router(model_id), send)(
+            r = await getattr(router, send)(
                 model=_SERVING, client=self._openai(), metadata={"ops_call": self.call}, **request
             )
         except Exception as e:
             self.attempts = failed[:-1]
             code, retry_after = _failure(e)
             last = failed[-1].retry_after if failed else None
-            raise ProviderError(code, why=f"{code}: {type(e).__name__}", retry_after=retry_after or last) from e
+            why = f"{code}: {type(e).__name__} {_refused_fields(e)}"
+            raise ProviderError(code, why=why, retry_after=retry_after or last) from e
         finally:
             _ATTEMPTS.pop(self.call, None)
+            # A router adds its own entries to LiteLLM's process-wide callback lists; discarded, they go.
+            router.discard()
         self.attempts = failed
         return cast(JsonValue, r.model_dump())
 
     async def complete(self, model_id: str, body: Json) -> Completion:
         knobs = {k: v for k, v in body.items() if k not in ("model", "stream", "stream_options")}
-        answer = await self._through("acompletion", model_id, **knobs)
+        # The body is already fitted to the model (model_knobs), so every setting is passed through as sent:
+        # LiteLLM's own list of what a model takes would refuse one such as `thinking` before sending, and the OpenAI
+        # client takes only its own arguments, so the rest go in `extra_body`, as the request's JSON.
+        own = _openai_arguments()
+        extra = {k: v for k, v in knobs.items() if k not in own}
+        sent = {k: v for k, v in knobs.items() if k in own}
+        if extra:
+            sent["extra_body"] = {**cast(dict[str, Any], sent.get("extra_body") or {}), **extra}
+        answer = await self._through("acompletion", model_id, allowed_openai_params=list(knobs), **sent)
         try:
             return _completion(answer)
         except ValueError as e:

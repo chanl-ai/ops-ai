@@ -1,1 +1,1 @@
-{"date": "2026-12-03", "title": "Model calls retried when the provider is briefly busy", "description": "With the retry setting on, a rate-limited or failed call to an OpenAI-compatible connection is sent again and listed once in the call log.", "tag": "new"}
+{"date": "2026-12-04", "title": "Model calls retried when the provider is briefly busy", "description": "A rate-limited or failed call to an OpenAI-compatible connection is sent again, up to twice, and listed once in the call log.", "tag": "new"}
