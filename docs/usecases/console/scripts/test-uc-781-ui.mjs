@@ -51,6 +51,8 @@ function measure() {
     iconTop: icon ? box(icon).top : null,
     titleTop: title ? box(title).top : null,
     actionRows: rows.length,
+    actionWidths: kids.map((k) => `${(k.textContent || k.getAttribute('aria-label') || k.tagName).trim().slice(0, 12)}:${Math.round(box(k).width)}`),
+    actionsWidth: actions ? Math.round(box(actions).width) : null,
     saveTop: save ? box(save).top : null,
     saveBtnTop: saveBtn ? box(saveBtn).top : null,
     strips: strips.length,
