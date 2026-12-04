@@ -1,6 +1,6 @@
 # The local stack: compose (PostgreSQL, OPA), migrations, then the agents service, tools service and console in the
 # background. scripts/stack.sh is the process manager: logs in .logs/<svc>.log, pids in .run/<svc>.pid.
-.PHONY: offset-guard port-list converter-up converter-down up sample-install down restart reset-db health logs ports demo-model sample-team sample-library sample-teams demo-walk demo demo-salesforce demo-salesforce-templates demo-salesforce-walk
+.PHONY: offset-guard port-list converter-up converter-down up sample-install down restart reset-db health logs ports demo-model docs-accuracy sample-team sample-library sample-teams demo-walk demo demo-salesforce demo-salesforce-templates demo-salesforce-walk
 
 ##@ Stack (one per machine)
 
@@ -148,6 +148,10 @@ demo-salesforce-walk: ## Walk the Salesforce demo's five stories in a browser on
 
 demo-model: ## Point the agents' chat alias at a cheap real OpenAI model (MODEL=gpt-5-nano), or back at the fake (MODEL=fake); the drafter needs ALIAS=builder MODEL=gpt-5-mini or stronger
 	@MODEL=$(MODEL) uv run python scripts/demo_model.py
+
+docs-accuracy: ## Measure extraction on a generated 200-page faxed loan packet through the stack's API, per document type and field (AS=admin, SMALL=1 one page per document, ALLOW_FAKE=1 runs on the scripted model); JSON in .logs/docs-accuracy
+	@uv run --quiet python services/documents-service/scripts/measure_loan_packet.py --as $(AS) \
+		$(if $(SMALL),--small) $(if $(ALLOW_FAKE),--allow-fake) $(if $(OUT),--out $(OUT))
 
 ports: ## Print the ports this stack uses
 	@printf '  offset %s, compose project %s, state in %s\n' "$(OPS_PORT_OFFSET)" "$(OPS_COMPOSE_PROJECT)" "$(OPS_RUN_DIR)"
