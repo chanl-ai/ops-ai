@@ -297,6 +297,7 @@ export function videoToGif(videoDir: string, area: string, name: string, skipMs:
  */
 const SAMPLE_READ = /^\[ops-ai sample data\] (\S+) on (\S+)$/;
 const expectedSample: string[] = [];
+const expectedSampleExact: string[] = [];
 const sampleReported = new Set<string>();
 const watched = new WeakSet<BrowserContext>();
 
@@ -305,8 +306,13 @@ export function expectSampleData(...paths: string[]): void {
   expectedSample.push(...(paths.length ? paths : ['/']));
 }
 
+/** Declares that only these exact pages draw sample data; their child pages still fail the run if they do. */
+export function expectSampleDataOn(...paths: string[]): void {
+  expectedSampleExact.push(...paths);
+}
+
 function sampleExpected(path: string): boolean {
-  return expectedSample.some((p) => p === '/' || path === p || path.startsWith(`${p.replace(/\/$/, '')}/`));
+  return expectedSampleExact.includes(path) || expectedSample.some((p) => p === '/' || path === p || path.startsWith(`${p.replace(/\/$/, '')}/`));
 }
 
 function watchContext(context: BrowserContext): BrowserContext {
