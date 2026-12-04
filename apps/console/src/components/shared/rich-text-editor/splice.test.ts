@@ -150,3 +150,12 @@ test('editing a list under a heading keeps the heading and list adjacent, and un
   assert.equal(out, '## Rules\n- a\n- b2\n');
   assert.equal(spliceEdit(manager as never, schema, out, manager.parse(src)), src);
 });
+
+test('text typed or pasted on a new line between two blocks stays its own block', () => {
+  const src = 'Check the account.\n\n    if blocked: say so\n';
+  const opened = manager.parse(src) as { content: any[] };
+  opened.content.splice(1, 0, { type: 'paragraph' });
+  const withLine = spliceEdit(manager as never, schema, src, opened);
+  opened.content[1] = { type: 'paragraph', content: [{ type: 'text', text: 'Fee\tAmount\nLate\t25' }] };
+  assert.equal(spliceEdit(manager as never, schema, withLine, opened), 'Check the account.\n\nFee\tAmount\nLate\t25\n\n    if blocked: say so\n');
+});

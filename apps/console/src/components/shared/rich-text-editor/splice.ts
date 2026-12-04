@@ -95,8 +95,10 @@ export function spliceEdit(io: MarkdownIO, schema: Schema, src: string, doc: JSO
   if (!written) return after.replace(/^\n+/, '');
   // Where the written blocks sit directly against their neighbours, the text's own line breaks stay as they were, so a
   // heading directly above a list does not gain a blank line and undoing the edit gives the text back.
-  const start = lead === 0 && replaced.length ? '' : gap(before, written, lead);
-  const end = trail === 0 && replaced.length && after ? '\n'.repeat(newlinesAfter(replaced[replaced.length - 1].raw)) : gap(written, after, trail);
+  // A replaced run of blank lines was itself the break between blocks, so the written blocks get ordinary breaks there.
+  const blank = (seg: Segment | undefined) => !!seg && /^\n*$/.test(seg.raw);
+  const start = lead === 0 && replaced.length && !blank(replaced[0]) ? '' : gap(before, written, lead);
+  const end = trail === 0 && replaced.length && after && !blank(replaced[replaced.length - 1]) ? '\n'.repeat(newlinesAfter(replaced[replaced.length - 1].raw)) : gap(written, after, trail);
   return before + start + written + ending + end + after;
 }
 
