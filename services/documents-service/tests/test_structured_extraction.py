@@ -7,8 +7,9 @@ edge as `test_vision_reader.py` fakes it (the same `Models` and `service`).
 4 instructions lost; 5 a list of one row or none, or a repeated value boxed in the wrong row; 6 an empty list passing a
 sum; 7 a failed check not acted on; 8 a wrong cell with intact arithmetic accepted; 9 reader 2 and the judge shown a
 sideways page, or a rotated page's box off its word; 10 an ok verdict over a doubted cell; 11 a flat type's answer
-changing shape; 12 the tier resolved in the wrong order; 13 a leaf with no word match boxed wrong; 14 a row edit losing
-the original, skipping the checks or landing on the wrong row; 15 struck text read as current."""
+changing shape; 12 the tier resolved in the wrong order, or a default falling to fast without a reason; 13 a leaf with
+no word match boxed wrong; 14 a row edit losing the original, skipping the checks or landing on the wrong row; 15 struck
+text read as current."""
 
 from __future__ import annotations
 
@@ -389,12 +390,13 @@ async def test_12_the_tier_is_the_calls_then_the_types_then_the_teams_then_what_
         cast(Any, s.extractor).reading_tier_policy = TeamTier(None)
         allowed = await tier(fields=rate)
         s.extractor.page_image_policy = Deny()
-        refused = await tier(fields=rate, readingTier="accurate")
+        # A type's or team's Accurate where page images are not allowed reads Fast and says why.
+        fell = await tier(documentTypeId="r")
     assert (team["asked"], team["used"]) == ("fast", "fast"), team
     assert called["used"] == "accurate" and by_type["used"] == "accurate", (called, by_type)
     assert called_fast["used"] == "fast", called_fast
     assert allowed["used"] == "accurate", allowed
-    assert (refused["asked"], refused["used"]) == ("accurate", "fast") and refused["reason"], refused
+    assert (fell["asked"], fell["used"]) == ("accurate", "fast") and fell["reason"], fell
 
 
 async def test_13_a_scan_read_with_defaults_gets_word_boxes_and_one_with_no_words_is_page_only(make: Make) -> None:
