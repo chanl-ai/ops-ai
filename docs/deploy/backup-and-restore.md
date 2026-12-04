@@ -2,8 +2,8 @@
 
 Status: current.
 
-If a disk fails, a change goes wrong or someone deletes the wrong thing, you recover by restoring a backup. An Ops AI install
-keeps its state in three places: the database, the stored files and knowledge bytes, and the settings file with its keys.
+If a disk fails, a change goes wrong or someone deletes the wrong thing, you recover by restoring a backup. An Ops AI
+install keeps its state in three places: the database, the stored files and knowledge bytes, and the settings file with its keys.
 Your backup has to cover all three, and a restore needs the same secrets key that the backup was made with. The script's
 backup and restore have been run end to end on one machine, and rows and files made after a backup were gone after its
 restore.
@@ -16,7 +16,7 @@ restore.
 ```
 
 A backup is one archive in `./backups/`, readable only by its owner. It holds a dump of the database, the files and
-knowledge volumes, and `ops-ai.env`. `--out DIR` writes it to another folder. A restore replays the archive in this order.
+knowledge volumes, and `ops-ai.env`. Use `--out DIR` to write it to another folder. A restore replays the archive in this order.
 
 <!-- site: sequence caption="What ./install.sh restore does with a backup archive" -->
 1. **Install script → Services**: Stops them
@@ -29,7 +29,7 @@ In `dba` mode both commands need `--admin-url-file <file>`, because the services
 under its tenant policies.
 
 > [!IMPORTANT]
-> A backup holds `ops-ai.env` and its keys, in clear text inside the archive. Keep it as safe as the database.
+> A backup holds `ops-ai.env` and its keys in clear text inside the archive, so keep it as safe as the database.
 > `OPS_SECRETS_KEY` unlocks every stored credential, and without it a restored install cannot call your systems.
 
 ## Back up and restore by hand
@@ -47,7 +47,8 @@ docker run --rm -v ops-ai_kb-data:/data -v "$PWD/backup:/out" alpine tar czf /ou
 
 Keep a copy of the settings file, or at least `OPS_SECRETS_KEY`, with each backup.
 
-To restore into a new database, stop the services and then run:
+To restore into a new database, stop the services and then run the commands below. The two `rm -rf` commands empty each
+volume before restoring into it, so run them only against volumes that you mean to replace.
 
 ```bash
 psql -v ON_ERROR_STOP=1 "host=<host> port=5432 user=<admin> dbname=postgres sslmode=require" \
@@ -58,8 +59,8 @@ docker run --rm -v ops-ai_files-data:/data -v "$PWD/backup:/in" alpine sh -c "rm
 docker run --rm -v ops-ai_kb-data:/data -v "$PWD/backup:/in" alpine sh -c "rm -rf /data/* && tar xzf /in/kb-data.tgz -C /data"
 ```
 
-Point each service's database setting in `ops-ai.env` at `ops_restored`, keep the same keys in the settings file, and start everything
-again. The two `rm -rf` commands above empty each volume before they restore it, so run them only against the volumes you mean to replace. Then run `./install.sh status` to run the install check.
+To finish, point each service's database setting in `ops-ai.env` at `ops_restored`, keep the same keys in the settings
+file and start everything again. Then run `./install.sh status`, which runs the install check.
 
 ## What to back up where
 

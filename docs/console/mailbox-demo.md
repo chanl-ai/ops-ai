@@ -58,8 +58,8 @@ and Mail.Send. Keep the notice PDF to hand: `services/agents-service/tests/fixtu
 
 | # | Who and where | What you do | What you see |
 |---|---|---|---|
-| 1 | Sam (Security admin), Settings > Secrets | Add the app password as a secret for Operations, e.g. `User_GMAIL_APP_PASSWORD` | The secret listed, value hidden |
-| 2 | Sam, Settings > Egress | Allow `imap.gmail.com` and `smtp.gmail.com` | Both hosts allowed |
+| 1 | Sam (Security admin), Data > Secrets | Add the app password as a secret for Operations, e.g. `User_GMAIL_APP_PASSWORD` | The secret listed, value hidden |
+| 2 | Sam, Settings > Govern > Security > Egress | Allow `imap.gmail.com` and `smtp.gmail.com` | Both hosts allowed |
 | 3 | James (builder), Channels > Email > Connect mailbox | Gmail, your address, the secret; replies by SMTP from the same address and secret; Test connection | Every test step passes, with your newest message's sender and subject |
 | 4 | James, Workflows > the court order intake workflow (`Levy intake`) | Pick your mailbox in the Email received trigger, save, request publish | A publish review waits |
 | 5 | Priya (admin), Human Tasks | Approve the publish review | The workflow is live on your mailbox |
@@ -158,7 +158,7 @@ Gmail (IMAP and SMTP with an app password):
 | # | Where | What you do |
 |---|---|---|
 | 1 | <https://myaccount.google.com/apppasswords> | With 2-Step Verification on, create an app password named "Ops AI" and copy the 16 letters |
-| 2 | Security team, Settings > Secrets > Add secret | Name `OWNER_MAILBOX_PASSWORD`, the app password as its value, team Harbor & Pine Operations |
+| 2 | Security team, Data > Secrets > Add secret | Name `OWNER_MAILBOX_PASSWORD`, the app password as its value, team Harbor & Pine Operations |
 | 3 | Harbor & Pine Operations, Channels > Email > Connect a mailbox | Gmail; a name; your address; App password `OWNER_MAILBOX_PASSWORD`; Send replies with SMTP, from your address, SMTP password `OWNER_MAILBOX_PASSWORD`. Test connection shows your newest subject; then Connect mailbox |
 | 4 | A terminal in the ops-ai repo | `mailbox_demo.py levy` as in "Set a team up", with `--mailbox <your address>`: it makes `Levy notices by email` (`levy_mail_intake_a0877a1d`) on your mailbox and publishes it through the second person |
 | 5 | Another mail account | Email `levy_notice.pdf` to your address. Within a minute: a run in Workflows > Runs and the PDF in Files |
@@ -173,7 +173,7 @@ tenant (**unverified**):
 | 1 | Microsoft Entra admin center > App registrations > New registration | Name it "Ops AI staging"; copy the Directory (tenant) id and the Application (client) id |
 | 2 | The registration > API permissions | Microsoft Graph, Application permissions: `Mail.Read` and `Mail.Send`; Grant admin consent. These reach every mailbox in the tenant unless an Exchange application access policy limits them to yours |
 | 3 | The registration > Certificates & secrets | New client secret; copy its value |
-| 4 | Security team, Settings > Secrets > Add secret | Name `OWNER_GRAPH_SECRET`, the client secret as its value, team Harbor & Pine Operations |
+| 4 | Security team, Data > Secrets > Add secret | Name `OWNER_GRAPH_SECRET`, the client secret as its value, team Harbor & Pine Operations |
 | 5 | Harbor & Pine Operations, Channels > Email > Connect a mailbox | Microsoft 365; a name; your address; Microsoft tenant id; Client id; Client secret `OWNER_GRAPH_SECRET`; Send replies with Microsoft 365. Test connection, then Connect mailbox |
 | 6 | As for Gmail, steps 4 to 6 | Make the email intake on the mailbox, email the notice, decide the Human Tasks |
 

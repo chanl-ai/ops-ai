@@ -211,7 +211,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-163 | platform-service | A password in an SSO-only workspace, another provider's answer and a reused code are refused | api | passing |
 | uc-164 | platform-service | Workspace admins create a team with its first admin, rename, archive and restore it; others cannot | api, ui | passing |
 | uc-212 | platform-service | A workspace sets its security and default teams, and SSO groups put new people in mapped teams | api | passing |
-| uc-213 | platform-service | A Security admin sets an OIDC provider on Settings > Sign-in, and its domain routes sign-in only once its DNS TXT record is verified | api, ui | passing |
+| uc-213 | platform-service | A Security admin sets an OIDC provider on Settings > Govern > Security > Sign-in, and its domain routes sign-in only once its DNS TXT record is verified | api, ui | passing |
 | uc-214 | platform-service | Five wrong passwords lock sign-in and step-up for fifteen minutes, reset mail is capped at three an hour, and a reset ends the lock | api, ui | passing |
 | uc-215 | platform-service | A SAML provider with signed requests and required encryption signs a person in; another key, old key transport and a plain assertion are refused | api | passing |
 | uc-216 | platform-service | A person invited as a viewer reads the team's work, changes none of it, invites nobody and acts in no other team | api, ui | passing |

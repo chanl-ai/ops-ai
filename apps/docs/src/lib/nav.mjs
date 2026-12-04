@@ -214,7 +214,7 @@ export const SITE = [
         entries: [
           { page: 'sdk/python.md', title: 'Python', icon: 'file-code' },
           { page: 'sdk/typescript.md', title: 'TypeScript', icon: 'file-code' },
-          { page: 'sdk/upgrading.md', title: 'Upgrading to 1.0.0', icon: 'circle-arrow-up' },
+          { page: 'sdk/upgrading.md', title: 'Upgrading', icon: 'circle-arrow-up' },
         ],
       },
       {
@@ -223,7 +223,7 @@ export const SITE = [
         open: true,
         entries: [
           { page: 'guide/whats-new.md', icon: 'sparkles' },
-          { page: 'sdk/changelog.md', title: 'SDK 1.0.0 changelog', icon: 'clock' },
+          { page: 'sdk/changelog.md', title: 'Changelog', icon: 'clock' },
         ],
       },
     ],
@@ -359,6 +359,7 @@ export const SITE = [
           { page: 'deploy/install-guide.md', title: 'Install guide, one page (generated)', icon: 'clipboard-list' },
           { page: 'deploy/package-install.md', title: 'INSTALL.md inside the release package', icon: 'package' },
           'deploy/docs-site.md',
+          'deploy/converter.md',
           {
             group: 'Team environments',
             icon: 'cloud',
