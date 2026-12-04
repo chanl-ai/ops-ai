@@ -1,0 +1,350 @@
+{
+  "banner": "SYNTHETIC TEST DOCUMENT - FICTIONAL BANK, PEOPLE AND ACCOUNTS",
+  "pages": {
+    "annual_report": {
+      "fields": [
+        {
+          "description": "The 2026 column, in USD thousands",
+          "key": "revenue_fresh_fruit_2026",
+          "label": "Revenue by segment: Fresh fruit, 2026",
+          "type": "number"
+        },
+        {
+          "description": "The 2025 column, in USD thousands",
+          "key": "revenue_fresh_fruit_2025",
+          "label": "Revenue by segment: Fresh fruit, 2025",
+          "type": "number"
+        },
+        {
+          "description": "The 2026 column, in USD thousands",
+          "key": "revenue_cider_and_juice_2026",
+          "label": "Revenue by segment: Cider and juice, 2026",
+          "type": "number"
+        },
+        {
+          "description": "The 2025 column, in USD thousands",
+          "key": "revenue_cider_and_juice_2025",
+          "label": "Revenue by segment: Cider and juice, 2025",
+          "type": "number"
+        },
+        {
+          "description": "The 2026 column, in USD thousands",
+          "key": "revenue_orchard_tours_2026",
+          "label": "Revenue by segment: Orchard tours, 2026",
+          "type": "number"
+        },
+        {
+          "description": "The 2025 column, in USD thousands",
+          "key": "revenue_orchard_tours_2025",
+          "label": "Revenue by segment: Orchard tours, 2025",
+          "type": "number"
+        },
+        {
+          "description": "The 2026 column, in USD thousands",
+          "key": "revenue_nursery_stock_2026",
+          "label": "Revenue by segment: Nursery stock, 2026",
+          "type": "number"
+        },
+        {
+          "description": "The 2025 column, in USD thousands",
+          "key": "revenue_nursery_stock_2025",
+          "label": "Revenue by segment: Nursery stock, 2025",
+          "type": "number"
+        },
+        {
+          "description": "The 2026 total row",
+          "key": "revenue_total_2026",
+          "label": "Revenue by segment: total, 2026",
+          "type": "number"
+        },
+        {
+          "description": "The 2025 total row",
+          "key": "revenue_total_2025",
+          "label": "Revenue by segment: total, 2025",
+          "type": "number"
+        },
+        {
+          "description": "The 2026 column, in USD thousands",
+          "key": "expenses_labour_2026",
+          "label": "Operating expenses: Labour, 2026",
+          "type": "number"
+        },
+        {
+          "description": "The 2025 column, in USD thousands",
+          "key": "expenses_labour_2025",
+          "label": "Operating expenses: Labour, 2025",
+          "type": "number"
+        },
+        {
+          "description": "The 2026 column, in USD thousands",
+          "key": "expenses_packaging_2026",
+          "label": "Operating expenses: Packaging, 2026",
+          "type": "number"
+        },
+        {
+          "description": "The 2025 column, in USD thousands",
+          "key": "expenses_packaging_2025",
+          "label": "Operating expenses: Packaging, 2025",
+          "type": "number"
+        },
+        {
+          "description": "The 2026 column, in USD thousands",
+          "key": "expenses_transport_2026",
+          "label": "Operating expenses: Transport, 2026",
+          "type": "number"
+        },
+        {
+          "description": "The 2025 column, in USD thousands",
+          "key": "expenses_transport_2025",
+          "label": "Operating expenses: Transport, 2025",
+          "type": "number"
+        },
+        {
+          "description": "The 2026 column, in USD thousands",
+          "key": "expenses_equipment_lease_2026",
+          "label": "Operating expenses: Equipment lease, 2026",
+          "type": "number"
+        },
+        {
+          "description": "The 2025 column, in USD thousands",
+          "key": "expenses_equipment_lease_2025",
+          "label": "Operating expenses: Equipment lease, 2025",
+          "type": "number"
+        },
+        {
+          "description": "The 2026 column, in USD thousands",
+          "key": "expenses_utilities_2026",
+          "label": "Operating expenses: Utilities, 2026",
+          "type": "number"
+        },
+        {
+          "description": "The 2025 column, in USD thousands",
+          "key": "expenses_utilities_2025",
+          "label": "Operating expenses: Utilities, 2025",
+          "type": "number"
+        },
+        {
+          "description": "The 2026 total row",
+          "key": "expenses_total_2026",
+          "label": "Operating expenses: total, 2026",
+          "type": "number"
+        },
+        {
+          "description": "The 2025 total row",
+          "key": "expenses_total_2025",
+          "label": "Operating expenses: total, 2025",
+          "type": "number"
+        }
+      ]
+    },
+    "court_order": {
+      "fields": [
+        {
+          "key": "plaintiff",
+          "label": "Plaintiff",
+          "type": "text"
+        },
+        {
+          "key": "defendant",
+          "label": "Defendant",
+          "type": "text"
+        },
+        {
+          "description": "The case number in force on this page",
+          "key": "case_number",
+          "label": "Case number",
+          "type": "text"
+        },
+        {
+          "description": "The title as it reads now",
+          "key": "title",
+          "label": "Title of the order",
+          "type": "text"
+        },
+        {
+          "description": "Every printed word or number with a line through it, as printed, separated by commas",
+          "key": "struck_text",
+          "label": "Struck-out text",
+          "type": "text"
+        }
+      ]
+    },
+    "datasheet": {
+      "fields": [
+        {
+          "description": "The symbol column for this row",
+          "key": "quiescent_current_no_load_symbol",
+          "label": "Quiescent current, no load: symbol",
+          "type": "text"
+        },
+        {
+          "key": "quiescent_current_no_load_conditions",
+          "label": "Quiescent current, no load: test conditions",
+          "type": "text"
+        },
+        {
+          "description": "The number and its unit",
+          "key": "quiescent_current_no_load_value",
+          "label": "Quiescent current, no load: typical value with unit",
+          "type": "text"
+        },
+        {
+          "description": "The symbol column for this row",
+          "key": "quiescent_current_full_load_symbol",
+          "label": "Quiescent current, full load: symbol",
+          "type": "text"
+        },
+        {
+          "key": "quiescent_current_full_load_conditions",
+          "label": "Quiescent current, full load: test conditions",
+          "type": "text"
+        },
+        {
+          "description": "The number and its unit",
+          "key": "quiescent_current_full_load_value",
+          "label": "Quiescent current, full load: typical value with unit",
+          "type": "text"
+        },
+        {
+          "description": "The symbol column for this row",
+          "key": "shutdown_current_symbol",
+          "label": "Shutdown current: symbol",
+          "type": "text"
+        },
+        {
+          "key": "shutdown_current_conditions",
+          "label": "Shutdown current: test conditions",
+          "type": "text"
+        },
+        {
+          "description": "The number and its unit",
+          "key": "shutdown_current_value",
+          "label": "Shutdown current: typical value with unit",
+          "type": "text"
+        },
+        {
+          "description": "The symbol column for this row",
+          "key": "dropout_voltage_symbol",
+          "label": "Dropout voltage: symbol",
+          "type": "text"
+        },
+        {
+          "key": "dropout_voltage_conditions",
+          "label": "Dropout voltage: test conditions",
+          "type": "text"
+        },
+        {
+          "description": "The number and its unit",
+          "key": "dropout_voltage_value",
+          "label": "Dropout voltage: typical value with unit",
+          "type": "text"
+        },
+        {
+          "description": "The symbol column for this row",
+          "key": "thermal_shutdown_symbol",
+          "label": "Thermal shutdown: symbol",
+          "type": "text"
+        },
+        {
+          "key": "thermal_shutdown_conditions",
+          "label": "Thermal shutdown: test conditions",
+          "type": "text"
+        },
+        {
+          "description": "The number and its unit",
+          "key": "thermal_shutdown_value",
+          "label": "Thermal shutdown: typical value with unit",
+          "type": "text"
+        },
+        {
+          "description": "The symbol column for this row",
+          "key": "operating_junction_temperature_symbol",
+          "label": "Operating junction temperature: symbol",
+          "type": "text"
+        },
+        {
+          "description": "The number and its unit",
+          "key": "operating_junction_temperature_value",
+          "label": "Operating junction temperature: maximum value with unit",
+          "type": "text"
+        }
+      ]
+    },
+    "research_chart": {
+      "fields": [
+        {
+          "description": "The percent printed on that segment, without %",
+          "key": "share_walk_or_cycle_2023",
+          "label": "Walk or cycle share in 2023",
+          "type": "number"
+        },
+        {
+          "description": "The percent printed on that segment, without %",
+          "key": "share_public_transit_2023",
+          "label": "Public transit share in 2023",
+          "type": "number"
+        },
+        {
+          "description": "The percent printed on that segment, without %",
+          "key": "share_car_2023",
+          "label": "Car share in 2023",
+          "type": "number"
+        },
+        {
+          "description": "The percent printed on that segment, without %",
+          "key": "share_walk_or_cycle_2024",
+          "label": "Walk or cycle share in 2024",
+          "type": "number"
+        },
+        {
+          "description": "The percent printed on that segment, without %",
+          "key": "share_public_transit_2024",
+          "label": "Public transit share in 2024",
+          "type": "number"
+        },
+        {
+          "description": "The percent printed on that segment, without %",
+          "key": "share_car_2024",
+          "label": "Car share in 2024",
+          "type": "number"
+        },
+        {
+          "description": "The percent printed on that segment, without %",
+          "key": "share_walk_or_cycle_2025",
+          "label": "Walk or cycle share in 2025",
+          "type": "number"
+        },
+        {
+          "description": "The percent printed on that segment, without %",
+          "key": "share_public_transit_2025",
+          "label": "Public transit share in 2025",
+          "type": "number"
+        },
+        {
+          "description": "The percent printed on that segment, without %",
+          "key": "share_car_2025",
+          "label": "Car share in 2025",
+          "type": "number"
+        },
+        {
+          "description": "The percent printed on that segment, without %",
+          "key": "share_walk_or_cycle_2026",
+          "label": "Walk or cycle share in 2026",
+          "type": "number"
+        },
+        {
+          "description": "The percent printed on that segment, without %",
+          "key": "share_public_transit_2026",
+          "label": "Public transit share in 2026",
+          "type": "number"
+        },
+        {
+          "description": "The percent printed on that segment, without %",
+          "key": "share_car_2026",
+          "label": "Car share in 2026",
+          "type": "number"
+        }
+      ]
+    }
+  }
+}

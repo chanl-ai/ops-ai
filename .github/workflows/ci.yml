@@ -74,6 +74,7 @@ jobs:
       heavy: ${{ steps.plan.outputs.heavy }}
       repo_jobs: ${{ steps.plan.outputs.repo_jobs }}
       trivial: ${{ steps.plan.outputs.trivial }}
+      usecases: ${{ steps.plan.outputs.usecases }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -483,7 +484,8 @@ jobs:
     # config/quarantine.json covers is printed and does not fail the job; the nightly runs every use case
     # (nightly-usecases.yml). A diff that affects more than ci_usecases.MAX_PICK use cases runs none here and prints why.
     needs: plan
-    if: needs.plan.outputs.code == 'true'
+    # A queue group of docs and tests only skips them (ci-plan.sh usecases); its pull requests' own runs ran them.
+    if: needs.plan.outputs.code == 'true' && needs.plan.outputs.usecases == 'true'
     # Blocking again from 2026-12-03: a red shard fails the job, so `needs` and ci-ok both see it (ci-ok also reads the
     # run's job list, scripts/ci_ok.py, so a continue-on-error added later cannot hide a red shard).
     # The pick is split over four runners, each its own slice (ci_usecases.py pick --shard), so a wide change finishes
@@ -683,12 +685,37 @@ jobs:
     if: always()
     needs: [plan, checks, service, package, console, docs, repo, store-mssql, release-proof, usecases, maintainer-review, generated, generated-commit, ready]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # The CodeQL step waits up to 5 minutes for an analysis `ready` did not already wait for.
+    timeout-minutes: 15
     permissions:
       contents: read
       actions: read
+      checks: read
+      security-events: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The base revision's copy of the gate
+        # A pull request must not be able to edit the check that judges it (as `ready` does for pr_flow.py): ci-ok runs
+        # ci_ok.py from the base's scripts/ (and config/quarantine.json), unpacked into a separate folder so no module
+        # it imports comes from the pull request. The base is the tip of the pull request's base branch (the event's
+        # base sha can be a develop from before the gate's current options), or the queue's base. This workflow file
+        # itself is still the pull request's. A push judges what is already on its branch.
+        env:
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          gate="$RUNNER_TEMP/gate"
+          mkdir -p "$gate"
+          want=${QUEUE_BASE:-${BASE_REF:+refs/heads/$BASE_REF}}
+          if [ -n "$want" ]; then
+            git fetch -q --depth=1 origin "$want"
+            base=$(git rev-parse FETCH_HEAD)
+            git archive "$base" scripts config/quarantine.json | tar -x -C "$gate"
+            echo "the gate runs from $base's scripts/"
+          else
+            cp -R scripts config "$gate/"
+          fi
+          echo "GATE=$gate/scripts" >> "$GITHUB_ENV"
       - name: A red job fails this check even where needs says success
         env:
           NEEDS: ${{ toJSON(needs) }}
@@ -700,9 +727,27 @@ jobs:
           # A job's conclusion in this run's job list is red when its check is red. A failed lookup fails the gate: it
           # must not pass a red run.
           printf '%s' "$NEEDS" > "$RUNNER_TEMP/needs.json"
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" > "$RUNNER_TEMP/jobs.json" \
-            || { echo "ci-ok: could not read this run's jobs"; exit 1; }
-          python3 scripts/ci_ok.py "$RUNNER_TEMP/needs.json" "$RUNNER_TEMP/jobs.json"
+          python3 "$GATE/ci_ok.py" --fetch "$RUNNER_TEMP/jobs.json"
+          python3 "$GATE/ci_ok.py" "$RUNNER_TEMP/needs.json" "$RUNNER_TEMP/jobs.json"
+      - name: No new high or critical CodeQL alert in shipped code
+        # Alerts open on the pull request's merge ref minus those open on its base branch; scripts, tests and docs are
+        # printed and never gate. A queue group or push has no pull request and skips; an unread alert list fails.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.base_ref }}
+          TRIVIAL: ${{ needs.plan.outputs.trivial }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          PLAN_MAY_SKIP: ${{ github.base_ref == 'main' && (startsWith(github.head_ref, 'rc/') || startsWith(github.head_ref, 'hotfix/')) }}
+          CODEQL_WAIT: "300"
+        run: |
+          # The base's copy runs here; a pull request based before the gate existed passes, and the queue run, on
+          # develop's current copy, still gates it. Read from the file, so a base copy that crashes fails.
+          if ! grep -q -- --codeql "$GATE/ci_ok.py"; then
+            echo "codeql gate: base predates the gate, skipped"; exit 0
+          fi
+          python3 "$GATE/ci_ok.py" --codeql
       - env:
           NEEDS: ${{ toJSON(needs) }}
           DRAFT: ${{ github.event.pull_request.draft }}

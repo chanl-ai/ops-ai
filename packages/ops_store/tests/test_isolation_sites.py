@@ -138,6 +138,8 @@ WIDENINGS: dict[str, set[str]] = {
     "EVENTS_DUE": {"services/files-service/src/ops_files/store/watches.py"},
     # Kb's background processes, the dev demo seed and the start-up move between file stores.
     "MOVE_TENANTS": {"services/kb-service/src/ops_kb/store/knowledge.py"},
+    # A base delete keeps a source it made that another team's base reads; the caller sees only its team's links.
+    "READERS": {"services/kb-service/src/ops_kb/store/knowledge.py"},
     "DEMO_SEED": {"services/kb-service/src/ops_kb/__main__.py"},
     "MOVE_FILES": {"services/kb-service/src/ops_kb/__main__.py"},
     # The knowledge schedule finds each tenant's due tool sources, then syncs each in its own team's scope.

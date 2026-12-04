@@ -8,7 +8,7 @@ type Citing = Pick<KnowledgeBaseRow, 'agentNames' | 'agentsKnown'>;
  * team's agent cites it.
  */
 export function retireBase(kb: Citing): { requireName: boolean; description: string } {
-  const kept = 'Sources and their items are kept.';
+  const kept = 'Documents and pages added to this base are deleted with it; sources added from Sources are kept.';
   const after = 'stop citing it and keep answering from their other knowledge bases.';
   if (kb.agentsKnown === false) return { requireName: true, description: `Which agents cite this knowledge base is unknown right now; any that do ${after} ${kept}` };
   if (kb.agentNames.length) {
