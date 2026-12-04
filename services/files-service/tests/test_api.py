@@ -501,6 +501,50 @@ async def test_a_chat_user_downloads_their_attachment_but_reads_nothing_of_a_kno
     assert {r.json()["error"]["code"] for r in refused} == {"role_required"}
 
 
+async def test_the_same_bytes_never_join_a_knowledge_file_and_an_attachment(client: Client, tenant: str) -> None:
+    """Dedupe across a knowledge file: a chat user's upload of a base's bytes answered with the base's file (its name,
+    uploader and sources) and left them a file they cannot open; and a base's copy of an attachment a chat user sent
+    turned their attachment into a knowledge file, 403 to them once a source used it. Each side keeps its own file."""
+    kb_edit = {"Authorization": "Bearer " + mint_service_token(
+        dev_service_signer(), service="kb", audience="files", tenant_id=tenant, scopes=["files:edit"],
+        team_id="team_ops",
+    )}  # fmt: skip
+    used = {"type": "source", "refId": "src_1", "name": "Policies"}
+    async with client() as builder:
+        ticket = await _upload(builder, name="board-minutes.pdf", purpose="knowledge_source")
+        kb = _data(await builder.post(f"/v1/files/uploads/{ticket['fileId']}/complete", headers=OPS))["file"]
+    async with client(role="chat_user") as chatter:
+        ticket = await _upload(chatter)
+        own = _data(await chatter.post(f"/v1/files/uploads/{ticket['fileId']}/complete", headers=OPS))
+        assert (own["deduplicated"], own["file"]["id"]) == (False, ticket["fileId"]), own["file"]["name"]
+        sent = await _upload(chatter, PDF + b"%sent\n")
+        sent_id = _data(await chatter.post(f"/v1/files/uploads/{sent['fileId']}/complete", headers=OPS))["file"]["id"]
+    async with client() as builder:
+        ticket = await _upload(builder, PDF + b"%sent\n", purpose="knowledge_source")
+        copy = _data(await builder.post(f"/v1/files/uploads/{ticket['fileId']}/complete", headers=OPS))
+        assert copy["file"]["id"] != sent_id, copy
+        attached = await builder.post(f"/v1/files/{copy['file']['id']}/references", json=used, headers=kb_edit)
+        assert attached.status_code in (200, 201), attached.text
+    async with client(role="chat_user") as chatter:
+        opened = [await chatter.post(f"/v1/files/{f}/download-url", headers=OPS) for f in (own["file"]["id"], sent_id)]
+        assert [r.status_code for r in opened] == [200, 200], [r.text[:80] for r in opened]
+        assert (await chatter.get(f"/v1/files/{kb['id']}", headers=OPS)).status_code == 403
+
+
+async def test_a_read_request_is_read_back_by_a_viewer_and_not_by_a_chat_user(client: Client) -> None:
+    """`GET /{id}/read-requests/{key}` asks files.view: a chat user cannot read back a teammate's request about a
+    plain attachment, which `_owned` would let them reach."""
+    async with client() as builder:
+        ticket = await _upload(builder)
+        fid = _data(await builder.post(f"/v1/files/uploads/{ticket['fileId']}/complete", headers=OPS))["file"]["id"]
+    async with client(role="chat_user") as chatter:
+        refused = await chatter.get(f"/v1/files/{fid}/read-requests/k1", headers=OPS)
+    async with client(role="viewer") as viewer:
+        seen = await viewer.get(f"/v1/files/{fid}/read-requests/k1", headers=OPS)
+    assert (refused.status_code, refused.json()["error"]["code"]) == (403, "role_required"), refused.text
+    assert seen.status_code != 403, seen.text
+
+
 _MISSING = "fil_missing0000000000000000000000"
 # The bodies the routes accept: (path, body, caller: person, admin or a service scope, the status a parsed body gets).
 # A body model moved to another base that stops taking a field's camelCase or snake_case name, or takes a field it
