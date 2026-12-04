@@ -284,6 +284,16 @@ def report(current: Json, layout: Json, seen: Json, current_seconds: float) -> s
 # ── the real run: both pipelines on real models, under one budget ──
 
 STEPS = ("layout-map", "layout-look")
+# Refusals that come from how the stack is set up, not from a document: every later call would meet the same one, so
+# the run stops at the first rather than spending the set's reads on calls that cannot answer.
+SET_UP = ("provider_key_missing", "model_unavailable", "shared_model_unavailable", "images_not_cleared",
+          "alias_not_found", "price_required", "sensitivity_not_cleared")  # fmt: skip
+
+
+def _set_up_fault(error: Any) -> str | None:
+    """The set-up refusal an error names, if any: a current-pipeline error body or a layout failure message."""
+    text = repr(error) if error else ""
+    return next((code for code in SET_UP if code in text), None)
 
 
 def _window(models: Any, since: str) -> list[Json]:
@@ -412,6 +422,9 @@ def real_side_by_side(a: Any) -> int:
             print(
                 f"current {truth['id']}: {got.get('status')} {per_doc['current'][truth['id']]} {got.get('error') or ''}"
             )
+            if fault := _set_up_fault(got.get("error")):
+                stopped = f"current stopped at {truth['id']}: {fault}, a set-up refusal every call would meet"
+                break
         between = datetime.now(UTC).isoformat()
 
         # The layout pipeline: the pages Docling read, the models through ModelCalls on the extract alias.
@@ -439,6 +452,9 @@ def real_side_by_side(a: Any) -> int:
                                         "calls": meter.calls - calls}  # fmt: skip
             got = layout[ident]
             print(f"layout {ident}: {got['status']} {per_doc['layout'][ident]} {got.get('error') or ''}")
+            if fault := _set_up_fault(got.get("error")):
+                stopped = f"layout stopped at {ident}: {fault}, a set-up refusal every call would meet"
+                break
         loop.run_until_complete(http.aclose())
         loop.close()
         rows_current = _window(models, since)
@@ -473,7 +489,13 @@ def real_side_by_side(a: Any) -> int:
     (out_dir / "result.json").write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
     print(real_report(result, truths))
     print(f"\nresult: {out_dir / 'result.json'} (crops beside it)")
-    return 0 if provenance["aliasUnchanged"] else 5
+    if not provenance["aliasUnchanged"]:
+        return 5
+    # A run whose every call failed measured nothing, whatever the table shows.
+    outcomes = {
+        str(o) for side in ("current", "layout") for o in cast(list[Any], cast(Json, provenance[side])["outcomes"])
+    }
+    return 6 if stopped or outcomes <= {"error", "denied"} else 0
 
 
 class Signed(httpx.Auth):
