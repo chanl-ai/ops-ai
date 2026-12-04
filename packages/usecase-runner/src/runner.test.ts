@@ -123,6 +123,23 @@ test('new takes the next id, registers it, and its stub script fails until writt
   assert.match(stub, /check\("1 script written", False/);
 });
 
+test('a new use case skips an id a job-folder page or another branch already uses', () => {
+  const root = repo();
+  const git = (...a: string[]) => execFileSync('git', ['-C', root, ...a], { stdio: 'pipe' });
+  git('init', '-q');
+  git('add', '-A');
+  git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'base');
+  writeFileSync(join(root, 'docs/usecases/README.md'), `${TABLE}| uc-004 | agents-service | Open elsewhere | api | draft |\n`);
+  git('add', '-A');
+  git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'other branch');
+  git('update-ref', 'refs/remotes/origin/other', 'HEAD');
+  git('reset', '-q', '--hard', 'HEAD~1');
+  // Only in this working tree: no remote ref holds uc-003, so the tree walk alone has to see it.
+  mkdirSync(join(root, 'docs/usecases/workflows/an-agent-step-holds-a-write'), { recursive: true });
+  writeFileSync(join(root, 'docs/usecases/workflows/an-agent-step-holds-a-write/index.md'), '# uc-003: An agent step holds a write\n');
+  assert.equal(scaffold(root, parseRegistry(TABLE), 'agents-service', 'Thread list by graph').id, 'uc-005');
+});
+
 test('new skips an id whose script exists without a registry row, and leaves that script as it was', () => {
   const root = repo();
   const held = join(root, 'docs/usecases/agents-service/scripts/test-uc-003-ui.mjs');

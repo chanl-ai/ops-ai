@@ -581,6 +581,7 @@ class Citation(TypedDict, closed=True):
     inForceOn: str | None
     n: int
     page: int | None
+    pieceNumber: int | None
     precedenceNote: str | None
     section: str
     snippet: str
@@ -595,6 +596,7 @@ class CitationView(TypedDict, closed=True):
     kbId: NotRequired[str | None]
     kbName: NotRequired[str | None]
     page: NotRequired[int | None]
+    pieceNumber: NotRequired[int | None]
     quote: NotRequired[str | None]
     section: str
     source: str

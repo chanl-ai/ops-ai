@@ -60,6 +60,14 @@ check's name goes on that rule's "Check" line in the same change (`DL8`).
 | Upgrade proof | `make db-scripts-proof FROM=<last tag>` (needs Docker) |
 | Release | `make release-start V=X.Y.Z` (prints the plan); `DRY=0` only when the brief says so; `make release-doctor` |
 
+## Before any push
+Decided 2026-12-04: the cloud test box was used to guess fixes one run at a time. These hold for every push:
+- The work's card has an approved plan and an architecture review. No plan, no push and no PR.
+- Every check under "Checks before committing" passes locally on this commit.
+- A failing check is measured, not guessed: read every number it prints, fix all of it, rerun it locally.
+- The cloud box is the last proof, never a debugger: at most 2 runs per PR, each after a local pass on the same commit. A third needs the orchestrator's note on the card.
+- Test first: write the failing test, watch it fail locally, then write the fix. Run only the tests the change touches.
+
 ## Checks before committing
 | Check | Fails when |
 |---|---|
