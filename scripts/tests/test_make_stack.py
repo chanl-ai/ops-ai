@@ -324,13 +324,22 @@ def test_a_run_against_a_stack_not_on_head_prints_fresh_0_and_refuses_when_stric
     assert ok.returncode == 0 and f"FRESH=1 stack serves {head[:9]}" in ok.stdout, ok.stdout
     for line, why in (
         (f"{stack_repo} {older}\n", f"agents runs {older[:8]}, HEAD is {head[:8]}"),
-        (f"/elsewhere/ops-ai {head}\n", "agents runs from /elsewhere/ops-ai"),
         (None, "agents started with no record of its commit"),
     ):
         warn = head_fresh(stack_repo, line)
         assert warn.returncode == 0 and f"FRESH=0 {why}" in warn.stdout, warn.stdout
         strict = head_fresh(stack_repo, line, OPS_REQUIRE_FRESH="1")
         assert strict.returncode == 1 and "refused" in strict.stderr, strict.stderr
+
+
+def test_a_stack_started_from_another_tree_is_refused_by_default(stack_repo: Path) -> None:
+    """A lane ran use cases against the stack of the main checkout (offset 0) and the run proved that tree's code, not
+    the lane's. The stack answering must be the caller's own, so the refusal needs no OPS_REQUIRE_FRESH."""
+    head = git(stack_repo, "rev-parse", "HEAD").strip()
+    out = head_fresh(stack_repo, f"/elsewhere/ops-ai {head}\n")
+    assert out.returncode == 1, (out.returncode, out.stdout, out.stderr)
+    assert "agents runs from /elsewhere/ops-ai" in out.stdout
+    assert "refused" in out.stderr and "OPS_INFRA=shared" in out.stderr and "OPS_PORT_OFFSET" in out.stderr, out.stderr
 
 
 def test_no_running_stack_is_quiet(tmp_path: Path) -> None:
