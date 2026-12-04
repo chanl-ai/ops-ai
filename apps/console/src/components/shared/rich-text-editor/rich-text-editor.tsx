@@ -104,7 +104,7 @@ export function RichTextEditor({ value, onChange, readOnly = false, context, lab
     content: value,
     contentType: 'markdown',
     editable: !readOnly,
-    editorProps: { attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': ariaLabel, 'aria-haspopup': 'listbox', 'data-testid': testId, class: EDITOR_CLASS } },
+    editorProps: { attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': ariaLabel, 'aria-haspopup': 'listbox', 'data-testid': testId, class: cn(EDITOR_CLASS, !bar && 'min-h-14') } },
     onCreate: ({ editor: e }) => keepPlainText(e.markdown),
     onUpdate: ({ editor: e }) => {
       // Only the blocks this edit touched are written again; the rest of the stored text keeps its bytes.
