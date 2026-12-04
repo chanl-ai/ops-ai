@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import subprocess
 import sys
 import time
@@ -165,36 +166,71 @@ async def test_a_failure_on_the_providers_side_is_retried(rig: Rig, step: str) -
     retried_then_ok(found, reason)
 
 
-async def test_a_request_refused_as_sent_is_not_retried(rig: Rig) -> None:
-    rig.upstream.steps["gpt-up"] = ["400"]
+def never_leaks(r: httpx.Response, found: list[dict[str, Any]], capfd: pytest.CaptureFixture[str], log: str) -> None:
+    printed = capfd.readouterr()
+    for seen in (r.text, str(found), printed.out, printed.err, log):
+        assert LEAKED_KEY not in seen and "sk-upstream" not in seen
+
+
+def echoing_the_key(rig: Rig, status: str, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO)
+    rig.upstream.steps["gpt-up"] = [status]
+    rig.upstream.body = {"error": {"message": f"Incorrect API key provided: {LEAKED_KEY}", "code": "invalid_api_key"}}
+
+
+async def test_a_request_refused_as_sent_is_not_retried(
+    rig: Rig, capfd: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
+) -> None:
+    echoing_the_key(rig, "400", caplog)
     r = await rig.complete()
     assert (r.status_code, r.json()["error"]["code"], len(rig.upstream.hits)) == (502, "provider_bad_request", 1)
     found = await rows(rig.models, rig.key_id)
     assert [(c["outcome"], c["reason"]) for c in found] == [("error", "provider_bad_request")]
+    never_leaks(r, found, capfd, caplog.text)
 
 
 async def test_a_refused_key_is_not_retried_and_its_echo_never_leaves(
     rig: Rig, capfd: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
 ) -> None:
-    rig.upstream.steps["gpt-up"] = ["401"]
-    rig.upstream.body = {"error": {"message": f"Incorrect API key provided: {LEAKED_KEY}", "code": "invalid_api_key"}}
+    echoing_the_key(rig, "401", caplog)
     r = await rig.complete()
     assert (r.status_code, r.json()["error"]["code"], len(rig.upstream.hits)) == (502, "provider_auth_failed", 1)
     found = await rows(rig.models, rig.key_id)
     assert [(c["outcome"], c["reason"]) for c in found] == [("error", "provider_auth_failed")]
-    printed = capfd.readouterr()
-    for seen in (r.text, str(found), printed.out, printed.err, caplog.text):
-        assert LEAKED_KEY not in seen and "sk-upstream" not in seen
+    never_leaks(r, found, capfd, caplog.text)
 
 
-async def test_a_forbidden_answer_is_not_retried(rig: Rig) -> None:
-    # LiteLLM reads an openai-compatible 403 as a generic API error, in the same retry count as a 502.
-    rig.upstream.steps["gpt-up"] = ["403"]
+async def test_a_forbidden_answer_is_not_retried(
+    rig: Rig, capfd: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
+) -> None:
+    echoing_the_key(rig, "403", caplog)
     r = await rig.complete()
     assert (r.status_code, len(rig.upstream.hits)) == (502, 1), r.text
     assert r.json()["error"]["code"] == "provider_auth_failed"
     found = await rows(rig.models, rig.key_id)
     assert [(c["outcome"], c["reason"]) for c in found] == [("error", "provider_auth_failed")]
+    never_leaks(r, found, capfd, caplog.text)
+
+
+async def test_many_calls_leave_litellms_callbacks_as_they_were(rig: Rig) -> None:
+    import litellm  # noqa: PLC0415
+
+    await rig.complete()
+
+    def held() -> list[int]:
+        lists = (
+            "callbacks",
+            "success_callback",
+            "failure_callback",
+            "_async_success_callback",
+            "_async_failure_callback",
+        )
+        return [len(getattr(litellm, name)) for name in lists]
+
+    before = held()
+    for _ in range(100):
+        await rig.complete()
+    assert held() == before
 
 
 async def test_a_rate_limit_that_holds_passes_the_providers_wait_through(rig: Rig) -> None:
