@@ -346,9 +346,9 @@ def test_a_box_run_in_its_use_case_tree_accepts_the_one_tree_that_owns_the_stack
     """On a box the use cases run in ~/uc against the stack started from ~/ops-ai, so the stack always looks foreign.
     sprite-lane.sh names that one tree in OPS_STACK_TREE; any other tree, and a Mac run with it unset, stay refused."""
     head = git(stack_repo, "rev-parse", "HEAD").strip()
-    ok = head_fresh(stack_repo, f"/home/sprite/ops-ai {head}\n", OPS_STACK_TREE="/home/sprite/ops-ai")
+    ok = head_fresh(stack_repo, f"/srv/box/ops-ai {head}\n", OPS_STACK_TREE="/srv/box/ops-ai")
     assert ok.returncode == 0, (ok.stdout, ok.stderr)
-    other = head_fresh(stack_repo, f"/elsewhere/ops-ai {head}\n", OPS_STACK_TREE="/home/sprite/ops-ai")
+    other = head_fresh(stack_repo, f"/elsewhere/ops-ai {head}\n", OPS_STACK_TREE="/srv/box/ops-ai")
     assert other.returncode == 1 and "refused" in other.stderr, other.stderr
 
 
