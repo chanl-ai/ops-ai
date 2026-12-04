@@ -1,5 +1,6 @@
 // `new <service> "<title>"`: the next id, a doc from the template, a registry row, and an api script that fails until
 // it is written, so a new use case cannot pass before it tests anything.
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { UseCase } from './registry.ts';
@@ -27,6 +28,45 @@ export function scriptIds(root: string): Set<string> {
     }
   }
   return ids;
+}
+
+const ID = /uc-\d{3}\b/g;
+
+/**
+ * Ids already in use but not in this tree's registry: job-folder pages the README never lists, and use cases on other
+ * branches (open pull requests) that have not reached this one. Lanes add use cases in parallel, so the registry alone
+ * hands two of them the same id.
+ */
+export function takenIds(root: string): Set<string> {
+  const taken = new Set<string>();
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, entry.name);
+      if (entry.isDirectory()) walk(p);
+      else if (entry.name.endsWith('.md')) {
+        let text: string;
+        try {
+          text = readFileSync(p, 'utf8');
+        } catch (e) {
+          // a page removed while the walk runs holds no id
+          if ((e as NodeJS.ErrnoException).code === 'ENOENT') continue;
+          throw e;
+        }
+        for (const m of text.matchAll(ID)) taken.add(m[0]);
+      }
+    }
+  };
+  if (existsSync(join(root, USECASE_DIR))) walk(join(root, USECASE_DIR));
+  try {
+    const refs = execFileSync('git', ['-C', root, 'for-each-ref', '--format=%(refname)', 'refs/remotes'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).split('\n').filter((r) => r && !r.endsWith('/HEAD'));
+    if (refs.length) {
+      const out = execFileSync('git', ['-C', root, 'grep', '-ohE', 'uc-[0-9]{3}\\b', ...refs, '--', `${USECASE_DIR}/*.md`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20 });
+      for (const m of out.matchAll(ID)) taken.add(m[0]);
+    }
+  } catch {
+    // not a git checkout, or no branch matched: the tree's own pages still count
+  }
+  return taken;
 }
 
 export function slug(title: string): string {
@@ -141,7 +181,7 @@ export function scaffold(root: string, registry: UseCase[], service: string, tit
   const bad = layers.filter((l) => !(ADDABLE_LAYERS as readonly string[]).includes(l));
   if (bad.length || !layers.length) throw new Error(`layers for a new use case are some of ${ADDABLE_LAYERS.join(', ')}; got "${layers.join(',')}" (no new console tests for now)`);
   if (!existsSync(join(root, 'services', service))) throw new Error(`no services/${service}; a use case belongs to a service folder`);
-  const id = nextId(registry, scriptIds(root));
+  const id = nextId(registry, new Set([...scriptIds(root), ...takenIds(root)]));
   const doc = join(USECASE_DIR, service, `${slug(title)}.md`);
   if (existsSync(join(root, doc))) throw new Error(`${doc} already exists; pick a title naming a different topic`);
   const scripts = layers.map((l) => [join(USECASE_DIR, service, 'scripts', `test-${id}-${l}.py`), STUBS[l]!(id)] as const);
