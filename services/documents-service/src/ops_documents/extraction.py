@@ -38,7 +38,7 @@ from ops_documents.readings import READING_PROCESS, SYNC_BYTES, SYNC_PAGES, Read
 from ops_documents.store import ExtractionRow, ExtractionsStore
 from ops_documents.store.document_types import SINGLE
 from ops_documents.store.extractions import CorrectedEvent, NewExample, file_read
-from ops_extract import boxes, classify, page_images, prompt, result, rules, templates
+from ops_extract import boxes, classify, page_images, prompt, result, rules, shapes, templates
 from ops_extract.checks import CLEAN_RULES, DEFAULT_FLOOR, in_quote, threshold
 from ops_extract.floor import FloorUnreadError, PlatformFloor
 from ops_extract.layout import layout_of, page_text
@@ -54,7 +54,7 @@ from ops_service_kit.listing import ListParams
 from ops_service_kit.logging import get_logger
 from ops_service_kit.model_calls import ENDINGS, ModelCallError, ModelCalls
 from ops_service_kit.model_calls import Usage as CallUsage
-from ops_service_kit.narrow import Malformed, a_list, an_object, entries, required
+from ops_service_kit.narrow import Malformed, a_list, an_object, entries, json_object, required
 from ops_service_kit.settings import Settings
 from ops_store import background, isolation
 from ops_store.documents import stored
@@ -481,6 +481,12 @@ def review_below(request: Json) -> float | None:
     return None if request.get("reviewBelow") is None else required(request, "reviewBelow", float)
 
 
+def told(row: ExtractionRow) -> str | None:
+    """The type version's instructions the request carries, for every reader and the judge."""
+    note = row.request.get("instructions")
+    return note if isinstance(note, str) else None
+
+
 def request_of(body: Json) -> Json:
     """The extraction asked for, checked: fields with a key and a known type, and the options that change the answer.
     A full-text or proposed read names no fields."""
@@ -490,17 +496,16 @@ def request_of(body: Json) -> Json:
     fields = body.get("fields") if read == "fields" else []
     if not isinstance(fields, list) or (read == "fields" and not fields):
         raise InvalidRequestError("fields is a list of at least one field")
-    keys: set[str] = set()
-    for one in fields:
-        key = one.get("key") if isinstance(one, dict) else None
-        if not isinstance(one, dict) or not isinstance(key, str):
-            raise InvalidRequestError("every field has a key")
-        if (one.get("type") or "text") not in FIELD_TYPES:
-            raise InvalidRequestError(f"field {key} has type {one.get('type')!r}; types are {', '.join(FIELD_TYPES)}")
-        if key in keys:
-            raise InvalidRequestError(f"field {key} is named twice")
-        keys.add(key)
-        _check_rules(one)
+    # Every problem with the shape at once, each by its path, so a person fixes a nested type in one go.
+    problems = shapes.shape_problems(fields, many=bool(body.get("many")), leaf_types=FIELD_TYPES)
+    if not problems:
+        for path, leaf in shapes.leaves([FIELD(f) for f in fields]):
+            try:
+                _check_rules({**json_object(cast(JsonValue, leaf)), "key": path})
+            except InvalidRequestError as e:
+                problems.append(str(e))
+    if problems:
+        raise InvalidRequestError("; ".join(problems))
     below = body.get("reviewBelow")
     if below is not None and (isinstance(below, bool) or not isinstance(below, int | float) or not 0 <= below <= 1):
         raise InvalidRequestError("reviewBelow is a confidence between 0 and 1")
@@ -523,6 +528,9 @@ def request_of(body: Json) -> Json:
     if body.get("pageImages"):
         # The type version lets reads show the model page images, still under the team's policy and the alias.
         request["pageImages"] = True
+    if isinstance(note := body.get("instructions"), str) and note.strip():
+        # The type version's words for every reader; absent, the request (and its hash) is as before.
+        request["instructions"] = note
     if read != "fields":
         request["read"] = read
     for name in ("hint", "proposePages", "maxPages", "maxTokens"):
@@ -624,6 +632,7 @@ class Extractor:
                 **({"templates": [*t["templates"]]} if t.get("templates") else {}),
                 **({"checks": [*t["checks"]]} if t.get("checks") else {}),
                 **({"pageImages": True} if t.get("pageImages") else {}),
+                **({"instructions": t["instructions"]} if t.get("instructions") else {}),
             }
         request = request_of(body)
         row = await self.files.readable(who, file_id)
@@ -1041,7 +1050,9 @@ class Extractor:
                     )
                     return await self._row(tenant, eid)
         schema = prompt.schema_for(fields, many=many)
-        user = prompt.user_prompt(fields, pages.texts, many=many, examples=await self._examples(row, fields))
+        user = prompt.user_prompt(
+            fields, pages.texts, many=many, examples=await self._examples(row, fields), instructions=told(row)
+        )
         try:
             # The first reader reads the Markdown alone; the pages go to the second reader and the judge.
             shown: list[page_images.PageImage] = []
@@ -1138,7 +1149,7 @@ class Extractor:
         schema = prompt.schema_for(fields, many=False)
         text = "\n\n".join(f"Page {n}:\n{t}" for n, t in sorted(pages.texts.items()))
         images = await pictures.whole(sorted(pages.texts)) if pictures is not None and markdown.paged(file.mime) else []
-        user = prompt.user_prompt(fields, {} if images else pages.texts, many=False)
+        user = prompt.user_prompt(fields, {} if images else pages.texts, many=False, instructions=told(row))
         system = prompt.SYSTEM + (" The document is given as page images." if images else markdown.READER_NOTE)
         try:
             second = await self.models.structured(
@@ -1156,7 +1167,7 @@ class Extractor:
         asked = prompt.schema_for(doubted, many=False)
         try:
             judged = await self.models.structured(
-                second_read.JUDGE_SYSTEM, second_read.judge_prompt(doubted, reads, text), asked, run=eid,
+                second_read.JUDGE_SYSTEM, second_read.judge_prompt(doubted, reads, text, told(row)), asked, run=eid,
                 step=second_read.JUDGE, tenant=tenant, usage=usage, images=images,
             )  # fmt: skip
         except ModelCallError as e:
@@ -1248,7 +1259,9 @@ class Extractor:
             schema = prompt.schema_for(asked, many=False)
             try:
                 answer = await self.models.structured(
-                    prompt.SYSTEM, prompt.reread(asked, pages.texts, failures, await self._examples(row, asked)),
+                    prompt.SYSTEM, prompt.reread(
+                        asked, pages.texts, failures, await self._examples(row, asked), instructions=told(row)
+                    ),
                     schema,
                     run=row.id, step="extract:reread", tenant=row.tenant_id, usage=usage,
                     images=list(crops.values()),

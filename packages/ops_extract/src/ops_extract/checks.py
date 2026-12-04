@@ -16,7 +16,7 @@ import regex
 
 # The value types and their canonical forms are shared with case types (ops_contracts.field_values).
 from ops_contracts.field_values import DEFAULT_DATE_ORDER, as_date, as_number, normalise
-from ops_extract.shapes import FieldDefinition
+from ops_extract.shapes import GROUP, LIST, FieldDefinition, children, kind_of
 from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.narrow import Malformed, entries
 
@@ -214,21 +214,39 @@ def score(
     return result
 
 
+_QUOTE: Json = {"type": ["string", "null"]}
+_PAGE: Json = {"type": ["integer", "null"]}
+_LEAF: Json = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["value", "quote", "page"],
+    "properties": {"value": {"type": ["string", "number", "null"]}, "quote": _QUOTE, "page": _PAGE},
+}
+# A cell answers its printed value alone; its row carries the quote and page.
+_CELL: Json = {"type": ["string", "number", "null"]}
+
+
+def _strict(properties: Json) -> Json:
+    return {"type": "object", "additionalProperties": False, "required": [*properties], "properties": properties}
+
+
+def _node(field: FieldDefinition, in_row: bool) -> Json:
+    """A field's answer: a leaf its value, quote and page (in a row, its value alone); a group an object of its fields;
+    a list its rows, each with one quote and page for the row and its cells."""
+    kind = kind_of(field)
+    if kind == GROUP:
+        return _strict({str(c["key"]): _node(c, in_row) for c in children(field)})
+    if kind == LIST:
+        cells = _strict({str(c["key"]): _node(c, True) for c in children(field)})
+        one = _strict({"quote": _QUOTE, "page": _PAGE, "cells": cells})
+        return _strict({"rows": {"type": "array", "items": one}})
+    return _CELL if in_row else _LEAF
+
+
 def answer_schema(fields: list[FieldDefinition]) -> Json:
-    """The JSON Schema the model answers: per field its value as written, the exact quote it came from and the page."""
-    item: Json = {
-        "type": "object",
-        "additionalProperties": False,
-        "required": ["value", "quote", "page"],
-        "properties": {
-            "value": {"type": ["string", "number", "null"]},
-            "quote": {"type": ["string", "null"]},
-            "page": {"type": ["integer", "null"]},
-        },
-    }
-    keys = [str(f["key"]) for f in fields]
-    properties: Json = dict.fromkeys(keys, item)
-    return {"type": "object", "additionalProperties": False, "required": [*keys], "properties": properties}
+    """The JSON Schema the model answers: per field its value as written, the exact quote it came from and the page,
+    walked into groups and lists (`_node`)."""
+    return _strict({str(f["key"]): _node(f, False) for f in fields})
 
 
 def records_schema(fields: list[FieldDefinition]) -> Json:

@@ -51,7 +51,7 @@ from ops_documents.store.document_types import (
     VersionRow,
 )
 from ops_documents.store.extractions import ExtractionRow
-from ops_extract import boxes, rules, templates
+from ops_extract import boxes, rules, shapes, templates
 from ops_extract.checks import fold
 from ops_extract.shapes import FieldDefinition, Template
 from ops_identity import ServiceCallError, ServiceClient, ServiceUnreachable
@@ -126,8 +126,29 @@ def carried(template: Json, keys: set[str]) -> Json:
 
 
 def dated(fields: list[Json], order: str | None) -> list[Json]:
-    """The version's fields with its date order on each date field, so reading and scoring agree on 03/04/2026."""
-    return [{**f, "dateOrder": order or DEFAULT_DATE_ORDER} if f.get("type") == "date" else f for f in fields]
+    """The version's fields with its date order on each date field, inside groups and lists too, so reading and
+    scoring agree on 03/04/2026."""
+    out: list[Json] = []
+    for f in fields:
+        one: Json = dict(f)
+        if f.get("type") == "date":
+            one["dateOrder"] = order or DEFAULT_DATE_ORDER
+        elif f.get("type") in shapes.CONTAINERS and isinstance(inner := f.get("fields"), list):
+            one["fields"] = [*dated([json_object(c) for c in inner if isinstance(c, dict)], order)]
+        out.append(one)
+    return out
+
+
+def from_schema(body: Json) -> Json:
+    """The body with `fieldsFrom.jsonSchema` made into fields (`shapes.from_json_schema`), every refused keyword named
+    by its JSON Pointer in one refusal; a body with fields is as it was."""
+    given = body.get("fieldsFrom")
+    if not isinstance(given, dict):
+        return body
+    fields, problems = shapes.from_json_schema(given.get("jsonSchema"))
+    if problems:
+        raise InvalidRequestError("the JSON Schema cannot be read as fields: " + "; ".join(problems))
+    return {**{k: v for k, v in body.items() if k != "fieldsFrom"}, "fields": fields}
 
 
 class TypeSummary(TypedDict):
@@ -290,7 +311,7 @@ class DocumentTypes:
         name = str(body.get("name") or "").strip()
         if not name:
             raise InvalidRequestError("a document type has a name")
-        version = self._checked(body)
+        version = self._checked(from_schema(body))
         self._may_show_pages(who, version, held=False)
         now = self.clock()
         await self.store.create(
@@ -365,6 +386,7 @@ class DocumentTypes:
         if await self._own(who, type_id) is None:
             return None
         latest = await self.resolve(who, type_id, None)
+        body = from_schema(body)
         keys = {str(an_object(f, "a field")["key"]) for f in entries(body.get("fields"))}
         carried_forward = body.get("templates") is None
         if carried_forward:

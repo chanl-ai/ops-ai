@@ -14,6 +14,7 @@ from __future__ import annotations
 from typing import Any, cast
 
 from ops_contracts.field_values import normalise
+from ops_extract import prompt
 from ops_extract.checks import cleaned, fold
 from ops_extract.shapes import FieldDefinition
 from ops_service_kit.http import Json, JsonValue
@@ -72,14 +73,17 @@ def doubts(field: FieldDefinition, first: JsonValue, second: JsonValue, markdown
     return why
 
 
-def judge_prompt(asked: list[FieldDefinition], reads: dict[str, Json], markdown: str) -> str:
+def judge_prompt(
+    asked: list[FieldDefinition], reads: dict[str, Json], markdown: str, instructions: str | None = None
+) -> str:
     lines = [
         f"- {f['key']} ({f.get('type') or 'text'}){': ' + str(f.get('description')) if f.get('description') else ''}"
         f" | reader 1: {reads[f['key']]['first']!r} | reader 2: {reads[f['key']]['second']!r}"
         f" | doubts: {', '.join(str(d) for d in cast(list[str], reads[f['key']]['doubts']))}"
         for f in asked
     ]
-    return "Fields and what each reader said:\n" + "\n".join(lines) + "\n\nTranscription:\n" + markdown
+    said = "Fields and what each reader said:\n" + "\n".join(lines)
+    return said + prompt.told(instructions) + "\n\nTranscription:\n" + markdown
 
 
 def compared(fields: list[FieldDefinition], first: Json, second: Json, markdown: str) -> dict[str, Json]:

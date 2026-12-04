@@ -519,8 +519,6 @@ def create_documents_app(
     )
     async def create_type(body: DocumentTypeIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """A document type and its version 1; the name is unique in the team."""
-        if body.fields_from is not None:
-            raise NotYetAvailable("Fields from a JSON Schema are not available on this service yet.")
         try:
             asked = body.model_dump(mode="json", by_alias=True, exclude={"sample_file_id"})
             # The type and its version 1 in one transaction, committed before a sample asks files-service.
@@ -577,8 +575,6 @@ def create_documents_app(
     )
     async def add_version(type_id: str, body: DocumentTypeVersionIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """The type's next version; earlier versions stay as they were."""
-        if body.fields_from is not None:
-            raise NotYetAvailable("Fields from a JSON Schema are not available on this service yet.")
         made = await document_types.add_version(who, type_id, body.model_dump(mode="json", by_alias=True))
         return ok(found(made, "Document type"), 201)
 
