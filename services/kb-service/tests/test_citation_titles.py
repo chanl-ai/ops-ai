@@ -118,12 +118,17 @@ async def test_a_titled_file_keeps_its_title_and_an_untitled_one_cites_its_file_
         b"# Wire Transfer Policy\n\n## 4.2 Daily limits\n\nThe daily wire limit for a personal account is 25,000.\n"
     )
     untitled = b"Branch hours are 9 to 5 on weekdays and 9 to 1 on Saturdays.\n"
+    # A file whose own name reads like a placeholder title is still titled by that name, and is not split again.
+    placeholder_named = b"A stop payment costs 20 and stays in force for six months.\n"
     src, kb = await base_of(
-        client, ("doc_wire_limits.md", titled, "text/markdown"), ("branch-hours.txt", untitled, "text/plain")
+        client,
+        ("doc_wire_limits.md", titled, "text/markdown"),
+        ("branch-hours.txt", untitled, "text/plain"),
+        ("Microsoft Word - Fee schedule.txt", placeholder_named, "text/plain"),
     )
     wire = (await ask(client, kb["id"], "What is the daily wire limit?"))["citations"][0]
     hours = (await ask(client, kb["id"], "What are the branch hours on Saturday?"))["citations"][0]
     again = data(await client.post(f"/v1/sources/{src['id']}/sync"))
     assert wire["title"] == "Wire Transfer Policy" and wire["section"].endswith("4.2 Daily limits"), wire
     assert hours["title"] == "branch-hours.txt", hours
-    assert again["counts"]["unchanged"] == 2 and again["counts"]["upserted"] == 0, again["counts"]
+    assert again["counts"]["unchanged"] == 3 and again["counts"]["upserted"] == 0, again["counts"]
