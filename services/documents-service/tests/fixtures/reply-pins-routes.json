@@ -84,6 +84,10 @@
     "needsReview": [],
     "outcome": "ok",
     "path": "model",
+    "readingTier": {
+      "asked": null,
+      "used": "fast"
+    },
     "revision": 1,
     "schema": [
       {

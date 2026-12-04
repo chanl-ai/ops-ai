@@ -24,6 +24,10 @@
     "needsReview": [],
     "outcome": "ok",
     "path": "model",
+    "readingTier": {
+      "asked": null,
+      "used": "fast"
+    },
     "records": [
       {
         "fields": {
@@ -113,6 +117,10 @@
     },
     "fileId": "fil_0001",
     "id": "<ext>",
+    "readingTier": {
+      "asked": null,
+      "used": "fast"
+    },
     "revision": 1,
     "status": "failed"
   },

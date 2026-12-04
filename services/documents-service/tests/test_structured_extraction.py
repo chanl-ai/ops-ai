@@ -382,16 +382,18 @@ async def test_12_the_tier_is_the_calls_then_the_types_then_the_teams_then_what_
         team = await tier(fields=rate)
         called = await tier(fields=rate, readingTier="accurate")
         r = await c.post(
-            "/v1/document-types", json={"id": "r", "name": "R", "fields": rate, "readingTier": "accurate"}, headers=OPS
+            "/v1/document-types",
+            json={"id": "rate", "name": "Rate", "fields": rate, "readingTier": "accurate"},
+            headers=OPS,
         )
         assert r.status_code == 201, r.text
-        by_type = await tier(documentTypeId="r")
-        called_fast = await tier(documentTypeId="r", readingTier="fast")
+        by_type = await tier(documentTypeId="rate")
+        called_fast = await tier(documentTypeId="rate", readingTier="fast")
         cast(Any, s.extractor).reading_tier_policy = TeamTier(None)
         allowed = await tier(fields=rate)
         s.extractor.page_image_policy = Deny()
         # A type's or team's Accurate where page images are not allowed reads Fast and says why.
-        fell = await tier(documentTypeId="r")
+        fell = await tier(documentTypeId="rate")
     assert (team["asked"], team["used"]) == ("fast", "fast"), team
     assert called["used"] == "accurate" and by_type["used"] == "accurate", (called, by_type)
     assert called_fast["used"] == "fast", called_fast

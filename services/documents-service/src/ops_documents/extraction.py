@@ -151,6 +151,17 @@ class PageImagePolicy(Protocol):
         ...
 
 
+class ReadingTierPolicy(Protocol):
+    async def tier(self, tenant: str, team: str) -> str | None:
+        """The team's readingTier policy (fast or accurate), or None where the team and the account set none."""
+        ...
+
+
+FAST, ACCURATE = "fast", "accurate"
+TIERS = (FAST, ACCURATE)
+IMAGES_OFF = "Page images are not allowed in this team, so the pages were read from their text layer and OCR."
+
+
 # How a read was made: from a layout template's zones or by the model.
 PATH_TEMPLATE = "template"
 PATH_MODEL = "model"
@@ -260,6 +271,7 @@ class PlatformFloors:
 
 
 PAGE_IMAGES_POLICY = "pageImages"
+READING_TIER_POLICY = "readingTier"
 # The team's switch for personal data in what people see from AI, which covers document examples too.
 MASKING_POLICY = "aiStepsMaskPersonalData"
 
@@ -303,6 +315,18 @@ class PlatformPageImages:
             log.warning("pageImages policy unread; no page image is sent", extra={"tenant": tenant, "error": str(e)})
             return None
         return team_on(an_object(found or {}, f"the {PAGE_IMAGES_POLICY} policy").get("value"), team)
+
+    async def tier(self, tenant: str, team: str) -> str | None:
+        """The team's readingTier, else the account's (`*`); None when neither is set or it cannot be read, so the
+        read falls to what pageImages allows."""
+        try:
+            found = await self.client(tenant, team).get(f"/v1/policies/{READING_TIER_POLICY}")
+        except (ServiceCallError, ServiceUnreachable) as e:
+            log.warning("readingTier policy unread", extra={"tenant": tenant, "error": str(e)})
+            return None
+        held = json_object(an_object(found or {}, f"the {READING_TIER_POLICY} policy").get("value"))
+        part = held.get(team) if team in held else held.get("*")
+        return str(part) if part in TIERS else None
 
 
 @dataclass
@@ -517,6 +541,9 @@ def request_of(body: Json) -> Json:
     if body.get("pageImages"):
         # The type version lets reads show the model page images, still under the team's policy and the alias.
         request["pageImages"] = True
+    if body.get("readingTier") in TIERS:
+        # The tier the call or the type version asks; absent, the request (and its hash) is as before.
+        request["readingTier"] = body["readingTier"]
     if isinstance(note := body.get("instructions"), str) and note.strip():
         # The type version's words for every reader; absent, the request (and its hash) is as before.
         request["instructions"] = note
@@ -526,6 +553,21 @@ def request_of(body: Json) -> Json:
         if body.get(name) is not None:
             request[name] = body[name]
     return request
+
+
+def _called_tier(body: Json) -> str | None:
+    """The tier the call itself asks: readingTier, else its deprecated alias pageImages (true means accurate)."""
+    if body.get("readingTier") in TIERS:
+        return str(body["readingTier"])
+    return ACCURATE if body.get("pageImages") is True else None
+
+
+def _accurate(request: Json) -> bool:
+    """Whether a stored request reads accurate: the tier it resolved to, or pageImages on a read stored before tiers."""
+    tier = request.get("tier")
+    if isinstance(tier, dict):
+        return tier.get("used") == ACCURATE
+    return bool(request.get("pageImages"))
 
 
 def answer_of(row: ExtractionRow) -> Json:
@@ -540,6 +582,8 @@ def answer_of(row: ExtractionRow) -> Json:
         out["documentType"] = row.request["documentType"]
     if row.request.get("classification"):
         out["classification"] = row.request["classification"]
+    if isinstance(row.request.get("tier"), dict):
+        out["readingTier"] = row.request["tier"]
     return out
 
 
@@ -555,6 +599,8 @@ class Extractor:
     readings: Readings | None = None
     # The team's pageImages policy; without it no read sends a page image.
     page_image_policy: PageImagePolicy | None = None
+    # The team's readingTier policy; without it a read with no tier of its own goes by pageImages alone.
+    reading_tier_policy: ReadingTierPolicy | None = None
     # The team's masking of personal data in what people see; without it, masked.
     masking: MaskingPolicy | None = None
     # A second reader and a judge for the fields in doubt (ops_documents.second_read); off, the first read stands.
@@ -598,6 +644,7 @@ class Extractor:
         from ops_documents.document_types import may_show_pages  # noqa: PLC0415
 
         may_show_pages(who, asked=bool(body.get("pageImages")) and not body.get("documentTypeId"))
+        called = _called_tier(body)
         if body.get("documentTypeId"):
             if self.types is None:
                 raise InvalidRequestError("document types are not served here")
@@ -622,11 +669,16 @@ class Extractor:
                 **({"checks": [*t["checks"]]} if t.get("checks") else {}),
                 **({"pageImages": True} if t.get("pageImages") else {}),
                 **({"instructions": t["instructions"]} if t.get("instructions") else {}),
+                **({"readingTier": called or t.get("readingTier")} if called or t.get("readingTier") else {}),
             }
+        elif called:
+            body = {**body, "readingTier": called}
         request = request_of(body)
         row = await self.files.readable(who, file_id)
         extraction_id = f"ext_{uuid.uuid4().hex[:16]}"
+        # Hashed before the team's part is added: a policy change never makes a retried key a different request.
         request_hash = _sha(json.dumps({"file": file_id, **request}, sort_keys=True))
+        request["tier"] = await self._tier(who, request.get("readingTier"))
         key = idempotency_key if idempotency_key is not None else extraction_id
         # Gate: the row saved, or the one the key holds queued again, committed before the file is read or a task
         # picks it up.
@@ -680,6 +732,19 @@ class Extractor:
             # now, where a pending row would answer 202 until a restart resumed it.
             await self._cut_off(held.id, e)
             raise
+
+    async def _tier(self, who: Who, asked: JsonValue) -> Json:
+        """{asked, used, reason}: the call's or the type version's tier, else the team's readingTier, else accurate
+        where the team's pageImages policy allows it; accurate the policy does not allow reads fast, with the reason."""
+        if asked is None and self.reading_tier_policy is not None:
+            asked = await self.reading_tier_policy.tier(who.tenant_id, who.team)
+        if asked == FAST:
+            return {"asked": FAST, "used": FAST}
+        policy = self.page_image_policy
+        allowed = policy is not None and await policy.allowed(who.tenant_id, who.team)
+        if allowed:
+            return {"asked": asked, "used": ACCURATE}
+        return {"asked": asked, "used": FAST, **({"reason": IMAGES_OFF} if asked == ACCURATE else {})}
 
     async def _cut_off(self, extraction_id: str, cause: BaseException) -> None:
         """Settles a still-pending extraction as failed. Shielded, so a second cancel cannot leave it half settled,
@@ -1383,7 +1448,7 @@ class Extractor:
         """The read's page images when its document type version allows them, still under the team's policy,
         read on first use, and the alias, which models-service checks. Each page is turned by the turn its reading
         recorded (`layout`)."""
-        if not row.request.get("pageImages") or self.page_image_policy is None:
+        if not _accurate(row.request) or self.page_image_policy is None:
             return None
         policy = self.page_image_policy
         who = Who(tenant_id=row.tenant_id, team=row.team, actor=row.asked_by)
@@ -1492,6 +1557,7 @@ def default_extractor(files: Files, engine: Any, settings: Settings, *, readings
         )
     floors: Floors | None = None
     pictures: PageImagePolicy | None = None
+    tiers: ReadingTierPolicy | None = None
     masking: MaskingPolicy | None = None
     if (endpoint := settings.platform) is not None:
         # One HTTP client for every team's ServiceClient below; each names its own tenant and team.
@@ -1513,9 +1579,11 @@ def default_extractor(files: Files, engine: Any, settings: Settings, *, readings
             client("", "")
             floors = PlatformFloors(client)
             pictures = PlatformPageImages(client)
+            tiers = pictures
             masking = PlatformMasking(client)
         except ValueError as e:  # no service signing key outside dev
             log.warning("no service signing key; extractions cannot read the floor", extra={"error": str(e)})
     return Extractor(
-        files, ExtractionsStore(engine), models, floors, readings=readings, page_image_policy=pictures, masking=masking
-    )
+        files, ExtractionsStore(engine), models, floors, readings=readings, page_image_policy=pictures,
+        reading_tier_policy=tiers, masking=masking,
+    )  # fmt: skip
