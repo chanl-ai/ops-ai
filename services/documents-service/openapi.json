@@ -2166,7 +2166,7 @@
             "title": "Maxtokens"
           },
           "ocr": {
-            "default": false,
+            "default": true,
             "title": "Ocr",
             "type": "boolean"
           },

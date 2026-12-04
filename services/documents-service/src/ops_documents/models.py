@@ -43,7 +43,9 @@ class ExtractionRequest(In):
     # The fields to read, or a document type whose version holds them.
     fields: list[dict[str, Any]] | None = None
     many: bool = False
-    ocr: bool = False
+    # OCR where a page has no text layer (auto), as the reading route and the workflow step read a file; false reads
+    # text layers only, so a scan has no words to box.
+    ocr: bool = True
     review_below: float | None = Field(default=None, ge=0, le=1)
     document_type_id: str | None = None
     # The document type's version; the newest when not given, and the answer names the one read.

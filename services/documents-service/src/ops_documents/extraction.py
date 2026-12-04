@@ -34,7 +34,7 @@ from ops_documents.errors import IdempotencyConflictError, InvalidRequestError, 
 from ops_documents.files import Files, Who
 from ops_documents.models import reading_words
 from ops_documents.pending import Pending
-from ops_documents.readings import READING_PROCESS, SYNC_BYTES, SYNC_PAGES, Readings, settings_of
+from ops_documents.readings import READING_PROCESS, SYNC_BYTES, SYNC_PAGES, Readings, ocr_of
 from ops_documents.store import ExtractionRow, ExtractionsStore
 from ops_documents.store.document_types import SINGLE
 from ops_documents.store.extractions import CorrectedEvent, NewExample, file_read
@@ -477,7 +477,7 @@ def request_of(body: Json) -> Json:
     request: Json = {
         "fields": fields,
         "many": bool(body.get("many")),
-        "ocr": bool(body.get("ocr")),
+        "ocr": body.get("ocr") is not False,
         "reviewBelow": float(below) if below is not None else None,
     }
     if body.get("documentType"):
@@ -561,7 +561,7 @@ class Extractor:
                     # A retried step reads the first answer; it never pays for a second classification.
                     return (200 if held.status not in ("queued", "running") else 202), answer_of(held)
             file = await self.files.readable(who, file_id)
-            found = await self.classify(who, file, ocr=bool(body.get("ocr")))
+            found = await self.classify(who, file, ocr=body.get("ocr") is not False)
             if found["typeId"] is None or found["needsReview"]:
                 return 200, await self._unknown(who, file, found, body, idempotency_key)
             kept = {k: v for k, v in body.items() if k not in ("detect", "version")}
@@ -708,7 +708,7 @@ class Extractor:
         request: Json = {
             "fields": [],
             "many": False,
-            "ocr": bool(body.get("ocr")),
+            "ocr": body.get("ocr") is not False,
             "reviewBelow": None,
             "detect": True,
             "classification": found,
@@ -949,9 +949,7 @@ class Extractor:
         return page_text(layout_of(await self._reading(who, file, request)))
 
     async def _reading(self, who: Who, file: FileInfo, request: Json) -> Reading:
-        # Unset reads as chat and knowledge read a file (OCR where a page has no text); only an explicit false is off.
-        ocr = request.get("ocr")
-        settings = settings_of(ocr if isinstance(ocr, bool | str) else None)
+        settings = ocr_of(request.get("ocr"))
         if self.readings is not None:
             return await self.readings.of(who, file, settings)
         data = await self.files.read(who, file)
@@ -1087,8 +1085,7 @@ class Extractor:
             return pages
         who = Who(tenant_id=row.tenant_id, team=row.team, actor=row.asked_by)
         seen = markdown.paged(file.mime) and pictures is not None and await pictures.allowed()
-        ocr = row.request.get("ocr")
-        settings = settings_of(ocr if isinstance(ocr, bool | str) else None)
+        settings = ocr_of(row.request.get("ocr"))
         made = await self.readings.markdown(
             who, file, "accurate" if seen else "fast", settings=settings, pages=pages, pictures=pictures, run=row.id,
             usage=usage, limited=limited,
@@ -1295,7 +1292,7 @@ class Extractor:
     async def layout_of(self, who: Who, row: ExtractionRow) -> Layout:
         """The layout an extraction read: from the stored reading of its file's bytes, else read again from the file."""
         if self.readings is not None and row.file_digest:
-            ocr = settings_of(bool(row.request.get("ocr")))
+            ocr = ocr_of(row.request.get("ocr"))
             stored = await self.readings.stored_of(row.team, row.file_digest, ocr)
             if stored is not None:
                 return layout_of(stored)

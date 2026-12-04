@@ -80,6 +80,12 @@ def settings_of(ocr: str | bool | None, language: str | None = None) -> ReadingS
     return ReadingSettings.model_validate({"ocr": mode, "language": language or "eng"})
 
 
+def ocr_of(asked: object) -> ReadingSettings:
+    """The one OCR rule for a read's stored request: unset or true is `auto` (as chat, knowledge and the workflow step
+    read a file), false is `off`, and a mode is itself."""
+    return settings_of(asked if isinstance(asked, bool | str) else None)
+
+
 # A knowledge read asks for page pictures with the source's sensitivity, raised to the file's own level. The answer is
 # part of the reading's key, so a reading made while the team's policy was off, or for another sensitivity, is not
 # served once that changes.

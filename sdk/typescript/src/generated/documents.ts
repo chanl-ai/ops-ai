@@ -1425,7 +1425,7 @@ export interface components {
             maxTokens?: number | null;
             /**
              * Ocr
-             * @default false
+             * @default true
              */
             ocr: boolean;
             /** Pageimages */
