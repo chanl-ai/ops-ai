@@ -194,7 +194,7 @@ class Catalog:
 
     def refused_setting(self, body: Json, catalog_id: str | None, model_id: str) -> str | None:
         """A sentence naming the model and the sampling setting in `body` it takes none of, else None. A catalogued
-        model whose facts say it takes no temperature (OpenAI's gpt-5 and o-series) refuses every sampling knob its
+        model whose facts say it takes no temperature (reasoning models) refuses every sampling knob its
         provider otherwise takes, so the call is refused here instead of the provider answering 400. Other knobs a
         model does not take are still left out by `fit`."""
         found = self.model(catalog_id, model_id)
