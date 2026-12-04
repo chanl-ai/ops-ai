@@ -38,7 +38,7 @@ opsai people invite a.osei@example.com --role viewer
 
 On its own, `invite` prints what it would do and creates nothing, so you can check it first. Add `--send` to create the
 invites. Ops AI sends no email: each invite comes back with a token that the console turns into a link, which you pass on yourself. The link is shown
-once and is valid for 7 days. In the console you find the same views under **Govern › Access**, which holds the members, the
+once and is valid for 7 days. In the console you find the same views under **Governance › Access**, which holds the members, the
 teams, the **Roles** grid and **Tool access**.
 
 ## Team boundary
@@ -69,7 +69,7 @@ to ask.
 | Role | What it may do |
 |---|---|
 | Admin | Everything in the team |
-| Builder | Build and run agents, workflows, tools, knowledge, connections and secrets; not manage people or roles |
+| Builder | Build and run agents, workflows, tools and knowledge, read connections, and add, change and remove their own team's secrets; not manage people or roles |
 | Reviewer | Read the team's work and decide its reviews and Human Tasks |
 | Viewer | Read the team's work and chat with its agents. Every invite starts here |
 | Chat user | Chat with the team's published agents and read only their own chats. Given on a first single sign-on |
@@ -85,9 +85,9 @@ a paused workflow, they need the right to edit it. A Viewer or Chat user sees th
 
 | Setting | Where | What it does | Default |
 |---|---|---|---|
-| A cell in the roles grid | Govern › Access › Roles | Allows or refuses one action of one role, for all records or your own | As in the table above |
-| Team policies | Govern › Policies | Stricter rules a team switches on, such as step-up before decisions | Off |
-| Approvals | Settings › Approvals | Which writes wait for a person ([Human tasks and approvals](human-tasks.md)) | Off |
+| A cell in the roles grid | Governance › Access › Roles | Allows or refuses one action of one role, for all records or your own | As in the table above |
+| Team policies | Governance › Policies | Stricter rules a team switches on, such as step-up before decisions | Off |
+| Approvals | Settings › Govern › Policies › Approvals | Which writes wait for a person ([Human tasks and approvals](human-tasks.md)) | Off |
 | Sign-in | Settings | Single sign-on over OIDC or SAML, chosen by verified email domain, or password | Password |
 
 ## Not built yet

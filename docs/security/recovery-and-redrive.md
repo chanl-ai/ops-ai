@@ -2,27 +2,27 @@
 
 Status: current.
 
-Sooner or later a process dies in the middle of a customer's request. A risk reviewer wants to know whether the model is asked twice, whether a payment or a record change is sent twice, and who may start the run again. Ops AI saves a workflow run and a chat reply in the database step by step. A replacement process picks up from the last saved step, and a write to your systems goes out a second time only when the record proves the first one did nothing.
+A process can stop in the middle of a customer's request, for example when a server restarts. A risk reviewer wants to know whether the model is asked twice, whether a payment or a record change is sent twice, and who may start the run again. Ops AI saves a workflow run and a chat reply in the database step by step. A replacement process picks up from the last saved step, and a write to your systems goes out a second time only when the record proves the first one did nothing.
 
 This page shows you how to restart a failed run safely, and what Ops AI does without being asked.
 
-## Fix a failed run and send it on
+## Redrive a failed run
 
 A builder fixes the cause of a failure and then sends the run on from where it stopped.
 
 <!-- site: steps -->
-1. Open the failed run in **Build › Workflows › Runs**. The page names the step that failed, the attempt, the kind of error and whether trying again could help.
+1. Open the failed run in **Agent Builder › Workflows › Runs**. The page names the step that failed, the attempt, the kind of error and whether trying again could help.
 2. Fix the cause, for example by setting the address on the app connection the step uses.
 3. Press **Redrive**, or run `opsai runs redrive <run-id>`. The run goes back to Queued, runs the failed step again as its next attempt and carries on.
-4. Look at the steps that finished before the failure. Each shows one attempt, because they returned what they had recorded and ran nothing again.
+4. Look at the steps that finished before the failure. Each of them shows a single attempt. Ops AI reused the result it had saved for those steps and did not run them again.
 
-## The run finishes on its own record
+## What a redrive looks like
 
 The run ends as Succeeded. The steps that had already finished show one attempt each, the failed step shows its earlier attempt marked as redriven, and nothing was sent to your systems twice. A run that cannot continue on its own ends as Failed with one error record that names the step, the attempt, the kind of error and whether a retry can help.
 
-## If failed runs are rerun by hand
+## Rerunning by hand
 
-Without saved steps, the usual answer to a crash is to start the whole run again. For a run that already approved a credit and sent it, starting over means asking the approver again or, worse, sending the credit twice. Ops AI avoids both by keeping each step's result and by checking the gateway's record before it sends a write again.
+Without saved steps, the usual answer to a crash is to start the whole run again. For a run that already approved a credit and sent it, starting over means either asking the approver again or sending the credit a second time. Ops AI avoids both by keeping each step's result and by checking the gateway's record before it sends a write again.
 
 ## How a run moves
 

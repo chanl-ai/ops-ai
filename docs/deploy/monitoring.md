@@ -46,8 +46,8 @@ When a container is unhealthy, this table says where to look first:
 | Every service | `./install.sh logs` | `$C logs --since 1h` | `kubectl -n ops-ai logs deploy/<service> --since 1h` |
 | The schema job | `./install.sh logs migrate` | `$C logs migrate` | `kubectl -n ops-ai logs job/migrate` |
 
-Each line is one JSON object with the time, level, event and service, plus the request, tenant and team ids. Secret
-values are masked before the line is written.
+Each line is one JSON object. It holds the time, level, event and service, plus the request, tenant and team ids, and
+secret values are masked before the line is written.
 
 ## What to watch
 
@@ -60,8 +60,9 @@ when someone reports that work is slow.
 | Crashed and recovered runs | Each crash runs a step and its model calls again | Rare, and each followed by a recovery |
 | Tool calls left running | The gateway stopped in the middle of a write, so the effect on your system is unknown | None. Each one needs a person to check the system it called |
 | Overdue human tasks | People are not keeping up with the queue | Within the deadlines your workflows set |
-| Model spend against budgets | A spent key stops new work | Below each key's cap |
-| Database size and write load | Saved run state grows with open work | Steady, with vacuum on a schedule |
+| Model spend against budgets | A key that has reached its cap stops new work | Below each key's cap |
+| Database size and write load | Saved run state grows with open work | Steady, with vacuum running on a schedule |
+| Sign-in refusals (429 `signin_locked`) | Several people refused at once from one network means the address limit counts a shared address, or your load balancer is missing from `OPS_FORMS_TRUSTED_PROXIES` ([Sign-in behind a load balancer](../security/identity-and-sign-in.md#sign-in-behind-a-load-balancer)) | A few, each for one email |
 | Clock | Leases and timers use the database's clock | Hosts within a few seconds of it |
 
 ## Add capacity
@@ -75,5 +76,5 @@ when someone reports that work is slow.
 
 ## Limits
 
-- Metrics and an OpenTelemetry exporter are planned. Today you read the signals above from the console and the database.
+- Metrics and an OpenTelemetry exporter are planned. For now you read the signals above from the console and the database.
 - A per-team cap on concurrent runs exists (`OPS_ENGINE_TEAM_CAP`) and is off by default. A per-tenant cap is planned.
