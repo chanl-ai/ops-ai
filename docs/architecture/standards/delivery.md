@@ -33,7 +33,7 @@ sites, the files written from code, import contracts, the SDK drift check, the c
 standards). The pull-request `checks` job, `make verify` (through `python-verify`), `scripts/verify-changed.sh` and
 pre-commit (`make checks STAGED=1`, which runs a check when a staged path can change it) all run `make checks`. The
 leak scan is not required on the development trunk. CodeQL gates through `ci-ok` on a pull request: a high or critical
-alert in `apps/` or `services/` that is open on the merge ref, not on the base branch, and not dismissed fails it;
+alert in `apps/`, `services/`, `packages/` or `sdk/` that is open on the merge ref, not on the base branch, and not dismissed fails it, as does a failed analysis;
 one elsewhere (scripts, tests, docs) is printed only.
 
 Pattern (`.github/workflows/ci.yml`): `ci-ok` is the one required job; `scripts/ci-plan.sh` picks what runs from the changed

@@ -24,12 +24,12 @@ import os
 import subprocess
 import sys
 import tempfile
-import time
 from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ci_usecases
+import pr_flow
 import quarantine
 
 RED = {"failure", "cancelled", "timed_out"}
@@ -99,7 +99,7 @@ def fetch_jobs(repo: str, run_id: str) -> list[dict[str, Any]]:
 # CodeQL findings that block: high or critical security severity (rule.security_severity_level; rule.severity is the
 # query's own error/warning level) in shipped code. Anything else is printed and passes.
 BLOCKING_SEVERITY = {"high", "critical"}
-GATED_PATHS = ("apps/", "services/")
+GATED_PATHS = ("apps/", "services/", "packages/", "sdk/")
 
 
 def codeql_verdict(pr_alerts: list[dict[str, Any]], base_open: set[int]) -> tuple[list[str], list[str]]:
@@ -131,7 +131,7 @@ def _alerts(repo: str, query: str) -> list[dict[str, Any]]:
 
 
 def codeql(env: dict[str, str]) -> int:
-    """ci-ok's CodeQL step: red on a new high or critical alert in apps/ or services/ that is not dismissed."""
+    """ci-ok's CodeQL step: red on a new high or critical alert in shipped code (GATED_PATHS) that is not dismissed."""
     event = env.get("GITHUB_EVENT_NAME", "")
     pr, sha = env.get("PR_NUMBER", ""), env.get("HEAD_SHA", "")
     if event != "pull_request" or not pr:
@@ -146,27 +146,22 @@ def codeql(env: dict[str, str]) -> int:
         print("ci-ok CodeQL: the pull request changes no file, so CodeQL did not run")
         return 0
     repo = env["GITHUB_REPOSITORY"]
-    deadline = time.time() + int(env.get("CODEQL_WAIT", "600"))
     try:
-        while True:
-            runs = [
-                c
-                for page in _pages(_gh(f"repos/{repo}/commits/{sha}/check-runs?per_page=100", "--paginate"))
-                for c in page.get("check_runs", [])
-                if c.get("name", "").startswith("analyze ")
-            ]
-            waiting = [f"{c['name']} is {c.get('status')}" for c in runs if c.get("status") != "completed"]
-            if runs and not waiting:
-                break
-            if time.time() >= deadline:
-                why = "; ".join(waiting) or "no CodeQL analysis reported on this commit"
-                print(f"ci-ok CodeQL: still waiting at the deadline: {why}; rerun ci-ok when it finishes")
-                return 1
-            time.sleep(int(env.get("CODEQL_POLL", "20")))
+        # The same wait as pr_flow.py ready; a name maps to its conclusion, or to its status if still running.
+        runs = pr_flow.codeql_runs(sha, int(env.get("CODEQL_WAIT", "600")), int(env.get("CODEQL_POLL", "20")))
+        if not runs or any(v in ("queued", "in_progress", "pending", "waiting", "requested") for v in runs.values()):
+            why = "; ".join(f"{n} is {v}" for n, v in runs.items()) or "no CodeQL analysis reported on this commit"
+            print(f"ci-ok CodeQL: still waiting at the deadline: {why}; rerun ci-ok when it finishes")
+            return 1
+        failed = [f"{n} concluded {v}" for n, v in runs.items() if v not in ("success", "neutral", "skipped")]
+        if failed:
+            # A failed analysis reports no alerts, so an empty alert list would read as clean.
+            print(f"ci-ok CodeQL: {'; '.join(failed)}; an analysis that did not finish cannot clear the pull request")
+            return 1
         base = env.get("BASE_REF") or "develop"
         base_open = {a["number"] for a in _alerts(repo, f"ref=refs/heads/{base}")}
         blocking, reported = codeql_verdict(_alerts(repo, f"pr={pr}"), base_open)
-    except (RuntimeError, ValueError, KeyError) as exc:
+    except (RuntimeError, ValueError, KeyError, SystemExit) as exc:
         # Fail closed: an unread alert list must not pass a pull request.
         print(f"ci-ok CodeQL: {exc}")
         return 1
@@ -241,9 +236,16 @@ esac
 CODEQL_FAKE = r"""#!/usr/bin/env bash
 # Alerts: 212 high in apps/ is open on develop too; NEW lists what else the pull request's merge ref holds.
 case "$*" in
-  *check-runs*) echo '{"check_runs":[{"name":"analyze python","status":"'"${STATUS:-completed}"'",
-"conclusion":"success"},{"name":"checks","status":"completed","conclusion":"success"}]}' ;;
+  # pr_flow.codeql_runs asks with --jq for the `analyze *` runs; a running one has no conclusion yet.
+  *check-runs*--jq*) c='"'"${CONCLUSION:-success}"'"'; [ "${STATUS:-completed}" = completed ] || c=null
+    echo '[{"name":"analyze python","status":"'"${STATUS:-completed}"'","conclusion":'"$c"'}]' ;;
   *alerts*pr=*) [ "$ALERTS" = down ] && { echo "gh: Service Unavailable (HTTP 503)" >&2; exit 1; }
+    # PAGED: 100 old alerts on the first page; the rest comes as a second page, only to a paginated read.
+    if [ -n "$PAGED" ]; then
+      printf '['; for i in $(seq 1000 1099); do [ $i -gt 1000 ] && printf ','
+        printf '{"number":%s,"state":"open"}' $i; done
+      echo ']'; case "$*" in *--paginate*) ;; *) exit 0 ;; esac
+    fi
     echo '[{"number":212,"state":"open","rule":{"id":"js/xss","security_severity_level":"high"},
 "most_recent_instance":{"location":{"path":"apps/console/src/web-preview.tsx","start_line":3}}}'"${NEW:-}"']' ;;
   *alerts*ref=refs/heads/develop*) echo '[{"number":212,"state":"open"}]' ;;
@@ -259,7 +261,7 @@ def _alert(number: int, sev: str, path: str) -> str:
     )
 
 
-CODEQL_CASES = 9
+CODEQL_CASES = 12
 
 
 def codeql_self_test() -> list[str]:
@@ -273,6 +275,9 @@ def codeql_self_test() -> list[str]:
         ("a new high alert in scripts/ is reported", {**pr, "NEW": _alert(303, "high", "scripts/a.py")}, 0, "#303"),
         ("the alert API is down", {**pr, "ALERTS": "down"}, 1, "code-scanning/alerts?pr=5"),
         ("CodeQL still running at the deadline", {**pr, "STATUS": "in_progress"}, 1, "analyze python is in_progress"),
+        ("a new high alert in packages/", {**pr, "NEW": _alert(304, "high", "packages/ops_store/a.py")}, 1, "#304"),
+        ("an analysis that failed", {**pr, "CONCLUSION": "failure"}, 1, "analyze python concluded failure"),
+        ("a new alert on the second page", {**pr, "PAGED": "1", "NEW": _alert(305, "high", "sdk/py/a.py")}, 1, "#305"),
         ("a merge queue group", {"GITHUB_EVENT_NAME": "merge_group"}, 0, "merge_group: no pull request"),
         ("a pull request that changes no file", {**pr, "TRIVIAL": "true"}, 0, "changes no file"),
     ]
