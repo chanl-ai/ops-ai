@@ -20,8 +20,8 @@ edge, one h1), one row for the save state and the actions, and one tab strip. Ag
 | 2 | Open the workflow editor | One tab strip: Canvas and Versions; the section's sibling pages are not a second strip |
 | 3 | Open an agent as the builder | The save state sits beside Save and shares one row with the other actions (one row at 390); the last link of the breadcrumb is the agent's name |
 | 3b | Open the workflow editor, live and paused, as the builder and as the viewer at 390 | The header takes at most two rows; Save and Start run stay, and Pause, Version and Live and "No problems" are in its menu; no action alone on its own row |
-| 4 | At 390 scroll the agent's tab strip | Every tab can be scrolled into view |
-| 5 | Walk the agent's Settings, Evals, Channels and Limits tabs | One section heading size; Limits fills the width; Run evals sits on the heading row; View prompt sits at the brief card's right edge |
+| 4 | At 390 scroll the agent's tab strip | Every tab can be scrolled into view, and each of Instructions, Tools, Knowledge, Loop, Helpers, Evals, Channels, Versions and Settings links to its own page |
+| 5 | Walk the agent's Settings, Evals, Channels and Instructions tabs | One section heading size; Limits, on Settings, fills the Settings column edge to edge, and the column fills the builder pane beside the test chat (the page at 390); Run evals sits on the heading row; View prompt sits at the brief card's right edge on Instructions |
 | 6 | Choose a step on the canvas | The step sheet lies inside the console panel at 1440 and keeps the page margin at 390, with its close button level with its title |
 
 ## Acceptance layers

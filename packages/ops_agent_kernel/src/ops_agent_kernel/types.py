@@ -257,6 +257,8 @@ class Passage:
     kb_id: str
     # The page the passage starts on, when the source has pages (a PDF); cited with the section.
     page: int | None = None
+    # The piece's number as the document's pieces tab shows it (kb-service derives it); none for an attached file.
+    piece_number: int | None = None
 
 
 @dataclass(frozen=True)

@@ -344,8 +344,15 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-964 | agents-service | A workflow step waits for its plan to be approved | api, ui | `agents-service/a-workflow-step-waits-for-its.md` |
 | uc-965 | agents-service | Edit an agent's brief and skills | ui | `agents/edit-an-agents-brief-and-skills.md` |
 | uc-966 | agents-service | A workflow's agent step holds a write for a reviewer, sends it once approved and stops with the reason when rejected | api, ui | `workflows/an-agent-step-holds-a-write-for-approval.md` |
+| uc-980 | tools-service | A builder finds a tool by describing its job | api | `(no doc)` |
+| uc-981 | tools-service | Re-importing an API shows what changed and updates the module | api | `(no doc)` |
+| uc-982 | tools-service | Each app shows the state its test call proves | api | `(no doc)` |
+| uc-983 | tools-service | An app on an address not yet allowed sends Security a request | api | `(no doc)` |
 | uc-967 | platform-service | One caller cannot spend everyone's limits | none | `platform-service/one-caller-cannot-spend-everyone-s.md` |
 | uc-985 | kb-service | A knowledge base writes a cited answer in its test | api | `kb-service/a-knowledge-base-writes-a-cited.md` |
 | uc-986 | kb-service | Delete one document from a knowledge base | api | `kb-service/delete-one-document-from-a-knowledge.md` |
 | uc-987 | platform-service | A person of another team cannot read this team's knowledge or tools | api | `platform-service/a-person-of-another-team-cannot.md` |
+| uc-990 | kb-service | Delete a knowledge base and free its documents | api | `kb-service/delete-a-knowledge-base-and-free.md` |
+| uc-988 | agents-service | Sort a support email and draft the reply: the category and the draft's text are checked, not only the run's end | none | `workflows/sort-a-support-email-and-draft-the-reply.md` |
+| uc-989 | agents-service | Read an invoice file into fields: the values read are checked, not only the run's end | none | `workflows/read-an-invoice-file-into-fields.md` |
 | uc-991 | platform-service | The second line reads the risk portfolio, a project hub and a draft | ui | `platform-service/the-second-line-reads-the-risk.md` |
