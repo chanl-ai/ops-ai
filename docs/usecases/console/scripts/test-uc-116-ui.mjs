@@ -50,7 +50,7 @@ await withUiStack(
       const dialog = james.getByRole('dialog', { name: 'Mint keys for Teller intranet' });
       await dialog.getByText('No keys yet.').waitFor({ timeout: 30_000 });
       await dialog.getByTestId('widget-key-create').click();
-      const nameError = await dialog.getByText('Name the server that will use it, like Intranet server.').isVisible({ timeout: 10_000 }).catch(() => false);
+      const nameError = await dialog.getByText('Name the server that will use it, like Intranet server.').waitFor({ state: 'visible', timeout: 10_000 }).then(() => true, () => false);
       check('1 a key with no name is refused under its field', nameError && (await dialog.locator('#widget-key-name').getAttribute('aria-invalid')) === 'true');
       await dialog.locator('#widget-key-name').fill('Intranet server');
       const created = james.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/widget-deployments/${dep.data.id}/keys`), { timeout: 30_000 });

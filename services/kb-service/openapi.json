@@ -2278,6 +2278,10 @@
             ],
             "title": "Page"
           },
+          "pieceNumber": {
+            "title": "Piecenumber",
+            "type": "integer"
+          },
           "text": {
             "title": "Text",
             "type": "string"
@@ -2296,6 +2300,7 @@
         },
         "required": [
           "index",
+          "pieceNumber",
           "tokens",
           "location",
           "kind",
@@ -4808,6 +4813,17 @@
             ],
             "title": "Page"
           },
+          "pieceNumber": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Piecenumber"
+          },
           "reranked": {
             "anyOf": [
               {
@@ -5079,6 +5095,17 @@
               }
             ],
             "title": "Page"
+          },
+          "pieceNumber": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Piecenumber"
           },
           "section": {
             "title": "Section",
