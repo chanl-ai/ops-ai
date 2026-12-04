@@ -205,8 +205,7 @@ def cmd_queue(args: list[str]) -> None:
     if why:
         sys.exit(f"queue: refused #{n}: {why}")
     full = pr["headRefOid"]
-    # expectedHeadOid makes GitHub refuse the enqueue if the head moved after the guards; the label comes after, because
-    # auto-queue.yml also enqueues on `reviewed`.
+    # expectedHeadOid makes GitHub refuse the enqueue if the head moved after the guards.
     mutation = (
         f'mutation{{enqueuePullRequest(input:{{pullRequestId:"{pr["id"]}",expectedHeadOid:"{full}"}})'
         "{mergeQueueEntry{position state}}}"

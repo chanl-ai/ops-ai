@@ -122,8 +122,8 @@ its number is not reused.
 |---|---|---|
 | Draft | A pull request opened as a draft | Nothing from `ci.yml`; CodeQL and the leak scan as usual |
 | Ready | Marked ready for review | The jobs of what it changed (below) |
-| Reviewed | The reviewer adds the label `reviewed`; `hold` keeps it out, any push removes the label and disarms (best effort); the queue's `ready` is what enforces it, reading the label's timeline: given by someone with write access after the head was pushed, never taken off, no `hold` | `auto-queue.yml` arms it: not a draft, base `develop`, from this repository. A stacked pull request is armed only once its base merged and it was retargeted to `develop` |
-| Queue | Armed pull request | The merge queue: every job of the plan, SQL Server included. A second red run drops it with the label `queue-failed` and a comment naming each failed job |
+| Reviewed | The reviewer adds the label `reviewed`; `hold` keeps it out, any push removes the label; the queue's `ready` is what enforces it, reading the label's timeline: given by someone with write access after the head was pushed, never taken off, no `hold` | Nothing arms it by itself. `queue-when-green.sh` is the one way into the merge queue: the release manager runs it for a reviewed pull request that is not a draft, has base `develop` and no `hold`. A stacked pull request waits until its base merged and it was retargeted to `develop` |
+| Queue | A pull request put in by `queue-when-green.sh` | The merge queue: every job of the plan, SQL Server included. A second red run drops it with the label `queue-failed` and a comment naming each failed job |
 | `develop` | The queue's merge | Staging deploys it (skipped with a notice while an `rc/*` or hotfix branch exists) |
 | Candidate | `make release-rc` tags a develop commit `vX.Y.Z-rc.N` and moves `rc/X.Y.Z` to it | The tag's staging deploy; every job and `release-security.yml` on the push of `rc/X.Y.Z` |
 | `main` | The owner merges the pull request from `rc/X.Y.Z` | `release-finish.yml` tags `vX.Y.Z`, publishes and deletes `rc/X.Y.Z`; no merge-back ([Releasing](../deploy/release.md)) |
