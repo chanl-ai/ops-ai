@@ -199,9 +199,12 @@ export function offeredAreas(allows: Allows): AreaName[] {
   return AREAS.filter((a) => rowsOfArea(a, allows).length > 0 || (a === 'Work' && allows(cell('chat', 'run')) === true));
 }
 
-/** The page an area opens when the person has not been in it: its first row, or New chat for the chat-only. */
+/**
+ * The page an area opens when the person has not been in it: its first row, or New chat for the chat-only. My apps
+ * leads the sidebar for everyone who can chat but is somewhere to go from Chat, not where a person starts.
+ */
 export function firstPageOf(area: AreaName, allows: Allows): string {
-  const first = rowsOfArea(area, allows)[0];
+  const first = rowsOfArea(area, allows).find((i) => i.title !== MY_APPS);
   if (!first) return '/chat';
   return ownOffered(allows, first) ? first.url : (childrenOffered(allows, first)[0]?.url ?? first.url);
 }

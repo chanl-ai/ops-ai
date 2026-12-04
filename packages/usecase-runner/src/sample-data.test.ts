@@ -14,7 +14,7 @@ function runScript(body: string): { code: number | null; out: string } {
   const file = join(dir, 'script.ts');
   writeFileSync(
     file,
-    `import { check, chromium, expectSampleData, finish } from ${JSON.stringify(HARNESS)};
+    `import { check, chromium, expectSampleData, expectSampleDataOn, finish } from ${JSON.stringify(HARNESS)};
 const browser = await chromium.launch();
 const page = await browser.newPage();
 ${body}
@@ -38,4 +38,12 @@ test('a page that reads mock data fails the run, and a declared one does not', (
 
   const declared = runScript("expectSampleData('/build/channels');");
   assert.equal(declared.code, 0, declared.out);
+});
+
+test('a page declared with expectSampleDataOn covers that page only, not the pages under it', () => {
+  const exact = runScript("expectSampleDataOn('/build/channels');");
+  assert.equal(exact.code, 1, exact.out);
+  assert.match(exact.out, /FAIL the page draws no sample data: \/build\/channels\/mcp: connect\.get/);
+  const own = runScript("expectSampleDataOn('/build/channels/mcp');");
+  assert.equal(own.code, 0, own.out);
 });

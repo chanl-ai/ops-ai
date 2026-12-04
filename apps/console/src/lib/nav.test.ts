@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { AREAS, type NavGate, offeredAreas, rowsOfArea, sidebarSections } from './nav.ts';
+import { AREAS, firstPageOf, type NavGate, offeredAreas, rowsOfArea, sidebarSections } from './nav.ts';
 
 const everything = () => true;
 
@@ -28,6 +28,17 @@ test('no sidebar row carries child pages, and a title repeating its section is s
   const items = sidebarSections(everything).flatMap((s) => s.items);
   assert.deepEqual(items.filter((i) => i.children?.length).map((i) => i.title), []);
   assert.ok(items.some((i) => i.title === 'Knowledge') && !items.some((i) => i.title === 'Knowledge bases'));
+});
+
+// My apps is the lead row under New chat, not a person's home: someone who only chats opens on Chat.
+test('a person who only chats opens Work on Chat, not on My apps', () => {
+  const chatOnly = (needs?: NavGate) => !!needs && 'area' in needs && needs.area === 'chat';
+  assert.equal(firstPageOf('Work', chatOnly), '/chat');
+});
+
+// With the area tabs on, someone who can open the Overview (an admin, a builder who sees workflows) opens Work on it.
+test('a person who can chat and open the Overview opens Work on the Overview', () => {
+  assert.equal(firstPageOf('Work', everything), '/overview');
 });
 
 // The Risk area exists only while the install turns risk_area on: off, it has no section, no area and no row.

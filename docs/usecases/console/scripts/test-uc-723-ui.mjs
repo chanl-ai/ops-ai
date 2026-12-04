@@ -9,8 +9,11 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { check, chromium, consoleSignIn, evidenceDir, expectSampleDataOn, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 
+// No service answers the header search's recent and query reads or the wiki's pages yet (api/index.ts serves neither), so the
+// console's mock answers them on these pages only, as it does Gate policies (step 15's crumbs); this use case walks the sidebar, not that data.
+expectSampleDataOn('/chat', '/data/wiki', '/settings/policies/gates');
 const PASSWORD = 'northfield-demo';
 const PRIYA = 'p.shah@harborpine.example';
 const JAMES = 'j.richardson@harborpine.example';
@@ -266,7 +269,9 @@ async function walk(consoleUrl, browser, errors, mode) {
     let mode = 'pass';
     let release;
     const held = new Promise((r) => (release = r));
-    await page.route((u) => u.pathname.endsWith('/v1/me/permissions'), async (route) => {
+    // The console reads the person's cells in GET /v1/me (platform-http.ts `me`); a hold on any other path never meets a read,
+    // so the skeleton and retry states this step checks would not appear.
+    await page.route((u) => u.pathname.endsWith('/v1/me'), async (route) => {
       if (mode === 'slow') await held;
       if (mode === 'fail') return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal', message: 'down' } }) });
       return route.continue();
