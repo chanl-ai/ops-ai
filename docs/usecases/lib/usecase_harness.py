@@ -933,9 +933,15 @@ def as_role(api: httpx.Client, role: str, team: str | None = None, *, roles_team
             raise SystemExit(f"FAIL the dev seed has no {role} in the second roles team's stand-in (people.json)")
         return bearer(signed_in(api, who.email), team or who.team)
     sys.path.insert(0, str(ROOT / "scripts"))
-    from api_as import roles, team_of  # scripts/ is on the path only from here
+    from api_as import people, roles, team_of  # scripts/ is on the path only from here
 
-    session = signed_in(api, roles()[role])
+    # A person who only chats is not one of the dev roles; the seed holds one in the sample team (Lena Brandt).
+    email = roles().get(role) or next(
+        (p["email"] for p in people() if role == "chat_user" and p.get("teams", {}).get(_LOCAL_TEAM) == role), None
+    )
+    if email is None:
+        raise SystemExit(f"FAIL no dev person for the {role} role (services/platform-service/seed)")
+    session = signed_in(api, email)
     return bearer(session, team or team_of(session.get("principal", {})))
 
 
