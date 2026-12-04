@@ -113,7 +113,7 @@ await withUiStack(async (consoleUrl, stack) => {
       check('4 the approval rows moved to Approvals', old === 0, old);
     });
 
-    // Steps 7 and 7b run on the team's defaults (nothing saved, two-person rule off), so they come before step 5 saves it.
+    // Steps 7 and 8 run on the team's defaults (nothing saved, two-person rule off), so they come before step 5 saves it.
     let held = null;
     await step('7 A test run of a write on a live account shows the approval card; no refuses it, yes runs it', async () => {
       // A published Operations module with one write, on the fake bank, and no account of its own: a live account.
@@ -165,7 +165,7 @@ await withUiStack(async (consoleUrl, stack) => {
       check('7 Allow sends the write to the app', answer.data?.decision === 'allow' && answer.data?.stubbed === false && answer.data?.reachedHost === stack.bank.host && answer.data?.request?.method === 'POST', answer.data);
     });
 
-    await step('7b Under the defaults, a tester who decides reviews and one who does not are both asked first', async () => {
+    await step('8 Under the defaults, a tester who decides reviews and one who does not are both asked first', async () => {
       if (!held?.body) throw new Error('step 7 made no test run to repeat');
       // Lena holds no role that decides reviews; a custom role lets her run tools, and nothing more.
       const P = await as('w.kamau@harborpine.example', 'team_ops');
@@ -177,7 +177,7 @@ await withUiStack(async (consoleUrl, stack) => {
       for (const [who, email] of [['James, who decides reviews', 'j.richardson@harborpine.example'], ['Lena, who does not', 'l.brandt@harborpine.example']]) {
         const r = await fetch(`${tools}/v1/tool-modules/${held.id}/test`, { method: 'POST', headers: await as(email, 'team_ops'), body: JSON.stringify(unconfirmed) });
         const out = r.ok ? (await r.json()).data : { status: r.status, body: (await r.text()).slice(0, 300) };
-        check(`7b ${who}: the live-account test run waits for their yes, nothing sent`, out?.decision === 'deny' && out?.denyReason === 'approval_token_missing', out);
+        check(`8 ${who}: the live-account test run waits for their yes, nothing sent`, out?.decision === 'deny' && out?.denyReason === 'approval_token_missing', out);
       }
     });
 

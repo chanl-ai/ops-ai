@@ -19,7 +19,7 @@ Settings, defaults and who changes them: `docs/architecture/roles-and-permission
 | S5 | The two-person rule starts off, and a saved choice is kept | ui | 5 | 5 |
 | S6 | A member who cannot change a setting reads the reason the permission check gives, which names the role that can | ui | 6 | 6 |
 | S7 | A Real test run of a write on a live account shows the approval card; Deny sends nothing, Allow runs it | ui | 7 | 7 |
-| S8 | On the team's defaults, a live-account test run asks the person who pressed Run, whether or not they decide reviews | ui | 7b | 7b |
+| S8 | On the team's defaults, a live-account test run asks the person who pressed Run, whether or not they decide reviews | ui | 8 | 8 |
 
 ## Preconditions
 
@@ -41,16 +41,16 @@ Wanjiru Kamau is an admin of every team; her own team has saved no approval sett
 | 5 | She opens Advanced, turns the two-person rule on, saves and reloads | It was off before; it is still on after the reload |
 | 6 | Ravi, a viewer, opens Settings > Govern > Policies > Approvals | The lock gives the reason `GET /v1/me/why` gives for approvals.manage ("Your role cannot manage this; an Admin can.") and who to ask |
 | 7 | On the team's defaults (nothing saved, two-person rule off), James, a Builder who decides reviews, runs a write on a live account from a tool's Test panel (Real), then answers the card | The run is held and nothing is sent; the card offers Allow and Deny and no "Allow for this chat"; Deny sends no second run; running again and choosing Allow sends the write to the app (the gateway allowed it and reached the bank) |
-| 7b | On the same defaults, James and Lena (a chat user given only a role that runs tools, so she decides no reviews) each run the same write again without answering | Both runs are held for the person's yes and nothing is sent |
+| 8 | On the same defaults, James and Lena (a chat user given only a role that runs tools, so she decides no reviews) each run the same write again without answering | Both runs are held for the person's yes and nothing is sent |
 
 ## Acceptance layers
 
 | Layer | Script | Proves |
 |---|---|---|
-| ui | `scripts/test-uc-730-ui.mjs` | Steps 1 to 7b in a real browser and through the tool gateway; 7 and 7b run before step 5 saves the two-person rule |
+| ui | `scripts/test-uc-730-ui.mjs` | Steps 1 to 8 in a real browser and through the tool gateway; 7 and 8 run before step 5 saves the two-person rule |
 
 ## Non-vacuous check
 
 Step 3's reload check fails when the checkbox is missing from Approvals (seen before the checkbox was added: the
-checkbox was not found). Steps 7 and 7b fail for James when the gateway lets a person who decides reviews skip the test run's ask (seen on CI
+checkbox was not found). Steps 7 and 8 fail for James when the gateway lets a person who decides reviews skip the test run's ask (seen on CI
 before the gateway fix: the gateway allowed the first run and it reached the bank).
