@@ -705,7 +705,7 @@ jobs:
           printf '%s' "$NEEDS" > "$RUNNER_TEMP/needs.json"
           python3 scripts/ci_ok.py --fetch "$RUNNER_TEMP/jobs.json"
           python3 scripts/ci_ok.py "$RUNNER_TEMP/needs.json" "$RUNNER_TEMP/jobs.json"
-      - name: No new high or critical CodeQL alert in apps or services
+      - name: No new high or critical CodeQL alert in shipped code
         # Alerts open on the pull request's merge ref minus those open on its base branch; scripts, tests and docs are
         # printed and never gate. A queue group or push has no pull request and skips; an unread alert list fails.
         env:
