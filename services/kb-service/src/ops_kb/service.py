@@ -357,14 +357,25 @@ FAILING_AFTER = timedelta(days=1)
 NO_READER = ("parse", "Files are read by documents-service, which this installation does not run.")
 
 
-def _no_text(error: str) -> tuple[str, str]:
-    return "parse", f"no_text_layer: {error}"
+UPLOAD_INSTEAD = "Upload a PDF with selectable text, or the original document."
+
+
+def _no_text(pages: int | None) -> tuple[str, str]:
+    """A file with pages no text could be read from, in plain words with what to upload instead; `pages` is None when
+    the reader stopped before counting them (no text recognition on this server)."""
+    if pages is None:
+        said = "Some pages of this file have no text that could be read."
+    else:
+        said = "1 page has" if pages == 1 else f"{pages} pages have"
+        said += " no text that could be read."
+    return "parse", f"{said} {UPLOAD_INSTEAD}"
 
 
 # What the item shows for each reason documents-service gives. The reader's own message can name the file or a path
 # on its disk, so it is never shown.
 READING_FAILED = {
     "unreadable_file": "The file is damaged or is not the kind of file it says it is, so it could not be read.",
+    "locked_file": "The file is locked with a password, so it could not be read. Upload a copy without a password.",
     "too_large": "The file is larger than the reader takes. Split it or send a smaller copy.",
     "too_many_pages": "The file has more pages than the reader takes. Split it into smaller files.",
     "file_unavailable": "The file could not be fetched from storage to read it. Sync the source again.",
@@ -377,7 +388,7 @@ def _reading_failed(answer: ReadingAnswer) -> tuple[str, str]:
     """Why documents-service could not read the file, as the item shows it: fixed words per reason."""
     code = answer.error.code if answer.error is not None else None
     if code == "ocr_unavailable":
-        return _no_text("Pages with no text layer need OCR, and OCR is not installed on this server.")
+        return _no_text(None)
     return "parse", READING_FAILED.get(code or "", READING_FAILED_OTHERWISE)
 
 
@@ -873,7 +884,8 @@ class KnowledgeService:
         }
         await self.store.create_base(row, source_ids)
         made = BaseRow.model_validate(
-            {k: v for k, v in row.items() if k != "tenant_id"} | {"documents_source_id": None, "revision": 0}
+            {k: v for k, v in row.items() if k != "tenant_id"}
+            | {"documents_source_id": None, "pages_source_id": None, "revision": 0}
         )
         return self._base(made, source_ids, await self._counts(who.tenant_id))
 
@@ -961,9 +973,24 @@ class KnowledgeService:
         return self._base(b, by_kb.get(kb_id, []), await self._counts(who.tenant_id))
 
     async def remove_base(self, who: Who, kb_id: str) -> None:
-        await self._changeable(who, kb_id, "delete")
+        """Deletes the base with the sources it made for itself (Add documents' and the written pages'), which hold
+        their files in Files until removed. One another base also reads stays. They go first: a source that is
+        syncing answers 409 and the base stays, so a retry finishes the job."""
+        b = await self._changeable(who, kb_id, "delete")
+        for source_id in await self._own_sources(who.tenant_id, b):
+            await self.remove_source(who, source_id)
         if not await self.store.remove_base(who.tenant_id, kb_id, by=who.email):
             raise NotFound("No knowledge base with that id.")
+
+    async def _own_sources(self, tenant: str, b: BaseRow) -> list[str]:
+        """The documents source and the pages source the base made (`add_documents`, `add_page`), by the ids it
+        records, that no other base, in any team, reads."""
+        by_kb, _ = await self._joined(tenant)
+        attached = await self.store.sources(tenant, by_kb.get(b.id, []))
+        own = [s.id for s in attached if s.id in (b.documents_source_id, b.pages_source_id)]
+        # Read across every team: `_joined` shows only the caller's team's links.
+        read = await self.store.other_readers(tenant, own, b.id)
+        return [s for s in own if not read.get(s)]
 
     async def _base_split(self, tenant: str, kb_id: str) -> Json:
         """The splitting values a base's source defaults set apart from the defaults: what a new source copies."""
@@ -1961,7 +1988,7 @@ class KnowledgeService:
         if chunks:
             warning = _unread(doc)
         else:
-            error = _empty(doc, settings.parsing.ocr)
+            error = _empty(doc)
         values: ItemChanges = {
             "title": title,
             "page_count": pages,
@@ -2223,7 +2250,7 @@ class KnowledgeService:
         if chunks:
             warning = _unread(doc)
         else:
-            error = _empty(doc, settings.parsing.ocr)
+            error = _empty(doc)
         item: ItemWrite = {
             "tenant_id": who.tenant_id,
             "id": item_id,
@@ -3025,14 +3052,19 @@ class KnowledgeService:
             raise ValidationFailed("Write the page's text.")
         b = await self._changeable(who, kb_id)
         by_kb, _ = await self._joined(who.tenant_id)
-        name = f"{b.name} pages"
-        attached = await self.store.sources(who.tenant_id, by_kb.get(kb_id, []))
-        source = next((x for x in attached if x.name == name), None)
+        # Found by the id the base records, so a rename never makes a second one and a source added from Sources under
+        # the same name is never written into.
+        own = b.pages_source_id
+        source = None
+        if own and own in by_kb.get(kb_id, []):
+            source = (await self.store.sources(who.tenant_id, [own]) or [None])[0]
         if source is None:
             made = await self.create_source(
-                who, {"type": "text", "name": name, "collection": "Pages", "owner": b.owner, "kbIds": [kb_id]}
+                who,
+                {"type": "text", "name": f"{b.name} pages", "collection": "Pages", "owner": b.owner, "kbIds": [kb_id]},
             )
             source_id = str(made["id"])
+            await self.store.update_base(who.tenant_id, kb_id, {"pages_source_id": source_id})
         else:
             source_id = source.id
             if source.type == "file":
@@ -3569,11 +3601,10 @@ def repeats_of(s: SourceRow) -> list[str]:
     return [str(d) for d in found]
 
 
-def _empty(doc: ParsedDocument, ocr: str) -> tuple[str, str]:
+def _empty(doc: ParsedDocument) -> tuple[str, str]:
     """Why a read document gave nothing to index."""
     if doc.pages_without_text:
-        how = "OCR is off for this source" if ocr == "off" else "not even by OCR"
-        return _no_text(f"{len(doc.pages_without_text)} pages have no text that could be read ({how}).")
+        return _no_text(len(doc.pages_without_text))
     return ("parse", "The document has no text to index.")
 
 
