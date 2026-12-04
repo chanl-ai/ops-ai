@@ -9,7 +9,7 @@ verifies callers locally with `packages/ops_identity` against this service's pub
 (`GET /.well-known/jwks.json`).
 
 One process serves two apps (`src/ops_platform/__main__.py`): the public app on :8710 (`create_public_app`,
-`api/app.py:195`) and the internal app on :8711 (`create_internal_app`, `api/app.py:1209`), which is never published
+`api/app.py:289`) and the internal app on :8711 (`create_internal_app`, `api/app.py:1940`), which is never published
 and answers only service tokens: API-key introspection (`/v1/auth/introspect`), acting-for tokens and the permission
 version. Shared service rules: [services/CLAUDE.md](../CLAUDE.md). Cross-folder rules:
 [root guide](../../CLAUDE.md#folder-guides).
