@@ -159,3 +159,11 @@ test('text typed or pasted on a new line between two blocks stays its own block'
   opened.content[1] = { type: 'paragraph', content: [{ type: 'text', text: 'Fee\tAmount\nLate\t25' }] };
   assert.equal(spliceEdit(manager as never, schema, withLine, opened), 'Check the account.\n\nFee\tAmount\nLate\t25\n\n    if blocked: say so\n');
 });
+
+test('a heading turned off above a line one break away stays two blocks', () => {
+  const src = '## Rules\nCheck the account.\n';
+  const doc = manager.parse(src) as { content: any[] };
+  doc.content[0] = { type: 'paragraph', content: doc.content[0].content };
+  const out = spliceEdit(manager as never, schema, src, doc);
+  assert.deepEqual((manager.parse(out) as { content: any[] }).content.map((n) => n.type), ['paragraph', 'paragraph']);
+});
