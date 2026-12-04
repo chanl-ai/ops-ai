@@ -150,8 +150,7 @@ environment. A failure is sent again up to `OPS_MODELS_LITELLM_RETRIES` times (d
 |---|---|
 | 429 | Yes, after its `Retry-After` when that is 60 seconds or less, else after LiteLLM's own backoff |
 | 5xx (500, 502, 503, 504), a timeout, a dropped or refused connection | Yes |
-| 403 | Yes: LiteLLM reads an openai-compatible 403 as a generic API error, which shares one retry count with a 502 |
-| 400, 404, 401 | No |
+| 400, 401, 403, 404 | No: a 403 is refused before LiteLLM's retry, which would otherwise count it with a 502 |
 
 When the retries run out the caller gets the code in the table above, and a 429 carries the provider's last
 `Retry-After` (90 stays 90). Each attempt that failed and was retried writes a call-log row of outcome `retried`, its

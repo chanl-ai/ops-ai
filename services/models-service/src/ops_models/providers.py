@@ -528,6 +528,25 @@ def litellm_module() -> ModuleType:
     return litellm
 
 
+@cache
+def _router_class() -> Any:
+    """LiteLLM's Router, refusing to retry a 403. With no retry policy, LiteLLM's own rules decide the rest: a 400,
+    401 or 404 is answered after one attempt, a 429, 5xx, timeout or dropped connection is sent again. It reads an
+    openai-compatible 403 as a generic API error, which its retry policy counts with a 502 and its own rules retry, so
+    the 403 is refused here, before the retry, as a 401 is. No openai-compatible provider served here is known to
+    answer a rate limit with 403; one that does gets its own exception here, named."""
+    litellm = litellm_module()
+
+    class _Router(litellm.Router):
+        def should_retry_this_error(self, error: Exception, *args: Any, **kwargs: Any) -> Any:
+            if getattr(error, "status_code", None) == 403:
+                raise error
+            parent: Any = super()
+            return parent.should_retry_this_error(error, *args, **kwargs)
+
+    return _Router
+
+
 class LiteLLMProvider(OpenAICompatibleProvider):
     """An openai-compatible connection's whole chat and embedding calls sent through LiteLLM, which retries a rate
     limit, a failure on the provider's side or a timeout up to `retries` times and never a request refused as sent or a
@@ -544,29 +563,12 @@ class LiteLLMProvider(OpenAICompatibleProvider):
         self.attempts: list[Attempt] = []
 
     def _router(self, model_id: str) -> Any:
-        litellm = litellm_module()
-        from litellm.types.router import RetryPolicy  # noqa: PLC0415  # pyright: ignore[reportMissingTypeStubs]
-
-        n = self.retries
-        # A 403 is retried under DefaultRetries: LiteLLM reads an openai-compatible 403 as a generic API error, as it
-        # reads a 502, and the two cannot be told apart in its policy.
-        policy = RetryPolicy(
-            BadRequestErrorRetries=0,
-            AuthenticationErrorRetries=0,
-            ContentPolicyViolationErrorRetries=0,
-            NotFoundErrorRetries=0,
-            RateLimitErrorRetries=n,
-            InternalServerErrorRetries=n,
-            TimeoutErrorRetries=n,
-            ServiceUnavailableErrorRetries=n,
-            DefaultRetries=n,
-        )
         deployment = {
             "model_name": _SERVING,
             "litellm_params": {"model": f"openai/{model_id}", "api_base": self.base_url, "max_retries": 0},
         }
-        return litellm.Router(
-            model_list=[deployment], num_retries=n, timeout=self.timeout, retry_policy=policy, disable_cooldowns=True
+        return _router_class()(
+            model_list=[deployment], num_retries=self.retries, timeout=self.timeout, disable_cooldowns=True
         )
 
     def _openai(self) -> Any:
