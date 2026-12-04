@@ -21,7 +21,7 @@ An agent or workflow needs to reach a system Ops AI does not call yet.
    function, `type: code` with its source, the tools it may call (`bindings`) and the secrets it may hand on by name.
 2. The credential is a secret, never a literal: a Security admin adds it (`POST /v1/secrets` with the team's
    `teamId`), and the operation names it. A secret's value never comes back from any route.
-3. The system's host goes on the egress list (Settings > Egress, `POST /v1/egress/hosts`); a call to any other host is
+3. The system's host goes on the egress list (Settings > Govern > Security > Egress, `POST /v1/egress/hosts`); a call to any other host is
    refused.
 4. A write operation gets an approval policy (approvers, step-up); reads run at once.
 5. Ask for review: the workspace's Security team decides it (`POST /v1/tool-modules/{id}/reviews`), and only a published

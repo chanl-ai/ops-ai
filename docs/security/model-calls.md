@@ -14,15 +14,15 @@ A Security admin connects the endpoint, and the workspace owner decides which mo
 1. Open **Settings › Workspace › Models › Connections** and connect a provider. Pick it from the list, then give its endpoint and key. After you save, the key is never shown again and no team can read it.
 2. Open **Settings › Workspace › Models › Aliases**. As the workspace owner, point an alias such as `default` at one of the provider's models, and record the highest data level that model may receive: public, internal, confidential or restricted.
 3. Open an agent and press **Test**. The answer comes from your endpoint.
-4. Open **Settings › Usage and cost** to see the tokens and cost. The models service keeps a call log with one row per call: the key, the model, tokens, cost, time taken and outcome. It holds no prompt or answer text.
+4. Open **Settings › Workspace › Usage and cost** to see the tokens and cost. The models service keeps a call log with one row per call: the key, the model, tokens, cost, time taken and outcome. It holds no prompt or answer text.
 
 Any endpoint that speaks the OpenAI chat completions API can serve: OpenAI, Anthropic and Google Gemini through their OpenAI-compatible APIs, Azure OpenAI, Amazon Bedrock, a private deployment, or your bank's own gateway.
 
-## A chat answered through the approved endpoint
+## A test through your endpoint
 
 A test turn answers from the endpoint you chose, and the usage page shows its cost. A call that the gateway refuses is logged the same way, with the reason, so you can see why a call stopped, for example because the key had spent its budget or the model was not cleared for the data.
 
-## If teams call models directly
+## Direct model calls
 
 If each agent held its own provider key, you could not tell which agent spent the money, a leaked key would mean finding every place that held it, and a confidential document could reach a model nobody had cleared for it. Routing every call through one gateway gives you one place to set budgets, rotate keys and read the log.
 
@@ -54,7 +54,7 @@ If each agent held its own provider key, you could not tell which agent spent th
 | Budget per organisation on a shared key | An organisation's share of a key's budget | Not set | Whoever operates the installation |
 | Budget per conversation | Caps on model calls and cost for each chat. A spent budget pauses the chat until a person continues or ends it | 200 calls and 5.00 in the price table's currency, when the agent sets none. Never unlimited | A builder, on the agent |
 | Model calls per turn | How many model calls one answer may make | 50 | A builder, on the agent |
-| AI steps in workflows | Whether a team's workflows may call a model at all | Off | A builder or admin of the team, in Govern › Policies |
+| AI steps in workflows | Whether a team's workflows may call a model at all | Off | A builder or admin of the team, in Governance › Policies |
 
 ## Gaps to plan around
 
