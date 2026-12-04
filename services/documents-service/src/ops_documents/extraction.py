@@ -1088,7 +1088,7 @@ class Extractor:
             word_confidence=pages.confidence,
         )
         if not many:
-            outcome, out = await self._ruled(row, out, pages, usage, floor, pictures=pictures)
+            outcome, out = await self._ruled(row, out, pages, usage, floor, pictures=pictures, took=took)
             outcome = result.marked(out, took, second_read.unsettled(reads))
         if pages.layout is not None:
             out = boxes.with_boxes(out, pages.layout)
@@ -1236,17 +1236,24 @@ class Extractor:
         floor: float,
         *,
         pictures: Pictures | None = None,
+        took: set[str] | None = None,
     ) -> tuple[result.Status, Json]:
-        """The read after its checks: every field a rule rejected (its type, pattern, emptyWhen or a check
-        across fields) is asked again in one model call naming only those fields and why; a value that now passes
-        every rule replaces the first, and one that still fails goes to review with the rule named. When the read may
-        show page images, a field read below its review threshold joins the re-read too, and each field
-        whose words were found goes with a crop of the page around them."""
+        """The read after its checks. A failing check whose `onFail` is judge sends the lists and fields it names to
+        the judge first (`_judged`), and the paths the judge settled join `took`. Then every field a rule rejected (its
+        type, pattern, emptyWhen or a `sum` or `before` check) is asked again in one model call naming only those
+        fields and why; a value that now passes every rule replaces the first, and one that still fails goes to review
+        with the rule named. When the read may show page images, a field read below its review threshold joins the
+        re-read too, and each field whose words were found goes with a crop of the page around them."""
         checks = [CHECK(c) for c in entries(row.request.get("checks"))]
         fields = an_object(out["fields"], "fields")
+        judge = [c for c in rules.failing(fields, checks) if rules.action(c) == rules.JUDGE]
+        if judge and self.models is not None and self.second_opinion:
+            settled = await self._judged(row, fields, judge, pages, usage, floor=floor, pictures=pictures)
+            if took is not None:
+                took |= settled
         first = copy.deepcopy(fields)
         rules.apply(first, checks)
-        failures = rules.failed(first)
+        failures = rules.failed(first, checks)
         crops = await self._crops(row, first, failures, pages, floor=floor, pictures=pictures)
         failures |= {
             k: (an_object(first[k], f"field {k}").get("extractedValue"), LOW_CONFIDENCE)
@@ -1282,6 +1289,59 @@ class Extractor:
         rules.apply(fields, checks)
         out["needsReview"] = [*result.flagged(fields)]
         return ("review" if out["needsReview"] else "ok"), out
+
+    async def _judged(
+        self, row: ExtractionRow, fields: Json, failing: list[Check], pages: Pages, usage: Usage, *, floor: float,
+        pictures: Pictures | None,
+    ) -> set[str]:  # fmt: skip
+        """The lists and fields the failing checks name, sent to the judge (the second read's one judge path) with the
+        page images, each with why; what the judge answers replaces them in `fields`, scored as a read is. A judge
+        that cannot answer, or answers nothing for a field, leaves the first read and its check failing. Returns the
+        paths now the judge's."""
+        assert self.models is not None
+        why: dict[str, list[JsonValue]] = {}
+        for check in failing:
+            for key in rules.roots(check):
+                why.setdefault(key, []).append(f"breaks the check {check['id']}")
+        asked = [f for f in fields_of(row.request) if f["key"] in why]
+        values = rules.plain(fields)
+        reads: dict[str, Json] = {
+            f["key"]: {
+                "first": values.get(f["key"]),
+                "second": None,
+                "doubts": why[f["key"]],
+                "type": shapes.kind_of(f),
+            }
+            for f in asked
+        }
+        text = "\n\n".join(f"Page {n}:\n{t}" for n, t in sorted(pages.texts.items()))
+        paged = pictures is not None and markdown.paged(pictures.mime)
+        images = await pictures.whole(sorted(pages.texts)) if pictures is not None and paged else []
+        schema = prompt.schema_for(asked, many=False)
+        try:
+            judged = await self.models.structured(
+                second_read.JUDGE_SYSTEM, second_read.judge_prompt(asked, reads, text, told(row)), schema, run=row.id,
+                step=second_read.JUDGE, tenant=row.tenant_id, usage=usage, images=images,
+            )  # fmt: skip
+        except ModelCallError as e:
+            log.info("judge unavailable for a failed check", extra={"extraction": row.id, "code": e.code})
+            return set()
+        said: Json = {k: v for k, v in an_object(judged, "the judge's answer").items() if k in why}
+        given = [f for f in asked if f["key"] in said]
+        if not given or prompt.schema_errors(said, prompt.schema_for(given, many=False)):
+            return set()
+        _, again = result.scored(
+            given, said, pages.texts, pages.ocr, file_id=row.file_id, many=False,
+            review_below=review_below(row.request), floor=floor, word_confidence=pages.confidence,
+        )  # fmt: skip
+        took: set[str] = set()
+        for key, value in an_object(again["fields"], "fields").items():
+            r = an_object(value, f"field {key}")
+            if isinstance(r.get("rows"), list) and not r["rows"] and fields.get(key) is not None:
+                continue  # a judge giving no rows keeps the first read's, and the check still fails
+            fields[key] = r
+            took |= {p for p, _ in result.walked({key: r})}
+        return took
 
     async def _crops(
         self,

@@ -333,7 +333,8 @@ class DocumentTypeVersionIn(In):
     # Left out, the latest version's templates are carried forward, each flagged needsRebuild when a field it reads is
     # gone; given (even empty), they replace them.
     templates: list[dict[str, Any]] | None = Field(default=None, max_length=20)
-    # Checks across fields: {id, kind: sum, fields, equals, tolerance?} or {id, kind: before, earlier, later}.
+    # Checks across fields, naming leaves by path (`lines[*].amount`): sum, before, rows_sum, running_balance, format,
+    # required_if or ordered, each with an optional onFail (judge or review); ops_extract.rules holds the shapes.
     # Left out on a new version, the latest version's carry forward (dropping one naming a field the version lacks).
     checks: list[dict[str, Any]] | None = Field(default=None, max_length=20)
     # The deprecated alias of readingTier: true means accurate, false fast.

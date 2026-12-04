@@ -359,8 +359,12 @@ class DocumentTypes:
             raise InvalidRequestError("; ".join(found[:5]))
         held_checks: JsonValue = body.get("checks") or []
         checks: JsonList = json_list(held_checks)
-        types = {f["key"]: str(f.get("type") or "text") for f in asked}
-        if found := rules.problems(held_checks, keys, types):
+        # A check names leaves by path, a list's rows as `[*]`; a running balance names the list itself.
+        leaves = shapes.leaves(asked)
+        types = {p: str(f.get("type") or "text") for p, f in leaves}
+        lists = {p[: i + 3] for p in types for i in range(len(p)) if p.startswith("[*]", i)}
+        paths = {*types, *lists}
+        if found := rules.problems(held_checks, paths, types):
             raise InvalidRequestError("; ".join(found[:5]))
         return {
             "fields": a_list(request["fields"], "fields"),
@@ -397,7 +401,7 @@ class DocumentTypes:
         if body.get("checks") is None:
             # Checks carry forward too; one naming a field the new version lacks is dropped, since it cannot run.
             held = latest["checks"]
-            body = {**body, "checks": [c for c in held if set(rules.named(c)) <= keys]}
+            body = {**body, "checks": [c for c in held if rules.roots(c) <= keys]}
         if body.get("readingTier") is None and body.get("pageImages") is None:
             # Left out, the latest version's tier carries forward, a team default (null) included.
             body = {**body, "readingTier": latest["readingTier"]}

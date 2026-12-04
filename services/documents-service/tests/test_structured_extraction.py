@@ -237,7 +237,9 @@ STATEMENT = [
         ],
     },
 ]
-STATEMENT_TEXT = "Opening 100.00\n2026-01-02 -10.00 90.00\n2026-01-03 -5.00 85.00"
+# "Fees to date 58.00" is printed, so a reader taking 58.00 as the last balance is grounded on the page: only the
+# running balance check can catch it.
+STATEMENT_TEXT = "Opening 100.00\n2026-01-02 -10.00 90.00\n2026-01-03 -5.00 85.00\nFees to date 58.00"
 
 
 def statement(second_balance: str) -> dict[str, Any]:

@@ -155,6 +155,21 @@ class Check(TypedDict):
     # before: the field that must not come after the other.
     earlier: NotRequired[JsonValue]
     later: NotRequired[JsonValue]
+    # rows_sum, running_balance and ordered: the rows read, as `lines[*]` or one column `lines[*].amount`.
+    rows: NotRequired[JsonValue]
+    # running_balance: the header balances and the row's columns (`amount`, or `credit` and `debit`).
+    opening: NotRequired[JsonValue]
+    closing: NotRequired[JsonValue]
+    balance: NotRequired[JsonValue]
+    amount: NotRequired[JsonValue]
+    credit: NotRequired[JsonValue]
+    debit: NotRequired[JsonValue]
+    # format and required_if: the leaf checked, its pattern, and the leaf whose value makes it required.
+    field: NotRequired[JsonValue]
+    pattern: NotRequired[JsonValue]
+    when: NotRequired[JsonValue]
+    # judge or review (rules.action gives the default per kind).
+    onFail: NotRequired[JsonValue]
 
 
 class SavedAnchor(TypedDict):
