@@ -4,7 +4,7 @@ Status: current.
 
 If you have built agents with LangChain and LangGraph, the OpenAI Agents SDK or Strands Agents, this page maps each
 pattern you already use onto Ops AI. For every pattern it says what you wrote there, how you do it here, and which
-example to run. Anything that is not in the current release, v1.2.0, is marked upcoming.
+example to run. Anything that is not in the current release, v1.3.0, is marked upcoming.
 
 In those frameworks an agent is an object in your program. In Ops AI an agent is a reviewed, versioned record on the
 platform, and your code creates it, publishes it and talks to it. Approvals, memory, versions and the call log come with
@@ -29,9 +29,9 @@ Framework names on this page were read from each project's public documentation 
 | 2 | [Model and tool loop with limits](#2-tool-loop-with-limits) | built | [Define an agent in a file](agents.md#define-an-agent-in-a-file) |
 | 3 | [Structured output](#3-structured-output) | partial | [Call an agent from a step](workflows.md#call-an-agent-from-a-step) |
 | 4 | [Routing and triage](#4-routing-and-triage) | built | [Write and run a workflow](workflows.md#write-and-run-a-workflow) |
-| 5 | [Handoffs](#5-handoffs) | upcoming | |
+| 5 | [Handoffs](#5-handoffs) | built | [The agent file](../agents.md#the-agent-file) |
 | 6 | [Agents as tools](#6-agents-as-tools) | built | [Open a case](agents.md#open-a-case) |
-| 7 | [Swarm and graph of agents](#7-swarm-and-graph-of-agents) | partial | [Call an agent from a step](workflows.md#call-an-agent-from-a-step) |
+| 7 | [Swarm and graph of agents](#7-swarm-and-graph-of-agents) | built | [The agent file](../agents.md#the-agent-file) |
 | 8 | [Plan, then carry out](#8-plan-then-carry-out) | built | |
 | 9 | [Sequential and parallel workflows](#9-sequential-and-parallel-workflows) | built | [Workflow examples](workflows.md) |
 | 10 | [Human approval and interrupts](#10-human-approval-and-interrupts) | built | [Hold a refund for approval](workflows.md#hold-a-refund-for-approval) |
@@ -60,8 +60,12 @@ The agent is a file you apply and publish. Its tools are operations your team ha
 in your program, and you grant them to the agent by id. Run
 [Define an agent in a file](agents.md#define-an-agent-in-a-file), then [Open a case](agents.md#open-a-case).
 
-Writing a tool as one function, with its inputs read from the code, is upcoming. Today a tool is a REST operation,
-an MCP tool or a plugin tool, as [Build your first tool](../build-your-first-tool.md) explains.
+In Python you can also write a tool as a single function. Mark it with `@tool` and upload it with `ops.tools.publish(fn)`
+or `opsai tools publish file.py:fn`. Ops AI reads the tool's inputs from the function's type hints. The function runs in
+the platform's sandbox with only the standard library, so it has no network, file or secret access. If it imports
+something the sandbox does not have, the upload is refused and the message names that import. TypeScript cannot upload
+functions yet. Every other tool is a REST operation, an MCP tool or a plugin tool, as
+[Build your first tool](../build-your-first-tool.md) explains.
 
 ## 2. Tool loop with limits
 
@@ -109,9 +113,12 @@ a number. In chat, the team's default agent is offered the specialists the perso
 | `handoffs=[agent]` | OpenAI Agents SDK |
 | `handoff_to_agent` in a `Swarm` | Strands |
 
-A second agent that takes over the conversation and answers the person directly is upcoming, and is not in the
-current release. Today a specialist answers one question and the first agent carries on, as described under
-[Agents as tools](#6-agents-as-tools).
+Ops AI calls this loop **Hand-overs**, and in the agent file it is `loop: {kind: swarm}`. Give an agent that loop, in the file as `loop: {kind: swarm}`, and list the agents it may hand the
+conversation to. The receiving agent starts its own turn from the notes the agents have shared during this message and the hand-over
+message, and answers the person directly. An agent hands over at most `maxHandoffs` times for each message (1 to 10),
+never to itself, and never back to an agent that already had this message. A specialist that only answers one question
+and lets the first agent carry on is the [Agents as tools](#6-agents-as-tools) pattern. See
+[Choose a loop](../agents.md#choose-a-loop) and [The agent file](../agents.md#the-agent-file).
 
 ## 6. Agents as tools
 
@@ -140,8 +147,9 @@ A workflow takes the place of the graph. Agent steps are its nodes, with branche
 and child workflows around them, and every step is recorded. Start from
 [Call an agent from a step](workflows.md#call-an-agent-from-a-step).
 
-A team of agents that pass work between themselves with shared notes, where the model chooses the order, is
-upcoming.
+A team of agents that pass work between themselves, where the model chooses the order, is the Hand-overs loop described
+under [Handoffs](#5-handoffs). Each agent adds notes, and the next agent reads them. A supervisor that plans and asks its
+helpers, each answering on its own thread, is the Supervisor loop.
 
 ## 8. Plan, then carry out
 
@@ -178,7 +186,9 @@ steps, human review, tool calls and child workflows. Run [Workflow examples](wor
 You do not write the pause. A workflow's review step stops the run until a person decides, as you can see
 by running [Hold a refund for approval](workflows.md#hold-a-refund-for-approval). In
 chat, when your team's policy says that changes must wait for approval, a tool that changes something pauses the reply
-until a person approves it. A team can turn on a two-person rule so that someone other than the person who asked decides.
+until a person approves it. A team can turn on a two-person rule so that someone other than the person who asked decides. Workflows work the same way.
+When an agent step needs a write approved, it waits in Human Tasks. Once a person approves, the write runs once. If they
+refuse, the step stops and shows their reason.
 
 ## 11. Conversation memory and sessions
 
@@ -231,7 +241,8 @@ Each workflow run keeps a record of every step, as
 [Read a run trace](workflows.md#read-a-run-trace) shows. An agent lists its recent runs, as in
 [Run a reply in the background](agents.md#run-a-reply-in-the-background), and every tool call and model call is logged.
 
-Still upcoming are a trace of one agent reply as a tree, export over OpenTelemetry, and metrics.
+The Test panel on an agent has a **Run trace** button that opens every step of one reply, in order, with how it
+ended. Still upcoming are a trace of one agent reply as a nested tree, export over OpenTelemetry, and metrics.
 
 ## 15. Evals
 
@@ -260,7 +271,9 @@ A chat reply streams its text, tool calls and citations as events, and a workflo
 too. See the modes in [Run a reply in the background](agents.md#run-a-reply-in-the-background), and `ops.chat.say` in
 [Pick a skill for one reply](skills.md#pick-a-skill-for-one-reply), which returns a reply's events.
 
-The TypeScript SDK gets run modes in an upcoming release. Today TypeScript reads a reply's events through `ops.chat`.
+You can stop a reply while it runs with `opsai chat stop <thread> <run>` or `ops.chat.stop(thread, run)`. A stopped
+reply makes no more tool calls and shows as stopped. The TypeScript SDK gets run modes in an upcoming release. Today TypeScript reads a reply's
+events through `ops.chat`.
 
 ## 17. MCP tools
 
@@ -355,19 +368,17 @@ hold and no person is in the conversation.
 
 ## Upcoming features
 
-Each row is something one of the three frameworks offers that Ops AI does not have in the current release, v1.2.0.
+Each row is something one of the three frameworks offers that Ops AI does not have in the current release, v1.3.0.
 
 | Status | Feature | Pattern |
 |---|---|---|
-| Upcoming | An agent hands the conversation to another agent, which answers the person directly | 5 |
 | Upcoming | Specialists with typed inputs, kept context and more than one level of depth | 6 |
-| Upcoming | A team of agents that pass work between themselves with shared notes and limits | 7 |
 | Upcoming | An output shape set on the agent, returned as a typed object | 3 |
 | Upcoming | More guardrail kinds, and a mode that records without blocking | 13 |
 | Upcoming | A trace tree for one reply, OpenTelemetry export and metrics | 14 |
 | Upcoming | Agent runs started from the SDKs that survive the caller exiting, and run modes in TypeScript | 16, 18 |
 | Upcoming | Replay a workflow run, or start again from one step | 18 |
-| Upcoming | A tool written as one function | 1 |
+| Upcoming | A tool written as one function in TypeScript | 1 |
 | Upcoming | Outside assistants calling a team's write tools over MCP in production | 17 |
 | Upcoming | SDKs on PyPI and npm, and a Helm chart | 20 |
 

@@ -7,7 +7,7 @@ without writing a path or knowing a step type. This page follows one step from o
 
 ## Open a step
 
-1. Open **Build › Workflows** and pick a workflow. Its steps show on the canvas.
+1. Open **Agent Builder › Workflows** and pick a workflow. Its steps show on the canvas.
 2. Click a step. A sheet opens beside the canvas and the canvas stays usable; clicking another step moves the sheet to it.
 3. Use the arrows at the bottom of the sheet to walk to the previous or next step in the order they run.
 

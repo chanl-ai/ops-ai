@@ -58,10 +58,23 @@ flowchart TD
   B -->|Below 0.6| E[other]
 ```
 
+### When an AI step fails
+
+An AI step or an agent step sends its run out by the `error` port, with no retry, when the model's reply cannot be used. Asking again would repeat the same call and its cost. The error says which of these happened:
+
+| What happened | Error code |
+|---|---|
+| The reply does not fit the output schema | `schema_error` |
+| The reply was cut off at the model's length limit | `reply_cut_off` |
+| The provider's content filter stopped the reply | `reply_filtered` |
+| The model declined, or sent nothing, when the step asked for structured output | `reply_empty` |
+
+Each failed step records the model alias it asked for and the model that answered, so you can tell whether the alias fell back to another model. For `schema_error` the message also quotes the first 200 characters of the reply, which usually shows whether the model answered in prose or with the wrong fields. Where your team masks personal data in AI steps ([Data handling and masking](../security/data-handling-and-masking.md)), the quoted text is masked as well.
+
 The sample message ends with the outcome `billing`. A model answer outside the categories leaves by `error` and ends as
 `classify_failed`. `opsai workflows types` lists every step type with its ports and settings.
 
-You do not need the console to build a workflow, but it shows and edits the same graph under **Build › Workflows**. [Open a workflow step and pick a field](edit-a-workflow-step.md) shows how to read and fill one step there.
+You do not need the console to build a workflow, but it shows and edits the same graph under **Agent Builder › Workflows**. [Open a workflow step and pick a field](edit-a-workflow-step.md) shows how to read and fill one step there.
 
 ## Publish and run
 

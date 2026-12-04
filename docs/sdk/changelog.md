@@ -1,17 +1,257 @@
-# SDK 1.0.0 changelog
+# Changelog
 
 Status: current.
 
-You updated the SDK, or a route started answering differently, and now a loop sees only some of your agents, a request
-that worked yesterday answers 400, or an error handler no longer matches. This page lists every change from 0.1.0 to
-1.0.0 of the Python SDK, the TypeScript SDK and the opsai command line, so you can find the one that affects your code.
+Each release lists its highlights, the breaking changes and required actions, the upgrade steps, deprecations and fixes.
+The Python SDK, the TypeScript SDK and `opsai` carry the product's version number. Every entry is also on
+[What's new](../guide/whats-new.md). Required actions in full are on [Upgrading](upgrading.md).
+
+## Releases
+
+### Version 1.3.0
+
+2026-12-01. Upgrade from 1.0.0 or later.
+
+**Highlights**
+
+- A new agent starts from a chat. You describe the job, accept or change each drafted part, try it once and create it. **Draft part** redrafts a single part, and the chat builder works on every install.
+- An agent page opens on Instructions, with tabs for the rest. The **Loop** tab picks how the agent works through a request: automatically, in one step, plan then carry out, with a supervisor, by handing the conversation over, or with a checked answer. The **Helpers** tab names the agents it may call or hand the chat to.
+- An agent can be kept as one file. You check it, preview the change and save a draft, and a file that breaks a rule is refused with every mistake named. `POST /v1/agents` creates an agent from a whole file in one call.
+- The test chat shows each reply's mode, its plan with each step's status, the helper asked and where the chat was handed over. **Run trace** opens every step of the reply.
+- A reply can be stopped while it runs.
+- Eval cases are written in the agent's file. They check modes, approval pauses, typed answer fields, cost and time, and publishing runs them first and stops when they fail.
+- An agent step in a workflow waits in Human Tasks when its write needs approval, runs the write once when it is approved, and stops with the reviewer's reason when it is refused.
+- Agents answer on Strands Agents. A reply waiting for approval resumes on any server without asking the model again, and each conversation keeps to its budget.
+- Chat works on the documented thread routes and the thread stream. A dropped reply picks up where it stopped.
+- Approvals now come only from the tool gateway, which checks the change again before it approves.
+- A Python function is published as a tool with `ops.tools.publish` or `opsai tools publish file.py:fn`.
+- A knowledge base test shows the base's own written answer with citations, and each search result says where its passage sits.
+- You can delete one document from a source, and Word files and slide decks open as pages beside their text.
+- Builders add their own team's secrets, and the agent tools picker has Select all and Clear.
+- SDK and command line: `opsai agents draft`, `validate`, `apply`, `export` and `loops`, `opsai chat stop` and `opsai tools publish`, with matching Python SDK verbs.
+
+**Breaking changes and required actions**
+
+- Installs: set `OPS_SESSION_TOKEN_KEY`. The agents service and its worker refuse to start without it.
+- Installs: export your model-call and budget history before you upgrade if you need it. The upgrade deletes it, and from this release the model gateway keeps that history.
+- API callers: a conversation's messages and settings list every field, with `null` for an empty one, so read `null` where a field used to be missing.
+
+**Upgrade steps**: [Upgrade to 1.3.0](upgrading.md#upgrade-to-130).
+
+**Deprecations**: none.
+
+**Fixed**
+
+- Knowledge search by meaning works on a new install, because start-up adds the embedding model alias.
+- A knowledge file that cannot be read shows why.
+- A picture-only PDF page, such as a diagram, is described and cited like any page, and Word notes with bold lines keep their sections.
+- Chat answers questions that use a code tool.
+- A tool call held for approval shows as waiting.
+- A set spending cap holds against calls in flight.
+- Importing an OpenAPI document by operation name works again in the SDKs and `opsai tools import`.
+- In workspaces created before this release, every role that can chat can rename and hide its own conversations.
+- Withdrawing an agent no longer fails when two changes set up the same event workflow at once.
+- The embedded chat loads less code.
+
+### Version 1.2.2
+
+2026-11-29. Upgrade from 1.0.0 or later.
+
+**Highlights**
+
+- Every account can chat on the install's shared model until an admin picks its own.
+- Account admins make and re-point their own model aliases.
+- Each account sees and calls only its own model connections and aliases.
+- Model key checks, model lists and the chat model use your saved connection's address, such as your gateway.
+- Knowledge keeps the last good version of a file while a new version waits for its scan.
+- A run that waits says what it waits for and how it continues.
+- A new workflow step joins the step you selected.
+- `opsai models shared` shows the install's shared default model.
+
+**Breaking changes and required actions**
+
+- Upgrading deletes every account's model connections and aliases. Admins make them again.
+- Only Admin, or a role given the Team settings permission, changes a team's default agent.
+- A version's `inputPerMillion` and `outputPerMillion` go together or not at all.
+- Service tokens need the `tools:view` scope on the sign-in check, fence and abandon routes.
+
+**Upgrade steps**: [Upgrade to 1.2.2](upgrading.md#upgrade-to-122).
+
+**Deprecations**: none.
+
+**Fixed**
+
+- Signing in right after a workflow step asks for it continues the run.
+- Canvas keys work again after you close a step.
+- A broken or unreadable file says why on the run page, and scans are read as in chat.
+- Evals list a case with no reply apart from failed cases.
+- Sending a chat message or an approval no longer fails with a server error.
+- A schedule that never ran reads Not run yet.
+- A prompt containing `{{ }}` text cannot be saved, and a rule that reads a missing field fails the run.
+- A fresh local install no longer stops at the demo model step.
+
+### Version 1.2.1
+
+2026-11-28. Upgrade from 1.0.0 or later.
+
+**Highlights**
+
+- Human Tasks name each step in plain words, show the amount, and say how many approvals a task needs and whether you gave yours.
+- Publishing a workflow with a tool step on an install without a tool gateway says the gateway is missing.
+
+**Breaking changes and required actions**
+
+- A review step in a workflow you started waits in Human Tasks for your Approve click.
+
+**Upgrade steps**: [Upgrade to 1.2.1](upgrading.md#upgrade-to-121).
+
+**Deprecations**: none.
+
+**Fixed**
+
+- Knowledge search uses keywords while every piece is embedded again after an admin changes the embedding model.
+- On a narrow screen the task bar wraps, so Approve, Reject and More stay in reach.
+
+### Version 1.2.0
+
+2026-11-26. Upgrade from 1.0.0 or later.
+
+**Highlights**
+
+- Workflows run on a schedule: every few minutes, hours or days, on chosen weekdays, between set hours, in your time zone.
+- Schedule changes appear in the audit log, and an agent can be put on a schedule from its Channels tab.
+- An agent's tools are grouped by app, and a picker adds all of an app's tools at once.
+- Admins connect OpenAI, Anthropic, Google Gemini, Amazon Bedrock or any OpenAI-compatible address, and each agent's model settings offer only what its model supports.
+- The model aliases list shows how many agents use each alias.
+- An agent's brief holds Tone, Context and up to five sections of your own.
+- A skill with parts has a Split skills button.
+- Files has a Watched folders tab. A file over 25 MB is listed once under Failed files.
+- SDK and command line: `opsai workflows schedule`, `files watch`, `agents sections`, `agents sections-reset`, and `models provider-types`, `catalog` and `knobs`.
+
+**Breaking changes and required actions**
+
+- A schedule saved with a field its kind does not have is refused.
+- A model connection whose address is not a web address is refused.
+- Only the workspace owner changes model aliases. Release 1.2.2 returns this to account admins.
+
+**Upgrade steps**: [Upgrade to 1.2.0](upgrading.md#upgrade-to-120).
+
+**Deprecations**: none.
+
+**Fixed**
+
+- A schedule saved shortly before its time runs that time.
+- A schedule shows only its own skipped-run reason.
+- Knowledge sources with older time formats keep syncing.
+- Long lists in tables show the first few values and a +N more link.
+- Run pages and browser tabs show the workflow's name.
+- An agent version waiting for review can be withdrawn, edited and sent again.
+- Where an agent is live lists only workflows of teams you may view.
+
+### Version 1.1.1
+
+2026-11-25. Upgrade from 1.0.0 or later.
+
+**Highlights**
+
+- Creating an API key offers Read and Write, the two scopes a key is checked against.
+
+**Breaking changes and required actions**
+
+- None.
+
+**Upgrade steps**: [Upgrade to 1.1.1](upgrading.md#upgrade-to-111).
+
+**Deprecations**: none.
+
+**Fixed**
+
+- A value named as an SSN, an account, a card or a tax ID is masked in chat, on run and batch pages, in results downloads and in logs, numbers included.
+
+### Version 1.1.0
+
+2026-11-25. Upgrade from 1.0.0 or later.
+
+**Highlights**
+
+- The Ops Assistant drafts an agent and invites people for you, with only the rights your role gives you.
+- A role's page has Give role, for a person or a group.
+- A failed run has Redrive, which sends it again from the step that failed. Many runs can be redriven or cancelled at once.
+- Admins see every person's app sign-ins and can end one.
+- You can try one skill path or workflow step on the account you pick. Every write is shown as a plan first.
+- A skill is written as plain text, with `@`, `if` and `else` paths and `stop`, and saves itself as you type.
+- An agent's brief has Hand off when and Examples headings, a Draft button and View prompt.
+- An agent's Channels tab lists every way to reach the agent, and its Evals tab holds saved cases with checks a model judges.
+- A failing blocking eval stops an agent from publishing.
+- The person who sent a version for review can withdraw it.
+- A run is held to its trigger's inputs whichever way it starts. A value of the wrong type or a missing required field is refused, naming the field.
+- Workflows keep your changes until you publish, and tell you who saved first.
+- Roles can be given to groups, and a team's admin sets the team's approval rules.
+- Long lists search, sort and page on the server.
+- SDK and command line: agent eval cases and runs in both SDKs, `opsai agents references`, `add-reference` and `publish-check`, `opsai runs redrive` and `bulk`, `opsai apps people` and `end-sign-in`, and `opsai memories list --search`.
+
+**Breaking changes and required actions**
+
+- People decide their own requests where their role lets them. Turn on the two-person rule to require someone else.
+- An app set to Each person signs in cannot be called by a run no person started. `person_or_team` and `teamBackup: true` are refused.
+- `GET /v1/teams`, `/v1/templates` and `/v1/me/memories` return pages.
+- `GET /v1/team-names` needs `ids`, and `GET /v1/people-names` needs `emails`.
+- Reading runs, run events and workflows needs `workflows.view`.
+- A save of an agent, skill or workflow names the copy it was made on and is refused with 409 `stale_base` if another save came first.
+- The route that made a version from the editor's copy is removed.
+- `POST /v1/tool-modules/discover` no longer returns the operations.
+
+**Upgrade steps**: [Upgrade to 1.1.0](upgrading.md#upgrade-to-110).
+
+**Deprecations**: none.
+
+**Fixed**
+
+- Events that keep failing stop retrying after about ten minutes.
+- A busy team no longer stalls other teams' runs.
+- A restarted workflow does not pay twice for an AI step.
+- A reply no longer stops when an agent calls tools together.
+- A long or blank name no longer breaks saving.
+- A budget holds when agents are asked at once.
+
+### Version 1.0.0
+
+2026-11-19.
+
+**Highlights**
+
+- An agent is written as a brief: purpose, goal, how to answer and never rules in one document, with `@` to add a tool, knowledge base or skill.
+- A skill holds numbered steps with checks, and its write actions run only at their step.
+- Agents that ask other agents spend from one shared budget.
+- Chats show which step a skill is on and how it ended.
+- Every list returns a page of at most 50 rows, every refusal has one error format, and unknown request fields are refused.
+
+**Breaking changes and required actions**
+
+- List callers follow `pagination.hasNext`, send only declared fields and branch on the error class or `code`. See [SDK and API changes in 1.0.0](#sdk-and-api-changes-in-100).
+
+**Upgrade steps**: [Upgrade to 1.0.0](upgrading.md#upgrade-to-100).
+
+**Deprecations**: none.
+
+**Fixed**
+
+- Reload on a skill keeps what you typed.
+- Scheduled agent runs no longer ask other agents.
+- A refused event names the workflow that did not run and the field that was wrong.
+
+## SDK and API changes in 1.0.0
+
+If a loop sees only some of your agents, a request that worked before answers 400, or an error handler no longer
+matches, the cause is probably one of the changes from 0.1.0 to 1.0.0 of the Python SDK, the TypeScript SDK and the
+opsai command line. The tables below list each one.
 
 Version 1.0.0 follows the API's move to one list contract, closed request bodies and one error format. Old parameter
 names and reply shapes are gone, with no aliases. If your code uses the SDK nouns, such as `ops.agents.list()`, or
 `opsai`, most of it keeps working. Code that calls routes directly, through `raw` or over HTTP, needs the changes below.
-[Upgrading to 1.0.0](upgrading.md) shows each pattern with before and after.
+[Upgrading](upgrading.md#upgrade-to-100) shows each pattern with before and after.
 
-## What to check first
+### What to check first
 
 <!-- site: steps -->
 1. **Find every list you read.** A list answers at most 50 rows, so a loop that read one big page now misses rows until it
@@ -22,7 +262,7 @@ names and reply shapes are gone, with no aliases. If your code uses the SDK noun
 If you skip these checks, code that ran without errors can quietly return fewer rows than before, and only a count
 against the console shows it.
 
-## What changes for every caller
+### What changes for every caller
 
 | Change | What to do |
 |---|---|
@@ -33,7 +273,7 @@ against the console shows it.
 | Every refusal answers one body, `{success: false, error: {code, message, status, requestId, kind, retryable, details}}`, with a status that matches the code | Branch on the SDK's error class or on `code`. A 500 that stood for a missing team or an unscanned file is now a 400 or 409 with its own code |
 | `GET /v1/me` carries the caller's `permissions` | Read them instead of asking per action |
 
-## SDK nouns and CLI commands
+### SDK nouns and CLI commands
 
 | Python | TypeScript | Command line | Change |
 |---|---|---|---|
@@ -46,9 +286,9 @@ against the console shows it.
 | `ops.raw.kb.*_list_*` | same | `opsai kb bases`, `documents`, `sources`, `items`, `changes`, and `--kb` names in chat scripts | every page, 50 rows a page |
 | `ops.raw.tools.tool_modules_list_modules` | same | `opsai tools list` | every page |
 
-## Route changes
+### Route changes
 
-### Files
+#### Files
 
 | Route | Change |
 |---|---|
@@ -58,7 +298,7 @@ against the console shows it.
 | `POST /v1/files/{file_id}/download-url` | body optional, `{}` when absent |
 | `GET /v1/files` (row), `GET`/`PUT /v1/settings/storage` (`retentionClasses`) | rows are typed: scan, retention, legal hold, storage location and retention class |
 
-### Documents
+#### Documents
 
 | Route | Change |
 |---|---|
@@ -66,7 +306,7 @@ against the console shows it.
 | `GET /v1/documents/extractions` | shared `ListQuery`: page size at most 50 |
 | Readings and extraction replies | the generated types are narrower, and names such as `Page` and `Block` start with `Reading` |
 
-### Platform
+#### Platform
 
 | Route | Change |
 |---|---|
@@ -79,7 +319,7 @@ against the console shows it.
 | `GET /v1/roles/{roleId}/holders` | `ids` matches the holder `id` the reply shows |
 | `POST /v1/settings/members/invite`, `POST /v1/settings/members/role` | `role` accepts `chat_user` |
 
-### Knowledge
+#### Knowledge
 
 | Route | Change |
 |---|---|
@@ -90,7 +330,7 @@ against the console shows it.
 | `POST /v1/sources/{id}/items`, `POST /v1/knowledge-bases/{kb_id}/pages` | 409 `file_not_ready` for a file not yet scanned clean; refusals for items a source's rules leave out |
 | Every kb body | unknown body fields answer 400; send only declared fields |
 
-### Tools
+#### Tools
 
 | Route | Change |
 |---|---|
@@ -102,7 +342,7 @@ against the console shows it.
 | `GET /v1/tool-modules` | at most 50 a page (was 200); `sortOrder=asc` for an ascending sort; `templateId` is a list of values |
 | `GET /v1/apps` | A page, not an array, with `search` and `ids` |
 
-### Agents and workflows
+#### Agents and workflows
 
 | Route | Change |
 |---|---|
@@ -132,8 +372,10 @@ SDK nouns and commands added or changed for these routes:
 | `ops.threads.inbox(thread_id)` | `ops.threads.inbox(threadId)` | `opsai threads inbox <id>` | new; 404 for a thread the caller cannot read |
 | `ops.threads.list` | same | `opsai threads list [--graph] [--id]`, `show` | new CLI area |
 
+
 ## Next
 
 <!-- site: cards -->
-- **[Upgrading to 1.0.0](upgrading.md)**: The three patterns, with before and after.
+- **[Upgrading](upgrading.md)**: Required actions and upgrade steps for each release.
+- **[What's new](../guide/whats-new.md)**: Every change people notice, newest first.
 - **[HTTP API](../reference/http-api.md)**: The list query, the page and the error body.
