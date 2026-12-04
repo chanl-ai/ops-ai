@@ -166,8 +166,13 @@ await withUiStack(
                   const off = [];
                   let el = document.querySelector('[data-testid=agent-limits]');
                   const column = document.querySelector('[data-testid=agent-settings-sections]');
+                  // A box drawn as `display: contents` (the read-only fieldset) has no box of its own and is skipped.
+                  const boxed = (e) => {
+                    while (getComputedStyle(e).display === 'contents') e = e.parentElement;
+                    return e;
+                  };
                   for (;;) {
-                    const parent = el.parentElement;
+                    const parent = boxed(el.parentElement);
                     const [l1, r1] = outer(el);
                     const [l2, r2] = edges(parent);
                     if (Math.abs(l1 - l2) > 2 || Math.abs(r1 - r2) > 2) off.push(`${el.tagName.toLowerCase()}${el.dataset.testid ? '#' + el.dataset.testid : ''}:${Math.round(l1 - l2)},${Math.round(r1 - r2)}`);
