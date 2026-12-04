@@ -22,7 +22,8 @@ from reportlab.lib.pagesizes import LETTER
 from reportlab.pdfgen.canvas import Canvas
 
 from ops_access.catalogue import encode_grid
-from ops_identity import Principal, dev_service_signer, mint_service_token
+from ops_documents.extraction import PlatformPageImages
+from ops_identity import Principal, ServiceUnreachable, dev_service_signer, mint_service_token
 from ops_identity.fastapi import current_caller
 from ops_store import isolation
 
@@ -436,6 +437,28 @@ async def test_12_the_tier_is_the_calls_then_the_types_then_the_teams_then_what_
     # Who read each page: the vision model on accurate, the text layer or OCR on fast.
     assert called["pages"] == [{"page": 1, "reader": "model"}], called
     assert [p["reader"] for p in fell["pages"]] in (["text"], ["ocr"]), fell
+
+
+async def test_12e_a_team_tier_that_cannot_be_read_reads_fast(make: Make) -> None:
+    """A team that chose fast must not be billed for vision reads while platform-service is out of reach, so a
+    readingTier policy read that fails counts as fast, as a failed pageImages read counts as off."""
+
+    class Unreachable:
+        async def get(self, path: str) -> Any:
+            raise ServiceUnreachable("platform-service did not answer")
+
+    def unreachable(tenant: str, team: str) -> Unreachable:
+        return Unreachable()
+
+    models = Models({1: "Rate 3.9%"}, extract={"rate": leaf("3.9%", "Rate 3.9%")})
+    s = make(models, None, second_opinion=False)
+    s.extractor.page_image_policy = Allow()
+    cast(Any, s.extractor).reading_tier_policy = PlatformPageImages(cast(Any, unreachable))
+    fid = await s.stored(b"Rate 3.9%", name="rate.txt")
+    async with s.client as c:
+        r = await c.post("/v1/documents/extractions", json={"fileId": fid, "fields": [{"key": "rate"}]}, headers=OPS)
+    assert r.status_code == 200, r.text
+    assert r.json()["data"]["readingTier"]["used"] == "fast", r.json()["data"]["readingTier"]
 
 
 async def test_12b_a_call_naming_accurate_where_page_images_are_off_is_refused(make: Make) -> None:

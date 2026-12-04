@@ -319,13 +319,14 @@ class PlatformPageImages:
         return team_on(an_object(found or {}, f"the {PAGE_IMAGES_POLICY} policy").get("value"), team)
 
     async def tier(self, tenant: str, team: str) -> str | None:
-        """The team's readingTier, else the account's (`*`); None when neither is set or it cannot be read, so the
-        read falls to what pageImages allows."""
+        """The team's readingTier, else the account's (`*`); None when neither is set, so the read falls to what
+        pageImages allows. A policy that cannot be read is fast: a team that chose fast is never billed for vision
+        reads while platform-service is out of reach."""
         try:
             found = await self.client(tenant, team).get(f"/v1/policies/{READING_TIER_POLICY}")
         except (ServiceCallError, ServiceUnreachable) as e:
-            log.warning("readingTier policy unread", extra={"tenant": tenant, "error": str(e)})
-            return None
+            log.warning("readingTier policy unread; reading fast", extra={"tenant": tenant, "error": str(e)})
+            return FAST
         held = json_object(an_object(found or {}, f"the {READING_TIER_POLICY} policy").get("value"))
         part = held.get(team) if team in held else held.get("*")
         return str(part) if part in TIERS else None

@@ -39,6 +39,7 @@ turning page images on for a document type does; `readingTier: "accurate"` is bo
 |---|---|
 | The call names `readingTier: "accurate"` and page images are off | The call is refused with 403 before any model call |
 | The type or the team names Accurate and page images are off | The read runs Fast, and `readingTier.reason` says: "Page images are not allowed in this team, so the pages were read from their text layer and OCR." |
+| The team's reading tier cannot be read (platform-service is out of reach) | The read runs Fast, as if the team had chosen it |
 | Page images are on but the model alias is not cleared for images | The read goes on with text alone, and `imageRefused` says: "The model alias `<alias>` is not cleared for page images." |
 
 ## OCR
