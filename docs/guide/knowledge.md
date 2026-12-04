@@ -91,13 +91,16 @@ piece and version, and its button opens the document where the passage sits.
 3. **Read the marked passage.** The document opens on its **Pieces** tab at the cited piece, marked **Cited piece**. If
    the piece is far down the list, press **Show earlier** to load the pieces above it.
 
-A piece number belongs to one version of a document. If the document has a newer version than the one the answer cited,
-the piece number may now point somewhere else, so the document opens at the cited page instead, marked **Cited page**.
+A piece number belongs to one version of a document. If the document has changed since the answer cited it, the piece
+number may now point to a different passage. In that case the document opens at the cited page instead, marked
+**Cited page**. A citation of a file attached in the chat shows **Open in Files** instead of these buttons.
 
-An uploaded file is cited by the title the file gives itself. When a file has no title, or carries a placeholder such as
+An uploaded file is cited by the title stored in the file. When a file has no title, or has a placeholder such as
 "(anonymous)", "Untitled" or "Microsoft Word - fees.docx", it is cited by its file name, extension included. A
-spreadsheet is cited by its file name too, because its first sheet's name is not a title. Files indexed earlier under a
-placeholder get their file name the next time their source syncs.
+spreadsheet is cited by the title in its file properties, and a workbook without one is cited by its file name, because
+the name of its first sheet is not a title. A file already indexed under a placeholder title such as "(anonymous)" takes
+its file name the next time its source syncs. A file whose own name looks like a placeholder, such as `Untitled.pdf`,
+keeps that name.
 
 ## Open a document beside its text
 

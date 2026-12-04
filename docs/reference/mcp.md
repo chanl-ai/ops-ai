@@ -68,7 +68,7 @@ The [HTTP API](http-api.md) page describes keys and scopes.
 |---|---|---|---|
 | MCP address on this install | Serves the MCP addresses. While off, an address answers that MCP is off for this install | Off | The operator, with `mcp_gateway` in the install's feature flags (`OPS_FLAGS`) |
 | Assistant connection length | How long an assistant stays connected before the person signs in again | 8 hours, at most 30 days | A Security admin, in Governance › Policies (`mcpConnectionHours`) |
-| Connected assistants | See and disconnect the assistants you allowed | | Each person, in My security (offered only when the install turns on `sample_settings`) |
+| Connected assistants | See and disconnect the assistants you allowed | | Each person, in My security. The page appears only when the install turns on `sample_settings` |
 
 ## Limits
 

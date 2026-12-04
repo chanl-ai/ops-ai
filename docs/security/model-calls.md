@@ -14,7 +14,7 @@ A Security admin connects the endpoint, and the workspace owner decides which mo
 1. Open **Settings › Workspace › Models › Connections** and connect a provider. Pick it from the list, then give its endpoint and key. After you save, the key is never shown again and no team can read it.
 2. Open **Settings › Workspace › Models › Aliases**. As the workspace owner, point an alias such as `default` at one of the provider's models, and record the highest data level that model may receive: public, internal, confidential or restricted.
 3. Open an agent and press **Test**. The answer comes from your endpoint.
-4. Read the cost from the call log. The models service keeps one row per call: the key, the model, tokens, cost, time taken and outcome. It holds no prompt or answer text. The **Usage and cost** page under **Settings › Workspace** still shows sample data, so it is hidden unless your operator turns on `sample_settings`.
+4. Ask your operator for the tokens and cost from the call log. The models service keeps one row per call, with the key, the model, tokens, cost, time taken and outcome, and no prompt or answer text. The **Usage and cost** page under **Settings › Workspace** shows sample data for now, so it stays hidden unless your operator turns on `sample_settings`.
 
 Any endpoint that speaks the OpenAI chat completions API can serve: OpenAI, Anthropic and Google Gemini through their OpenAI-compatible APIs, Azure OpenAI, Amazon Bedrock, a private deployment, or your bank's own gateway.
 

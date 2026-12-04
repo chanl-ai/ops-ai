@@ -66,10 +66,11 @@ to ask.
 
 ## What each person sees
 
-The sidebar lists only the sections and pages a person's role allows: **Work**, **Agent Builder**, **Data Gateway**
-and **Governance**. A section's own address, such as `/work`, opens the first page in that section the person may open.
-A person with no page in a section sees the not-found page there. A Chat user, who may only chat, opens **Work** on the
-chat home.
+The sidebar has four sections, **Work**, **Agent Builder**, **Data Gateway** and **Governance**, plus **AI Risk** where
+the install turns on `risk_area`. Each person sees only the sections and pages their role allows. If you go to a
+section's own address, such as `/work`, you land on the first page in that section your role lets you open. If your role
+allows no page in a section, you see the not-found page there. Someone with the Chat user role, who may only chat,
+lands on the chat home when they open **Work**.
 
 ## Default roles
 
@@ -96,7 +97,7 @@ a paused workflow, they need the right to edit it. A Viewer or Chat user sees th
 | Team policies | Governance › Policies | Stricter rules a team switches on, such as step-up before decisions | Off |
 | Approvals | Settings › Govern › Policies › Approvals | Which writes wait for a person ([Human tasks and approvals](human-tasks.md)) | Off |
 | Sign-in | Settings | Single sign-on over OIDC or SAML, chosen by verified email domain, or password | Password |
-| Settings pages on sample data | The install's feature flags (`OPS_FLAGS`) | Usage and cost, Notifications, Webhooks, Gate policies and My security still show sample data. With `sample_settings` off, the sidebar, Find and the user menu leave them out and their addresses answer not found | Off |
+| Settings pages that show sample data | The install's feature flags (`OPS_FLAGS`) | Usage and cost, Notifications, Webhooks, Gate policies and My security show sample data. While `sample_settings` is off, the sidebar, Find and the user menu leave these pages out, and their addresses return the not-found page | Off |
 
 ## Not built yet
 

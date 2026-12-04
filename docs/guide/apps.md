@@ -86,8 +86,8 @@ admins have by default.
 
 ### Your own sign-ins
 
-You manage your own sign-ins on **Apps › Mine**, which you can also reach as **My apps** in the user menu and as the last
-row of **Work** in the sidebar, below Cases. Anyone who can chat sees it. The page shows one
+You manage your own sign-ins on **Apps › Mine**. You can also reach it from **My apps** in the user menu, or from the
+last row of **Work** in the sidebar, below **Cases**. Everyone who can chat sees that row. The page shows one
 card for each app the team has turned on, with Connect, Reconnect or Add another account. If you have two accounts in
 one app and neither is set as the default, the assistant asks you which one to use.
 
