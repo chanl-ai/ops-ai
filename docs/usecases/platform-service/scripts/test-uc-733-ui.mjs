@@ -16,8 +16,6 @@ const SHOTS = evidenceDir('733');
 // My security still draws the person's profile and sessions from the console's sample data (no service answers them yet);
 // this use case proves only its Connected assistants list, which is real.
 expectSampleData('/settings/account/security');
-// The settings pages still on sample data open only with the sample_settings install flag on.
-process.env.OPS_FLAGS = 'sample_settings';
 
 async function call(method, path, body, token) {
   const headers = { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };

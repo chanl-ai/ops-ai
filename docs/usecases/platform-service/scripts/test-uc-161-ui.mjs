@@ -14,8 +14,6 @@ const CLERK = `existing.clerk@${zone}`;
 const SHOTS = evidenceDir('161');
 // My security's profile, MFA and session lists are the console's mock until their services exist; the link section is real.
 expectSampleData('/settings/account/security');
-// The settings pages still on sample data open only with the sample_settings install flag on.
-process.env.OPS_FLAGS = 'sample_settings';
 
 async function call(method, path, body, token, team) {
   const headers = { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(team ? { 'X-Team-Id': team } : {}) };

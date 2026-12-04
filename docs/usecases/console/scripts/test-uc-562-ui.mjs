@@ -12,8 +12,6 @@ import { AGENTS_PORT, FILES_PORT, KB_PORT, PLATFORM_PORT, TOOLS_PORT, check, chr
 
 // Step 12 opens the Settings pages that still have sample parts, to check each says so and offers no Save.
 expectSampleData('/settings/account/security', '/settings/team/notifications', '/settings/team/webhooks', '/settings/policies/gates');
-// The settings pages still on sample data open only with the sample_settings install flag on.
-process.env.OPS_FLAGS = 'sample_settings';
 
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const toolsApi = `http://127.0.0.1:${TOOLS_PORT}`;

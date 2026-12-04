@@ -4,8 +4,6 @@ import { PLATFORM_PORT, TOOLS_PORT, check, chromium, expectSampleData, finish, w
 
 // Pages whose areas are the console's sample data on this stack, as in uc-125 and uc-152.
 expectSampleData('/settings/team/webhooks', '/settings/team/api-keys', '/govern/models');
-// The settings pages still on sample data open only with the sample_settings install flag on.
-process.env.OPS_FLAGS = 'sample_settings';
 
 const TAG = Math.random().toString(36).slice(2, 6);
 const JAMES = 'j.richardson@harborpine.example';

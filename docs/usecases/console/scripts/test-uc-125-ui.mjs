@@ -9,8 +9,6 @@ const SAM = 's.adeyemi@harborpine.example';
 const SAMPLE_PAGES = ['/account/security', '/settings/notifications', '/settings/sign-in', '/settings/webhooks', '/settings/policies/gates'];
 // The same pages at the routes they redirect to, where the console reports their reads of the mock.
 expectSampleData('/settings/account/security', '/settings/team/notifications', '/settings/team/webhooks', '/settings/policies/gates');
-// The settings pages still on sample data open only with the sample_settings install flag on.
-process.env.OPS_FLAGS = 'sample_settings';
 // The notice is the page's own (whole page unserved) or a section's; both say "Sample data:" (sample-data-banner.tsx).
 const NOTICE = '[data-sample-data]';
 
