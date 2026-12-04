@@ -31,8 +31,9 @@ BODY_PINS = Path(__file__).parent / "fixtures" / "body-pins.json"
 _TIME = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(\+00:00|Z)?$")
 # A day such as a document's effective date, which is the day the test runs.
 _DATE = re.compile(r"^\d{4}-\d\d-\d\d$")
-# A generated id holds a digit, so a code such as validation_error is compared as itself.
-_ID = re.compile(r"^([a-z]+)_(?=[0-9a-z]*[0-9])[0-9a-z]{6,40}$")
+# A generated id holds a digit, or is 12 hex letters (about 1 in 130,000 ids has no digit), so a code such as
+# validation_error is compared as itself.
+_ID = re.compile(r"^([a-z]+)_(?:(?=[0-9a-z]*[0-9])[0-9a-z]{6,40}|[0-9a-f]{12})$")
 # Measured, so only their being numbers is compared.
 _MEASURED = {"durationSec", "lastRunDurationSec", "medianLatencyMs", "retrievalMs", "synthesisMs"}
 
