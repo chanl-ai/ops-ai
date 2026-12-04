@@ -19,6 +19,8 @@ from usecase_harness import (
 )
 
 PRIYA = "p.shah@harborpine.example"
+# The workspace admin: roles apply in every team, so only an admin of every team edits one.
+WANJIRU = "w.kamau@harborpine.example"
 
 with people_stack() as (api, agents):
     priya = bearer(signed_in(api, PRIYA), "team_ops")
@@ -64,10 +66,11 @@ with people_stack() as (api, agents):
     thread = str(data(made).get("id", "th_missing")) if made.status_code == 201 else "th_missing"
     sent = agents.post(f"/v1/chat/threads/{thread}/messages", json={"content": "Hello"}, headers=stream, timeout=120)
     check("the viewer chats with the team's default agent (200)", sent.status_code == 200, sent.text[:200])
-    role = data(api.get("/v1/roles/viewer", headers=priya))
+    wanjiru = bearer(signed_in(api, WANJIRU))
+    role = data(api.get("/v1/roles/viewer", headers=wanjiru))
     cells = [c for c in role.get("permissions", []) if (c["area"], c["action"]) != ("chat", "run")]
-    r = api.put("/v1/roles/viewer/permissions", json={"permissions": cells}, headers=priya)
-    check("Priya takes chat run off the viewer role (200)", r.status_code == 200, r.text[:200])
+    r = api.put("/v1/roles/viewer/permissions", json={"permissions": cells}, headers=wanjiru)
+    check("Wanjiru, the workspace admin, takes chat run off the viewer role (200)", r.status_code == 200, r.text[:200])
     h = bearer(signed_in(api, email, INVITED_PASSWORD), "team_ops")
     stream = {**h, "Accept": "text/event-stream"}
     read = agents.get(f"/v1/chat/threads/{thread}", headers=h)
@@ -85,7 +88,7 @@ with people_stack() as (api, agents):
     after = agents.get(f"/v1/chat/threads/{thread}", headers=h)
     kept = data(after).get("messages", []) if after.status_code == 200 else None
     check("no refused reply changed the conversation", kept is not None and len(kept) == len(shown), after.text[:200])
-    r = api.put("/v1/roles/viewer/permissions", json={"permissions": role.get("permissions", [])}, headers=priya)
-    check("Priya puts chat run back on the viewer role (200)", r.status_code == 200, r.text[:200])
+    r = api.put("/v1/roles/viewer/permissions", json={"permissions": role.get("permissions", [])}, headers=wanjiru)
+    check("Wanjiru puts chat run back on the viewer role (200)", r.status_code == 200, r.text[:200])
 
 finish()
