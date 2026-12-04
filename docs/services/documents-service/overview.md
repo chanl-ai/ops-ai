@@ -281,7 +281,7 @@ after the run, since an answer does not name its model.
 | unread | the page never reached the model, or the extraction failed |
 
 `SET=<dir>` measures a generated set instead. A kind in its `set.json` with a `shape` (groups and lists) reads through a
-document type `measure-<kind>` made or versioned from that shape and its instructions, with no checks, and its
+document type `measure_<kind>` made or versioned from that shape and its instructions, with no checks, and its
 documents carry `values` truth. Those are scored per header leaf, per cell (truth rows aligned to read rows in order,
 else by best match on half the cells) and per list row count, and a document is exact when all three are right. Every
 number is printed twice: strict (`document_types.matches`, what the bar is read on) and loose (case, edge punctuation

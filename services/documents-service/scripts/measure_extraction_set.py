@@ -538,19 +538,39 @@ def upload(files: httpx.Client, name: str, body: bytes, fmt: str) -> str:
     return str(loan._data(files.post(f"/v1/files/uploads/{ticket['fileId']}/complete"))["file"]["id"])
 
 
+# Generated sets name rates `percent`, a type the bake-off scored and the product does not have; a rate is read as
+# printed (text) and still scored against the set's own definition.
+AS_PRINTED = {"percent": "text"}
+
+
+def as_product(fields: list[Json]) -> list[Json]:
+    """`fields` with each leaf type the product lacks read as printed, groups and lists walked."""
+    out: list[Json] = []
+    for f in fields:
+        g = dict(f)
+        if g.get("type") in AS_PRINTED:
+            g["type"] = AS_PRINTED[str(g["type"])]
+        if isinstance(g.get("fields"), list):
+            g["fields"] = as_product(cast(list[Json], g["fields"]))
+        out.append(g)
+    return out
+
+
 def ensure_types(documents: httpx.Client, kinds: Json) -> dict[str, str]:
     """A document type per kind with a shape (fields, instructions, and no checks, so the readers are measured
-    alone), made or given a new version; its id is `measure-<kind>`."""
+    alone), made or given a new version; its id is `measure_<kind>` (a type id holds no hyphen)."""
     made: dict[str, str] = {}
     for kind, spec in kinds.items():
         if "shape" not in spec:
             continue
-        type_id = f"measure-{kind.replace('_', '-')}"
-        version: Json = {"fields": spec["shape"], "instructions": spec.get("instructions"), "checks": []}
+        type_id = f"measure_{kind}"
+        shape = as_product(spec["shape"])
+        version: Json = {"fields": shape, "instructions": spec.get("instructions"), "checks": []}
         r = documents.post("/v1/document-types", json={"id": type_id, "name": f"Measure {kind}", **version})
         if r.status_code == 409:
             r = documents.post(f"/v1/document-types/{type_id}/versions", json=version)
-        r.raise_for_status()
+        if r.status_code >= 400:
+            raise SystemExit(f"docs-baseline: the type {type_id} was refused: {r.status_code} {r.text[:400]}")
         made[kind] = type_id
     return made
 
@@ -572,7 +592,7 @@ def _read_one(
     reading = wait(lambda: data_of(documents.get(f"/v1/documents/readings/{file_id}")), ("done", "failed"), timeout,
                    f"{truth['id']} reading")  # fmt: skip
     # A kind with a shape reads through its document type, the only carrier of instructions; it has no templates.
-    asked: Json = {"documentTypeId": type_id} if type_id else {"fields": defs}
+    asked: Json = {"documentTypeId": type_id} if type_id else {"fields": as_product(defs)}
     body = {"fileId": file_id, "ocr": True, **asked, "pageImages": True}
     r = documents.post("/v1/documents/extractions", json=body)
     if r.status_code >= 300:
