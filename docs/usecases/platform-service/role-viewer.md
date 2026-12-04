@@ -11,7 +11,7 @@ Status: current. Id: `uc-216`. Service: `platform-service`, agents-service, cons
 
 platform-service runs with the dev seed's own roles (`OPS_SEED_EVERYONE_ADMIN` off) and agents-service verifies its
 tokens. The person checked is never a seeded one: an admin invites them through the product and they accept with a
-password. No model is called.
+password. Chat replies come from the scripted model.
 
 ## Steps and expected results
 
@@ -24,6 +24,9 @@ password. No model is called.
 | 5 | They act in team_fraud | 403 `team_forbidden` |
 | 6 | ui: they open an agent page and Access | View only, no Save and no Test; no Invite |
 | 7 | ui: they open Channels and Chat embed; James, a builder, opens the same pages | The viewer sees no Connect channel, no Connect or Manage on a kind's card and no Embed on a page; James sees each |
+| 8 | api: they start a chat with the team's default agent and send a message | 200, a reply |
+| 9 | api: Priya takes chat run off the viewer role; they sign in again and open that conversation | 200, the question and reply shown |
+| 10 | api: they send, regenerate and retry a reply in it | 403 each; the conversation is unchanged |
 
 ## Acceptance layers
 

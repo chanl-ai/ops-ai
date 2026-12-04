@@ -5,7 +5,18 @@ from __future__ import annotations
 
 import secrets
 
-from usecase_harness import bearer, check, data, finish, invited, people_stack, save_agent, signed_in, new_agent
+from usecase_harness import (
+    INVITED_PASSWORD,
+    bearer,
+    check,
+    data,
+    finish,
+    invited,
+    new_agent,
+    people_stack,
+    save_agent,
+    signed_in,
+)
 
 PRIYA = "p.shah@harborpine.example"
 
@@ -40,5 +51,33 @@ with people_stack() as (api, agents):
         r.status_code == 403 and r.json()["error"]["code"] == "team_forbidden",
         r.text[:200],
     )
+
+    # A viewer chats with the team's agents; once an admin takes chat run off the role, they still read their
+    # conversation, but no way of starting a reply in it works.
+    stream = {**h, "Accept": "text/event-stream"}
+    made = agents.post("/v1/chat/threads", json={}, headers=h)
+    thread = str(data(made).get("id", "th_missing")) if made.status_code == 201 else "th_missing"
+    sent = agents.post(f"/v1/chat/threads/{thread}/messages", json={"content": "Hello"}, headers=stream, timeout=120)
+    check("the viewer chats with the team's default agent (200)", sent.status_code == 200, sent.text[:200])
+    role = data(api.get("/v1/roles/viewer", headers=priya))
+    cells = [c for c in role.get("permissions", []) if (c["area"], c["action"]) != ("chat", "run")]
+    r = api.put("/v1/roles/viewer/permissions", json={"permissions": cells}, headers={"Authorization": priya["Authorization"]})
+    check("Priya takes chat run off the viewer role (200)", r.status_code == 200, r.text[:200])
+    h = bearer(signed_in(api, email, INVITED_PASSWORD), "team_ops")
+    stream = {**h, "Accept": "text/event-stream"}
+    read = agents.get(f"/v1/chat/threads/{thread}", headers=h)
+    shown = data(read).get("messages", []) if read.status_code == 200 else []
+    check("the viewer still reads their conversation (200)", read.status_code == 200 and len(shown) >= 2, read.text[:200])
+    reply = str(shown[-1]["id"]) if shown else "m_missing"
+    asks = {
+        "send": (f"/v1/chat/threads/{thread}/messages", {"content": "And again?"}),
+        "regenerate": (f"/v1/chat/threads/{thread}/messages", {"content": "", "regenerate": reply}),
+        "retry": (f"/v1/threads/{thread}/messages/{reply}/retry", {}),
+    }
+    for name, (path, body) in asks.items():
+        r = agents.post(path, json=body, headers=stream, timeout=120)
+        check(f"the viewer without chat run cannot {name} a reply (403)", r.status_code == 403, r.text[:200])
+    after = agents.get(f"/v1/chat/threads/{thread}", headers=h)
+    check("no refused reply changed the conversation", len(data(after).get("messages", [])) == len(shown), after.text[:200])
 
 finish()
