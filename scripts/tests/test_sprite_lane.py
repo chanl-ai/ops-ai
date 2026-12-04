@@ -324,10 +324,75 @@ def test_walk_runs_the_walk_in_the_box_under_the_lock_and_copies_its_evidence_ba
     assert (copied[0].parent / "run.log").read_text().strip() == "OK /work admin 390"
 
 
-def test_usecases_brings_the_boxs_stack_up_before_the_run(tmp_path: Path) -> None:
+def usecases_on_a_box_whose_stack_is(tmp_path: Path, health: str) -> list[str]:
+    """box-usecases against a sprite CLI that runs what the box is sent on stdin, in a fake home with a make that
+    records each call. `health` is "up" or "down"; `make up` brings the stack up. Returns the calls in order."""
+    bin_dir, calls, home = tmp_path / "bin", tmp_path / "calls", tmp_path / "home"
+    for d in (bin_dir, home / "ops-ai", home / "box"):
+        d.mkdir(parents=True)
+    up = tmp_path / "up"
+    if health == "up":
+        up.touch()
+    (bin_dir / "make").write_text(
+        "#!/bin/sh\n"
+        f'printf "%s\\n" "$*" | tr " " "\\n" | grep -E "^(health|up)$" >> "{calls}"\n'
+        'case " $* " in\n'
+        f'  *" health "*) [ -f "{up}" ] && {{ echo "  platform  8100  ok (200)"; exit 0; }}\n'
+        '    echo "  platform  8100  refused"; exit 1 ;;\n'
+        f'  *" up "*) touch "{up}" ;;\n'
+        "esac\n"
+    )
+    (bin_dir / "sprite").write_text(
+        "#!/bin/sh\n"
+        'case "$1" in\n'
+        '  list) printf "ops-ai-box-1   \\n" ;;\n'
+        '  api) printf \'{"url":"https://b-x.sprites.app/","status":"cold"}\' ;;\n'
+        '  exec) case "$*" in\n'
+        '    *VERB=take*) echo "box locked by x" ;;\n'
+        f'    *"bash -s ensure"*) HOME="{home}" bash -s ensure ;;\n'
+        f'    *usecase-test*) echo usecase-test >> "{calls}" ;;\n'
+        "  esac ;;\n"
+        "esac\n"
+    )
+    for exe in ("make", "sprite"):
+        (bin_dir / exe).chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "SPRITE_ORG": "chanl", "OWNER": "qa"}
+    env["BOX_STACK_SETTLE"] = "0"
+    args = ["bash", str(SCRIPT), "usecases", "ops-ai-box-1", "develop", "uc-984", "api"]
+    out = subprocess.run(args, cwd=tmp_path, env=env, capture_output=True, text=True, check=False)
+    assert out.returncode == 0, out.stdout + out.stderr
+    return calls.read_text().split()
+
+
+def test_usecases_starts_a_box_stack_that_is_down_before_the_run(tmp_path: Path) -> None:
     """Use cases on client() run against the stack `make up` started. After the box restarted, its stack was down and
     nothing brought it back, so a run went straight to the script and met Connection refused at sign-in."""
-    _, _, log = box_run(tmp_path, "usecases", "ops-ai-box-1", "develop", "uc-984", "api")
-    start, run_at = log.find("make -s up AUTH=platform DEMO_MODEL=fake"), log.find("make usecase-test")
-    assert -1 < start < run_at, log
-    assert "make -s health" in log[:start], log
+    assert usecases_on_a_box_whose_stack_is(tmp_path, "down") == ["health", "up", "usecase-test"]
+
+
+def test_usecases_leaves_a_running_box_stack_alone(tmp_path: Path) -> None:
+    assert usecases_on_a_box_whose_stack_is(tmp_path, "up") == ["health", "usecase-test"]
+
+
+def test_setup_starts_the_stack_with_the_same_start_a_use_case_run_uses(tmp_path: Path) -> None:
+    """Setup and the use-case run each carried their own copy of the start, and the copies disagreed on what counts
+    as up. Setup now gets box-stack.sh in front of it, and refuses to run without it."""
+    bin_dir, sent = tmp_path / "bin", tmp_path / "sent"
+    bin_dir.mkdir()
+    (bin_dir / "sprite").write_text(
+        "#!/bin/sh\n"
+        'case "$1" in\n'
+        '  list) printf "ops-ai-box-1   \\n" ;;\n'
+        '  api) printf \'{"url":"https://b-x.sprites.app/","status":"cold"}\' ;;\n'
+        f'  exec) case "$*" in *VERB=take*) echo "box locked by x" ;; *BOX_RESET=*) cat > "{sent}" ;; esac ;;\n'
+        "esac\n"
+    )
+    (bin_dir / "sprite").chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "SPRITE_ORG": "chanl", "OWNER": "qa"}
+    args = ["bash", str(SCRIPT), "up", "ops-ai-box-1"]
+    out = subprocess.run(args, env=env, capture_output=True, text=True, check=False)
+    assert out.returncode == 0, out.stdout + out.stderr
+    stack, setup = (ROOT / "scripts" / name for name in ("box-stack.sh", "box-setup.sh"))
+    assert sent.read_text() == stack.read_text() + setup.read_text()
+    alone = subprocess.run(["bash", str(setup)], capture_output=True, text=True, check=False)
+    assert alone.returncode == 1 and "box-stack.sh in front" in alone.stderr, alone.stderr

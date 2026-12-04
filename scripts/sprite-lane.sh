@@ -130,8 +130,10 @@ case "${1:-}" in
     reset_flag=; [ "$verb" = reset ] && reset_flag=1
     # First: box-setup.sh starts the stack, which needs the side services' host names.
     standin_address "$sprite"
+    # box-stack.sh goes in front: it holds the stack start box-setup.sh calls, the same one a use-case run uses.
     "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- \
-      env "BRANCH=$branch" "OPS_PUBLIC_ORIGIN=$origin" "BOX_RESET=$reset_flag" bash -s <"$(dirname "$0")/box-setup.sh"
+      env "BRANCH=$branch" "OPS_PUBLIC_ORIGIN=$origin" "BOX_RESET=$reset_flag" bash -s \
+      < <(cat "$(dirname "$0")/box-stack.sh" "$(dirname "$0")/box-setup.sh")
     ;;
   base)
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh base <name>}")
@@ -194,12 +196,8 @@ case "${1:-}" in
       || die "could not check $branch out in $sprite"
     standin_address "$sprite"
     # Use cases on client() run against the stack `make up` started in ~/ops-ai, not a stack of their own. A box that
-    # was stopped or restarted comes back with it down, so it is started here as box-setup.sh starts it.
-    "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c \
-      'cd ~/ops-ai && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_INFRA=external &&
-       if make -s health >/dev/null 2>&1; then echo "stack: up"; else echo "stack: down, starting it";
-         make -s up AUTH=platform DEMO_MODEL=fake >"$HOME/box/up.log" 2>&1 || { sleep 30; make -s health >/dev/null 2>&1; } ||
-         { tail -15 "$HOME/box/up.log"; exit 1; }; echo "stack: up"; fi' \
+    # was stopped or restarted comes back with it down, so it is started here with box-setup.sh's own start.
+    "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -s ensure <"$(dirname "$0")/box-stack.sh" \
       || die "the box's stack did not come up (log ~/box/up.log in $sprite)"
     out=".logs/usecases/box-$sprite-$(date +%Y%m%d-%H%M%S)"
     mkdir -p "$out"
