@@ -142,6 +142,38 @@ naming the field) for a rule under the install's shortest interval or a trigger 
 
 Moving from 0.1.0: see [Upgrading to 1.0.0](upgrading.md).
 
+## Correct a document read
+
+A read of a document type with groups and lists is corrected one leaf, cell or row at a time. Each call names the
+`revision` it was made against and answers the extraction with a new one; a stale revision throws `Conflict` (409) and
+writes nothing, so a repeated add adds one row. After each call the type's checks and the verdict are worked out again,
+with no model call, and the original stays in `corrections`.
+
+```ts
+import { Conflict } from '@chanl-ai/ops-ai';
+
+const docs = ops.raw.documents;
+const path = { extraction_id: extractionId };
+let read: any = await docs.documents_get_extraction({ path });
+const rev: number = read.revision;
+// A cell: the path goes in the body, the field it is under in the address.
+read = await docs.documents_correct_field({ path: { ...path, key: 'line_items' }, body: { path: 'line_items[0].amount', value: '5.50', revision: rev } });
+// A row the reader missed, at index 4 (the list's length adds it last).
+read = await docs.documents_add_row({ path, body: { list: 'line_items', index: 4, cells: { description: 'Fee', amount: '-1.00' }, revision: read.revision } });
+// Leaves checked and found right; a group's or list's path confirms everything under it.
+read = await docs.documents_confirm_fields({ path, body: { paths: ['invoice'], revision: read.revision } });
+try {
+  await docs.documents_remove_row({ path, body: { list: 'line_items', index: 1, revision: rev } });
+} catch (e) {
+  if (!(e instanceof Conflict)) throw e;
+  read = await docs.documents_get_extraction({ path }); // someone changed it: read it again before removing
+}
+console.log(read.summary.checksFailed, read.corrections.map((c: any) => [c.field, c.action]));
+```
+
+A path that names nothing, a column the list does not have, or a row index past the end throws `BadRequest`; another
+team's extraction throws `NotFound`. Correcting needs the `documents.edit` permission in the extraction's team.
+
 ## When a call is refused
 
 A refused call rejects with a subclass of `OpsError` carrying `status`, `code`, `message`, `requestId`, `details`, `kind`
