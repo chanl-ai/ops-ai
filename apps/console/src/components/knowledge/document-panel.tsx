@@ -1,14 +1,25 @@
 'use client';
 
+import * as React from 'react';
 import { toast } from 'sonner';
+
+import type { OpenDocument } from '@/components/chat/citation-popover';
 
 import { DocumentSheet } from '@/components/knowledge/document-sheet';
 import type { DetailSheetNavigation } from '@/components/shared/detail-sheet';
 import { useItem, useKnowledgeLookups, useDeleteItem, useSetItemOwner, useVerifyItem } from '@/hooks/knowledge-queries';
+import type { CitedPiece } from '@/lib/types/knowledge';
+
+/** The document a citation opened, and where in it: `open` goes to a citation's `onOpenDocument`, `panel` to `DocumentPanel`. */
+export function useOpenDocument() {
+  const [doc, setDoc] = React.useState<{ id: string; page?: number; piece?: CitedPiece } | null>(null);
+  const open: OpenDocument = (id, page, piece) => setDoc({ id, page, piece });
+  return { open, panel: { itemId: doc?.id ?? null, page: doc?.page, piece: doc?.piece, onClose: () => setDoc(null), onOpenItem: (id: string) => setDoc({ id }) } };
+}
 
 /** Loads one item and wires the document sheet's actions; shared by a knowledge base's Documents tab and a source's Items tab. */
-/** `page`: open on the passages of this page, as a citation names it. */
-export function DocumentPanel({ itemId, page, onClose, navigation, onOpenItem }: { itemId: string | null; page?: number; onClose: () => void; navigation?: DetailSheetNavigation; onOpenItem?: (id: string) => void }) {
+/** `page` and `piece`: open on the cited piece, or the passages of the cited page, as a citation names them. */
+export function DocumentPanel({ itemId, page, piece, onClose, navigation, onOpenItem }: { itemId: string | null; page?: number; piece?: CitedPiece; onClose: () => void; navigation?: DetailSheetNavigation; onOpenItem?: (id: string) => void }) {
   const item = useItem(itemId);
   const lookups = useKnowledgeLookups();
   const verify = useVerifyItem();
@@ -24,6 +35,7 @@ export function DocumentPanel({ itemId, page, onClose, navigation, onOpenItem }:
       onOpenChange={(o) => !o && onClose()}
       item={it && it.id === itemId ? it : undefined}
       page={page}
+      piece={piece}
       loading={item.isPending}
       error={item.isError ? item.error.message : undefined}
       navigation={navigation}

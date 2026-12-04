@@ -275,3 +275,12 @@ def test_sleep_and_stop_take_the_lock_and_no_owner_defaults_to_user_and_folder(t
         _, out, log = box_run(tmp_path, verb, "ops-ai-box-1", owner=None, USER="dev")
         assert "VERB=take OWNER=dev@" in log, (verb, log)
         assert "OWNER unset; driving ops-ai-box-1 as dev@" in out, out
+
+
+def test_usecases_brings_the_boxs_stack_up_before_the_run(tmp_path: Path) -> None:
+    """Use cases on client() run against the stack `make up` started. After the box restarted, its stack was down and
+    nothing brought it back, so a run went straight to the script and met Connection refused at sign-in."""
+    _, _, log = box_run(tmp_path, "usecases", "ops-ai-box-1", "develop", "uc-984", "api")
+    start, run_at = log.find("make -s up AUTH=platform DEMO_MODEL=fake"), log.find("make usecase-test")
+    assert -1 < start < run_at, log
+    assert "make -s health" in log[:start], log
