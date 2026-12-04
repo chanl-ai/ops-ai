@@ -31,11 +31,8 @@ from typing import Any
 
 import pdfplumber
 from PIL import Image, ImageDraw, ImageFilter
-from reportlab import rl_config
 from reportlab.lib.pagesizes import LETTER
 from reportlab.pdfgen.canvas import Canvas
-
-rl_config.invariant = 1
 
 SEED = 20261202
 TRUTH = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "loan_packet" / "truth.json"
@@ -230,7 +227,7 @@ class Writer:
 
     def __init__(self) -> None:
         self.buf = io.BytesIO()
-        self.c = Canvas(self.buf, pagesize=LETTER, pageCompression=1)
+        self.c = Canvas(self.buf, pagesize=LETTER, pageCompression=1, invariant=1)
         self.page = 0
         self.y = 0.0
         self.docs: list[Doc] = []

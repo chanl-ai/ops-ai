@@ -19,11 +19,8 @@ from typing import Any
 
 import pdfplumber
 from PIL import Image
-from reportlab import rl_config
 from reportlab.lib.pagesizes import LETTER
 from reportlab.pdfgen.canvas import Canvas
-
-rl_config.invariant = 1
 
 FIXTURES = Path(__file__).resolve().parents[1] / "tests" / "fixtures"
 BANNER = "SYNTHETIC TEST DOCUMENT - NO REAL PERSON, COMPANY OR ACCOUNT"
@@ -223,7 +220,7 @@ STATEMENT_MISPRINT = {
 
 def _page(draw: Any) -> bytes:
     buf = io.BytesIO()
-    c = Canvas(buf, pagesize=LETTER)
+    c = Canvas(buf, pagesize=LETTER, invariant=1)
     c.setFont("Helvetica-Bold", 8)
     c.drawCentredString(W / 2, H - 28, BANNER)
     draw(c)
