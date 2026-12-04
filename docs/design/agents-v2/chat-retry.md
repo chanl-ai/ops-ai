@@ -58,7 +58,8 @@ optional `runId` so a dropped stream reattaches as a message's does, answered as
 | It is not the latest reply of the conversation | 409 `not_latest_reply`: a later reply has gone on from it |
 | It did not fail, or its error is not retryable (an internal fault, a refused key) | 409 `not_failed` or `not_retryable`; the person sends the message again |
 | The conversation's reply is still running | 409 `run_active`, from the lease the run holds |
-| The failed turn's queue row is still open | 409 `turn_unfinished`: its process is still closing, or a worker has yet to take it over, and a tool write may be in flight. Retry is possible once the row is done |
+| The failed turn's queue row is claimed under a lease that has not lapsed | 409 `turn_unfinished`: its process is still closing, or a worker took it over, and a tool write may be in flight. A queued or lapsed row does not refuse, so an install with no worker is not refused for ever |
+| The reply was drawn by a resume or a recovery (after an approval or a budget answer) | 409 `not_retryable`: it has no question of its own to run again; the console offers Retry as sending the message again |
 | The conversation waits on an approval or a spent budget | The refusals a message gets (`run_waiting`, `budget_paused`) |
 
 ## The failed reply's events
@@ -70,16 +71,31 @@ carried over. A reload reads the same list as the stream.
 
 ## Who may retry
 
-The same `can()` cells as sending a message, through the same thread checks (`chat.run` in the conversation's team,
-the conversation's owner rule). No role is named in code, and an API key is refused as it is for a message.
+The same `can()` cells as sending a message, through the same thread checks (`chat.run` in the agent's team, else the
+conversation's team, and the conversation's owner rule). The route checks `chat.run` itself before anything else. No role is named in code, and an API key is refused as it is for a message.
 
 ## Console
 
 The failed reply's Retry button (composed from the existing `Alert` and `Button` of the reply's error block) calls the
 retry route instead of sending Regenerate. Regenerate stays on a finished reply. The button shows only when the reply is
-the latest and retryable, as it does now. The live reply draws as a regenerate does: the question is not drawn twice
+the latest and the thread read says `canRetry`. A failed reply that cannot be retried in place but whose failure clears
+(one drawn after an approval or a budget answer) keeps a Retry button that sends the message again, as before. The live reply draws as a regenerate does: the question is not drawn twice
 and the replaced reply is hidden while the retry streams. A 409 from the route shows its sentence in a toast and
 leaves the failed reply as it was.
+
+## Acceptance criteria
+
+Each is held by a test in `services/agents-service/tests/api/test_chat_retry.py` or the use case uc-agents-4.
+
+| Criterion | Proof |
+|---|---|
+| A retry repeats the answered model calls under the first attempt's keys, so the gateway replays them and pays only from the failed call | `test_a_retry_repeats_the_answered_call_under_its_key_and_body_so_the_gateway_replays_it` |
+| A retry's writes go under the first attempt's keys | `test_a_retry_sends_its_writes_under_the_keys_the_first_attempt_had` |
+| A reload shows the question once and the retry's reply where the failed one was | `test_a_reload_shows_the_question_once_and_the_retrys_reply_where_the_failed_one_was` |
+| Each refusal answers its code and makes no model call | `test_a_retry_that_must_not_run_is_refused_with_its_code_and_makes_no_model_call`, `test_a_failed_reply_drawn_after_an_answer_or_a_recovery_is_not_retried_in_place` |
+| A dead process's lapsed row does not block a retry | `test_a_reply_row_whose_claim_lapsed_does_not_block_its_retry` |
+| A teammate, and an owner without `chat.run`, cannot retry | `test_a_teammate_who_cannot_send_in_the_conversation_cannot_retry_in_it`, `test_an_owner_whose_role_lost_chat_run_cannot_retry_their_own_reply` |
+| A person sees the failed reply, presses Retry and gets the answer in the console | uc-agents-4 (ui layer) |
 
 ## Limits
 

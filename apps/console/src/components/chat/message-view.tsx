@@ -176,6 +176,9 @@ export function AssistantMessage({
   // Kind and retryable from the stream's error event; on reload from the stored code, through the one code table.
   const failed = message.error ? codeOf(message.errorCode) : undefined;
   const failKind = message.errorKind ?? failed?.kind ?? 'internal';
+  // A failed reply the service cannot run again in place (one drawn after an approval or a budget answer) is asked
+  // again instead, when its failure is one that clears.
+  const mayRegenerate = message.errorRetryable ?? failed?.retryable ?? false;
   // A listed refusal has its own words for the reader; anything else is worded by its kind, never by its exception text.
   const failText = refusal && !refusal.code ? refusal.text : `${failureKindWords(failKind, 'reply')}.`;
   // What the reply suggests keeping asks its own line; what it kept, or anyone else's suggestion, is told in one line.
@@ -340,8 +343,13 @@ export function AssistantMessage({
                   <Link href={refusal.fixAt}>Open Model providers</Link>
                 </Button>
               )}
-              {onRetry && !readOnly && message.canRetry && (
-                <Button size="sm" variant="outline" className="border-destructive/40 text-foreground" onClick={onRetry}>
+              {!readOnly && (message.canRetry ? onRetry : mayRegenerate && onRegenerate) && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="border-destructive/40 text-foreground"
+                  onClick={message.canRetry ? onRetry : onRegenerate}
+                >
                   <RefreshCw className="size-3.5" /> Retry
                 </Button>
               )}

@@ -972,9 +972,7 @@ async def _prepare_retry(rt: Runtime, me: Principal, row: StoredThread, message_
         code, sentence = refused
         raise Conflict(sentence, code=code)
     assert run is not None
-    assert rt.leases is not None
-    if await rt.leases.held(thread_id) is not None:
-        raise Conflict("A reply is already being written in this conversation.", code="run_active")
+    # A reply still being written is refused as run_active where the run starts (_start_run), as for any send.
     if await chat_turns.unfinished(rt, failed_run):
         raise Conflict("The failed reply is still closing; try again in a moment.", code="turn_unfinished")
     journal = json_object(run.input)
@@ -1000,6 +998,9 @@ async def chat_retry(
     """A failed reply run again from the call that failed, checked and started before the first frame, its frames
     as thread-stream envelopes. A run id used before replays that run's frames, as a message's does."""
     row = await _thread_row(rt, me, thread_id)
+    # A retry runs the reply again, so it takes chat.run in the agent's team, as sending does; chat.view alone reads.
+    agent_id = str(_meta(row).get("agentId") or "")
+    require_chat_use(me, team_id=(await agent_team(rt, agent_id) if agent_id else None) or row.team_id or None)
     store = graph_store(rt)
     if run_id is not None and (existing := await store.run(run_id)) is not None:
         if existing.thread_id != row.id or existing.status == "running":

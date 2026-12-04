@@ -446,4 +446,4 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-988 | agents-service | Sort a support email and draft the reply: the category and the draft's text are checked, not only the run's end | sdk | draft | safe |
 | uc-989 | agents-service | Read an invoice file into fields: the values read are checked, not only the run's end | sdk | draft | safe |
 | uc-991 | platform-service | The second line reads the risk portfolio, a project hub and a draft | ui | draft |
-| uc-agents-4 | agents-service | A person retries a chat reply that failed on a busy model | api, ui | draft |
+| uc-agents-4 | agents-service | A person retries a chat reply that failed on a busy model | ui | passing |

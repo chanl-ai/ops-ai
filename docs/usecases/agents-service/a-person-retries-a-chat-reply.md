@@ -1,6 +1,6 @@
 # A person retries a chat reply that failed on a busy model
 
-Status: draft. Id: `uc-agents-4`. Service: `agents-service`. Layers: api, ui.
+Status: passing. Id: `uc-agents-4`. Service: `agents-service`. Layers: ui.
 
 Short title: A person retries a chat reply that failed on a busy model
 
@@ -24,10 +24,8 @@ too busy to write the reply once, and that it answers when asked again.
 
 | # | Story | Layer | Steps | Proved by |
 |---|---|---|---|---|
-| S1 | James asks a question and the reply stops part-way, saying it can be tried again | api | 1 | 1 |
-| S2 | James retries the failed reply and it finishes, with his question shown once | api | 2, 3 | 3 |
-| S3 | James sees Retry on the failed reply in the chat, presses it and reads the finished reply | ui | 1, 2 | 2 |
-| S4 | James reloads the chat and sees his question once, on a desktop and on a phone | ui | 3, 4, 5 | 3 |
+| S1 | James sees Retry on the failed reply in the chat, presses it and reads the finished reply | ui | 1, 2 | 2 |
+| S2 | James reloads the chat and sees his question once, on a desktop and on a phone | ui | 3, 4, 5 | 3 |
 
 ## Preconditions
 
@@ -35,7 +33,6 @@ too busy to write the reply once, and that it answers when asked again.
 |---|---|
 | PostgreSQL and OPA | `make db-up` |
 | A model that is busy once | The fake provider's `refuse` rule (`services/models-service/scripts/fake_openai/app.py`): the demo rules (`services/models-service/seed/demo-fake-openai/script.json`) answer a question starting "retry check" with a tool search, then refuse the next call once per question with 429 |
-| api: the running stack on this change | The api script reaches the stack `make up` started, whose model must be the fake provider on these rules |
 
 ## Steps and expected results
 
@@ -51,8 +48,9 @@ too busy to write the reply once, and that it answers when asked again.
 
 | Layer | Script | State |
 |---|---|---|
-| api | `agents-service/scripts/test-uc-agents-4-api.py` | written |
-| ui | `agents-service/scripts/test-uc-agents-4-ui.mjs` | written |
+| ui | `agents-service/scripts/test-uc-agents-4-ui.mjs` | passing |
+
+The route's refusals, keys and permission are held by the service tests (`services/agents-service/tests/api/test_chat_retry.py`). There is no api layer: the runner's target answers every agent on the scripted model, so the fake provider's busy-once refusal is reached only on the demo stack the ui layer starts.
 
 ## Non-vacuous check
 

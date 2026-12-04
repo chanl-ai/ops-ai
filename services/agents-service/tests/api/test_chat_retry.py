@@ -27,6 +27,7 @@ from ops_agent_kernel.types import TurnRequest
 from ops_agents.api.app import create_app
 from ops_agents.api.deps import Runtime
 from ops_agents.store.base import metadata
+from ops_agents.store.graphs import graph_runs
 from ops_engine.store import WorkQueue
 from ops_engine.store import metadata as engine_metadata
 from ops_engine.store.tables import engine_work
@@ -48,6 +49,8 @@ STREAM = {"Accept": "text/event-stream"}
 BUSY = (429, "rate_limited")
 # Vera's teammate, holding the same role: the conversation is Vera's, so he may neither read nor send in it.
 TEAMMATE = person("otto", "team_ops", "viewer")
+# The viewer of these tests after an admin took the chat run cell off the viewer role.
+VIEWER_WITHOUT_CHAT_RUN = person("vera", "team_ops", "viewer", unticked=(("chat", "run"),))
 
 Stack = tuple[AsyncClient, Runtime, "BusyModels"]
 
@@ -259,16 +262,44 @@ async def test_a_reload_shows_the_question_once_and_the_retrys_reply_where_the_f
     assert failed["id"] not in [m["id"] for m in shown] and reply["runId"] != failed["runId"], shown
 
 
-async def _open_turn(rt: Runtime, run_id: str) -> None:
-    """The failed reply's queue row as its process leaves it while still closing: claimed, its claim not lapsed."""
+async def _open_turn(rt: Runtime, run_id: str, *, lapsed: bool = False) -> None:
+    """The failed reply's queue row as its process leaves it while still closing: claimed, its claim not lapsed; or,
+    `lapsed`, claimed by a process that died with no worker to take the row over."""
     w = engine_work.c
     async with rt.db.begin() as c:
         done = await c.execute(
             engine_work.update()
             .where(w.dedupe_key == f"turn:{run_id}")
-            .values(status="claimed", lease_expires_at=sa.func.coalesce(w.available_at, 0) + 3600)
+            .values(status="claimed", lease_expires_at=0 if lapsed else sa.func.coalesce(w.available_at, 0) + 3600)
         )
         assert done.rowcount == 1, "the failed reply has no queue row"
+
+
+async def test_a_reply_row_whose_claim_lapsed_does_not_block_its_retry(stack: Stack) -> None:
+    # Any queued or claimed row refused the retry, so on an install with no worker a dead process's row refused it
+    # for ever.
+    client, rt, models = stack
+    thread, failed = await _failed(client, models)
+    await _open_turn(rt, failed["runId"], lapsed=True)
+    assert (await _retry(client, thread, failed["id"])).status_code == 200
+    assert (await _messages(client, thread))[-1]["errorCode"] is None
+
+
+@pytest.mark.parametrize("kind", ["resume", "recovery"])
+async def test_a_failed_reply_drawn_after_an_answer_or_a_recovery_is_not_retried_in_place(
+    stack: Stack, kind: str
+) -> None:
+    # Such a reply has no question of its own to run again under its turn; retrying it would rerun the wrong ask.
+    client, rt, models = stack
+    thread, failed = await _failed(client, models)
+    async with rt.db.begin() as c:
+        await c.execute(graph_runs.update().where(graph_runs.c.id == failed["runId"]).values(kind=kind))
+    shown = (await _messages(client, thread))[-1]
+    assert (shown["id"], shown["canRetry"]) == (failed["id"], False), shown
+    paid = len(models.reply_calls())
+    refused = await _retry(client, thread, failed["id"])
+    assert (refused.status_code, refused.json()["error"]["code"]) == (409, "not_retryable"), refused.text
+    assert len(models.reply_calls()) == paid, "a refused retry made a model call"
 
 
 @pytest.mark.parametrize("case", ["not_failed", "not_retryable", "not_latest_reply", "run_active", "turn_unfinished"])
@@ -326,6 +357,17 @@ async def test_a_teammate_who_cannot_send_in_the_conversation_cannot_retry_in_it
     # The same request from the conversation's owner runs: the 404 above is the owner rule, not a missing route.
     assert (await _retry(client, thread, failed["id"], VIEWER)).status_code == 200
     assert (await _messages(client, thread, VIEWER))[-1]["errorCode"] is None
+
+
+async def test_an_owner_whose_role_lost_chat_run_cannot_retry_their_own_reply(signed_in: Stack) -> None:
+    # The route checked only the thread's owner and chat.view, so a person an admin had stopped from chatting could
+    # still run a reply again, and pay for it, by retrying.
+    client, _, models = signed_in
+    thread, failed = await _failed(client, models, VIEWER)
+    paid = len(models.reply_calls())
+    refused = await _retry(client, thread, failed["id"], VIEWER_WITHOUT_CHAT_RUN)
+    assert refused.status_code == 403, refused.text
+    assert len(models.reply_calls()) == paid, "a refused retry ran the reply"
 
 
 async def test_a_worker_finishing_a_dead_retry_keys_its_calls_on_the_first_attempts_turn(
