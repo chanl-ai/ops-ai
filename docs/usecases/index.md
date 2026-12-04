@@ -356,4 +356,4 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-988 | agents-service | Sort a support email and draft the reply: the category and the draft's text are checked, not only the run's end | none | `workflows/sort-a-support-email-and-draft-the-reply.md` |
 | uc-989 | agents-service | Read an invoice file into fields: the values read are checked, not only the run's end | none | `workflows/read-an-invoice-file-into-fields.md` |
 | uc-991 | platform-service | The second line reads the risk portfolio, a project hub and a draft | ui | `platform-service/the-second-line-reads-the-risk.md` |
-| uc-992 | models-service | A rate-limited model call is retried and answered once | api | `models-service/a-rate-limited-model-call-is.md` |
+| uc-992 | models-service | A rate-limited model call is retried and answered once | none | `models-service/a-rate-limited-model-call-is.md` |

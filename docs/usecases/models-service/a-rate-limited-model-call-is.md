@@ -1,20 +1,21 @@
 # A rate-limited model call is retried and answered once
 
-Status: current. Id: `uc-992`. Service: `models-service`. Layers: api.
+Status: retired 2026-12-04: retries happen only on non-stream model calls (document extraction, scorecard judging and embeddings); an agent's chat turn streams, and a stream is not retried. Those calls authenticate with a service's model key, which no signed-in person (`client(service, role, run)`) can hold, and no target serves a provider that rate-limits on request. The same steps run through the real completions route in models-service `tests/test_litellm_provider.py` (a 429 retried after its Retry-After and logged as one call, a limit that holds passes the provider's wait through, a refused request not retried). Kept as the record of the behaviour. Id: `uc-992`. Service: `models-service`. Layers: api.
 
 Short title: A rate-limited model call is retried and answered once
 
 ## Story
 
-As an agent builder, I want a model call the provider briefly rate-limits to be sent again and answered, so that my
-agent's turn does not fail on a limit that clears in a second.
+As an account admin, I want a non-stream model call the provider briefly rate-limits (a document extraction, a
+scorecard judgement, an embedding) to be sent again and answered, so that it does not fail on a limit that clears in a
+second. An agent's chat turn streams and is not retried.
 
 ## People
 
 | Person | Role | Does what |
 |---|---|---|
 | Account admin | admin | Connects an OpenAI-compatible provider and adds aliases on it |
-| agents-service | service | Calls the alias with its runtime key, as an agent's turn does |
+| documents-service | service | Calls the alias with its model key, as an extraction does |
 
 ## In this example
 
@@ -50,7 +51,7 @@ two retries.
 
 | Layer | Script | State |
 |---|---|---|
-| api | `models-service/scripts/test-uc-992-api.py` | passing |
+| api | none; retired, see Status | retired |
 
 In the console: none; the setting is off by default and has no screen.
 

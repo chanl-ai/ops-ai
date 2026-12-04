@@ -446,4 +446,4 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-988 | agents-service | Sort a support email and draft the reply: the category and the draft's text are checked, not only the run's end | sdk | draft | safe |
 | uc-989 | agents-service | Read an invoice file into fields: the values read are checked, not only the run's end | sdk | draft | safe |
 | uc-991 | platform-service | The second line reads the risk portfolio, a project hub and a draft | ui | draft |
-| uc-992 | models-service | A rate-limited model call is retried and answered once | api | draft |
+| uc-992 | models-service | A rate-limited model call is retried and answered once; retired: proven by models-service tests/test_litellm_provider.py, since no person holds a model key on the target | api | retired |
