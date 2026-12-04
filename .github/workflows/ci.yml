@@ -305,6 +305,8 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           node: ${{ matrix.part == 'checks' || matrix.part == 'sdk' || matrix.part == 'scripts' }}
+          # The check list's usecase-runner check drives Chromium (as in the checks job).
+          browser: ${{ matrix.part == 'checks' }}
           infra: "true"
       - env:
           PART: ${{ matrix.part }}

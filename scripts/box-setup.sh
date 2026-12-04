@@ -74,11 +74,22 @@ if [ ! -d "$REPO/.git" ]; then
 fi
 cd "$REPO"
 git fetch -q origin "$BRANCH"
+# The stack's stop reaches the console's pnpm parent but not the next-server child, which keeps serving the old build
+# while the new branch's build rewrites .next under it: pages then name chunks the server no longer has ("Failed to load
+# chunk" at /login). A branch change kills the console and removes its build, so the next start builds a clean one.
+reset_console() {
+  pkill -f 'next-server' || true
+  pkill -f 'next start' || true
+  rm -rf "$REPO/apps/console/.next"
+}
+CHECKOUT_MOVED=0
 # The stack runs old code until it is stopped, so a branch change stops it first.
-if [ "$(git rev-parse HEAD 2>/dev/null)" != "$(git rev-parse FETCH_HEAD)" ] && [ -x scripts/stack.sh ]; then
-  OPS_INFRA=external make -s down KEEP_DB=1 >/dev/null 2>&1 || true
+if [ "$(git rev-parse HEAD 2>/dev/null)" != "$(git rev-parse FETCH_HEAD)" ]; then
+  CHECKOUT_MOVED=1
+  if [ -x scripts/stack.sh ]; then OPS_INFRA=external make -s down KEEP_DB=1 >/dev/null 2>&1 || true; fi
 fi
 git checkout -q -f -B "$BRANCH" FETCH_HEAD
+[ "$CHECKOUT_MOVED" = 1 ] && reset_console
 git clean -fdq -e node_modules -e .venv -e .run -e .logs -e .data -e .next
 done_step
 

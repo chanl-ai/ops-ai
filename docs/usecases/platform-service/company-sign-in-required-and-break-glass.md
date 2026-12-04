@@ -34,7 +34,7 @@ off or deleted while nobody on the list counts, and a break-glass person is neve
 |---|---|---|
 | api | `platform-service/scripts/test-uc-712-api.py` | passing |
 
-In the console: the break-glass section of Settings › Sign-in is in progress; this use case stays at the api layer until
+In the console: the break-glass section of Settings › Govern › Security › Sign-in is in progress; this use case stays at the api layer until
 it ships.
 
 ## Non-vacuous check

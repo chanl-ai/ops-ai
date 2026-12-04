@@ -7,7 +7,7 @@ api, sdk, ui.
 An admin creates a workspace (bootstrap on an install, or the dev seed on an empty database), signs in, adds the
 company's model key, and an agent in chat answers and changes a record in a connected app. Nothing else is set first:
 publishes go live at once, an app may call any public address, writes do not wait for a reviewer and approving asks
-for no password. Each of those is a setting an admin turns on in Settings › Policies. A workspace created before keeps
+for no password. Each of those is a setting an admin turns on in Settings › Govern › Policies. A workspace created before keeps
 the values it had.
 
 ## Stories
@@ -16,7 +16,7 @@ the values it had.
 |---|---|---|---|---|
 | S1 | A new workspace reads publish review `never` for its first team and new addresses `any_public` | sdk | 1 | 1 |
 | S2 | Approvals and step-up read off in a new workspace | sdk | 2 | 2 |
-| S3 | The first admin connects a model provider on Settings › Models › Connections in three steps and sees the key test's answer | ui | 3 | 3 |
+| S3 | The first admin connects a model provider on Settings › Workspace › Models › Connections in three steps and sees the key test's answer | ui | 3 | 3 |
 | S4 | After a key is saved the connection is listed without its key, and a chat answers through it | sdk | 4, 5 | 5 |
 | S5 | A team that turns makers' asks back on waits again for the same write | api | 6 | 6 |
 | S6 | Turning an app on runs every call as the team's account; each person signing in stays a choice on the app's settings | sdk | 7 | 7 |
@@ -24,7 +24,7 @@ the values it had.
 | S8 | The invite dialog preselects Builder; Chat shows an admin the model setup (not run: the card was hidden from Chat); an empty templates list links to Connectors | ui | 9 | 9 |
 | S9 | The account admin sets the chat model with a saved key, so `default` and `assistant` name it, priced | sdk | 4, 10 | 10 |
 | S11 | An agent's write that its maker marked ask-first runs at once in a new workspace | api | 1, 2, 5 | 5 |
-| S10 | Settings › Approvals shows whether writes a maker marks ask first wait, off in a new workspace | ui | 11 | 11 |
+| S10 | Settings › Govern › Policies › Approvals shows whether writes a maker marks ask first wait, off in a new workspace | ui | 11 | 11 |
 
 ## Preconditions
 
@@ -39,14 +39,14 @@ the values it had.
 |---|---|---|
 | 1 | `make sdk-call CALL='ops.raw.platform.policies_get("publishReview")' AS=admin`, then `egressNewHosts` | Every area of the first team is `never`; `any_public` |
 | 2 | The same for `appChanges` and `stepUp` | `{}` and `false` |
-| 3 | Sign in as the account admin (an admin of the Security team) at 1440 and 390, open Settings › Models › Connections and Connect a provider: pick OpenAI-compatible URL, give a name, a loopback address and a key | The dialog's three steps run; the key test is refused for the loopback address and says so. A member sees an Admins only note |
+| 3 | Sign in as the account admin (an admin of the Security team) at 1440 and 390, open Settings › Workspace › Models › Connections and Connect a provider: pick OpenAI-compatible URL, give a name, a loopback address and a key | The dialog's three steps run; the key test is refused for the loopback address and says so. A member sees an Admins only note |
 | 4 | Close the dialog | The connection is listed with the key name it signs in with; no page shows the key |
 | 5 | Ask an agent that holds `send_reply` (a write its seed marks ask-first) to call it | `GET /v1/grantable-operations` answers `requiresApproval: false`, `answer: none` for it; the chat shows no approval card, the call succeeds and the gateway logs one allowed run |
 | 6 | The team admin saves `appChanges` with `makersAsk: true` for the team | The same write now answers `requiresApproval: true`, `answer: reviewer` |
 | 7 | Turn GitHub on from Connectors › Team setup without changing "Whose account", then `GET /v1/apps/plugin:opsai.github/accounts/{id}` | The window preselects the team account; the account reads `signIn: team`, so a member's first call needs no sign-in of their own |
 | 8 | With `OPS_PLUGIN_CLIENTS` holding a client for the app, turn it on with no auth config of the team's own | The turn-on succeeds and sign-in uses Ops AI's client; with the variable empty it refuses with `client_missing` |
 | 10 | `ops.models.check_key`, `key_models`, `set_chat_model` (or `PUT /v1/models/chat-model`) as the account admin | ok with a model count; the key's chat models; `default` and `assistant` name the model on one `default-openai` connection, priced from the catalog (or the price given for a model the catalog does not hold; none given answers 422 `price_required`) |
-| 11 | Open Settings › Approvals | "Writes an app or template marks ask first" is off |
+| 11 | Open Settings › Govern › Policies › Approvals | "Writes an app or template marks ask first" is off |
 | 9 | Open Access › Invite, then Chat as the admin with no model key, then From a template in a team with no packs | Builder is selected; Chat shows "Set up your AI model" above the composer; the empty list says to turn an app on in Connectors, linked to `/data/connectors` |
 
 ## Not covered yet

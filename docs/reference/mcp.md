@@ -53,7 +53,7 @@ A write never runs on the assistant's word alone. It waits for a person, and the
 | Who the call is for | The person who signed in, or the API key's team, with their own permissions. The address's team must be theirs |
 | Test runs | Every call is a test run: it uses an app's test account when the team has one |
 | Writes | `install_template` and `draft_agent` only make a draft, so they do not wait. The draft still needs its publish review. Every other write waits for approval, as drawn above |
-| Rate limit | The gateway counts calls per workspace and operation each minute. The platform tools have their own windows |
+| Rate limit | The gateway counts calls per workspace and operation each minute, and also counts each person or API key on its own: 30 calls a minute to one operation by default, set with `OPS_TOOLS_RATE_PER_CALLER_PER_MIN`. A caller who reaches their own limit does not use up the count the team shares, and the refusal says it was the caller's own limit. The platform tools have their own windows |
 
 ## Give a script access to one link
 
@@ -68,7 +68,7 @@ The [HTTP API](http-api.md) page describes keys and scopes.
 |---|---|---|---|
 | MCP address on this install | Serves the MCP addresses. While off, an address answers that MCP is off for this install | Off | The operator, with `mcp_gateway` in the install's feature flags (`OPS_FLAGS`) |
 | Assistant connection length | How long an assistant stays connected before the person signs in again | 8 hours, at most 30 days | A Security admin, in Governance › Policies (`mcpConnectionHours`) |
-| Connected assistants | See and disconnect the assistants you allowed | | Each person, in My security |
+| Connected assistants | See and disconnect the assistants you allowed | | Each person, in My security. The page appears only when the install turns on `sample_settings` |
 
 ## Limits
 

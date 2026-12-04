@@ -71,7 +71,7 @@ a spreadsheet of 200 cases each needs new code or a person retyping it.
 
 | Step | Since | Why | Decision |
 |---|---|---|---|
-| 4 | 2026-11-08 | The step sends `read: "text"` to documents-service's extractions, which read fields or propose them since a file's full text became its shared reading (`POST /v1/documents/readings`), so the run ends at the error port | Owner, 2026-11-24: does not hold 1.1.0; the step is fixed in 1.2.0 ([release 1.1.0 pull request](https://github.com/chanl-ai/ops-ai/pull/213)) |
+| 4 | 2026-11-08 | The step sends `read: "text"` to documents-service's extractions, which read fields or propose them since a file's full text became its shared reading (`POST /v1/documents/readings`), so the run ends at the error port | Decided 2026-11-24: does not hold 1.1.0; the step is fixed in 1.2.0 ([release 1.1.0 pull request](https://github.com/chanl-ai/ops-ai/pull/213)) |
 
 ## Non-vacuous checks
 
