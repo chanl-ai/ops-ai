@@ -7,6 +7,10 @@ from __future__ import annotations
 import base64
 import io
 import math
+import re
+import shutil
+import subprocess
+import tempfile
 from collections.abc import Iterable
 from dataclasses import dataclass
 
@@ -29,6 +33,10 @@ MAX_PAGES = 4
 CROP_X = 0.12
 CROP_Y = 0.02
 IMAGE_MIMES = ("image/png", "image/jpeg", "image/tiff", "image/webp")
+# Tesseract's orientation answer is trusted from this confidence up; a page with little text gives a random angle below.
+UPRIGHT_CONFIDENCE = 2.0
+UPRIGHT_SIDE = 1600
+UPRIGHT_TIMEOUT_S = 20
 
 
 @dataclass(frozen=True)
@@ -94,3 +102,31 @@ def _png(image: Image.Image) -> bytes:
     buf = io.BytesIO()
     image.save(buf, format="PNG", optimize=True)
     return buf.getvalue()
+
+
+def upright(image: Image.Image) -> Image.Image:
+    """The page turned the right way up by Tesseract's orientation check (`--psm 0`, which needs osd.traineddata). A
+    page scanned on its side otherwise comes back empty from a vision model. Without Tesseract, or on an answer below
+    UPRIGHT_CONFIDENCE, the page is returned as it is."""
+    tesseract = shutil.which("tesseract")
+    if tesseract is None:
+        return image
+    small = image.convert("L")
+    small.thumbnail((UPRIGHT_SIDE, UPRIGHT_SIDE))
+    with tempfile.NamedTemporaryFile(suffix=".png") as f:
+        small.save(f.name)
+        try:
+            out = subprocess.run(
+                [tesseract, f.name, "stdout", "--psm", "0"],
+                capture_output=True,
+                text=True,
+                timeout=UPRIGHT_TIMEOUT_S,
+                check=False,
+            ).stdout
+        except subprocess.TimeoutExpired:
+            return image
+    turn = re.search(r"Rotate: (\d+)", out)
+    sure = re.search(r"Orientation confidence: ([\d.]+)", out)
+    if turn and sure and int(turn.group(1)) and float(sure.group(1)) >= UPRIGHT_CONFIDENCE:
+        return image.rotate(-int(turn.group(1)), expand=True)
+    return image

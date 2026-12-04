@@ -38,6 +38,7 @@ from ops_documents.store.readings import PENDING, ReadingRow, ReadingsStore
 from ops_files_client import FileInfo
 from ops_ingest.reading import (
     READER_VERSION,
+    Block,
     FileFacts,
     FileReader,
     Page,
@@ -331,6 +332,33 @@ class Readings:
             pages=pages,
             duration_ms=row.duration_ms or 0,
         )
+
+    async def markdown_kept(self, who: Who, file: FileInfo, key: str) -> dict[int, str] | None:
+        """The file's Markdown kept under `key` (ops_documents.markdown, made for an extraction), by page."""
+        digest = self._digest(file)
+        async with isolation.request_transaction():
+            await self.store.link(file.id, who.team, digest, self.clock())
+            row = await self.store.get(who.team, digest, READER_VERSION, key)
+            if row is None or row.status != "done":
+                return None
+            pages = await self.store.pages(who.team, digest, READER_VERSION, key)
+        return {p.number: p.text for p in pages}
+
+    async def keep_markdown(self, who: Who, file: FileInfo, key: str, units: dict[int, str]) -> None:
+        """Keeps the file's Markdown beside its reading, one page per unit, so the next read never converts again."""
+        facts = FileFacts(filename=file.name, mime_type=file.mime, size_bytes=file.size or 0, page_count=len(units))
+        pages = [
+            Page(
+                number=n,
+                source="model",
+                text=t,
+                blocks=[Block(id=f"md-{n}", kind="paragraph", text=t, read_by="model")],
+            )
+            for n, t in sorted(units.items())
+        ]
+        made = Reading(settings=ReadingSettings(), facts=facts, pages=pages)
+        async with isolation.request_transaction():
+            await self._keep(who, file, made, key)
 
     async def stored(self, who: Who, file_id: str, settings: ReadingSettings) -> Reading | None:
         return await self.stored_of(who.team, self._digest(await self.files.readable(who, file_id)), settings)

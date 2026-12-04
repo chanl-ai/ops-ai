@@ -48,6 +48,11 @@ class ExtractionRequest(In):
     # A ceiling on the page text sent to the model (about 4 characters a token): pages past it are not read, and the
     # answer says `partial`.
     max_tokens: int | None = Field(default=None, ge=1)
+    # Let the read show the model page images: a PDF or image is transcribed from its pages and the second reader and
+    # the judge see them, where the team's pageImages policy and the model alias allow it. The images leave for the
+    # model provider, so asking needs documents.manage, as turning it on for a document type does. A document type's
+    # read takes the type version's setting instead.
+    page_images: bool = False
 
 
 class CorrectionIn(In):
@@ -108,6 +113,17 @@ class ImageCall(Out):
     alias: str
 
 
+class FieldReads(Out):
+    """How one field was read: what each reader said, the judge's value when the field was in doubt, and why."""
+
+    first: JsonValue = None
+    second: JsonValue = None
+    judge: JsonValue = None
+    # Why the field went to the judge: the readers disagree, its value does not parse as its type, or it is not in the
+    # document. Empty when the two readers agreed and the value checked out.
+    doubts: list[str] = Field(default_factory=list[str])
+
+
 class Extraction(Out):
     """An extraction's state, and its scored answer once done: what the Extract from file step's outputs carry."""
 
@@ -144,6 +160,8 @@ class Extraction(Out):
     path: Literal["template", "model"] | None = None
     template_id: str | None = None
     template_miss: TemplateMiss | None = None
+    # Per field, both readers' values, the judge's and why it was doubted (ops_documents.second_read).
+    reads: dict[str, FieldReads] | None = None
     # Every model call that carried a page image: {step, pages, images, alias}; and why none was sent though
     # the version and the team allowed it (the alias is not cleared for images).
     image_calls: list[ImageCall] | None = None

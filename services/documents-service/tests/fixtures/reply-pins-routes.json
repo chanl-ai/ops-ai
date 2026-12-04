@@ -167,7 +167,7 @@
   "offers": [],
   "purge": {
     "extractions": 1,
-    "readings": 1,
+    "readings": 2,
     "samples": 0
   },
   "review": {

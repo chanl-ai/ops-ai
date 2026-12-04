@@ -1199,6 +1199,10 @@ export interface components {
             } | null;
             /** Readpages */
             readPages?: number | null;
+            /** Reads */
+            reads?: {
+                [key: string]: components["schemas"]["FieldReads"];
+            } | null;
             reason?: components["schemas"]["ExtractionError"] | null;
             /** Records */
             records?: {
@@ -1288,6 +1292,11 @@ export interface components {
              * @default false
              */
             ocr: boolean;
+            /**
+             * Pageimages
+             * @default false
+             */
+            pageImages: boolean;
             /** Proposepages */
             proposePages?: number | null;
             /**
@@ -1300,6 +1309,17 @@ export interface components {
             reviewBelow?: number | null;
             /** Version */
             version?: number | null;
+        };
+        /**
+         * FieldReads
+         * @description How one field was read: what each reader said, the judge's value when the field was in doubt, and why.
+         */
+        FieldReads: {
+            /** Doubts */
+            doubts?: string[];
+            first?: components["schemas"]["JsonValue"];
+            judge?: components["schemas"]["JsonValue"];
+            second?: components["schemas"]["JsonValue"];
         };
         /** FieldReview */
         FieldReview: {

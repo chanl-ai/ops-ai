@@ -94,7 +94,8 @@ async def test_an_extraction_gates_reads_and_settles_once_with_none_open_at_a_ca
     [line] = _requests(stream.getvalue())
     # The type and its version; the row saved; the reading's gate and settle; the row started; the type's examples,
     # read between the floor and the model; then the answer saved and read back.
-    assert line["db.tx_count"] == 7, line
+    # Two more than a read without Markdown: one to look for the kept Markdown and one to keep it.
+    assert line["db.tx_count"] == 9, line
     assert held and set(held) == {0}, held
 
 

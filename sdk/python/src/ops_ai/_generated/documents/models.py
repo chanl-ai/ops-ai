@@ -149,6 +149,7 @@ class ExtractionRequest(TypedDict, closed=True):
     maxPages: NotRequired[int | None]
     maxTokens: NotRequired[int | None]
     ocr: NotRequired[bool]
+    pageImages: NotRequired[bool]
     proposePages: NotRequired[int | None]
     read: NotRequired[Literal["fields", "propose"]]
     reviewBelow: NotRequired[float | None]
@@ -531,6 +532,13 @@ class ExtractionCorrection(TypedDict, closed=True):
     record: int | None
 
 
+class FieldReads(TypedDict, closed=True):
+    doubts: NotRequired[list[str]]
+    first: NotRequired[JsonValue]
+    judge: NotRequired[JsonValue]
+    second: NotRequired[JsonValue]
+
+
 class FieldReview(TypedDict, closed=True):
     field: str
     label: str
@@ -648,6 +656,7 @@ class Extraction(TypedDict, closed=True):
     path: NotRequired[Literal["template", "model"] | None]
     proposal: NotRequired[dict[str, JsonValue] | None]
     readPages: NotRequired[int | None]
+    reads: NotRequired[dict[str, FieldReads] | None]
     reason: NotRequired[ExtractionError | None]
     records: NotRequired[list[dict[str, JsonValue]] | None]
     rereadTokens: NotRequired[dict[str, int] | None]

@@ -29,7 +29,8 @@ import regex
 from ops_access import team_off, team_on
 from ops_contracts import readings as readings_contract
 from ops_contracts.field_values import FIELD_TYPES
-from ops_documents.errors import IdempotencyConflictError, InvalidRequestError, StateError
+from ops_documents import markdown, second_read
+from ops_documents.errors import CreateNotAllowedError, IdempotencyConflictError, InvalidRequestError, StateError
 from ops_documents.files import Files, Who
 from ops_documents.models import reading_words
 from ops_documents.pending import Pending
@@ -62,6 +63,17 @@ from ops_store.listing import ListPage
 log = get_logger("ops_documents.extraction")
 
 ALIAS = "extract"
+# The alias each step asks; a step not named asks the read's own alias. models-service answers an unbound alias from
+# `default` (ops_service_kit.model_calls), so an install that binds only `extract` and `default` still reads.
+VISION_ALIAS = "extract-vision"
+JUDGE_ALIAS = "extract-judge"
+STEP_ALIASES = {markdown.STEP: VISION_ALIAS, second_read.SECOND: VISION_ALIAS, second_read.JUDGE: JUDGE_ALIAS}
+# Steps whose answer means nothing without the image: refused images fail the call instead of asking with text alone.
+IMAGE_ONLY = {markdown.STEP}
+# The most pages of one file the vision model transcribes; later pages keep their text layer.
+MARKDOWN_PAGES = 50
+# Pages transcribed at once for one read.
+MARKDOWN_SLOTS = 4
 
 
 # models-service's refusals a person can act on, as the read's error: a spent budget waits for its reset, a busy model
@@ -210,13 +222,16 @@ class ModelsService:
             return partial(calls.structured, system, user, schema, tenant=tenant, step=step,
                            run=run, usage=spent, max_tokens=self.output_tokens)  # fmt: skip
 
+        alias = STEP_ALIASES.get(step, self.alias)
         try:
-            answer = await ask(self.alias)(parts=[i.part() for i in images])
+            answer = await ask(alias)(parts=[i.part() for i in images])
         except ModelCallError as e:
             if not images or e.code != "images_not_cleared":
                 raise
-            refused = e.alias or self.alias
+            refused = e.alias or alias
             spent.image_refused = f"The model alias {refused} is not cleared for page images."
+            if step in IMAGE_ONLY:
+                raise
             # Asked again on the alias that refused, so an unbound alias is not looked up a second time.
             return cast(JsonValue, await ask(refused)())
         if images:
@@ -293,6 +308,8 @@ class Pictures:
     _allowed: bool | None = None
     _data: bytes | None = None
     _drawn: dict[int, Any] = field(default_factory=dict[int, Any])
+    # PDFium is not thread-safe: pages read at once (the vision transcription) are drawn one at a time.
+    _drawing: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     async def allowed(self) -> bool:
         if self._allowed is None:
@@ -300,10 +317,11 @@ class Pictures:
         return self._allowed
 
     async def _page(self, n: int) -> Any:
-        if n not in self._drawn:
-            if self._data is None:
-                self._data = await self.load()
-            self._drawn |= await asyncio.to_thread(page_images.render, self._data, self.mime, [n])
+        async with self._drawing:
+            if n not in self._drawn:
+                if self._data is None:
+                    self._data = await self.load()
+                self._drawn |= await asyncio.to_thread(page_images.render, self._data, self.mime, [n])
         return self._drawn.get(n)
 
     async def whole(self, pages: Sequence[int]) -> list[page_images.PageImage]:
@@ -315,6 +333,15 @@ class Pictures:
             if (image := await self._page(n)) is not None:
                 out.append(page_images.whole(n, image))
         return out
+
+    async def upright(self, n: int) -> page_images.PageImage | None:
+        """Page `n` whole and turned the right way up, for the vision model; None when the policy says no."""
+        if not await self.allowed():
+            return None
+        image = await self._page(n)
+        if image is None:
+            return None
+        return page_images.whole(n, await asyncio.to_thread(page_images.upright, image))
 
     async def crops(self, boxed: dict[str, list[Box]]) -> dict[str, page_images.PageImage]:
         """Per field, the part of its page around its boxes, or none when the policy says no."""
@@ -495,6 +522,8 @@ class Extractor:
     page_image_policy: PageImagePolicy | None = None
     # The team's masking of personal data in what people see; without it, masked.
     masking: MaskingPolicy | None = None
+    # A second reader and a judge for the fields in doubt (ops_documents.second_read); off, the first read stands.
+    second_opinion: bool = True
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
     _pending: Pending = field(default_factory=Pending)
 
@@ -525,6 +554,8 @@ class Extractor:
             kept = {k: v for k, v in body.items() if k not in ("detect", "version")}
             typed: Json = {"documentTypeId": found["typeId"], "classification": found}
             body = kept | typed
+        if body.get("pageImages") and not body.get("documentTypeId") and not who.manages:
+            raise CreateNotAllowedError("Showing the model page images needs someone who manages the team's documents.")
         if body.get("documentTypeId"):
             if self.types is None:
                 raise InvalidRequestError("document types are not served here")
@@ -921,6 +952,18 @@ class Extractor:
         fields = fields_of(request)
         read = str(request.get("read") or "fields")
         pages, limited = _limited(pages, request)
+        many = bool(request["many"])
+        pictures = self._pictures(row, file)
+        layouts = entries(request.get("templates"))
+        miss: Json | None = None
+        if layouts and not many and pages.layout is not None and pages.texts:
+            read, miss = await self._by_template(row, layouts, pages, pictures)
+            if read is not None:
+                return read
+        if self.models is None:
+            return await self._fail(row, "not_configured", "documents-service has no models-service key")
+        usage = Usage()
+        pages = await self._markdown(row, file, pages, pictures, usage, limited=bool(limited))
         if not pages.texts:
             # No text layer and no OCR asked (or OCR found nothing): empty fields would pass as found.
             async with isolation.request_transaction():
@@ -933,17 +976,6 @@ class Extractor:
                     result={"fileId": row.file_id, "pages": pages.count, "reason": reason},
                 )  # fmt: skip
                 return await self._row(tenant, eid)
-        many = bool(request["many"])
-        pictures = self._pictures(row, file)
-        layouts = entries(request.get("templates"))
-        miss: Json | None = None
-        if layouts and not many and pages.layout is not None:
-            read, miss = await self._by_template(row, layouts, pages, pictures)
-            if read is not None:
-                return read
-        if self.models is None:
-            return await self._fail(row, "not_configured", "documents-service has no models-service key")
-        usage = Usage()
         proposal: Json | None = None
         if read == "propose":
             try:
@@ -965,16 +997,16 @@ class Extractor:
         schema = prompt.schema_for(fields, many=many)
         user = prompt.user_prompt(fields, pages.texts, many=many, examples=await self._examples(row, fields))
         try:
-            # A page read through OCR goes with its image when the read may show it; a text page never does.
-            shown = await pictures.whole(sorted(pages.ocr)) if pictures is not None else []
+            # The first reader reads the Markdown alone; the pages go to the second reader and the judge.
+            shown: list[page_images.PageImage] = []
+            system = prompt.SYSTEM + markdown.READER_NOTE
             answer = await self.models.structured(
-                prompt.SYSTEM, user, schema, run=eid, step="extract", tenant=tenant, usage=usage, images=shown
+                system, user, schema, run=eid, step=second_read.FIRST, tenant=tenant, usage=usage, images=shown
             )
             if errors := prompt.schema_errors(answer, schema):
                 again = prompt.reask(user, errors)
                 answer = await self.models.structured(
-                    prompt.SYSTEM, again, schema, run=eid, step="extract:reask", tenant=tenant, usage=usage,
-                    images=shown,
+                    system, again, schema, run=eid, step="extract:reask", tenant=tenant, usage=usage, images=shown,
                 )  # fmt: skip
                 if errors := prompt.schema_errors(answer, schema):
                     # The alias and the reply's start, so a reader sees which model sent what instead of the fields;
@@ -987,6 +1019,11 @@ class Extractor:
                     )  # fmt: skip
             # With no platform-service configured the catalogue's default applies; a configured one that cannot be
             # read fails the extraction (FloorUnreadError), so a failed read never lowers the bar.
+            reads: dict[str, Json] = {}
+            if not many and self.second_opinion:
+                answer, reads = await self._second_opinion(
+                    row, file, fields, an_object(answer, "the answer"), pages, pictures=pictures, usage=usage
+                )
             floor = await self.floors.floor(tenant, row.team) if self.floors is not None else DEFAULT_FLOOR
         except FloorUnreadError as e:
             return await self._fail(row, "floor_unread", str(e), usage=usage)
@@ -1008,6 +1045,8 @@ class Extractor:
         if pages.layout is not None:
             out = boxes.with_boxes(out, pages.layout)
         out["path"] = PATH_MODEL
+        if reads:
+            out["reads"] = cast(JsonValue, reads)
         _recorded(out, usage)
         out |= limited
         if proposal is not None:
@@ -1021,6 +1060,110 @@ class Extractor:
                 eid, status="done", outcome=outcome, result=out, at=self.clock(), tokens=tokens, fingerprint=fp
             )
             return await self._row(tenant, eid)
+
+    async def _markdown(
+        self, row: ExtractionRow, file: FileInfo, pages: Pages, pictures: Pictures | None, usage: Usage, *,
+        limited: bool,
+    ) -> Pages:  # fmt: skip
+        """The pages as annotated Markdown (ops_documents.markdown), the only text the readers read. Made once per
+        team, file and settings and kept with the file's readings, so a read again never converts twice. The layout
+        stays the reading's, for boxes and templates."""
+        who = Who(tenant_id=row.tenant_id, team=row.team, actor=row.asked_by)
+        is_paged = markdown.paged(file.mime)
+        seen = is_paged and pictures is not None and await pictures.allowed()
+        ocr = row.request.get("ocr")
+        settings = settings_of(ocr if isinstance(ocr, bool | str) else None)
+        key = f"{settings.key}:{markdown.VERSION}:{'v' if seen else 't'}"
+        if limited:
+            # A limited read converts only its pages; the whole file's Markdown is kept by an unlimited read.
+            key = ""
+        kept = await self.readings.markdown_kept(who, file, key) if self.readings is not None and key else None
+        if kept is None:
+            kept = await self._converted(row, file, pages, pictures if seen else None, usage, limited=limited)
+            if self.readings is not None and key:
+                await self.readings.keep_markdown(who, file, key, kept)
+        texts = {n: t for n, t in kept.items() if t.strip()}
+        return replace(pages, texts=texts, ocr=set(), confidence={})
+
+    async def _converted(
+        self, row: ExtractionRow, file: FileInfo, pages: Pages, pictures: Pictures | None, usage: Usage, *,
+        limited: bool,
+    ) -> dict[int, str]:  # fmt: skip
+        if not markdown.paged(file.mime):
+            data = await self.files.read(Who(tenant_id=row.tenant_id, team=row.team, actor=row.asked_by), file)
+            try:
+                units = await asyncio.to_thread(markdown.native, data, file.name, file.mime)
+            except Exception as e:
+                log.warning("native conversion failed", extra={"extraction": row.id, "error": type(e).__name__})
+                units = None
+            return units if units is not None else dict(pages.texts)
+        numbers = sorted(pages.texts) if limited else list(range(1, max(pages.count, 1) + 1))
+        numbers = numbers[:MARKDOWN_PAGES]
+        if pictures is None or self.models is None:
+            return {n: f"{markdown.TEXT_LAYER}\n{pages.texts[n]}" for n in numbers if n in pages.texts}
+        models = self.models
+        slots = asyncio.Semaphore(MARKDOWN_SLOTS)
+
+        async def one(n: int) -> tuple[int, str | None]:
+            async with slots:
+                image = await pictures.upright(n)
+                if image is None:
+                    return n, None
+
+                async def ask() -> JsonValue:
+                    return await models.structured(
+                        markdown.VISION, f"Page {n}", markdown.SCHEMA, run=row.id, step=markdown.STEP,
+                        tenant=row.tenant_id, usage=usage, images=[image],
+                    )  # fmt: skip
+
+                return n, await markdown.vision_page(ask, n)
+
+        out: dict[int, str] = {}
+        for n, text in await asyncio.gather(*(one(n) for n in numbers)):
+            if text is not None:
+                out[n] = text
+            elif n in pages.texts:
+                out[n] = f"{markdown.TEXT_LAYER}\n{pages.texts[n]}"
+        return out
+
+    async def _second_opinion(
+        self, row: ExtractionRow, file: FileInfo, fields: list[FieldDefinition], first: Json, pages: Pages, *,
+        pictures: Pictures | None, usage: Usage,
+    ) -> tuple[Json, dict[str, Json]]:  # fmt: skip
+        """The second reader, then the judge for the fields in doubt (ops_documents.second_read). A second reader or
+        judge that cannot answer leaves the first read as it is."""
+        assert self.models is not None
+        tenant, eid = row.tenant_id, row.id
+        schema = prompt.schema_for(fields, many=False)
+        text = "\n\n".join(f"Page {n}:\n{t}" for n, t in sorted(pages.texts.items()))
+        images = await pictures.whole(sorted(pages.texts)) if pictures is not None and markdown.paged(file.mime) else []
+        user = prompt.user_prompt(fields, {} if images else pages.texts, many=False)
+        system = prompt.SYSTEM + (" The document is given as page images." if images else markdown.READER_NOTE)
+        try:
+            second = await self.models.structured(
+                system, user, schema, run=eid, step=second_read.SECOND, tenant=tenant, usage=usage, images=images
+            )
+        except ModelCallError as e:
+            log.info("second reader unavailable", extra={"extraction": eid, "code": e.code})
+            return first, {}
+        if prompt.schema_errors(second, schema):
+            return first, {}
+        reads = second_read.compared(fields, first, an_object(second, "the second read"), text)
+        doubted = [f for f in fields if reads[f["key"]]["doubts"]]
+        if not doubted:
+            return first, reads
+        asked = prompt.schema_for(doubted, many=False)
+        try:
+            judged = await self.models.structured(
+                second_read.JUDGE_SYSTEM, second_read.judge_prompt(doubted, reads, text), asked, run=eid,
+                step=second_read.JUDGE, tenant=tenant, usage=usage, images=images,
+            )  # fmt: skip
+        except ModelCallError as e:
+            log.info("judge unavailable", extra={"extraction": eid, "code": e.code})
+            return first, reads
+        if prompt.schema_errors(judged, asked):
+            return first, reads
+        return second_read.settled(first, an_object(judged, "the judge's answer"), reads), reads
 
     async def _by_template(
         self, row: ExtractionRow, layouts: list[JsonValue], pages: Pages, pictures: Pictures | None

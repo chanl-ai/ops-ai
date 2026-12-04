@@ -1627,6 +1627,20 @@
             ],
             "title": "Readpages"
           },
+          "reads": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/FieldReads"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reads"
+          },
           "reason": {
             "anyOf": [
               {
@@ -1922,6 +1936,11 @@
             "title": "Ocr",
             "type": "boolean"
           },
+          "pageImages": {
+            "default": false,
+            "title": "Pageimages",
+            "type": "boolean"
+          },
           "proposePages": {
             "anyOf": [
               {
@@ -1974,6 +1993,30 @@
           "fileId"
         ],
         "title": "ExtractionRequest",
+        "type": "object"
+      },
+      "FieldReads": {
+        "additionalProperties": false,
+        "description": "How one field was read: what each reader said, the judge's value when the field was in doubt, and why.",
+        "properties": {
+          "doubts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Doubts",
+            "type": "array"
+          },
+          "first": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "judge": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "second": {
+            "$ref": "#/components/schemas/JsonValue"
+          }
+        },
+        "title": "FieldReads",
         "type": "object"
       },
       "FieldReview": {
