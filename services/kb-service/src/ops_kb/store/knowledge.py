@@ -681,7 +681,9 @@ class BaseRow(Out):
     template_id: str | None
     protection: str | None
     documents_source_id: str | None
-    pages_source_id: str | None
+    # A nullable column: a base made before it existed, or built in memory by a caller that has none, holds no pages
+    # source.
+    pages_source_id: str | None = None
     revision: int
 
 
