@@ -48,7 +48,7 @@ Steps 1 to 15 run with no flags; step 16 runs with `area_tabs` on. Step numbers 
 
 | Layer | Script | State |
 |---|---|---|
-| ui | `console/scripts/test-uc-723-ui.mjs` | passing, `make usecase-test UC=uc-723 LAYER=ui` (2026-11-12, 15 checks) |
+| ui | none | removed 2026-12-04: the per-screen part runs on every walk screen as the shared `sidebar-lit` check (`scripts/agents/ui_walk.mjs`); not carried over: the section-by-person and area-tab steps |
 
 ## Non-vacuous check
 

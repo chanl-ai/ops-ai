@@ -29,7 +29,7 @@ The script starts the stack with the console's mock sign-in (James).
 
 | Layer | Script | State |
 |---|---|---|
-| ui | `console/scripts/test-uc-100-ui.mjs` | failing |
+| ui | none | removed 2026-12-04: checked the old page plan on the mock-backed console; uc-723 and uc-552 own the sidebar and Overview now |
 
 ## Non-vacuous check
 

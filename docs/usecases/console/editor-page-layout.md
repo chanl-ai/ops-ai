@@ -28,7 +28,7 @@ edge, one h1), one row for the save state and the actions, and one tab strip. Ag
 
 | Layer | Script | State |
 |---|---|---|
-| ui | `console/scripts/test-uc-781-ui.mjs` | draft |
+| ui | none | removed 2026-12-04: the per-screen part runs on every walk screen as the shared `header and phone-tabs` check (`scripts/agents/ui_walk.mjs`); not carried over: the editor, step-sheet and action-row steps |
 
 ## Non-vacuous check
 

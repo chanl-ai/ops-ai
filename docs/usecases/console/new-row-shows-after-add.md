@@ -36,7 +36,7 @@ Screenshots of steps 1, 3 and 6 at 1440 and 390 are written to `.logs/usecases/u
 
 | Layer | Script | State |
 |---|---|---|
-| ui | `console/scripts/test-uc-710-ui.mjs` | passing |
+| ui | none | removed 2026-12-04: the per-screen part runs on every walk screen as the shared `none` check (`scripts/agents/ui_walk.mjs`); not carried over: the add-a-host steps: a read-only walk cannot add a row |
 
 ## Non-vacuous check
 
