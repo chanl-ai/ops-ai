@@ -72,12 +72,21 @@ link_envs() {
 LANE_CAP=${LANE_CAP:-12}
 
 # Lane names are the "epic lane <name>" notes of the planning checkout's config/pm/lanes.tsv, parsed by its lane-gate.py (one
-# parse for the gate and for this check). LANE_PLATFORM names that checkout when it is not the sibling of this one.
-# The folder name is joined so the public-view scan does not read it as an internal name.
+# parse for the gate and for this check). That checkout is named by LANE_PLATFORM or by `git config ops.planning` in this
+# clone; no path is built in, so nothing here names it.
 known_lanes() {
-  local plat=${LANE_PLATFORM:-$(dirname "$1")/"chanl-""platform"}
-  [ -f "$plat/scripts/pm/lane-gate.py" ] || { echo "lane: cannot check the lane name: $plat/scripts/pm/lane-gate.py not found (set LANE_PLATFORM to the planning checkout)" >&2; return 1; }
-  python3 "$plat/scripts/pm/lane-gate.py" --names || { echo "lane: cannot read the lanes list in $plat/config/pm/lanes.tsv" >&2; return 1; }
+  local plat=${LANE_PLATFORM:-$(git -C "$1" config --get ops.planning || true)} out err
+  [ -n "$plat" ] || { echo "lane: cannot check the lane name: set LANE_PLATFORM, or run git config ops.planning <path> once, to the planning checkout" >&2; return 1; }
+  [ -f "$plat/scripts/pm/lane-gate.py" ] || { echo "lane: cannot check the lane name: $plat/scripts/pm/lane-gate.py not found (LANE_PLATFORM or ops.planning must name the planning checkout)" >&2; return 1; }
+  err=$(mktemp)
+  if ! out=$(python3 "$plat/scripts/pm/lane-gate.py" --names 2>"$err"); then
+    if grep -q "no lane '--names'" "$err"; then echo "lane: the gate in $plat is too old: it has no --names; update that checkout" >&2
+    else echo "lane: cannot read the lanes list in $plat/config/pm/lanes.tsv: $(tail -1 "$err")" >&2; fi
+    rm -f "$err"; return 1
+  fi
+  rm -f "$err"
+  [ -n "$out" ] || { echo "lane: the lanes list in $plat/config/pm/lanes.tsv has no lanes (no 'epic lane <name>' rows)" >&2; return 1; }
+  echo "$out"
 }
 
 create() {
