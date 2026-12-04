@@ -1,9 +1,10 @@
 // uc-730 a first-time admin decides what happens when an agent changes an app with one switch, ui layer.
 // Platform sign-in as Wanjiru Kamau, admin of every team, whose team has saved no approval setting. Govern › Approvals
-// shows one switch, off, and asks who answers only once it is on; the old approval rows and "Requester may decide" are no
-// longer on Policies. "People can approve their own requests" shows only while a reviewer answers, and Advanced holds the
-// "Test accounts never ask" checkbox, which is on until a team saves it off.
+// shows the team switch, off, beside the makers' ask-first switch, and asks who answers only once it is on; the old
+// approval rows and "Requester may decide" are no longer on Policies. Advanced holds the two-person rule, off until a team
+// turns it on, and the "Test accounts never ask" checkbox, which is on until a team saves it off.
 import { PLATFORM_PORT, TOOLS_PORT, approveToolReview, check, chromium, finish, consoleSignIn, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { twoPersonRuleOn } from '../../lib/workflow_ui.mjs';
 
 const tools = `http://127.0.0.1:${TOOLS_PORT}`;
 const TAG = Math.random().toString(36).slice(2, 6);
@@ -16,7 +17,8 @@ const json = async (r) => {
 };
 
 const SWITCH = /Ask before an agent changes anything in an app/i;
-const OWN = /People can approve their own requests/i;
+const MAKERS = /Writes an app or template marks .ask first. wait for approval/i;
+const TWO_PERSON = /^Two-person rule$/i;
 const TEST_ACCOUNTS = /Test accounts never ask/i;
 const TEST_RUNS = /Test runs on live accounts ask first/i;
 
@@ -35,16 +37,17 @@ await withUiStack(async (consoleUrl, stack) => {
     const page = await consoleSignIn(browser, consoleUrl, 'w.kamau@harborpine.example', 'northfield-demo', errors);
     page.setDefaultTimeout(30_000);
 
-    await step('1 Approvals shows one switch, off, and no question about who answers', async () => {
+    await step('1 Approvals shows the team switch, off, and no question about who answers', async () => {
       await page.goto(`${consoleUrl}/settings/approvals`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       const switches = page.getByRole('switch');
       await switches.first().waitFor();
       const names = await switches.evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') || e.textContent || ''));
       const only = page.getByRole('switch', { name: SWITCH });
-      check('1 exactly one switch, the team switch', (await switches.count()) === 1 && (await only.count()) === 1, names);
+      // The makers' ask-first switch sits beside it; the two-person rule waits under Advanced.
+      check('1 two switches, the team switch and the makers\' ask-first switch', (await switches.count()) === 2 && (await only.count()) === 1 && (await page.getByRole('switch', { name: MAKERS }).count()) === 1, names);
       check('1 it is off', (await only.getAttribute('aria-checked')) === 'false');
       check('1 the choice of who answers is not shown while it is off', (await page.getByText(/Ask a reviewer/i).count()) === 0);
-      check('1 self-approval is not shown while it is off', (await page.getByRole('checkbox', { name: OWN }).count()) === 0);
+      check('1 the two-person rule is not shown until Advanced opens', (await page.getByRole('switch', { name: TWO_PERSON }).count()) === 0);
     });
 
     await step('2 Turning it on asks who answers, with the person chosen', async () => {
@@ -52,11 +55,11 @@ await withUiStack(async (consoleUrl, stack) => {
       await page.getByText(/Ask a reviewer/i).first().waitFor();
       const person = page.getByRole('radio', { name: /Ask the person/i });
       check('2 Ask the person is chosen first', (await person.isChecked()) === true);
-      check('2 self-approval is not shown while the person answers', (await page.getByRole('checkbox', { name: OWN }).count()) === 0);
+      check('2 no reviewer role is asked while the person answers', (await page.getByRole('combobox', { name: 'Reviewer role' }).count()) === 0);
       await page.getByRole('radio', { name: /Ask a reviewer/i }).click();
-      const own = page.getByRole('checkbox', { name: OWN });
-      await own.waitFor();
-      check('2 self-approval shows once a reviewer answers, off', (await own.getAttribute('aria-checked')) === 'false');
+      const role = page.getByRole('combobox', { name: 'Reviewer role' });
+      await role.waitFor();
+      check('2 the reviewer role is asked once a reviewer answers', (await role.count()) === 1);
     });
 
     await step('3 Advanced holds Test accounts never ask, on until a team saves it off', async () => {
@@ -111,9 +114,27 @@ await withUiStack(async (consoleUrl, stack) => {
       check('4 the approval rows moved to Approvals', old === 0, old);
     });
 
-    // Runs before step 5: that step lets approvers approve their own requests, which would skip the card.
+    await step('5 A saved two-person rule survives a reload', async () => {
+      await page.goto(`${consoleUrl}/settings/approvals`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await page.getByTestId('approvals-advanced').click();
+      const rule = page.getByRole('switch', { name: TWO_PERSON });
+      await rule.waitFor();
+      check('5 the two-person rule is off by default', (await rule.getAttribute('aria-checked')) === 'false');
+      await rule.click();
+      await page.getByTestId('setting-approvals-two-person').getByRole('button', { name: 'Save' }).click();
+      await page.getByText(/Saved: Two-person rule/).first().waitFor();
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.getByTestId('approvals-advanced').click();
+      const again = page.getByRole('switch', { name: TWO_PERSON });
+      await again.waitFor();
+      check('5 the two-person rule is still on after a reload', (await again.getAttribute('aria-checked')) === 'true');
+    });
+
+    // With the two-person rule off (the default), a person holding reviews.decide approves their own write and no card
+    // shows, so James's team turns it on first, as step 5 does for Wanjiru's.
     await step('7 A test run of a write on a live account shows the approval card; no refuses it, yes runs it', async () => {
       // A published Operations module with one write, on the fake bank, and no account of its own: a live account.
+      await twoPersonRuleOn('team_ops');
       const S = await as('s.adeyemi@harborpine.example', 'team_security');
       const J = await as('j.richardson@harborpine.example', 'team_ops');
       const N = await as('n.petrov@harborpine.example', 'team_security');
@@ -159,21 +180,6 @@ await withUiStack(async (consoleUrl, stack) => {
       const answer = await yes;
       // The fake bank answers this route 401 (no key on a blank module); what matters is that the gateway sent the write.
       check('7 Allow sends the write to the app', answer.data?.decision === 'allow' && answer.data?.stubbed === false && answer.data?.reachedHost === stack.bank.host && answer.data?.request?.method === 'POST', answer.data);
-    });
-
-    await step('5 A saved self-approval choice survives a reload', async () => {
-      await page.goto(`${consoleUrl}/settings/approvals`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      await page.getByRole('switch', { name: SWITCH }).click();
-      await page.getByRole('radio', { name: /Ask a reviewer/i }).click();
-      await page.getByRole('combobox', { name: 'Reviewer role' }).click();
-      await page.getByRole('option').first().click();
-      await page.getByRole('checkbox', { name: OWN }).click();
-      await page.getByTestId('setting-approvals-team').getByRole('button', { name: 'Save' }).click();
-      await page.getByText(/Saved: Ask before/).first().waitFor();
-      await page.reload({ waitUntil: 'domcontentloaded' });
-      const own = page.getByRole('checkbox', { name: OWN });
-      await own.waitFor();
-      check('5 self-approval is still on after a reload', (await own.getAttribute('aria-checked')) === 'true');
     });
 
         await step('6 A member reads why a setting is locked, from the permission check', async () => {
