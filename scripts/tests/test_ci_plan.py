@@ -420,7 +420,37 @@ def test_a_queue_group_of_docs_or_tests_only_skips_the_use_case_shards(tmp_path:
     assert plan(tmp_path, *docs, event="merge_group")["usecases"] == "false"
     assert plan(tmp_path, *tests, event="merge_group")["usecases"] == "false"
     assert plan(tmp_path, *mixed, event="merge_group")["usecases"] == "true"
+    # A page under a route named tests, and the use-case harness, are code the shards exercise.
+    for code in ("apps/console/src/app/build/skills/[id]/tests/page.tsx", "docs/usecases/lib/runner.mjs"):
+        assert plan(tmp_path, "docs/architecture/x.md", code, event="merge_group")["usecases"] == "true", code
     assert plan(tmp_path, *docs, event="pull_request")["usecases"] == "true"
     wf = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     assert "needs.plan.outputs.usecases == 'true'" in wf["usecases"]["if"]
     assert wf["plan"]["outputs"]["usecases"] == "${{ steps.plan.outputs.usecases }}"
+
+
+def test_a_queue_group_that_moves_code_into_docs_still_runs_the_use_case_shards(tmp_path: Path) -> None:
+    """With rename detection the diff named only the new path under docs/, so a moved module read as a docs change."""
+    repo = tmp_path / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    (repo / "scripts" / "ci-plan.sh").write_text((ROOT / "scripts" / "ci-plan.sh").read_text())
+    (repo / "scripts" / "verify-changed.sh").write_text("#!/bin/sh\n")  # plans no service: only the diff is judged
+    (repo / "scripts" / "verify-changed.sh").chmod(0o755)
+    (repo / "apps" / "x").mkdir(parents=True)
+    (repo / "apps" / "x" / "a.py").write_text("print('a module long enough to be seen as the same file')\n" * 5)
+    git = ["git", "-c", "user.email=t@t", "-c", "user.name=t"]
+    subprocess.run([*git, "init", "-q"], cwd=repo, check=True)
+    subprocess.run([*git, "add", "-A"], cwd=repo, check=True)
+    subprocess.run([*git, "commit", "-qm", "base"], cwd=repo, check=True)
+    (repo / "docs").mkdir()
+    subprocess.run([*git, "mv", "apps/x/a.py", "docs/a.md"], cwd=repo, check=True)
+    subprocess.run([*git, "commit", "-qm", "move"], cwd=repo, check=True)
+    out = subprocess.run(
+        ["bash", "scripts/ci-plan.sh", "HEAD~1"],
+        cwd=repo,
+        env={**CLEAN_MAKE_ENV, "GITHUB_EVENT_NAME": "merge_group"},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "usecases=true" in out.stdout.splitlines(), out.stdout

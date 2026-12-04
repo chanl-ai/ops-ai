@@ -25,8 +25,8 @@ if { [ "${CI_TESTED:-}" = true ] && [ "${GITHUB_REF:-}" = refs/heads/develop ] |
   echo "repo_pool="
   exit 0
 fi
-# A file of changed paths instead of a sha, as verify-changed.sh takes, for scripts/tests/test_ci_plan.py.
-if [ -f "$base" ]; then changed=$(cat "$base"); else changed=$(git diff --name-only "$base" HEAD); fi
+# --no-renames: a moved file counts its old path too. A file of changed paths instead of a sha, as verify-changed.sh takes, for scripts/tests/test_ci_plan.py.
+if [ -f "$base" ]; then changed=$(cat "$base"); else changed=$(git diff --no-renames --name-only "$base" HEAD); fi
 flag() { if grep -qE "$1" <<<"$changed"; then echo true; else echo false; fi; }
 json() { if [ "$#" -eq 0 ]; then echo '[]'; else printf '"%s",' "$@" | sed 's/,$//; s/^/[/; s/$/]/'; fi; }
 
@@ -106,9 +106,12 @@ if [ "$full" = true ] || grep -vqE '(\.md$|^docs/)' <<<"$changed" \
   || grep -qE '^docs/usecases/.*\.(py|mjs|js|ts|sh)$' <<<"$changed"; then echo "code=true"; else echo "code=false"; fi
 # usecases=false for a merge queue group whose diff from develop (the merge-base ci.yml passes) holds only docs (markdown,
 # docs/, use-case scripts included) or tests: each pull request's own run already ran the use cases its diff picks, so
-# the queue skips the four browser runners. Any other file in the group runs them; ci-ok still gates the group.
-tests_or_docs='(\.md$|^docs/|(^|/)tests/|(^|/)test_[^/]*\.py$|\.(test|spec)\.[cm]?[jt]sx?$)'
-if [ "${GITHUB_EVENT_NAME:-}" = merge_group ] && [ "$full" != true ] && ! grep -vqE "$tests_or_docs" <<<"$changed"; then
+# the queue skips the four browser runners. Any other file in the group runs them; ci-ok still gates the group. A tests
+# folder counts outside apps/*/src only (the console has a page route named tests), and the use-case harness
+# (docs/usecases/lib) is code the shards run.
+tests_or_docs='(\.md$|^docs/|^(tests|apps/[^/]+/tests|(services|packages|sdk|scripts)/(.*/)?tests)/|(^|/)test_[^/]*\.py$|\.(test|spec)\.[cm]?[jt]sx?$)'
+if [ "${GITHUB_EVENT_NAME:-}" = merge_group ] && [ "$full" != true ] && ! grep -vqE "$tests_or_docs" <<<"$changed" \
+  && ! grep -qE '^docs/usecases/lib/' <<<"$changed"; then
   echo "usecases=false"
 else
   echo "usecases=true"
