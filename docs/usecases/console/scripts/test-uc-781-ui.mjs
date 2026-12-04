@@ -80,7 +80,7 @@ await withUiStack(
         // The first record in the list: a builder's New agent button is also a link under the list's path.
         const first = async (list, prefix) => {
           await open(list);
-          const href = await page.locator(`main a[href^="${prefix}"]:not([href$="/new"])`).first().getAttribute('href');
+          const href = await page.locator(`main a[href^="${prefix}"]:not([href$="/new"]):not([href$="/describe"])`).first().getAttribute('href');
           return href.split('?')[0];
         };
         const agent = await first('/build/agents', '/build/agents/');
@@ -145,15 +145,13 @@ await withUiStack(
               m.headingSizes.forEach((s) => sizes.add(s));
               m.headingLefts.forEach((l) => lefts.add(l));
               info.push(tab + ': ' + m.headingInfo.join(' | '));
-              // Limits is a section of Settings: it spans the tab's column.
+              // Limits is a section of Settings: its card is as wide as the Widgets card above it.
               if (tab === 'settings') {
                 const w = await page.evaluate(() => {
-                  // The Limits card sits inside the Settings column, which carries the same id.
-                  const c = [...document.querySelectorAll('[data-testid=agent-limits]')].at(-1);
-                  const panel = document.querySelector('[data-testid=agent-tab-settings]');
-                  return [Math.round(c.getBoundingClientRect().width), Math.round(panel.getBoundingClientRect().width)];
+                  const card = (name) => [...document.querySelectorAll('main h2')].find((h) => h.textContent.startsWith(name))?.closest('.rounded-lg');
+                  return [card('Limits'), card('Widgets')].map((c) => (c ? Math.round(c.getBoundingClientRect().width) : null));
                 });
-                if (w[0] < w[1] - 4) notes.push(`limits ${w[0]} of ${w[1]}`);
+                if (w[0] === null || w[1] === null || Math.abs(w[0] - w[1]) > 4) notes.push(`limits ${w[0]} beside widgets ${w[1]}`);
               }
               if (tab === 'evals' && builder && width >= 1024) {
                 const run = page.getByTestId('add-eval-case-button');
