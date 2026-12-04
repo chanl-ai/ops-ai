@@ -19,7 +19,7 @@ the next free id.
 |---|---|---|
 | 1 | Create a knowledge base with no owner | 400 `collection_without_owner` |
 | 2 | Create it with an owner, a file source attached to it, upload two text PDFs, a blank scanned page, a password-locked PDF and a PDF that opens without a password but restricts printing, sync | the two text PDFs and the restricted one indexed with their page counts; the blank scan is read in the background (the sync returns with it `reading`), then fails with plain words that say no text could be read and what to upload instead, with no internal code; the locked PDF fails saying it is locked with a password and asking for a copy without one |
-| 3 | Ask the knowledge base how many payments a borrower who lost their job may defer | first citation: Mortgage Hardship Policy, page 1, section Eligibility |
+| 3 | Ask the knowledge base how many payments a borrower who lost their job may defer (the policy PDF's metadata title is "(anonymous)") | first citation: hardship.pdf, its file name, page 1, section Eligibility |
 | 4 | Ask about the weather in Lisbon | no citation, `noAnswer` |
 | 5 | Upload a new rate sheet under the same name, sync, ask for the fixed rate | every citation is v2; the old rate (4.89) is gone |
 | 6 | Read the Changes feed for the knowledge base | one row, v1 to v2 |
