@@ -41,7 +41,7 @@ JUDGE_SYSTEM = (
 
 
 def value(said: Any) -> JsonValue:
-    v: Any = cast(dict[str, Any], said).get("value") if isinstance(said, dict) else said
+    v: Any = cast(Json, said).get("value") if isinstance(said, dict) else said
     return None if v in ("", "null", "None") else cast(JsonValue, v)
 
 

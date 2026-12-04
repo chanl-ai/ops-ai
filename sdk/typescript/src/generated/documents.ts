@@ -1507,7 +1507,7 @@ export interface components {
         FieldsFrom: {
             /** Jsonschema */
             jsonSchema: {
-                [key: string]: unknown;
+                [key: string]: components["schemas"]["JsonValue"];
             };
         };
         /** FileFacts */
@@ -2017,7 +2017,7 @@ export interface components {
         RowAddIn: {
             /** Cells */
             cells: {
-                [key: string]: unknown;
+                [key: string]: components["schemas"]["JsonValue"];
             };
             /** Index */
             index: number;

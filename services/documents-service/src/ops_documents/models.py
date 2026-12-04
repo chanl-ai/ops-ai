@@ -10,7 +10,7 @@ from typing import Any, Literal
 from pydantic import ConfigDict, Field, model_validator
 
 from ops_ingest.reading import OcrMode
-from ops_service_kit.http import In, JsonValue, ListResult, Out
+from ops_service_kit.http import In, Json, JsonValue, ListResult, Out
 from ops_service_kit.names import Name
 
 # How a file is read for its fields. fast: the text layer and OCR words, no page image leaves the service. accurate:
@@ -97,7 +97,7 @@ class RowAddIn(In):
 
     list_path: str = Field(alias="list", min_length=1, max_length=256)
     index: int = Field(ge=0)
-    cells: dict[str, Any]
+    cells: Json
     revision: int = Field(ge=0)
     record: int | None = Field(default=None, ge=0)
 
@@ -267,7 +267,7 @@ class FieldsFrom(In):
     """Fields made from a JSON Schema: objects become groups, arrays of objects lists, and every keyword the fields
     cannot hold (oneOf, patternProperties, $ref and the like) is refused by its JSON pointer."""
 
-    json_schema: dict[str, Any]
+    json_schema: Json
 
 
 class TierCost(Out):

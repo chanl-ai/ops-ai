@@ -149,10 +149,6 @@ class FieldScore(TypedDict, closed=True):
     misses: int
 
 
-class FieldsFrom(TypedDict, closed=True):
-    jsonSchema: dict[str, Any]
-
-
 class FileFacts(TypedDict, closed=True):
     author: NotRequired[str | None]
     created: NotRequired[str | None]
@@ -308,7 +304,7 @@ class ReviewedDigests(TypedDict, closed=True):
 
 
 class RowAddIn(TypedDict, closed=True):
-    cells: dict[str, Any]
+    cells: dict[str, JsonValue]
     index: int
     list: str
     record: NotRequired[int | None]
@@ -469,25 +465,6 @@ class DocumentTypeExample(TypedDict, closed=True):
     value: JsonValue
 
 
-class DocumentTypeIn(TypedDict, closed=True):
-    checks: NotRequired[list[dict[str, Any]] | None]
-    dateOrder: NotRequired[Literal["MDY", "DMY"]]
-    description: NotRequired[str | None]
-    fields: NotRequired[list[dict[str, Any]] | None]
-    fieldsFrom: NotRequired[FieldsFrom | None]
-    id: NotRequired[str | None]
-    instructions: NotRequired[str | None]
-    many: NotRequired[bool]
-    name: str
-    note: NotRequired[str | None]
-    offerAt: NotRequired[int | None]
-    pageImages: NotRequired[bool | None]
-    readingTier: NotRequired[Literal["fast", "accurate"] | None]
-    reviewBelow: NotRequired[float | None]
-    sampleFileId: NotRequired[str | None]
-    templates: NotRequired[list[dict[str, Any]]]
-
-
 class DocumentTypeList(TypedDict, closed=True):
     canCreate: bool
     data: list[DocumentTypeRow]
@@ -510,21 +487,6 @@ class DocumentTypeVersion(TypedDict, closed=True):
     reviewBelow: float | None
     templates: list[dict[str, JsonValue]]
     version: int
-
-
-class DocumentTypeVersionIn(TypedDict, closed=True):
-    checks: NotRequired[list[dict[str, Any]] | None]
-    dateOrder: NotRequired[Literal["MDY", "DMY"]]
-    fields: NotRequired[list[dict[str, Any]] | None]
-    fieldsFrom: NotRequired[FieldsFrom | None]
-    instructions: NotRequired[str | None]
-    many: NotRequired[bool]
-    note: NotRequired[str | None]
-    offerAt: NotRequired[int | None]
-    pageImages: NotRequired[bool | None]
-    readingTier: NotRequired[Literal["fast", "accurate"] | None]
-    reviewBelow: NotRequired[float | None]
-    templates: NotRequired[list[dict[str, Any]] | None]
 
 
 class EnvelopeDocumentTypeList(TypedDict, closed=True):
@@ -601,6 +563,10 @@ class FieldReview(TypedDict, closed=True):
     outcome: Literal["kept", "taken", "conflict"]
     template: JsonValue
     yours: JsonValue
+
+
+class FieldsFrom(TypedDict, closed=True):
+    jsonSchema: dict[str, JsonValue]
 
 
 class LayoutBlock(TypedDict, closed=True):
@@ -689,6 +655,40 @@ class DocumentType(TypedDict, closed=True):
     samples: list[Sample]
     team: str
     versions: list[DocumentTypeVersion]
+
+
+class DocumentTypeIn(TypedDict, closed=True):
+    checks: NotRequired[list[dict[str, Any]] | None]
+    dateOrder: NotRequired[Literal["MDY", "DMY"]]
+    description: NotRequired[str | None]
+    fields: NotRequired[list[dict[str, Any]] | None]
+    fieldsFrom: NotRequired[FieldsFrom | None]
+    id: NotRequired[str | None]
+    instructions: NotRequired[str | None]
+    many: NotRequired[bool]
+    name: str
+    note: NotRequired[str | None]
+    offerAt: NotRequired[int | None]
+    pageImages: NotRequired[bool | None]
+    readingTier: NotRequired[Literal["fast", "accurate"] | None]
+    reviewBelow: NotRequired[float | None]
+    sampleFileId: NotRequired[str | None]
+    templates: NotRequired[list[dict[str, Any]]]
+
+
+class DocumentTypeVersionIn(TypedDict, closed=True):
+    checks: NotRequired[list[dict[str, Any]] | None]
+    dateOrder: NotRequired[Literal["MDY", "DMY"]]
+    fields: NotRequired[list[dict[str, Any]] | None]
+    fieldsFrom: NotRequired[FieldsFrom | None]
+    instructions: NotRequired[str | None]
+    many: NotRequired[bool]
+    note: NotRequired[str | None]
+    offerAt: NotRequired[int | None]
+    pageImages: NotRequired[bool | None]
+    readingTier: NotRequired[Literal["fast", "accurate"] | None]
+    reviewBelow: NotRequired[float | None]
+    templates: NotRequired[list[dict[str, Any]] | None]
 
 
 class EnvelopeDocumentType(TypedDict, closed=True):

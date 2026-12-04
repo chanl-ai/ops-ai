@@ -19,7 +19,7 @@ import time
 from collections import Counter
 from dataclasses import dataclass, field
 from itertools import pairwise
-from typing import Any, TypedDict, cast
+from typing import Any, Literal, TypedDict, cast
 
 import pdfplumber
 from pdfminer.pdfdocument import PDFPasswordIncorrect
@@ -219,7 +219,17 @@ class _Layer:
 
 # How a /Rotate page's text runs as shown: drawn upright on the unturned page, its letters run top to bottom at 90,
 # right to left at 180 and bottom to top at 270, so pdfplumber reads them in that order or they come out reversed.
-_TURNED: dict[int, dict[str, Any]] = {
+_Dir = Literal["ttb", "btt", "ltr", "rtl"]
+
+
+class _Turned(TypedDict, total=False):
+    char_dir: _Dir
+    line_dir: _Dir
+    char_dir_rotated: _Dir
+    line_dir_rotated: _Dir
+
+
+_TURNED: dict[int, _Turned] = {
     90: {"char_dir_rotated": "ttb", "line_dir_rotated": "rtl"},
     180: {"char_dir": "rtl", "line_dir": "btt"},
     270: {"char_dir_rotated": "btt", "line_dir_rotated": "ltr"},
@@ -234,7 +244,7 @@ def _words(page: Any) -> list[_Word]:
         # pdfplumber gives a sideways letter's advance as its `size`, so every letter would differ and end its own
         # word; across the line its box is the font size.
         chars = [{**c, "size": float(c["x1"]) - float(c["x0"])} if not c["upright"] else c for c in chars]
-    found = WordExtractor(extra_attrs=["size"], **_TURNED.get(turn, {})).extract_words(chars)
+    found = WordExtractor(extra_attrs=["size"], **_TURNED.get(turn, _Turned())).extract_words(chars)
     return [cast(_Word, w) for w in found]
 
 

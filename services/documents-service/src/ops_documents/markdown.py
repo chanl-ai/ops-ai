@@ -138,8 +138,7 @@ async def vision_page(
                 return None, code
             await sleep(2.0 * (attempt + 1))
             continue
-        said: dict[str, Any] = cast(dict[str, Any], answer) if isinstance(answer, dict) else {}
-        text = said.get("markdown")
+        text = cast(Json, answer).get("markdown") if isinstance(answer, dict) else None
         if isinstance(text, str) and text.strip():
             return text, None
         code = "reply_empty"
@@ -166,7 +165,7 @@ def native(data: bytes, name: str, mime: str) -> dict[int, str] | None:
     return None
 
 
-def pandoc(data: bytes, fmt: str) -> str:
+def pandoc(data: bytes, fmt: str, *, timeout_s: float = PANDOC_TIMEOUT_S) -> str:
     binary = shutil.which("pandoc")
     if binary is None:
         raise RuntimeError("pandoc is not installed; documents-service's image carries it")
@@ -175,7 +174,7 @@ def pandoc(data: bytes, fmt: str) -> str:
         src.write_bytes(data)
         done = subprocess.run(
             [binary, str(src), "-f", fmt, "-t", "gfm", "--wrap=none"],
-            capture_output=True, text=True, timeout=PANDOC_TIMEOUT_S, check=True,
+            capture_output=True, text=True, timeout=timeout_s, check=True,
         )  # fmt: skip
     return done.stdout
 

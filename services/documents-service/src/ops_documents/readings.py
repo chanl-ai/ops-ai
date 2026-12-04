@@ -456,7 +456,9 @@ class Readings:
 
         out: dict[int, str] = {}
         missed: dict[int, str] = {}
-        for n, text, ended in await asyncio.gather(*(one(n) for n in numbers[:MARKDOWN_PAGES])):
+        async with asyncio.TaskGroup() as group:
+            sent = [group.create_task(one(n)) for n in numbers[:MARKDOWN_PAGES]]
+        for n, text, ended in (t.result() for t in sent):
             # "" is a page with no picture to send; None is one the vision model never answered.
             if ended is not None:
                 missed[n] = ended

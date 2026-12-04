@@ -116,7 +116,7 @@ def upright(image: Image.Image, turn: int | None = None) -> Image.Image:
     return turned(image, turn_of(image) if turn is None else turn)
 
 
-def turn_of(image: Image.Image) -> int:
+def turn_of(image: Image.Image, *, timeout_s: float = UPRIGHT_TIMEOUT_S) -> int:
     """The clockwise turn that shows the page upright, by Tesseract's orientation check (`--psm 0`, which needs
     osd.traineddata); 0 without Tesseract or on an answer below UPRIGHT_CONFIDENCE."""
     tesseract = shutil.which("tesseract")
@@ -131,7 +131,7 @@ def turn_of(image: Image.Image) -> int:
                 [tesseract, f.name, "stdout", "--psm", "0"],
                 capture_output=True,
                 text=True,
-                timeout=UPRIGHT_TIMEOUT_S,
+                timeout=timeout_s,
                 check=False,
             ).stdout
         except subprocess.TimeoutExpired:

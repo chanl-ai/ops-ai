@@ -2377,7 +2377,9 @@
         "description": "Fields made from a JSON Schema: objects become groups, arrays of objects lists, and every keyword the fields\ncannot hold (oneOf, patternProperties, $ref and the like) is refused by its JSON pointer.",
         "properties": {
           "jsonSchema": {
-            "additionalProperties": true,
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
             "title": "Jsonschema",
             "type": "object"
           }
@@ -3835,7 +3837,9 @@
         "description": "A row a reader missed, put at `index` of the list (its length to add it last).",
         "properties": {
           "cells": {
-            "additionalProperties": true,
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
             "title": "Cells",
             "type": "object"
           },
