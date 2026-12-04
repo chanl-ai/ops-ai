@@ -408,3 +408,36 @@ def test_the_sql_server_job_has_one_matrix_entry_per_service_with_a_store_and_al
     with_store = {p.parents[2].name for p in (ROOT / "services").glob("*/src/*/store")}
     assert with_store and with_store <= entries and "packages" in entries, (with_store, entries)
     assert plan(tmp_path, "docs/guide/plugins.md")["mssql_jobs"] == "[]"
+
+
+def test_ci_ok_judges_a_pull_request_with_the_base_branchs_gate(tmp_path: Path) -> None:
+    """ci-ok ran the pull request's own scripts/ci_ok.py: a head that made it always exit 0 passed its own red run."""
+    up, work = tmp_path / "up", tmp_path / "work"
+    (up / "scripts").mkdir(parents=True)
+    (up / "config").mkdir()
+    for f in ("ci_ok.py", "ci_usecases.py", "quarantine.py"):
+        (up / "scripts" / f).write_text((ROOT / "scripts" / f).read_text())
+    (up / "config/quarantine.json").write_text((ROOT / "config/quarantine.json").read_text())
+
+    def git(*a: str, where: Path = up) -> str:
+        return subprocess.run(["git", "-C", str(where), *a], capture_output=True, text=True, check=True).stdout.strip()
+
+    git("init", "-q")
+    ident = ("-c", "user.name=t", "-c", "user.email=t@t")
+    git("add", "-A")
+    git(*ident, "commit", "-qm", "base")
+    base = git("rev-parse", "HEAD")
+    (up / "scripts/ci_ok.py").write_text("import sys\nsys.exit(0)\n")
+    git(*ident, "commit", "-qam", "weakened head")
+    subprocess.run(["git", "clone", "-q", str(up), str(work)], check=True)
+    steps = [s for s in _ci_ok()[0]["steps"] if s.get("name") == "The base revision's copy of the gate"]
+    env = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], "BASE": base}
+    for step in steps:
+        subprocess.run(["bash", "-c", step["run"]], cwd=work, env=env, check=True, capture_output=True)
+    (work / "needs.json").write_text('{"plan": {"result": "success"}}')
+    (work / "jobs.json").write_text('{"jobs": [{"name": "usecases (1)", "conclusion": "failure"}]}')
+    gate = subprocess.run(
+        ["python3", "scripts/ci_ok.py", "needs.json", "jobs.json"], cwd=work, capture_output=True, check=False
+    )
+    assert gate.returncode == 1, "the pull request's weakened ci_ok.py judged its own run"
+    assert steps and "merge_group" in steps[0]["if"] and "pull_request" in steps[0]["if"]

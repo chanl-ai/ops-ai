@@ -692,6 +692,17 @@ jobs:
       security-events: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The base revision's copy of the gate
+        # A pull request must not be able to edit the check that judges it (as `ready` does for pr_flow.py): ci-ok runs
+        # ci_ok.py and the modules it imports from the pull request's base, or the queue's base (develop). A push judges
+        # what is already on its branch.
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: |
+          git fetch -q --depth=1 origin "$BASE"
+          for f in ci_ok.py ci_usecases.py quarantine.py; do git show "$BASE:scripts/$f" > "scripts/$f"; done
+          echo "scripts/ci_ok.py, ci_usecases.py and quarantine.py taken from $BASE"
       - name: A red job fails this check even where needs says success
         env:
           NEEDS: ${{ toJSON(needs) }}
