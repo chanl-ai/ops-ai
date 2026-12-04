@@ -28,6 +28,7 @@ export function SectionRoot({ area }: { area: AreaName }) {
   }, [target, router]);
   if (ready && !target) notFound();
   // The same failed read the sidebar offers a retry for: without this the skeleton below would show for ever.
+  if (failed) return <PageLayout icon={Compass} title={AREA_LABEL[area]}><QueryError what="pages" onRetry={retry} testId="section-root-failed" /></PageLayout>;
   return (
     <PageLayout icon={Compass} title={AREA_LABEL[area]} description="Opening the first page you can use.">
       <Skeleton className="h-8 w-64" data-testid="section-root-loading" />
