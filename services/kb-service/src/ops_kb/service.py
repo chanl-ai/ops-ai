@@ -1657,11 +1657,8 @@ class KnowledgeService:
             # A version its scan refused was never read, so once Files clears it, it is read like a new one.
             unread = existing is not None and (existing.status == "reading" or existing.error_class == "scan")
             same = existing is not None and existing.digest == found.digest and not unread
-            # A file indexed under a placeholder title is split again from its stored reading on the next sync, so its
-            # citations name the file without waiting for its content to change; a titled file is left as it is.
             stale = existing is not None and (
-                self.built_under_other_settings(s, existing)
-                or (s.type == "file" and existing.status == "indexed" and placeholder_title(existing.title))
+                self.built_under_other_settings(s, existing) or self.titled_by_placeholder(s, existing, name)
             )
             if same and existing is not None and not (stale or full or (retry and existing.status == "failed")):
                 counts["unchanged"] += 1
@@ -1985,6 +1982,18 @@ class KnowledgeService:
         await self.store.reindex(who.tenant_id, existing.id, values, chunks)
         await self._settle_drafts(who, s, existing.id, chunks, result)
         return await self._duplicates(who, s, settled_row(existing, values))
+
+    @staticmethod
+    def titled_by_placeholder(s: SourceRow, item: ItemRow, name: str) -> bool:
+        """Whether an indexed file was titled by a placeholder ("(anonymous)") rather than its file name, so the next
+        sync splits it again from its stored reading and its citations name the file. A file whose own name reads like
+        a placeholder ("Untitled", "Microsoft Word - x.pdf") is already titled by that name and is left as it is."""
+        return (
+            s.type == "file"
+            and item.status == "indexed"
+            and placeholder_title(item.title)
+            and item.title != PurePosixPath(name).name
+        )
 
     def built_under_other_settings(self, s: SourceRow, item: ItemRow) -> bool:
         """Whether an indexed item's pieces were split, or its file read, under settings the source no longer has.
