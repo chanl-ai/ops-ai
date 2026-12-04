@@ -38,12 +38,21 @@ await withUiStack(
           check(label(1, 'the old address lands on My apps with no switch'), new URL(page.url()).pathname === '/work/apps' && title === 'My apps' && (await page.getByTestId('title-switcher').count()) === 0 && !/Team setup|connectors/i.test(body), { url: page.url(), title });
         });
 
-        await step(label(2, 'My apps is the last row of Work'), async () => {
+        await step(label(2, 'Work runs Overview, New chat, then the rest, with My apps last'), async () => {
           await page.setViewportSize({ width: 1440, height: 1000 });
           const hrefs = await page.locator('[data-sidebar=header] a, [data-sidebar=content] a').evaluateAll((as) => as.map((a) => new URL(a.href).pathname));
           const at = hrefs.indexOf('/work/apps');
           const work = hrefs.filter((h) => h === '/work/apps' || h.startsWith('/work/') || h === '/overview' || h === '/chat');
-          check(label(2, 'My apps is the last row of Work'), at >= 0 && work[work.length - 1] === '/work/apps', work);
+          // New chat sits inside Work's list, not in the sidebar header, right after Overview.
+          const inWork = (await page.locator('[data-sidebar=content] [data-testid=sidebar-new-chat]').count()) === 1;
+          check(label(2, 'Work runs Overview, New chat, then the rest, with My apps last'), at >= 0 && work[work.length - 1] === '/work/apps' && work[0] === '/overview' && work[1] === '/chat' && inWork, { work, inWork });
+          // At 390 the sidebar is a sheet; open it so the picture shows the Work rows.
+          await shootBothWidths(page, 'console', `uc-769-${who.toLowerCase()}-work-sidebar`, async () => {
+            if ((page.viewportSize()?.width ?? 1440) < 768) await page.locator('[data-sidebar=trigger]').first().click();
+            await page.waitForTimeout(400);
+          });
+          await page.keyboard.press('Escape');
+          await page.setViewportSize({ width: 1440, height: 1000 });
         });
 
         await step(label(4, 'the person’s own sign-in is Connect, never Add an auth config'), async () => {
