@@ -30,7 +30,7 @@ from ops_access import team_off, team_on
 from ops_contracts import readings as readings_contract
 from ops_contracts.field_values import FIELD_TYPES
 from ops_documents import markdown, second_read
-from ops_documents.errors import CreateNotAllowedError, IdempotencyConflictError, InvalidRequestError, StateError
+from ops_documents.errors import IdempotencyConflictError, InvalidRequestError, StateError
 from ops_documents.files import Files, Who
 from ops_documents.models import reading_words
 from ops_documents.pending import Pending
@@ -566,8 +566,10 @@ class Extractor:
             kept = {k: v for k, v in body.items() if k not in ("detect", "version")}
             typed: Json = {"documentTypeId": found["typeId"], "classification": found}
             body = kept | typed
-        if body.get("pageImages") and not body.get("documentTypeId") and not who.manages:
-            raise CreateNotAllowedError("Showing the model page images needs someone who manages the team's documents.")
+        # Imported here: document_types imports this module.
+        from ops_documents.document_types import may_show_pages  # noqa: PLC0415
+
+        may_show_pages(who, asked=bool(body.get("pageImages")) and not body.get("documentTypeId"))
         if body.get("documentTypeId"):
             if self.types is None:
                 raise InvalidRequestError("document types are not served here")

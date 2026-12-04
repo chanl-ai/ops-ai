@@ -163,6 +163,13 @@ class TypePage(TypedDict):
     canCreate: bool
 
 
+def may_show_pages(who: Who, *, asked: bool) -> None:
+    """The one refusal for page images, which leave for the model provider: asking for them, on a read or a type
+    version, needs documents.manage (`manages`, from can())."""
+    if asked and not who.manages:
+        raise CreateNotAllowedError("Showing the model page images needs someone who manages the team's documents.")
+
+
 def tier_of(page_images: bool | None) -> str | None:
     """A version's reading tier from its column: true accurate, false fast, null the team's default."""
     return None if page_images is None else ("accurate" if page_images else "fast")
@@ -351,8 +358,7 @@ class DocumentTypes:
     def _may_show_pages(who: Who, version: VersionOptions, *, held: bool) -> None:
         """Page images leave for the model provider: turning them on needs documents.manage; a version keeping
         what the one before held, or turning them off, needs only documents.edit."""
-        if version["page_images"] and not held and not who.manages:
-            raise CreateNotAllowedError("Turning on page images needs someone who manages the team's documents.")
+        may_show_pages(who, asked=bool(version["page_images"]) and not held)
 
     async def add_version(self, who: Who, type_id: str, body: Json) -> Json | None:
         self._may_write(who)

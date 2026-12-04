@@ -102,6 +102,12 @@ log = get_logger(__name__)
 LOW_DETAIL_SIDE = 512
 
 
+def may_correct(who: Who) -> None:
+    """Every correction route's one refusal: documents.edit in the extraction's team, read from can() into `edits`."""
+    if not who.edits:
+        raise CreateNotAllowedError("Your role in this team cannot correct documents.")
+
+
 class NotYetAvailable(ApiError):
     status = 501
     code = "not_implemented"
@@ -430,8 +436,7 @@ def create_documents_app(
     )
     async def correct_field(extraction_id: str, key: str, body: CorrectionIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """A checker's value for one field; the original value and confidence are kept beside it."""
-        if not who.edits:
-            raise CreateNotAllowedError("Your role in this team cannot correct documents.")
+        may_correct(who)
         if body.path is not None:
             raise NotYetAvailable("Correcting a cell of a group or list is not available on this service yet.")
         return ok(found(await extractor.correct(who, extraction_id, key, body.value, record=body.record), "Extraction"))
@@ -445,8 +450,7 @@ def create_documents_app(
     async def confirm_fields(extraction_id: str, body: ConfirmIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Leaves a person checked and found right: each kept as it is, marked confirmed, and the checks and the
         verdict worked out again. 409 when the extraction changed since `revision`."""
-        if not who.edits:
-            raise CreateNotAllowedError("Your role in this team cannot correct documents.")
+        may_correct(who)
         raise NotYetAvailable("Confirming fields is not available on this service yet.")
 
     @docs.post(
@@ -458,8 +462,7 @@ def create_documents_app(
     async def add_row(extraction_id: str, body: RowAddIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """A row a reader missed, put into a list at `index`; the checks and the verdict are worked out again. 409 when
         the extraction changed since `revision`, so a repeated add with the same revision adds nothing."""
-        if not who.edits:
-            raise CreateNotAllowedError("Your role in this team cannot correct documents.")
+        may_correct(who)
         raise NotYetAvailable("Adding a row is not available on this service yet.")
 
     @docs.post(
@@ -471,8 +474,7 @@ def create_documents_app(
     async def remove_row(extraction_id: str, body: RowRemoveIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """A row that is not on the document, removed from its list and kept as the correction's original; the checks
         and the verdict are worked out again. 409 when the extraction changed since `revision`."""
-        if not who.edits:
-            raise CreateNotAllowedError("Your role in this team cannot correct documents.")
+        may_correct(who)
         raise NotYetAvailable("Removing a row is not available on this service yet.")
 
     @docs.get(
