@@ -46,8 +46,9 @@ Run: `make usecase-test UC=uc-676 LAYER=api` (or `sdk`, `cli`, `ui`).
 | 14 | `opsai kb create` and `opsai kb add-source`, from a saved profile | A base and a push source, with ids |
 | 15 | `opsai kb push` twice | `created`, then `unchanged` |
 | 16 | `opsai kb search` | The answer holds the pushed text |
-| 18 | Console, as Lena (a chat-only member, no knowledge.view): ask a thread on `kb_people`, open citation 1, at 1440 (streamed) and 390 (read back) | The passage shows; no Open document in the popover, the Sources chip is not a button, and no request answers 403 |
+| 18 | Console, as Lena (a chat-only member, no knowledge.view): ask `ag_fraud`, which searches its own `kb_people` (a chat user may not choose bases), open citation 1, at 1440 (streamed) and 390 (read back) | The passage shows; no Open document in the popover, the Sources chip is not a button, and no request answers 403 |
 | 19 | The same thread's header | No Add knowledge or Knowledge picker, so no empty menu opens |
+| 20 | The same as Ravi, a viewer of the team, the control | The popover offers the cited document once, and no request answers 403; `uc-676-cited-member-*.png` and `uc-676-cited-chat-only-*.png` show both |
 
 ## Acceptance layers
 
