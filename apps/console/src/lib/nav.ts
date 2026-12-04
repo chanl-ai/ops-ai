@@ -1,6 +1,7 @@
 import type { Icon } from '@tabler/icons-react';
+import type { FlagName } from './types/flags.ts';
 import { PERSONAL_SETTINGS, SETTINGS_NAV } from './settings-tree.ts';
-import { IconChecklist, IconCpu, IconGavel, IconDatabase, IconFileSearch, IconFileText, IconFolder, IconFolderSearch, IconHeartbeat, IconHistory, IconHome, IconInbox, IconKey, IconLayoutDashboard, IconList, IconListDetails, IconMail, IconMessage, IconMessages, IconPlayerPlay, IconPlugConnected, IconRobot, IconRoute, IconSettings, IconShield, IconShieldCheck, IconShieldLock, IconSparkles, IconTool, IconUserCheck, IconUsers, IconUserShield } from '@tabler/icons-react';
+import { IconChecklist, IconCpu, IconGauge, IconGavel, IconDatabase, IconFileSearch, IconFileText, IconFolder, IconFolderSearch, IconHeartbeat, IconHistory, IconHome, IconInbox, IconKey, IconLayoutDashboard, IconList, IconListDetails, IconMail, IconMessage, IconMessages, IconPlayerPlay, IconPlugConnected, IconRobot, IconRoute, IconSettings, IconShield, IconShieldCheck, IconShieldLock, IconSparkles, IconTool, IconUserCheck, IconUsers, IconUserShield } from '@tabler/icons-react';
 
 /** A page under its parent item: an indented row in the sidebar and an entry in the page-title switcher. */
 export interface NavChild {
@@ -40,7 +41,12 @@ export interface NavItem {
   or?: NavNeed[];
   /** What the parent page itself needs; a person who may open neither it nor any child is not offered the row. */
   needs?: NavNeed;
+  /** The install flag the row exists under: off, nobody is offered it, whatever their cells. */
+  flag?: FlagName;
 }
+
+/** What the sidebar asks `Allows`: a cell of the roles grid, or whether the install turns a flag on. */
+export type NavGate = NavNeed | { flag: FlagName };
 
 /** platform-service reads the audit log for whoever holds audit.view in the team (GET /v1/audit). */
 export const AUDIT_LOG: NavNeed = { area: 'audit', action: 'view' };
@@ -57,10 +63,10 @@ export const CONNECTORS = 'Apps';
 export const MY_APPS = 'My apps';
 
 /** The four areas the sidebar shows one at a time, in the order the header offers them and ⌘1 to ⌘4 reach them. */
-export const AREAS = ['Work', 'Build', 'Data', 'Govern'] as const;
+export const AREAS = ['Work', 'Build', 'Data', 'Govern', 'Risk'] as const;
 export type AreaName = (typeof AREAS)[number];
 /** What each area is called on screen: the sidebar, the header trail, search and the area tabs. */
-export const AREA_LABEL: Record<AreaName, string> = { Work: 'Work', Build: 'Agent Builder', Data: 'Data Gateway', Govern: 'Governance' };
+export const AREA_LABEL: Record<AreaName, string> = { Work: 'Work', Build: 'Agent Builder', Data: 'Data Gateway', Govern: 'Governance', Risk: 'AI Risk' };
 
 export interface NavGroup {
   label: AreaName;
@@ -132,11 +138,18 @@ export const NAV: NavGroup[] = [
       { title: 'Settings', url: '/settings', icon: IconSettings, needs: SETTINGS_VIEW, or: [cell('access', 'manage')], also: ['/account'] },
     ],
   },
+  // The second line's view of risk across projects (flag risk_area). Any member of the team reads it: platform-service
+  // checks no cell for it yet, so the row names none.
+  {
+    label: 'Risk',
+    items: [{ title: 'Portfolio', url: '/risk', icon: IconGauge, flag: 'risk_area' }],
+  },
 ];
 
 /** A row is offered when its own cell, an alternative cell or any child page is open to the person. Undefined cells (still loading) offer nothing. */
-export type Allows = (needs?: NavNeed) => boolean | undefined;
+export type Allows = (needs?: NavGate) => boolean | undefined;
 export function itemOffered(allows: Allows, item: NavItem): boolean {
+  if (item.flag && allows({ flag: item.flag }) !== true) return false;
   return ownOffered(allows, item) || childrenOffered(allows, item).length > 0;
 }
 
@@ -176,6 +189,7 @@ export function sidebarSections(allows: Allows): SidebarSection[] {
     { label: AREA_LABEL.Build, items: links('Build') },
     { label: AREA_LABEL.Data, items: links('Data') },
     { label: AREA_LABEL.Govern, items: links('Govern') },
+    { label: AREA_LABEL.Risk, items: links('Risk') },
   ];
   return sections.filter((s) => s.items.length > 0);
 }

@@ -74,6 +74,7 @@ jobs:
       heavy: ${{ steps.plan.outputs.heavy }}
       repo_jobs: ${{ steps.plan.outputs.repo_jobs }}
       trivial: ${{ steps.plan.outputs.trivial }}
+      usecases: ${{ steps.plan.outputs.usecases }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -483,7 +484,8 @@ jobs:
     # config/quarantine.json covers is printed and does not fail the job; the nightly runs every use case
     # (nightly-usecases.yml). A diff that affects more than ci_usecases.MAX_PICK use cases runs none here and prints why.
     needs: plan
-    if: needs.plan.outputs.code == 'true'
+    # A queue group of docs and tests only skips them (ci-plan.sh usecases); its pull requests' own runs ran them.
+    if: needs.plan.outputs.code == 'true' && needs.plan.outputs.usecases == 'true'
     # Blocking again from 2026-12-03: a red shard fails the job, so `needs` and ci-ok both see it (ci-ok also reads the
     # run's job list, scripts/ci_ok.py, so a continue-on-error added later cannot hide a red shard).
     # The pick is split over four runners, each its own slice (ci_usecases.py pick --shard), so a wide change finishes
@@ -535,8 +537,12 @@ jobs:
           IDS: ${{ steps.pick.outputs.ids }}
         run: |
           scripts/ensure-sdk-ts-built.sh
+          # A pull request honours its base branch's quarantine list (develop's, or a hotfix branch's) and never its own
+          # additions; the merge queue and develop runs already check out a develop-based tree.
+          ref=""
+          if [ "${{ github.event_name }}" = pull_request ]; then ref="origin/${{ github.base_ref }}"; fi
           # shellcheck disable=SC2086
-          python3 scripts/ci_usecases.py run --base "$(git merge-base "$BASE_SHA" HEAD)" --out "$RUNNER_TEMP/usecases.json" $IDS
+          python3 scripts/ci_usecases.py run --base "$(git merge-base "$BASE_SHA" HEAD)" ${ref:+--quarantine-ref "$ref"} --out "$RUNNER_TEMP/usecases.json" $IDS
       - if: always() && steps.pick.outputs.ids != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -689,12 +695,14 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
           GH_TOKEN: ${{ github.token }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          # A draft and the rc or hotfix pull request into main plan nothing (release-gate judges the latter).
+          PLAN_MAY_SKIP: ${{ github.base_ref == 'main' && (startsWith(github.head_ref, 'rc/') || startsWith(github.head_ref, 'hotfix/')) }}
         run: |
           # A job's conclusion in this run's job list is red when its check is red. A failed lookup fails the gate: it
           # must not pass a red run.
           printf '%s' "$NEEDS" > "$RUNNER_TEMP/needs.json"
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" > "$RUNNER_TEMP/jobs.json" \
-            || { echo "ci-ok: could not read this run's jobs"; exit 1; }
+          python3 scripts/ci_ok.py --fetch "$RUNNER_TEMP/jobs.json"
           python3 scripts/ci_ok.py "$RUNNER_TEMP/needs.json" "$RUNNER_TEMP/jobs.json"
       - env:
           NEEDS: ${{ toJSON(needs) }}

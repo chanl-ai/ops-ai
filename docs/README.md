@@ -295,6 +295,8 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/tools-and-apps/an-app-key-never-comes-back.md` | uc-013 as a page (draft): an app's key reaches the system it calls and never comes back |
 | `usecases/agents/draft-publish-and-chat-with-an-agent.md` | uc-018 as a page (draft): draft, test, publish and chat with an agent |
 | `usecases/workflows/validate-apply-and-test-run-a-workflow.md` | uc-623 as a page (draft): check, save and test-run a workflow from a file |
+| `usecases/workflows/sort-a-support-email-and-draft-the-reply.md` | uc-988 as a page (draft): sort a support email and check the draft's text |
+| `usecases/workflows/read-an-invoice-file-into-fields.md` | uc-989 as a page (draft): read an invoice file and check the values read |
 | `usecases/people-and-access/invite-change-roles-and-remove.md` | uc-023 as a page (draft): invite people, change their roles, remove them |
 | `usecases/README.md` | Use case registry: how to run, rules (scripted model only, PASS needs evidence), layout, exit codes |
 | `usecases/index.md` | Generated index of every use case: id, area, short title, layers, doc (`make usecase-index`) |
@@ -713,6 +715,7 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/models-service/only-the-install-s-holder-changes.md` | uc-953: Only the install's holder changes the shared default model |
 | `usecases/models-service/a-key-at-its-spending-cap.md` | uc-955: A key at its spending cap refuses the call that could pass it |
 | `usecases/tools-service/turning-an-app-on-again-with.md` | uc-954: Turning an app on again with each person signing in applies it |
+| `usecases/tools-service/tools-outcomes-on-staging.md` | uc-980 to uc-983: Tools do what a person expects, checked on staging |
 | `usecases/kb-service/open-a-document-beside-the-text.md` | uc-956: Open a document beside the text read from it |
 | `usecases/kb-service/open-a-deck-or-word-file-as-pages.md` | uc-957: Open a deck or Word file as pages |
 | `usecases/platform-service/a-signed-in-role-reads-its.md` | uc-958: A signed-in role reads its own profile |
@@ -728,3 +731,5 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/kb-service/a-knowledge-base-writes-a-cited.md` | uc-985: A knowledge base writes a cited answer in its test |
 | `usecases/kb-service/delete-one-document-from-a-knowledge.md` | uc-986: Delete one document from a knowledge base |
 | `usecases/platform-service/a-person-of-another-team-cannot.md` | uc-987: A person of another team cannot read this team's knowledge or tools |
+| `usecases/kb-service/delete-a-knowledge-base-and-free.md` | uc-990: Delete a knowledge base and free its documents |
+| `usecases/platform-service/the-second-line-reads-the-risk.md` | uc-991: The second line reads the risk portfolio, a project hub and a draft |

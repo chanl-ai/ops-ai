@@ -115,6 +115,11 @@
         "on": false
       },
       {
+        "description": "The console shows the Risk area: portfolio, project hub and drafts, on sample data.",
+        "name": "risk_area",
+        "on": false
+      },
+      {
         "description": "The console offers the settings pages still on sample data; off, they are hidden and answer not found.",
         "name": "sample_settings",
         "on": false

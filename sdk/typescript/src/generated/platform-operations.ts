@@ -595,6 +595,37 @@ export const platformOperations = {
     "query": [],
     "stream": false
   },
+  "risk_assessment_draft": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/risk/assessments/{assessment_id}/draft",
+    "pathParams": [
+      "assessment_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "risk_portfolio": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/risk/portfolio",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
+  "risk_project_hub": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/risk/projects/{project_id}/hub",
+    "pathParams": [
+      "project_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "roles_create": {
     "body": "json",
     "headers": [],

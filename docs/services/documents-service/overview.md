@@ -47,6 +47,7 @@ flowchart LR
 | Lint, strict types, tests and the OpenAPI gate | `make -C services/documents-service verify` |
 | Regenerate `openapi.json` | `make -C services/documents-service openapi` |
 | Builders manage document types end to end | `make usecase-test UC=uc-243` |
+| Measure extraction accuracy on a long faxed loan packet (a running stack) | `make docs-accuracy` ([below](#accuracy-on-a-long-faxed-packet)) |
 
 ## Rules
 
@@ -189,6 +190,42 @@ text: `trimPunctuation` (a trailing comma after a name), `lastFour` (the last fo
 `stripLabel` (a leading "Case reference: "). What the model said stays as `extractedValue`, and `cleaned` names the
 rules that changed it. On the court order fixtures' stored reads at default effort they take 59/65 values right to 63/65. The test estimate prices each call at the type's last 20
 measured extractions, then the tenant's, then a fixed guess (`basis`).
+
+## Accuracy on a long faxed packet
+
+`make docs-accuracy` measures how well extraction reads a long, faxed loan packet, so every change to splitting,
+OCR or long-file reading shows its gain as a number. It runs against a running stack through the public API, as a
+seeded person (`AS=`, default admin).
+
+| Part | What it does |
+|---|---|
+| `scripts/make_loan_packet.py` | Draws a fictional 201-page packet for one invented bank and two invented borrowers: a promissory note, a deed of trust, a guarantee with a handwritten date, a closing disclosure, six monthly bank statements with transaction tables, two pay stubs, a W-2 and an appraisal summary. It records each field's page as it draws the field, then degrades the PDF to a fax: grayscale pictures at 200 dpi with no text layer, each turned up to 1.6 degrees, speckled, and 5 pages faded. One seed drives everything, so a rebuild is byte for byte the same. The PDF (about 48 MB, under the reader's 50 MB limit) is made at run time and never committed |
+| `tests/fixtures/loan_packet/truth.json` | The ground truth the generator writes: per document its type, page range and fields (name, value, page), plus the faded pages and each page's turn. `tests/test_loan_packet.py` fails when it no longer matches the generator, and when a value is not printed on the page it names |
+| Lending types | The note, deed, guarantee, closing disclosure, pay stub, W-2 and appraisal are defined in the fixture (`TYPES` in the generator) and sent inline as an extraction's `fields`; no product type is added. Bank statements use the seeded `bank_statement` type's fields, read with `many` so six statements can come back |
+| `scripts/measure_loan_packet.py` | Uploads the packet, waits for its OCR reading, runs one extraction per type over the whole file (the product has no split, so no page ranges are sent), scores every field and prints accuracy per type and per field with the fields wrong, missing and unread. The result JSON goes to `.logs/docs-accuracy/` (`latest.json` beside it; `OUT=` names a file) with the commit, model and seed |
+
+A field is correct only when its value matches (`document_types.matches`) and its cited page, when it names one, lies
+inside its document. A field whose page OCR left empty, that a read stopped before (`readPages`), or whose read
+failed is unread, never correct. The script first checks the model behind the `extract` alias (or `default`): unless
+it is shown to call a real provider, it prints "fake model" and exits 3 before any read; `ALLOW_FAKE=1` runs the
+pipeline anyway. With a real model it makes one model call per type (8), plus one re-read for a type whose answer breaks a field rule.
+
+### Short-document test set
+
+`scripts/make_extraction_set.py` draws 20 short documents, 4 per kind (invoice, bank statement, pay slip, ID
+document, application form), with the loan packet's `Writer`, so each field's page is recorded as it is drawn. The
+committed truth lives in `tests/fixtures/extraction_set/` (`<kind>/<id>.truth.json` and `set.json` with each kind's
+field definitions, sent inline as `fields`); the files rebuild byte for byte into `.logs/extraction-set/`.
+`tests/test_extraction_set.py` fails when the truth drifts from the generator, a rebuild changes a file, or a page
+lacks the synthetic banner or holds a name, ID number (`ZZ` prefix) or phone number (555-01xx) outside the invented
+lists. The scorer that measures a model on the set is not built yet.
+
+| n | Layout | File |
+|---|---|---|
+| 1 | label and value down the page | text PDF, 2 to 5 pages |
+| 2 | labels above values in a two-column grid | text PDF with a fax header |
+| 3 | label and value down the page | image-only faxed scan: grayscale, turned a little, speckled |
+| 4 | two-column grid | one-page phone photo (PNG) for statements, pay slips and ID documents; a Word file for invoices and application forms, which the reader keeps as one page |
 
 ## Sample documents as requirements
 

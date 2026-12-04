@@ -150,7 +150,7 @@ async def test_a_structured_call_adds_its_tokens_to_the_callers_usage_and_is_log
     rows = await models.calls(key_id)
     assert {(r["runId"], r["stepId"]) for r in rows} == {("ext_1", "extract"), ("ext_1", "extract:reask")}
     tokens = (sum(r["inputTokens"] for r in rows), sum(r["outputTokens"] for r in rows))
-    assert spent == Usage(2, *tokens, alias="bank-standard") and tokens[0] > 0, (spent, tokens)
+    assert spent == Usage(2, *tokens, alias="bank-standard", reply=spent.reply) and tokens[0] > 0, (spent, tokens)
 
 
 async def test_a_structured_answer_in_another_shape_is_a_named_error_not_a_crash() -> None:

@@ -153,6 +153,8 @@ const AREAS: { prefix: string; served: boolean }[] = [
   { prefix: '/data/files', served: Boolean(filesUrl) },
   { prefix: '/data/document-types', served: Boolean(documentsUrl) },
   { prefix: '/govern/access', served: onPlatform },
+  // The Risk area reads platform-service's /v1/risk routes; its own badge says when their answer is sample data.
+  { prefix: '/risk', served: Boolean(platformUrl) },
   // Tool access lists tools-service's grants.
   { prefix: '/govern/access/tool-access', served: Boolean(toolsUrl) },
   { prefix: '/govern/activity/audit', served: onPlatform },

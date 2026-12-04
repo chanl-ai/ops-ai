@@ -62,6 +62,7 @@ from ..oauth.metadata import server_metadata
 from ..oauth.token import Tokens
 from ..passwords import Passwords, email_key_from
 from ..policies import Policies
+from ..risk import source_for as risk_source_for
 from ..roles import Roles, permissions_view
 from ..signin_options import SignInOptions
 from ..signin_settings import ProviderMetadata, SignInSettings
@@ -85,6 +86,7 @@ from ..team_usage import AgentsUsage, UsageReader, team_usage
 from ..teams import Members
 from ..tenants import install_account
 from ..workspace_lifecycle import WorkspaceLifecycle
+from .risk_routes import install_risk_routes
 from .schemas import (
     DOMAIN,
     AcceptIn,
@@ -613,6 +615,9 @@ def create_public_app(
         if x_team_id is None and len(named) != 1:
             return Actor(str(claims["tenant_id"]), "*", str(claims["sub"]), new_id("req"))
         return await acting(claims, x_team_id)
+
+    app.state.risk_source = risk_source_for(settings)
+    install_risk_routes(app, acting, settings)
 
     readers = services or ServiceAuth(
         audience="platform", verifiers=service_verifiers(settings, "platform"), scopes=settings.service_scopes
