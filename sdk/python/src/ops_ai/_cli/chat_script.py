@@ -23,6 +23,11 @@ A script is YAML or JSON: `agent` (the team's default when left out), `test`, `k
     noControls      the reply names no button or other control to press: the cards show their own
     notTools        tool names none of which was called (a policy question reads no tasks)
     cardsOnce       no record's card is drawn twice in the stored reply
+    maxSentenceWords  no sentence or bullet longer than this many words
+    noRecordTitle   the reply calls a record by a natural name, never its stored title (a card's subject, a row's)
+    noHedging       no hedging or narration ("appears to be", "as shown on", "I pulled", "I checked")
+    judge           {rubric, min}: a model scores the reply 1 to 5 on the rubric; run only with --judge, as the
+                    nightly real subset does, since each score is one more model call
 """
 
 from __future__ import annotations
@@ -46,6 +51,18 @@ CITE = re.compile(r"\[\d+\]")
 # What a sentence or a table may end on, closing quotes included ("... from \u201cthe policy.\u201d").
 RECORD_ID = re.compile(r"\b[a-z]{2,8}_[0-9a-f]{8,}\b|\b[a-z]+(?:_[a-z]+)+\b")
 CONTROL = re.compile(r"\b(press|click|tap|buttons?)\b", re.IGNORECASE)
+HEDGES = (
+    "appears to be",
+    "as shown on",
+    "i pulled",
+    "i checked",
+    "i looked",
+    "i searched",
+    "seems to",
+    "to be ready on",
+)
+SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
+BULLET = re.compile(r"^\s*(?:[-*\u2022]|\d+[.)])\s")
 ENDINGS = (".", "!", "?", ")", "]", "*", "|", '"', "'", "\u201d", "\u2019", "\u00bb")
 
 
@@ -63,8 +80,36 @@ def ends_clean(text: str) -> bool:
     body = text.rstrip()
     if not body:
         return False
+    if BULLET.match(body.splitlines()[-1]):
+        return True  # a list ends on its last item
     stray = STRAY.search(body)
     return body.endswith(ENDINGS) and not (stray and body[: stray.start(1)].strip())
+
+
+def titles(message: dict[str, Any]) -> list[str]:
+    """The stored titles of the records the reply drew: each card's subject or title and each table row's subject."""
+    found: list[str] = []
+    for call in message.get("toolCalls") or []:
+        output = call.get("output")
+        for card in (output.get("cards") or []) if isinstance(output, dict) else []:
+            view = card.get("view") if isinstance(card, dict) else None
+            if isinstance(view, dict):
+                found += [str(view[k]) for k in ("subject", "title") if view.get(k)]
+    for part in message.get("parts") or []:
+        rows = part.get("data") if isinstance(part, dict) else None
+        found += (
+            [str(r["subject"]) for r in rows if isinstance(r, dict) and r.get("subject")]
+            if isinstance(rows, list)
+            else []
+        )
+    return [t for t in dict.fromkeys(found) if len(t) >= 12]
+
+
+def longest(text: str) -> tuple[int, str]:
+    """The word count of the longest sentence or bullet, and the sentence."""
+    parts = [p.strip() for p in SENTENCE.split(text) if p.strip()]
+    best = max(parts, key=lambda p: len(p.split()), default="")
+    return len(best.split()), best
 
 
 def reply_checks(want: dict[str, Any], seen: dict[str, Any], message: dict[str, Any]) -> list[tuple[str, bool, str]]:
@@ -115,6 +160,21 @@ def reply_checks(want: dict[str, Any], seen: dict[str, Any], message: dict[str, 
         ]
         twice = sorted({k for k in sent if sent.count(k) > 1})
         out.append(("no call sent twice", not twice, f"{twice}"))
+    if "maxSentenceWords" in want:
+        words, sentence = longest(text)
+        out.append(
+            (
+                f"no sentence over {want['maxSentenceWords']} words",
+                words <= int(want["maxSentenceWords"]),
+                f"{words}: {short(sentence, 160)}",
+            )
+        )
+    if want.get("noRecordTitle"):
+        stored = [t for t in titles(message) if t.lower() in text.lower()]
+        out.append(("names records naturally", not stored, f"{stored}"))
+    if want.get("noHedging"):
+        hedges = [h for h in HEDGES if h in text.lower()]
+        out.append(("no hedging or narration", not hedges, f"{hedges}"))
     for tool in want.get("notTools", []):
         out.append((f"does not call {tool}", tool not in names, f"called {names}"))
     if want.get("cardsOnce"):
