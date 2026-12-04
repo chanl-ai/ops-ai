@@ -46,7 +46,7 @@ box-usecases: ## Run use cases in the box on BRANCH (default develop), UC= and L
 
 box-walk: ## Walk console routes inside the box against its own console (dev sign-in works there): make box-walk NAME=ops-ai-box-1 ROUTES="/work /tools" [AS=admin,member] [WIDTHS=1440,390] [OWNER=]; screenshots and report land in .logs/agents/
 	@[ -n "$(NAME)" ] && [ -n "$(ROUTES)" ] || { echo "make box-walk: name the box and the routes, e.g. NAME=ops-ai-box-1 ROUTES=/work"; exit 2; }
-	@OWNER="$(OWNER)" bash $(ROOT)/scripts/sprite-lane.sh walk $(NAME) "$(ROUTES)" "$(or $(AS),admin,member)" "$(or $(WIDTHS),1440,390)"
+	@OWNER="$(OWNER)" bash $(ROOT)/scripts/sprite-lane.sh walk $(NAME) "$(ROUTES)" "$(WALK_AS)" "$(or $(WIDTHS),1440$(comma)390)"
 
 box-secrets-token: ## Give the box its own read-only secrets token (SECRETS_PROJECT/SECRETS_CONFIG, default ops-ai/dev, named after the box) in ~/box/secrets-token; never printed; revokes its older ones first; needs OPS_BOX_TOKEN_CMD, OPS_BOX_TOKEN_REVOKE_CMD and OPS_BOX_SECRETS_RUN
 	@[ -n "$(NAME)" ] || { echo "make box-secrets-token: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }

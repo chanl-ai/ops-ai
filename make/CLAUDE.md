@@ -86,6 +86,7 @@ run records and knowledge pages have no delete route, so they stay. Code: `sdk/p
 
 ## Known traps
 
+- A walk target's default of `admin,member` written as `$(or $(AS),admin,member)` => make splits it at the comma and dev.mk already sets `AS := admin`, so only the admin was walked at one width; use `$(comma)` and `WALK_AS` (make/agents.mk)
 - `OPS_INFRA=shared` with the default stack down => The postgres and OPA ports are the default stack's; an offset stack finds nothing there. Run `make up` on the default stack first. Offset 0 with `shared` is refused
 - A real-model turn on a worktree's stack answers provider_key_missing => the worktree has no `.env`; `make/env.mk` reads `OPENAI_API_KEY` from the main checkout's `.env`, so put the key there (or in the caller's environment)
 - `next dev` started from a Claude session => Next 16.4 exits on a security-upgrade nudge when `AI_AGENT`, `CLAUDECODE` or `CLAUDE_CODE_ENTRYPOINT` is set; `scripts/stack.sh` unsets all three for the console and embed
