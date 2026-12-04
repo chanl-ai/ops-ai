@@ -26,6 +26,12 @@
     "path": "model",
     "readingTier": {
       "asked": null,
+      "pages": [
+        {
+          "page": 1,
+          "reader": "text"
+        }
+      ],
       "used": "fast"
     },
     "records": [
@@ -121,10 +127,6 @@
     },
     "fileId": "fil_0001",
     "id": "<ext>",
-    "readingTier": {
-      "asked": null,
-      "used": "fast"
-    },
     "revision": 1,
     "status": "failed"
   },

@@ -103,6 +103,17 @@ def paged(mime: str) -> bool:
     return mime in PAGED
 
 
+def readers(units: dict[int, str], ocr: set[int], *, vision: bool) -> list[JsonValue]:
+    """Who read each page's text, for ReadingTierUsed.pages: the vision model, or the text layer or OCR for a page it
+    did not transcribe (marked TEXT_LAYER). Kept Markdown pages are all stored as source model, so this is read from
+    the marker, never from the stored source."""
+    out: list[JsonValue] = []
+    for n, text in sorted(units.items()):
+        reader = "model" if vision and not text.startswith(TEXT_LAYER) else ("ocr" if n in ocr else "text")
+        out.append({"page": n, "reader": reader})
+    return out
+
+
 async def vision_page(
     ask: Callable[[], Awaitable[Any]], page: int, *, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
 ) -> str | None:

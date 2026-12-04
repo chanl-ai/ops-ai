@@ -170,6 +170,12 @@
     "path": "model",
     "readingTier": {
       "asked": null,
+      "pages": [
+        {
+          "page": 1,
+          "reader": "text"
+        }
+      ],
       "used": "fast"
     },
     "revision": 1,
@@ -322,6 +328,12 @@
         "path": "model",
         "readingTier": {
           "asked": null,
+          "pages": [
+            {
+              "page": 1,
+              "reader": "text"
+            }
+          ],
           "used": "fast"
         },
         "revision": 1,
@@ -409,6 +421,12 @@
         "path": "model",
         "readingTier": {
           "asked": null,
+          "pages": [
+            {
+              "page": 1,
+              "reader": "text"
+            }
+          ],
           "used": "fast"
         },
         "revision": 1,
@@ -603,6 +621,12 @@
     "path": "model",
     "readingTier": {
       "asked": null,
+      "pages": [
+        {
+          "page": 1,
+          "reader": "text"
+        }
+      ],
       "used": "fast"
     },
     "revision": 1,

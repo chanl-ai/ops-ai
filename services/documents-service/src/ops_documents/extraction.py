@@ -576,12 +576,11 @@ def _called_tier(body: Json) -> str | None:
     return ACCURATE if body.get("pageImages") is True else None
 
 
-def _accurate(request: Json) -> bool:
-    """Whether a stored request reads accurate: the tier it resolved to, or pageImages on a read stored before tiers."""
-    tier = request.get("tier")
-    if isinstance(tier, dict):
-        return tier.get("used") == ACCURATE
-    return bool(request.get("pageImages"))
+def _asked(request: Json) -> str | None:
+    """The tier a stored request asks: its readingTier, else accurate for pageImages on a read stored before tiers."""
+    if request.get("readingTier") in TIERS:
+        return str(request["readingTier"])
+    return ACCURATE if request.get("pageImages") else None
 
 
 def answer_of(row: ExtractionRow) -> Json:
@@ -596,8 +595,6 @@ def answer_of(row: ExtractionRow) -> Json:
         out["documentType"] = row.request["documentType"]
     if row.request.get("classification"):
         out["classification"] = row.request["classification"]
-    if isinstance(row.request.get("tier"), dict):
-        out["readingTier"] = row.request["tier"]
     return out
 
 
@@ -693,9 +690,9 @@ class Extractor:
         request = request_of(body)
         row = await self.files.readable(who, file_id)
         extraction_id = f"ext_{uuid.uuid4().hex[:16]}"
-        # Hashed before the team's part is added: a policy change never makes a retried key a different request.
+        # The asked tier only; the team's part is resolved when the read runs and kept on its result, so a policy
+        # change never makes a retried key a different request.
         request_hash = _sha(json.dumps({"file": file_id, **request}, sort_keys=True))
-        request["tier"] = await self._tier(who, request.get("readingTier"))
         key = idempotency_key if idempotency_key is not None else extraction_id
         # Gate: the row saved, or the one the key holds queued again, committed before the file is read or a task
         # picks it up.
@@ -1079,17 +1076,22 @@ class Extractor:
         read = str(request.get("read") or "fields")
         pages, limited = _limited(pages, request)
         many = bool(request["many"])
-        pictures = self._pictures(row, file, pages.layout)
+        # Resolved once, here, where a queued or resumed read has only its request; kept on the result with who read
+        # each page, never on the request.
+        who = Who(tenant_id=tenant, team=row.team, actor=row.asked_by)
+        tier = await self._tier(who, _asked(request))
+        tier["pages"] = markdown.readers(pages.texts, pages.ocr, vision=False)
+        pictures = self._pictures(row, file, pages.layout, accurate=tier["used"] == ACCURATE)
         layouts = entries(request.get("templates"))
         miss: Json | None = None
         if layouts and not many and pages.layout is not None and pages.texts:
-            read, miss = await self._by_template(row, layouts, pages, pictures)
+            read, miss = await self._by_template(row, layouts, pages, pictures, tier)
             if read is not None:
                 return read
         if self.models is None:
             return await self._fail(row, "not_configured", "documents-service has no models-service key")
         usage = Usage()
-        pages = await self._markdown(row, file, pages, pictures, usage, limited=bool(limited))
+        pages, tier["pages"] = await self._markdown(row, file, pages, pictures, usage, limited=bool(limited))
         if not pages.texts:
             # No text layer and no OCR asked (or OCR found nothing): empty fields would pass as found.
             async with isolation.request_transaction():
@@ -1099,7 +1101,7 @@ class Extractor:
                 }
                 await self.store.finish(
                     eid, status="unreadable", outcome="unreadable", at=self.clock(),
-                    result={"fileId": row.file_id, "pages": pages.count, "reason": reason},
+                    result={"fileId": row.file_id, "pages": pages.count, "reason": reason, "readingTier": tier},
                 )  # fmt: skip
                 return await self._row(tenant, eid)
         proposal: Json | None = None
@@ -1114,6 +1116,7 @@ class Extractor:
             if not fields:
                 out: Json = {
                     "fileId": row.file_id, "proposal": proposal, "fields": {}, "needsReview": [], **limited,
+                    "readingTier": tier,
                 }  # fmt: skip
                 _recorded(out, usage)
                 tokens = (usage.input_tokens, usage.output_tokens)
@@ -1180,6 +1183,7 @@ class Extractor:
         if pages.layout is not None:
             out = boxes.with_boxes(out, pages.layout)
         out["path"] = PATH_MODEL
+        out["readingTier"] = tier
         if reads:
             # A cell keeps its reads only when they disagreed (F7); the type was for the judge's prompt.
             out["reads"] = {
@@ -1202,11 +1206,11 @@ class Extractor:
     async def _markdown(
         self, row: ExtractionRow, file: FileInfo, pages: Pages, pictures: Pictures | None, usage: Usage, *,
         limited: bool,
-    ) -> Pages:  # fmt: skip
-        """The pages as annotated Markdown (Readings.markdown), the only text the readers read. The layout stays the
-        reading's, for boxes and templates."""
+    ) -> tuple[Pages, list[JsonValue]]:  # fmt: skip
+        """The pages as annotated Markdown (Readings.markdown), the only text the readers read, and who read each
+        page. The layout stays the reading's, for boxes and templates."""
         if self.readings is None:
-            return pages
+            return pages, markdown.readers(pages.texts, pages.ocr, vision=False)
         who = Who(tenant_id=row.tenant_id, team=row.team, actor=row.asked_by)
         seen = markdown.paged(file.mime) and pictures is not None and await pictures.allowed()
         settings = ocr_of(row.request.get("ocr"))
@@ -1215,7 +1219,7 @@ class Extractor:
             usage=usage, limited=limited, alias=VISION_ALIAS,
         )  # fmt: skip
         texts = {n: t for n, t in made.items() if t.strip()}
-        return replace(pages, texts=texts, ocr=set(), confidence={})
+        return replace(pages, texts=texts, ocr=set(), confidence={}), markdown.readers(made, pages.ocr, vision=seen)
 
     async def _second_opinion(
         self, row: ExtractionRow, file: FileInfo, fields: list[FieldDefinition], first: Json, pages: Pages, *,
@@ -1264,7 +1268,7 @@ class Extractor:
         return answer, reads, took
 
     async def _by_template(
-        self, row: ExtractionRow, layouts: list[JsonValue], pages: Pages, pictures: Pictures | None
+        self, row: ExtractionRow, layouts: list[JsonValue], pages: Pages, pictures: Pictures | None, tier: Json
     ) -> tuple[ExtractionRow | None, Json | None]:
         """The read from the first template the file matches, with no model call, or None and the best miss.
         A matched template whose required zone reads nothing is a miss too (likely the wrong form), so the model reads
@@ -1306,6 +1310,7 @@ class Extractor:
             except CheckRejected as e:
                 return await self._fail(row, "check_rejected", str(e), {"details": [e.check]}, usage=usage), None
             out = boxes.with_boxes(out, pages.layout) | {"path": PATH_TEMPLATE, "templateId": found.template_id}
+            out["readingTier"] = tier
             _recorded(out, usage)
             if usage.input_tokens or usage.output_tokens:
                 # A field re-read by the model spent tokens; they are on the read, but kept out of the columns the test
@@ -1473,11 +1478,13 @@ class Extractor:
                 boxed[k] = found["boxes"]
         return await pictures.crops(boxed)
 
-    def _pictures(self, row: ExtractionRow, file: FileInfo, layout: Layout | None) -> Pictures | None:
+    def _pictures(
+        self, row: ExtractionRow, file: FileInfo, layout: Layout | None, *, accurate: bool
+    ) -> Pictures | None:
         """The read's page images when its document type version allows them, still under the team's policy,
         read on first use, and the alias, which models-service checks. Each page is turned by the turn its reading
         recorded (`layout`)."""
-        if not _accurate(row.request) or self.page_image_policy is None:
+        if not accurate or self.page_image_policy is None:
             return None
         policy = self.page_image_policy
         who = Who(tenant_id=row.tenant_id, team=row.team, actor=row.asked_by)

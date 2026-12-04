@@ -424,6 +424,9 @@ async def test_12_the_tier_is_the_calls_then_the_types_then_the_teams_then_what_
     assert called_fast["used"] == "fast", called_fast
     assert allowed["used"] == "accurate", allowed
     assert (fell["asked"], fell["used"]) == ("accurate", "fast") and fell["reason"], fell
+    # Who read each page: the vision model on accurate, the text layer or OCR on fast.
+    assert called["pages"] == [{"page": 1, "reader": "model"}], called
+    assert [p["reader"] for p in fell["pages"]] in (["text"], ["ocr"]), fell
 
 
 async def test_12b_a_call_naming_accurate_where_page_images_are_off_is_refused(make: Make) -> None:
