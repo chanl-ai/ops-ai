@@ -1,6 +1,6 @@
 {
   "date": "2026-12-03",
-  "title": "The first page of Work no longer starts on connected apps",
-  "description": "With the area tabs on, Work opens on the Overview for people who can see it, and on Chat for a chat-only account, instead of on the list of connected apps.",
+  "title": "Work opens on the right first page",
+  "description": "Work opens on the Overview for people who can see it, and on Chat for a chat-only account, not on connected apps.",
   "tag": "fix"
 }
