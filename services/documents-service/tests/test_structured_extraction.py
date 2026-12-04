@@ -14,11 +14,17 @@ text read as current."""
 from __future__ import annotations
 
 import io
-from typing import Any, cast
+from typing import Annotated, Any, cast
 
 import httpx
+from fastapi import Header, Request
 from reportlab.lib.pagesizes import LETTER
 from reportlab.pdfgen.canvas import Canvas
+
+from ops_access.catalogue import encode_grid
+from ops_identity import Principal, dev_service_signer, mint_service_token
+from ops_identity.fastapi import current_caller
+from ops_store import isolation
 
 from .conftest import OPS, Make
 from .test_extraction_set import page as look_alike
@@ -545,6 +551,63 @@ async def test_14_row_edits_keep_the_original_recheck_and_refuse_a_stale_revisio
     actions = [(x["field"], x["action"]) for x in final["corrections"]]
     assert actions == [("line_items[0].amount", "set"), ("line_items[4]", "add_row"), ("invoice", "confirm")], actions
     assert final["corrections"][0]["original"] == 4.5, final["corrections"][0]
+
+
+async def test_14b_a_role_or_token_without_documents_edit_corrects_nothing(make: Make) -> None:
+    """Every built-in role holds documents.edit, so a custom role with view and run only, and a service token holding
+    documents:view only, are the callers the four correction routes must refuse, writing nothing."""
+    models = Models(INVOICE_MD, extract=INVOICE_READ, extract_second=INVOICE_READ)
+    s = service(make, models)
+    fid = await s.stored("\n".join(INVOICE_PAGES[0] + INVOICE_PAGES[1]).encode(), name="invoice.txt")
+    view_only = mint_service_token(
+        dev_service_signer(), service="agents", audience="documents", tenant_id=s.tenant, scopes=["documents:view"],
+        team_id="team_ops",
+    )  # fmt: skip
+    async with s.client as c:
+        read_ = await read(c, fid, documentTypeId=await typed(c, INVOICE))
+        eid, rev = read_["id"], read_["revision"]
+        base = f"/v1/documents/extractions/{eid}"
+        cell = {"path": "line_items[0].amount", "value": "5.50", "revision": rev}
+        row = {"list": "line_items", "index": 4, "revision": rev, "cells": {"description": "Fee"}}
+        calls = [
+            ("PATCH", f"{base}/fields/line_items", cell),
+            ("POST", f"{base}/confirm", {"paths": ["invoice"], "revision": rev}),
+            ("POST", f"{base}/rows", row),
+            ("POST", f"{base}/rows/remove", {"list": "line_items", "index": 1, "revision": rev}),
+        ]
+        checker = "role_checker"
+        as_checker(s.app, s.tenant, checker, encode_grid([("documents", "view", "all"), ("documents", "run", "all")]))
+        person = [await c.request(m, u, json=b, headers=OPS) for m, u, b in calls]
+        bearer = {"Authorization": f"Bearer {view_only}"}
+        token = [await c.request(m, u, json=b, headers=bearer) for m, u, b in calls]
+        final = (await c.get(base, headers=OPS)).json()["data"]
+    assert [(r.status_code, code(r)) for r in person] == [(403, "role_required")] * 4, person[0].text
+    assert [r.status_code for r in token] == [403] * 4, token[0].text
+    assert (final["revision"], final["corrections"]) == (rev, []), final
+
+
+def code(r: httpx.Response) -> str | None:
+    """The error code of a refused call; None for one that went through."""
+    body: dict[str, Any] = r.json()
+    error: dict[str, Any] = body.get("error") or {}
+    return error.get("code")
+
+
+def as_checker(app: Any, tenant: str, role: str, grid: dict[str, str]) -> None:
+    """The person signed in from now on holds only `role` in team_ops, a custom role with `grid`."""
+
+    async def person(request: Request, authorization: Annotated[str | None, Header()] = None) -> Principal:
+        if authorization:
+            return await current_caller(request, authorization=authorization)
+        p = Principal(
+            kind="person", sub="usr_checker", email="a.osei@harborpine.example", name="a.osei", tenant_id=tenant,
+            team_id="team_ops", team_ids=["team_ops"], roles={"team_ops": role}, scopes=[], auth_method="session",
+            access={"team_ops": [role]}, grids={role: grid}, security_team="team_security",
+        )  # fmt: skip
+        isolation.enter_caller(p, dev=False)
+        return p
+
+    app.dependency_overrides[current_caller] = person
 
 
 async def test_15_struck_text_on_the_court_order_is_never_read_as_current(make: Make) -> None:
