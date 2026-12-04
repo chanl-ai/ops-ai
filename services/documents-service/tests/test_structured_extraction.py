@@ -14,15 +14,19 @@ text read as current."""
 from __future__ import annotations
 
 import io
+import json
 from typing import Annotated, Any, cast
 
 import httpx
+import sqlalchemy as sa
 from fastapi import Header, Request
 from reportlab.lib.pagesizes import LETTER
 from reportlab.pdfgen.canvas import Canvas
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_access.catalogue import encode_grid
 from ops_documents.extraction import PlatformPageImages
+from ops_documents.store.extractions import extractions
 from ops_identity import Principal, ServiceUnreachable, dev_service_signer, mint_service_token
 from ops_identity.fastapi import current_caller
 from ops_store import isolation
@@ -651,6 +655,38 @@ def as_checker(app: Any, tenant: str, role: str, grid: dict[str, str]) -> None:
         return p
 
     app.dependency_overrides[current_caller] = person
+
+
+async def test_14c_an_answer_stored_before_statuses_and_summaries_is_corrected(make: Make, engine: AsyncEngine) -> None:
+    """Reads kept before this release have no per-field status, no summary and no reading tier; a person still
+    corrects one as an older caller does, without a revision, and gets the summary worked out."""
+    models = Models(INVOICE_MD, extract=INVOICE_READ, extract_second=INVOICE_READ)
+    s = service(make, models)
+    fid = await s.stored("\n".join(INVOICE_PAGES[0] + INVOICE_PAGES[1]).encode(), name="invoice.txt")
+    async with s.client as c:
+        eid = (await read(c, fid, documentTypeId=await typed(c, INVOICE)))["id"]
+        x = extractions.c
+        with isolation.tenant_wide("test: an answer as an older release kept it", tenant_id=s.tenant):
+            async with isolation.isolated_tx(engine) as conn:
+                kept: dict[str, Any] = json.loads(
+                    (await conn.execute(sa.select(x.result).where(x.id == eid))).scalar_one()
+                )
+                for name in ("summary", "readingTier", "reads"):
+                    kept.pop(name, None)
+                fields: dict[str, dict[str, Any]] = kept["fields"]
+                for f in fields.values():
+                    rows: list[dict[str, Any]] = f.get("rows") or []
+                    cells: list[dict[str, Any]] = [c for row in rows for c in row["cells"].values()]
+                    for leaf_ in [f, *cells]:
+                        leaf_.pop("status", None)
+                        leaf_.pop("located", None)
+                await conn.execute(sa.update(extractions).where(x.id == eid).values(result=json.dumps(kept)))
+        base = f"/v1/documents/extractions/{eid}"
+        r = await c.patch(f"{base}/fields/total", json={"value": 13.5}, headers=OPS)
+        final = (await c.get(base, headers=OPS)).json()["data"]
+    assert r.status_code == 200, r.text
+    assert final["fields"]["total"]["value"] == 13.5 and final["fields"]["total"]["status"] == "corrected", final
+    assert final["summary"]["counts"]["corrected"] == 1, final["summary"]
 
 
 async def test_15_struck_text_on_the_court_order_is_never_read_as_current(make: Make) -> None:
