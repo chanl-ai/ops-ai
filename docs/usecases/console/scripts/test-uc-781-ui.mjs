@@ -77,9 +77,10 @@ await withUiStack(
           await page.locator('main h1').first().waitFor();
           await page.waitForLoadState('networkidle').catch(() => {});
         };
+        // The first record in the list: a builder's New agent button is also a link under the list's path.
         const first = async (list, prefix) => {
           await open(list);
-          const href = await page.locator(`main a[href^="${prefix}"]`).first().getAttribute('href');
+          const href = await page.locator(`main a[href^="${prefix}"]:not([href$="/new"])`).first().getAttribute('href');
           return href.split('?')[0];
         };
         const agent = await first('/build/agents', '/build/agents/');
@@ -120,8 +121,9 @@ await withUiStack(
           await step(`4 ${tag} the agent tab strip reaches every tab`, async () => {
             await open(agent);
             const reach = await page.evaluate(() => {
+              // Agent tabs are pages, so they are links in a nav, not ARIA tabs (RouteTabs).
               const row = document.querySelector('[data-testid=page-tabs-row]');
-              const tabs = [...row.querySelectorAll('[role=tab]')];
+              const tabs = [...row.querySelectorAll('nav[aria-label="Page sections"] a')];
               row.scrollLeft = row.scrollWidth;
               const r = row.getBoundingClientRect();
               const last = tabs.at(-1).getBoundingClientRect();
@@ -137,17 +139,19 @@ await withUiStack(
             const lefts = new Set();
             const notes = [];
             const info = [];
-            for (const tab of ['settings', 'evals', 'channels', 'limits']) {
+            for (const tab of ['settings', 'evals', 'channels', 'instructions']) {
               await open(`${agent}/${tab}`);
               const m = await page.evaluate(measure);
               m.headingSizes.forEach((s) => sizes.add(s));
               m.headingLefts.forEach((l) => lefts.add(l));
               info.push(tab + ': ' + m.headingInfo.join(' | '));
-              if (tab === 'limits') {
+              // Limits is a section of Settings: it spans the tab's column.
+              if (tab === 'settings') {
                 const w = await page.evaluate(() => {
-                  const c = document.querySelector('[data-testid=agent-limits]');
-                  const main = document.querySelector('[data-testid=page-header]').getBoundingClientRect();
-                  return [Math.round(c.getBoundingClientRect().width), Math.round(main.width)];
+                  // The Limits card sits inside the Settings column, which carries the same id.
+                  const c = [...document.querySelectorAll('[data-testid=agent-limits]')].at(-1);
+                  const panel = document.querySelector('[data-testid=agent-tab-settings]');
+                  return [Math.round(c.getBoundingClientRect().width), Math.round(panel.getBoundingClientRect().width)];
                 });
                 if (w[0] < w[1] - 4) notes.push(`limits ${w[0]} of ${w[1]}`);
               }
@@ -158,7 +162,7 @@ await withUiStack(
                   if (Math.abs(bt - ht) > 16) notes.push(`evals buttons ${bt} vs heading ${ht}`);
                 }
               }
-              if (tab === 'settings') {
+              if (tab === 'instructions') {
                 const gap = await page.evaluate(() => {
                   const b = document.querySelector('[data-testid=agent-view-prompt]');
                   const card = b?.closest('[data-testid=instruction-document]');
