@@ -337,7 +337,8 @@ def usecases_on_a_box_whose_stack_is(tmp_path: Path, health: str) -> list[str]:
         "#!/bin/sh\n"
         f'printf "%s\\n" "$*" | tr " " "\\n" | grep -E "^(health|up)$" >> "{calls}"\n'
         'case " $* " in\n'
-        f'  *" health "*) [ -f "{up}" ] && {{ echo "  platform  8100  ok (200)"; exit 0; }}\n'
+        f'  *" health "*) [ -f "{up}" ] && {{ printf "  platform  8100  ok (200)\\n  worker  -  -  running\\n"\n'
+        "    exit 0; }\n"
         '    echo "  platform  8100  refused"; exit 1 ;;\n'
         f'  *" up "*) touch "{up}" ;;\n'
         "esac\n"

@@ -6,14 +6,16 @@
 #   bash -s ensure <box-stack.sh   start the stack if it is not up, else leave it running
 #   bash -s start  <box-stack.sh   start it whatever its state (setup, after an install or a reset)
 
-# Up means every row of `make health` that has a port answers ok and the app answers 200. `make health` itself also
-# fails on a background loop whose first tick met a database the migrations were still building; the loops tick again
-# within seconds, so those rows (no port) do not count against the stack.
+# Up means every row of `make health` that has a port answers ok, the app answers 200, and the worker's process is
+# running (its row has no port: `worker - - running`). `make health` itself also fails on a background loop whose first
+# tick met a database the migrations were still building; the loops tick again within seconds, so those rows do not
+# count against the stack.
 box_stack_healthy() {
   make -s health >"$HOME/box/health.log" 2>&1
   local bad
   bad=$(grep -E '^ +[a-z]+ +[0-9]+ ' "$HOME/box/health.log" | grep -vc ' ok (' || true)
-  [ "$bad" = 0 ] && grep -q ' ok (200)' "$HOME/box/health.log"
+  [ "$bad" = 0 ] && grep -q ' ok (200)' "$HOME/box/health.log" &&
+    grep -Eq '^ +worker +- +- +running' "$HOME/box/health.log"
 }
 
 # start: run `make up`; ensure: only when the stack is not up. Prints "stack: up", or the end of the start's log and

@@ -9,9 +9,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "box-stack.sh"
 
-UP = "  platform  8100  ok (200)\n  console  3016  ok (200)\n"
-LOOPS_ERROR = UP + "  outbox  -  error (first tick met a migrating database)\n"
-DOWN = "  platform  8100  refused\n  console  3016  ok (200)\n"
+SERVICES = "  platform  8100  ok (200)\n  console  3016  ok (200)\n"
+UP = SERVICES + "  worker   -      -   running   pid 41\n"
+LOOPS_ERROR = UP + "  agents   outbox_relay       error          4 s ago (first tick met a migrating database)\n"
+DOWN = "  platform  8100  refused\n  console  3016  ok (200)\n  worker   -      -   running   pid 41\n"
+WORKER_DOWN = SERVICES + "  worker   -      -   DOWN   -\n"
 
 
 def stack(tmp_path: Path, mode: str, before: str, after_up: str = UP, up_rc: int = 0) -> tuple[int, str, list[str]]:
@@ -59,6 +61,42 @@ def test_background_loops_still_reporting_an_error_do_not_count_against_the_stac
     assert rc == 0 and made == ["health"], (out, made)
     rc, out, made = stack(tmp_path / "start", "start", DOWN, after_up=LOOPS_ERROR, up_rc=2)
     assert rc == 0 and made == ["up", "health"] and "background loops" in out, (out, made)
+
+
+def test_a_stack_whose_worker_is_down_is_started(tmp_path: Path) -> None:
+    """The worker's row has no port, so a rule that reads only port rows called the stack up without its worker, and
+    use cases ran with nothing claiming their background work."""
+    rc, out, made = stack(tmp_path / "ensure", "ensure", WORKER_DOWN)
+    assert rc == 0 and made == ["health", "up"] and "stack: down, starting it" in out, (out, made)
+    rc, out, made = stack(tmp_path / "start", "start", DOWN, after_up=WORKER_DOWN, up_rc=2)
+    assert rc == 1 and made == ["up", "health"], (out, made)
+
+
+def test_setup_starts_the_stack_through_box_stack_up(tmp_path: Path) -> None:
+    """Runs box-setup.sh's stack step with box_stack_up recording its call: the step must start the stack through it,
+    and stop setup when it fails."""
+    setup = (ROOT / "scripts" / "box-setup.sh").read_text()
+    body = setup[setup.index("# ---- the stack") : setup.index('step "demo data"')]
+    repo, calls = tmp_path / "repo", tmp_path / "calls"
+    (repo / "apps" / "console" / ".next").mkdir(parents=True)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for exe in ("make", "sed"):  # sed: the box has GNU sed, whose -i differs from the BSD one on a Mac
+        (bin_dir / exe).write_text("#!/bin/sh\nexit 0\n")
+        (bin_dir / exe).chmod(0o755)
+    head = (
+        "set -euo pipefail\n"
+        'step() { :; }; done_step() { echo "step done"; }; die() { echo "died: $*"; exit 1; }\n'
+        f'box_stack_up() {{ echo "$*" >> "{calls}"; return "${{STACK_RC:-0}}"; }}\n'
+        f'REPO="{repo}"; BOX="{tmp_path}"; SERVICES_CHANGED=0; OPS_PUBLIC_ORIGIN=https://b.example\n'
+    )
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
+    ok = subprocess.run(["bash", "-c", head + body], env=env, capture_output=True, text=True, check=False)
+    assert ok.returncode == 0 and "step done" in ok.stdout, ok.stdout + ok.stderr
+    assert calls.read_text().split() == ["start"]
+    env["STACK_RC"] = "1"
+    failed = subprocess.run(["bash", "-c", head + body], env=env, capture_output=True, text=True, check=False)
+    assert failed.returncode == 1 and "died: make up failed" in failed.stdout, failed.stdout + failed.stderr
 
 
 def test_a_service_that_stays_down_fails_the_start_with_the_end_of_its_log(tmp_path: Path) -> None:
