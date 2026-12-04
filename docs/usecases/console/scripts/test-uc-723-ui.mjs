@@ -359,18 +359,18 @@ async function walk(consoleUrl, browser, errors, mode) {
       const page = await signedIn(email);
       await page.setViewportSize({ width: 1440, height: 1000 });
       await settle(page);
-      // The first page the sidebar draws in each section; Work's first pages (Overview) sit in the header beside New chat, and Chat is its own hidden entry, not a row.
+      // The first page the sidebar draws in each section. Work's start is Overview, drawn above the Work group beside New chat; Chat is its own entry and My apps is where to go from Chat, so neither is a start.
       const first = await page.evaluate(() => {
-        const hrefs = (root) => [...root.querySelectorAll('a')].map((a) => a.getAttribute('href')).find((h) => h && !h.startsWith('/chat'));
-        const header = document.querySelector('[data-sidebar=header]');
-        return Object.fromEntries(
-          [...document.querySelectorAll('[data-sidebar=content] [data-nav-group]')].map((g) => [g.getAttribute('data-nav-group'), g.getAttribute('data-nav-group') === 'Work' && header ? (hrefs(header) ?? hrefs(g)) : hrefs(g)]),
-        );
+        const start = (links) => links.map((a) => a.getAttribute('href')).find((h) => h && !h.startsWith('/chat') && h !== '/work/apps');
+        const groups = [...document.querySelectorAll('[data-sidebar=content] [data-nav-group]')];
+        const top = [...document.querySelectorAll('[data-sidebar=header] a')];
+        return Object.fromEntries(groups.map((g) => [g.getAttribute('data-nav-group'), start(g.getAttribute('data-nav-group') === 'Work' ? [...top, ...g.querySelectorAll('a')] : [...g.querySelectorAll('a')])]));
       });
       for (const [root, label] of [['/work', 'Work'], ['/build', 'Agent Builder'], ['/data', 'Data Gateway'], ['/govern', 'Governance']]) {
         await page.goto(`${consoleUrl}${root}`, { waitUntil: 'domcontentloaded' });
         await page.waitForURL((u) => u.pathname !== root, { timeout: 20_000 }).catch(() => undefined);
         seen[`${email} ${root}`] = { landed: path(page), want: first[label] };
+        if (root === '/work') seen[`${email} sidebar`] = await page.locator('[data-sidebar=header] a, [data-sidebar=content] [data-nav-group=Work] a').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
         ok = ok && !!first[label] && path(page) === first[label];
       }
       await page.screenshot({ path: join(SHOTS, `section-roots-${email[0]}-1440.png`) });
