@@ -1,6 +1,6 @@
 # runner-service: owner, contracts, invariants, traps
 
-Status: current, written 2026-12-04 from the code and docs cited on each line. Working rules:
+Status: current. Facts come from the code and docs cited on each line. Working rules:
 [services/runner-service/CLAUDE.md](../../../services/runner-service/CLAUDE.md); `CLAUDE.md` below is that file.
 
 ## Owner

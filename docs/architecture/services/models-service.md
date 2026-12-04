@@ -1,6 +1,6 @@
 # models-service: owner, contracts, invariants, traps
 
-Status: current, written 2026-12-04 from the code and docs cited on each line. Working rules:
+Status: current. Facts come from the code and docs cited on each line. Working rules:
 [services/models-service/CLAUDE.md](../../../services/models-service/CLAUDE.md); `CLAUDE.md` below is that file.
 
 ## Owner

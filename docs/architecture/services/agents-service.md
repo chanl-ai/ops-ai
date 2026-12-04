@@ -1,6 +1,6 @@
 # agents-service: owner, contracts, invariants, traps
 
-Status: current, written 2026-12-04 from the code and docs cited on each line. A line marked "unsure" was not checked
+Status: current. Facts come from the code and docs cited on each line. A line marked "unsure" was not checked
 in code. Read by `ops-architect` and by builders mid-build; the service's working rules are in
 [services/agents-service/CLAUDE.md](../../../services/agents-service/CLAUDE.md).
 
@@ -30,18 +30,17 @@ in code. Read by `ops-architect` and by builders mid-build; the service's workin
 | A write carries an approval token bound to its input hash and the run's lease generation; a stale one is refused | `services/agents-service/CLAUDE.md:81` |
 | Definitions are data seeded from `seed/`, never code | `services/agents-service/CLAUDE.md:82` |
 | Chat use: every role of the agent's team may chat with it; a key holds no chat cell; a person in another team is refused. Every path that starts, continues or moves a conversation onto an agent calls `require_chat_use` for the agent's team | `api/auth.py:376`; called at `api/routers/chat.py:469` (start) and `:582` (hand over to another agent); a viewer without `workflows.run` is checked the same way for a turn by `require_agent_turn` (`api/auth.py:318-327`) |
-| A retry or regenerate of a turn is a turn: it passes the same access checks as a fresh one | stated here as the invariant; the regenerate branch is `api/routers/chat.py:754-798`. Unsure: whether `chat_turn` reaches the chat-use check only through `_thread_row` (`chat.py:140`), which was not read to its end |
+| A retry or regenerate of a turn is a turn: it must pass the chat-use check a fresh turn passes | Gap today: `chat_turn` (`api/routers/chat.py:747`) reads the thread with `_thread_row` (`:752`) and never calls `require_chat_use`; the regenerate branch is `:754-798`. Only start (`:469`) and hand over (`:582`) call it. What `chat_row` checks was not read |
 | Every route is authenticated; layers run `ops_engine` to `domain` to `app` to `activities` to `graphs` to `store` to `api` | `services/agents-service/CLAUDE.md:32-34`, enforced by `make standards` |
 | Tenant tables are read and written as `ops_runtime_tenant` under row security | `services/agents-service/src/ops_agents/store/tenancy.py:10` |
 
-### Example: a plan-to-code gap a stated invariant would have caught
+### Example: a plan-to-code gap a stated invariant catches
 
-The chat retry passed its own tests, but review found it skipped the chat-use check the design required. The tests
-exercised the retry's own behaviour, and no test or page said that every route which takes a turn must pass
-`require_chat_use`, so nothing compared the new path with the design. With the invariant in the table above, an
-architect names it in the plan ("a retry passes `require_chat_use` for the agent's team") and the test designer takes
-it as a testable statement: a viewer of another team who retries a turn is refused. This account comes from the review
-that found it; the retry's code at the time is not quoted here.
+A chat retry can pass its own tests while skipping the chat-use check the design requires, because the tests exercise
+the retry's behaviour and nothing states that every path which takes a turn must pass `require_chat_use` for the
+agent's team. With the invariant in the table above, the plan names it ("a retry passes `require_chat_use`") and the
+test designer takes it as a testable statement: a person of another team who retries a turn is refused. The turn path
+in `chat_turn` is the place to check against it.
 
 ## Known traps
 
@@ -58,4 +57,3 @@ that found it; the retry's code at the time is not quoted here.
 | A workflow agent step whose turn pauses | Never retry a paused turn: it pays the model again | `CLAUDE.md:97` |
 
 Paths without a prefix are under `services/agents-service/` (`CLAUDE.md` there; `api/` and `store/` under `src/ops_agents/`).
-The guide cites `create_app` at `api/app.py:243`; the code has it at `:459` (unsure which is current for other cites in it).
