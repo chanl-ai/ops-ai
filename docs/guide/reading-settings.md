@@ -74,5 +74,5 @@ A document type's check with `onFail: reject` ends the read as failed when the c
 ## Correcting a read
 
 People correct a read one field, cell or row at a time, and each change names the extraction's `revision`. A stale
-revision answers 409 and writes nothing. The SDK pages show the calls: [Python](../sdk/python.md#correct-a-document-read)
+revision answers 409 and writes nothing. Setting one field (`PATCH .../fields/{key}`) takes `revision` as optional, because callers written before rows and confirms existed send none: such a change is not checked, and the last writer wins. Adding or removing a row and confirming require it. The SDK pages show the calls: [Python](../sdk/python.md#correct-a-document-read)
 and [TypeScript](../sdk/typescript.md#correct-a-document-read).
