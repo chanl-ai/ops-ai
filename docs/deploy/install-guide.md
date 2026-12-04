@@ -177,6 +177,7 @@ OPS_FLAGS=mcp_gateway,tool_search
 | `area_tabs` | The console shows one area at a time, picked from the top bar |
 | `agents_v2` | A workflow's agent step runs its agent's own loop, so a plan the agent's builder reviews pauses the step in Human Tasks. Off, every agent step runs as it did in 1.1.0 |
 | `risk_area` | The console shows the Risk area (portfolio, project hub, assessment draft) and platform-service answers its `/v1/risk` routes; off, both answer not found. Its data is a fictional sample until a stored source replaces it (`OPS_RISK_SOURCE`) |
+| `sample_settings` | The console's settings pages that still show sample data: Usage and cost, Notifications, Webhooks, Gate policies and My security. Off, they are hidden and their addresses answer not found |
 
 If `OPS_FLAGS` contains a name that Ops AI does not recognise, every service stops at start and lists the flags it
 knows. A misspelt flag therefore shows up at once, instead of leaving you to think a feature is on when it is not.
