@@ -405,7 +405,7 @@ async def test_a_stream_that_fails_after_its_first_chunk_is_never_sent_again(rig
     assert (status, len(rig.upstream.hits)) == (200, 1), events
     assert "[DONE]" not in events, "a broken stream ends without [DONE]"
     found = await rows(rig.models, rig.key_id)
-    assert [(c["outcome"], c["attempt_of"]) for c in found] == [("error", None)], found
+    assert [(c["outcome"], c["reason"], c["attempt_of"]) for c in found] == [("error", "provider_unreachable", None)]
 
 
 async def test_a_retry_after_past_the_deadline_ends_the_call(models: Models, monkeypatch: pytest.MonkeyPatch) -> None:

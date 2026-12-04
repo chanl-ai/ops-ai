@@ -472,8 +472,8 @@ class Settings(BaseSettings):
     # How many times LiteLLM sends again an openai-compatible call the provider failed as passing (a 429, a 5xx, a
     # timeout, a dropped connection).
     models_litellm_retries: int = Field(default=2, ge=0, le=5)
-    # How long one LiteLLM call waits for the provider's whole answer before it is refused as provider_timeout; the
-    # same wait as the client a streamed call uses.
+    # How long one LiteLLM attempt waits on the provider (to connect, and between the parts of its answer) before it is
+    # refused as provider_timeout; a stream that keeps sending runs past it.
     models_provider_wait_s: float = Field(default=PROVIDER_WAIT_S, gt=0)
     # platform-service: the identity issuer. The public port serves sign-in and the key set; the internal port serves
     # API-key introspection and is never exposed by the public host.
