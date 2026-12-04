@@ -419,6 +419,7 @@ def self_test() -> int:
     plan = {
         "full": "false",
         "code": "true",
+        "usecases": "true",
         "scripts": "false",
         "release": "false",
         "console": "false",
