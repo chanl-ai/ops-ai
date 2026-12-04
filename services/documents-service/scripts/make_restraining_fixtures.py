@@ -91,7 +91,13 @@ def footer(c: Canvas, doc: Any) -> None:
 def build(story: list[Flowable], title: str) -> bytes:
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
-        buf, pagesize=LETTER, title=title, leftMargin=0.75 * inch, rightMargin=0.75 * inch, topMargin=0.6 * inch
+        buf,
+        pagesize=LETTER,
+        title=title,
+        leftMargin=0.75 * inch,
+        rightMargin=0.75 * inch,
+        topMargin=0.6 * inch,
+        invariant=1,
     )
     doc.build(story, onFirstPage=footer, onLaterPages=footer)
     return buf.getvalue()
