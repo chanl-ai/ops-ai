@@ -127,10 +127,6 @@ class EditNotAllowedError(FilesError):
     """The caller's role in the team does not change files (files.edit), so it records no data on one."""
 
 
-class KnowledgeNotReadableError(FilesError):
-    """A knowledge base's file asked for by a person whom knowledge search refuses (no knowledge.view)."""
-
-
 class RetentionChangeError(FilesError):
     pass
 

@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Literal, cast, get_args
 
+from ops_access import can
 from ops_files.models import (
     BulkResult,
     CompletedUpload,
@@ -64,7 +65,6 @@ from ops_files.service import (
     FilesConfig,
     FilesError,
     InvalidUploadError,
-    KnowledgeNotReadableError,
     NotDownloadableError,
     NotScannedError,
     QuarantinedError,
@@ -108,6 +108,7 @@ from ops_store import isolation
 
 if TYPE_CHECKING:
     from ops_files.settings import StorageSettings
+    from ops_identity import Principal
 
 _TEAM = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 _REF_ID = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
@@ -161,8 +162,9 @@ class Who:
     # Whether the caller may record what was read from a file: files:edit for a service, files.create for a
     # person until the extract workflow's step writes it.
     edits: bool = True
-    # knowledge.view in the team, the check knowledge search makes: without it a person reads no knowledge base's file.
-    reads_knowledge: bool = True
+    # The signed-in person; None for a service. A knowledge base's file asks them `can()` for knowledge.view, the
+    # check knowledge search makes, so a citation opens nothing search refuses.
+    person: Principal | None = None
 
 
 def _read_request(row: ReadRequestRow) -> ReadRequest:
@@ -274,8 +276,8 @@ class TenantFiles:
         row = await self._files.get(file_id)
         if row is None or row.file.team != who.team:
             raise FileMissingError(file_id)
-        if not who.reads_knowledge and _knowledge_file(row):
-            raise KnowledgeNotReadableError("your role in this team does not read knowledge bases")
+        if who.person is not None and _knowledge_file(row):
+            can(who.person, "knowledge", "view", team=who.team, what="knowledge")
         return row
 
     async def request_read(self, who: Who, file_id: str, body: ReadRequestIn, *, key: str | None) -> ReadRequest:
