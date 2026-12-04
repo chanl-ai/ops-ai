@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import asyncio
 import time
+import tomllib
 from collections.abc import AsyncGenerator, Callable, Coroutine, Sequence
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request, Response
@@ -196,6 +198,17 @@ IdempotencyKey = Annotated[
 ]
 
 
+# The service's budgets.toml: its GET statement budgets, and the per-page reading estimate rows.
+BUDGETS = Path(__file__).resolve().parents[2] / "budgets.toml"
+
+
+def reading_costs() -> list[tuple[str, str]]:
+    """(tier, per-page estimate) for fast and accurate, from budgets.toml's reading-cost rows; read once at startup, so
+    a missing row stops the service at boot rather than on the first ask."""
+    rows = tomllib.loads(BUDGETS.read_text())
+    return [(tier, str(rows[f"reading-cost {tier}"]["per_page"])) for tier in ("fast", "accurate")]
+
+
 def create_documents_app(
     *,
     engine: Any,
@@ -213,6 +226,7 @@ def create_documents_app(
     plugin templates from tools-service for /v1/templates; without it those routes answer 503. `type_uses` asks
     agents-service which workflows read a type before it is deleted; without it (a test app) the delete does not ask."""
     config = Settings()
+    reading_cost_rows = reading_costs()
     readings = (
         readings or extractor.readings or Readings(extractor.files, ReadingsStore(engine), models=extractor.models)
     )
@@ -482,16 +496,11 @@ def create_documents_app(
     @docs.get(
         "/reading-cost",
         response_model=Envelope[ReadingCost],
-        responses=error_responses({501: "Not available on this service yet"}),
         dependencies=[service_scope("view")],
     )
-    async def reading_cost(  # pyright: ignore[reportUnusedFunction]
-        who: Caller,
-        document_type_id: str | None = Query(None, alias="documentTypeId", min_length=1, max_length=64),
-    ) -> JSONResponse:
-        """What reading one document costs at each tier, from the measured tokens of the type's reads (the tenant's,
-        else a default) at each alias's current price."""
-        raise NotYetAvailable("Reading cost is not available on this service yet.")
+    async def reading_cost(who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """What reading one page costs at each tier: a fixed estimate, labelled so, from budgets.toml."""
+        return ok({"tiers": [{"tier": t, "perPage": cost, "label": "Estimate"} for t, cost in reading_cost_rows]})
 
     @docs.post("/purge", response_model=Envelope[Purged], dependencies=[service_scope("delete", services_only=True)])
     async def purge(body: PurgeIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]

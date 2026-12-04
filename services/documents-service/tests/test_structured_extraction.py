@@ -554,3 +554,15 @@ async def test_15_struck_text_on_the_court_order_is_never_read_as_current(make: 
     fid = await s.stored(look_alike("court_order").data, name="order.pdf", mime=PDF)
     body = await extract(s, fid, [{"key": "title", "type": "text", "required": True}])
     assert body["fields"]["title"]["value"] == title, body["fields"]["title"]
+
+
+async def test_12d_the_cost_per_tier_is_a_per_page_estimate(make: Make) -> None:
+    s = make(Models(), None)
+    async with s.client as c:
+        r = await c.get("/v1/documents/reading-cost", headers=OPS)
+    assert r.status_code == 200, r.text
+    tiers = {t["tier"]: t for t in r.json()["data"]["tiers"]}
+    assert set(tiers) == {"fast", "accurate"}, tiers
+    assert all(t["label"] == "Estimate" and float(t["perPage"]) > 0 for t in tiers.values()), tiers
+    assert float(tiers["accurate"]["perPage"]) > float(tiers["fast"]["perPage"]), tiers
+    assert not any("token" in k.lower() for t in tiers.values() for k in t), tiers

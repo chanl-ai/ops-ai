@@ -523,8 +523,7 @@ export interface paths {
         };
         /**
          * Reading Cost
-         * @description What reading one document costs at each tier, from the measured tokens of the type's reads (the tenant's,
-         *     else a default) at each alias's current price.
+         * @description What reading one page costs at each tier: a fixed estimate, labelled so, from budgets.toml.
          */
         get: operations["documents_reading_cost"];
         put?: never;
@@ -1563,6 +1562,7 @@ export interface components {
             pagesTotal: number | null;
             /** Readerversion */
             readerVersion: string;
+            readingTier?: components["schemas"]["ReadingTierUsed"] | null;
             /** Renditionid */
             renditionId?: string | null;
             settings: components["schemas"]["ReadingSettingsOut"];
@@ -1857,12 +1857,10 @@ export interface components {
         };
         /**
          * ReadingCost
-         * @description Cost per document at each tier, the one owner of that number: the team setting, the type editor and the
-         *     Extract dialog read it here.
+         * @description Cost per page at each tier, the one owner of that number: the team setting, the type editor and the Extract
+         *     dialog read it here.
          */
         ReadingCost: {
-            /** Documenttypeid */
-            documentTypeId: string | null;
             /** Tiers */
             tiers: components["schemas"]["TierCost"][];
         };
@@ -1941,6 +1939,8 @@ export interface components {
              * @default 0
              */
             imageShare: number;
+            /** Markdown */
+            markdown?: string | null;
             /** Number */
             number: number;
             ocr?: components["schemas"]["ReadingOcrQuality"] | null;
@@ -2256,18 +2256,17 @@ export interface components {
         };
         /**
          * TierCost
-         * @description What reading one document costs at a tier, at the alias's current price; null when the price is unknown.
+         * @description What reading one page costs at a tier: a fixed estimate from budgets.toml, not a measure of the team's reads.
          */
         TierCost: {
-            /** Aliases */
-            aliases: string[];
             /**
-             * Basis
-             * @enum {string}
+             * Label
+             * @default Estimate
+             * @constant
              */
-            basis: "type" | "tenant" | "default";
-            /** Perdocument */
-            perDocument: string | null;
+            label: "Estimate";
+            /** Perpage */
+            perPage: string;
             /**
              * Tier
              * @enum {string}
@@ -5171,9 +5170,7 @@ export interface operations {
     };
     documents_reading_cost: {
         parameters: {
-            query?: {
-                documentTypeId?: string | null;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
@@ -5225,7 +5222,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Conflicts with the current state */
+            /** @description Not ready or already in another state */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5254,15 +5251,6 @@ export interface operations {
             };
             /** @description Server error */
             500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not available on this service yet */
-            501: {
                 headers: {
                     [name: string]: unknown;
                 };

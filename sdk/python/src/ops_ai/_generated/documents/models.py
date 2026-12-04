@@ -431,9 +431,8 @@ class TestRun(TypedDict, closed=True):
 
 
 class TierCost(TypedDict, closed=True):
-    aliases: list[str]
-    basis: Literal["type", "tenant", "default"]
-    perDocument: str | None
+    label: NotRequired[Literal["Estimate"]]
+    perPage: str
     tier: Literal["fast", "accurate"]
 
 
@@ -636,7 +635,6 @@ class ReadingBlock(TypedDict, closed=True):
 
 
 class ReadingCost(TypedDict, closed=True):
-    documentTypeId: str | None
     tiers: list[TierCost]
 
 
@@ -646,6 +644,7 @@ class ReadingPage(TypedDict, closed=True):
     formFields: NotRequired[list[ReadingFormField]]
     height: NotRequired[float | None]
     imageShare: NotRequired[float]
+    markdown: NotRequired[str | None]
     number: int
     ocr: NotRequired[ReadingOcrQuality | None]
     source: Literal["text", "ocr", "mixed", "model", "none"]
@@ -754,6 +753,7 @@ class FileReading(TypedDict, closed=True):
     pagesDone: int
     pagesTotal: int | None
     readerVersion: str
+    readingTier: NotRequired[ReadingTierUsed | None]
     renditionId: NotRequired[str | None]
     settings: ReadingSettingsOut
     status: Literal["none", "queued", "reading", "done", "failed"]

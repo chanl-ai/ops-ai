@@ -333,9 +333,7 @@ export const documentsOperations = {
     "method": "GET",
     "path": "/v1/documents/reading-cost",
     "pathParams": [],
-    "query": [
-      "documentTypeId"
-    ],
+    "query": [],
     "stream": false
   },
   "documents_remove_row": {

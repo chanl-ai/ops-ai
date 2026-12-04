@@ -268,20 +268,18 @@ class FieldsFrom(In):
 
 
 class TierCost(Out):
-    """What reading one document costs at a tier, at the alias's current price; null when the price is unknown."""
+    """What reading one page costs at a tier: a fixed estimate from budgets.toml, not a measure of the team's reads."""
 
     tier: ReadingTier
-    aliases: list[str]
-    per_document: str | None
-    # What the token counts came from: the type's own reads, the tenant's, or a default guess.
-    basis: Literal["type", "tenant", "default"]
+    # A decimal amount in dollars, as a string so no float rounding reaches the console.
+    per_page: str
+    label: Literal["Estimate"] = "Estimate"
 
 
 class ReadingCost(Out):
-    """Cost per document at each tier, the one owner of that number: the team setting, the type editor and the
-    Extract dialog read it here."""
+    """Cost per page at each tier, the one owner of that number: the team setting, the type editor and the Extract
+    dialog read it here."""
 
-    document_type_id: str | None
     tiers: list[TierCost]
 
 

@@ -2554,6 +2554,16 @@
             "title": "Readerversion",
             "type": "string"
           },
+          "readingTier": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadingTierUsed"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "renditionId": {
             "anyOf": [
               {
@@ -3356,19 +3366,8 @@
       },
       "ReadingCost": {
         "additionalProperties": false,
-        "description": "Cost per document at each tier, the one owner of that number: the team setting, the type editor and the\nExtract dialog read it here.",
+        "description": "Cost per page at each tier, the one owner of that number: the team setting, the type editor and the Extract\ndialog read it here.",
         "properties": {
-          "documentTypeId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Documenttypeid"
-          },
           "tiers": {
             "items": {
               "$ref": "#/components/schemas/TierCost"
@@ -3378,7 +3377,6 @@
           }
         },
         "required": [
-          "documentTypeId",
           "tiers"
         ],
         "title": "ReadingCost",
@@ -3592,6 +3590,17 @@
             "default": 0.0,
             "title": "Imageshare",
             "type": "number"
+          },
+          "markdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Markdown"
           },
           "number": {
             "title": "Number",
@@ -4502,34 +4511,17 @@
       },
       "TierCost": {
         "additionalProperties": false,
-        "description": "What reading one document costs at a tier, at the alias's current price; null when the price is unknown.",
+        "description": "What reading one page costs at a tier: a fixed estimate from budgets.toml, not a measure of the team's reads.",
         "properties": {
-          "aliases": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Aliases",
-            "type": "array"
-          },
-          "basis": {
-            "enum": [
-              "type",
-              "tenant",
-              "default"
-            ],
-            "title": "Basis",
+          "label": {
+            "const": "Estimate",
+            "default": "Estimate",
+            "title": "Label",
             "type": "string"
           },
-          "perDocument": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Perdocument"
+          "perPage": {
+            "title": "Perpage",
+            "type": "string"
           },
           "tier": {
             "enum": [
@@ -4542,9 +4534,7 @@
         },
         "required": [
           "tier",
-          "aliases",
-          "perDocument",
-          "basis"
+          "perPage"
         ],
         "title": "TierCost",
         "type": "object"
@@ -10057,27 +10047,9 @@
     },
     "/v1/documents/reading-cost": {
       "get": {
-        "description": "What reading one document costs at each tier, from the measured tokens of the type's reads (the tenant's,\nelse a default) at each alias's current price.",
+        "description": "What reading one page costs at each tier: a fixed estimate, labelled so, from budgets.toml.",
         "operationId": "documents_reading_cost",
         "parameters": [
-          {
-            "in": "query",
-            "name": "documentTypeId",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 64,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Documenttypeid"
-            }
-          },
           {
             "in": "header",
             "name": "authorization",
@@ -10202,7 +10174,7 @@
                 }
               }
             },
-            "description": "Conflicts with the current state"
+            "description": "Not ready or already in another state"
           },
           "422": {
             "content": {
@@ -10233,16 +10205,6 @@
               }
             },
             "description": "Server error"
-          },
-          "501": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Not available on this service yet"
           },
           "503": {
             "content": {

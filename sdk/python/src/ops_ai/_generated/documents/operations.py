@@ -268,7 +268,7 @@ OPERATIONS: dict[str, Operation] = {
         "method": "GET",
         "path": "/v1/documents/reading-cost",
         "pathParams": [],
-        "query": ["documentTypeId"],
+        "query": [],
         "stream": False,
     },
     "documents_remove_row": {
@@ -544,11 +544,9 @@ class Operations:
         "Purge"
         return self._t.call(SERVICE, OPERATIONS["documents_purge"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def documents_reading_cost(self, *, document_type_id: str | None = None) -> ReadingCost:
+    def documents_reading_cost(self) -> ReadingCost:
         "Reading Cost"
-        return self._t.call(
-            SERVICE, OPERATIONS["documents_reading_cost"], {}, {"documentTypeId": document_type_id}, {}, None
-        )  # type: ignore[no-any-return]
+        return self._t.call(SERVICE, OPERATIONS["documents_reading_cost"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
     def documents_ask_reading(self, body: ReadingIn) -> FileReading:
         "Ask Reading"
@@ -844,11 +842,9 @@ class AsyncOperations:
         "Purge"
         return await self._t.call(SERVICE, OPERATIONS["documents_purge"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def documents_reading_cost(self, *, document_type_id: str | None = None) -> ReadingCost:
+    async def documents_reading_cost(self) -> ReadingCost:
         "Reading Cost"
-        return await self._t.call(
-            SERVICE, OPERATIONS["documents_reading_cost"], {}, {"documentTypeId": document_type_id}, {}, None
-        )  # type: ignore[no-any-return]
+        return await self._t.call(SERVICE, OPERATIONS["documents_reading_cost"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def documents_ask_reading(self, body: ReadingIn) -> FileReading:
         "Ask Reading"
