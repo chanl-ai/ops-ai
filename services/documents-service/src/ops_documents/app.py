@@ -213,7 +213,9 @@ def create_documents_app(
     plugin templates from tools-service for /v1/templates; without it those routes answer 503. `type_uses` asks
     agents-service which workflows read a type before it is deleted; without it (a test app) the delete does not ask."""
     config = Settings()
-    readings = readings or extractor.readings or Readings(extractor.files, ReadingsStore(engine))
+    readings = (
+        readings or extractor.readings or Readings(extractor.files, ReadingsStore(engine), models=extractor.models)
+    )
 
     async def kept(start: Callable[[], Coroutine[Any, Any, None]]) -> None:
         # Each process reports its own failures on /health/background; one that still escapes is logged here, so it

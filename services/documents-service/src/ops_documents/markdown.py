@@ -19,14 +19,15 @@ import io
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import date
 from email import policy
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
-from ops_service_kit.http import Json
+from ops_extract.page_images import PageImage
+from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.logging import get_logger
 from ops_service_kit.model_calls import ModelCallError
 
@@ -73,6 +74,29 @@ WORD = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 SHEET = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 DECK = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 PANDOC_INPUT = {".odt": "odt", ".rtf": "rtf", ".docx": "docx", ".html": "html", ".htm": "html"}
+
+
+class VisionModels(Protocol):
+    """The model client the transcription calls; the extractor's own (ops_documents.extraction.Models)."""
+
+    async def structured(
+        self,
+        system: str,
+        user: str,
+        schema: Json,
+        *,
+        run: str,
+        step: str,
+        tenant: str,
+        usage: Any = None,
+        images: Sequence[PageImage] = (),
+    ) -> JsonValue: ...
+
+
+class UprightPages(Protocol):
+    """A read's page images turned upright, or None for a page the read may not send (ops_documents.extraction)."""
+
+    async def upright(self, n: int) -> PageImage | None: ...
 
 
 def paged(mime: str) -> bool:

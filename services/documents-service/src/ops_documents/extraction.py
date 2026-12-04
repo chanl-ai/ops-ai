@@ -70,10 +70,6 @@ JUDGE_ALIAS = "extract-judge"
 STEP_ALIASES = {markdown.STEP: VISION_ALIAS, second_read.SECOND: VISION_ALIAS, second_read.JUDGE: JUDGE_ALIAS}
 # Steps whose answer means nothing without the image: refused images fail the call instead of asking with text alone.
 IMAGE_ONLY = {markdown.STEP}
-# The most pages of one file the vision model transcribes; later pages keep their text layer.
-MARKDOWN_PAGES = 50
-# Pages transcribed at once for one read.
-MARKDOWN_SLOTS = 4
 
 
 # models-service's refusals a person can act on, as the read's error: a spent budget waits for its reset, a busy model
@@ -538,6 +534,11 @@ class Extractor:
     second_opinion: bool = True
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
     _pending: Pending = field(default_factory=Pending)
+
+    def __post_init__(self) -> None:
+        # The readings transcribe pages with this extractor's model client, so one key pays for every model call.
+        if self.readings is not None and self.readings.models is None:
+            self.readings.models = self.models
 
     async def ask(
         self,
@@ -1080,72 +1081,20 @@ class Extractor:
         self, row: ExtractionRow, file: FileInfo, pages: Pages, pictures: Pictures | None, usage: Usage, *,
         limited: bool,
     ) -> Pages:  # fmt: skip
-        """The pages as annotated Markdown (ops_documents.markdown), the only text the readers read. Made once per
-        team, file and settings and kept with the file's readings, so a read again never converts twice. The layout
-        stays the reading's, for boxes and templates."""
+        """The pages as annotated Markdown (Readings.markdown), the only text the readers read. The layout stays the
+        reading's, for boxes and templates."""
+        if self.readings is None:
+            return pages
         who = Who(tenant_id=row.tenant_id, team=row.team, actor=row.asked_by)
-        is_paged = markdown.paged(file.mime)
-        seen = is_paged and pictures is not None and await pictures.allowed()
+        seen = markdown.paged(file.mime) and pictures is not None and await pictures.allowed()
         ocr = row.request.get("ocr")
         settings = settings_of(ocr if isinstance(ocr, bool | str) else None)
-        key = f"{settings.key}:{markdown.VERSION}:{'v' if seen else 't'}"
-        if limited:
-            # A limited read converts only its pages; the whole file's Markdown is kept by an unlimited read.
-            key = ""
-        kept = await self.readings.markdown_kept(who, file, key) if self.readings is not None and key else None
-        if kept is None:
-            kept, whole = await self._converted(row, file, pages, pictures if seen else None, usage, limited=limited)
-            # A page the vision model failed on holds its text layer only for this read; kept, it would stand in
-            # for that page on every later read of the file.
-            if self.readings is not None and key and whole:
-                await self.readings.keep_markdown(who, file, key, kept)
-        texts = {n: t for n, t in kept.items() if t.strip()}
+        made = await self.readings.markdown(
+            who, file, "accurate" if seen else "fast", settings=settings, pages=pages, pictures=pictures, run=row.id,
+            usage=usage, limited=limited,
+        )  # fmt: skip
+        texts = {n: t for n, t in made.items() if t.strip()}
         return replace(pages, texts=texts, ocr=set(), confidence={})
-
-    async def _converted(
-        self, row: ExtractionRow, file: FileInfo, pages: Pages, pictures: Pictures | None, usage: Usage, *,
-        limited: bool,
-    ) -> tuple[dict[int, str], bool]:  # fmt: skip
-        """The pages' Markdown, and whether every page the vision model was asked for came back."""
-        if not markdown.paged(file.mime):
-            data = await self.files.read(Who(tenant_id=row.tenant_id, team=row.team, actor=row.asked_by), file)
-            try:
-                units = await asyncio.to_thread(markdown.native, data, file.name, file.mime)
-            except Exception as e:
-                log.warning("native conversion failed", extra={"extraction": row.id, "error": type(e).__name__})
-                units = None
-            return (units if units is not None else dict(pages.texts)), True
-        numbers = sorted(pages.texts) if limited else list(range(1, max(pages.count, 1) + 1))
-        numbers = numbers[:MARKDOWN_PAGES]
-        if pictures is None or self.models is None:
-            return {n: f"{markdown.TEXT_LAYER}\n{pages.texts[n]}" for n in numbers if n in pages.texts}, True
-        models = self.models
-        slots = asyncio.Semaphore(MARKDOWN_SLOTS)
-
-        async def one(n: int) -> tuple[int, str | None]:
-            async with slots:
-                image = await pictures.upright(n)
-                if image is None:
-                    return n, ""
-
-                async def ask() -> JsonValue:
-                    return await models.structured(
-                        markdown.VISION, f"Page {n}", markdown.SCHEMA, run=row.id, step=markdown.STEP,
-                        tenant=row.tenant_id, usage=usage, images=[image],
-                    )  # fmt: skip
-
-                return n, await markdown.vision_page(ask, n)
-
-        out: dict[int, str] = {}
-        whole = True
-        for n, text in await asyncio.gather(*(one(n) for n in numbers)):
-            # "" is a page with no picture to send; None is one the vision model never answered.
-            whole = whole and text is not None
-            if text:
-                out[n] = text
-            elif n in pages.texts:
-                out[n] = f"{markdown.TEXT_LAYER}\n{pages.texts[n]}"
-        return out, whole
 
     async def _second_opinion(
         self, row: ExtractionRow, file: FileInfo, fields: list[FieldDefinition], first: Json, pages: Pages, *,

@@ -19,7 +19,9 @@ from collections.abc import Callable, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from typing import Any, Literal
 
+from ops_documents import markdown as md
 from ops_documents.errors import FileMissingError, FileNotReadyError, PolicyUnreadError
 from ops_documents.files import Files, Who
 from ops_documents.models import reading_words
@@ -35,6 +37,7 @@ from ops_documents.picture_reading import (
 )
 from ops_documents.renditions import DRAWN, Renditions, RenditionWaiting, on_pages, page_texts, undrawn
 from ops_documents.store.readings import PENDING, ReadingRow, ReadingsStore
+from ops_extract.pages import Pages
 from ops_files_client import FileInfo
 from ops_ingest.reading import (
     READER_VERSION,
@@ -117,6 +120,11 @@ def next_tries(wait: str | None, tries: int) -> int | None:
         return tries
     return tries + 1 if tries < PICTURE_RETRIES else None
 
+
+# The most pages of one file the vision model transcribes; later pages keep their text layer.
+MARKDOWN_PAGES = 50
+# Pages transcribed at once for one read.
+MARKDOWN_SLOTS = 4
 
 POLICY_UNREAD = "The team's page picture policy could not be read. Try again shortly."
 # A queued reading whose team turned page pictures off (or whose policy could not be read) before a picture left: it
@@ -218,6 +226,8 @@ class Readings:
     pictures: PictureReading | None = None
     # Draws Word files and decks as pages for a knowledge read; None reads them as text only.
     renditions: Renditions | None = None
+    # Transcribes page images into Markdown (`markdown`); None keeps every page's text layer.
+    models: md.VisionModels | None = None
     _queued: list[ReadingRow] = field(default_factory=list[ReadingRow])
     _running: dict[tuple[str, ...], str] = field(default_factory=dict[tuple[str, ...], str])
     _pending: Pending = field(default_factory=Pending)
@@ -332,6 +342,74 @@ class Readings:
             pages=pages,
             duration_ms=row.duration_ms or 0,
         )
+
+    async def markdown(
+        self, who: Who, file: FileInfo, tier: Literal["fast", "accurate"], *, settings: ReadingSettings, pages: Pages,
+        pictures: md.UprightPages | None, run: str, usage: Any = None, limited: bool = False,
+    ) -> dict[int, str]:  # fmt: skip
+        """The file as annotated Markdown by page (ops_documents.markdown), the text every reader reads. `pages` is the
+        file's reading as text, for page numbers and each page the vision model does not transcribe. Accurate sends a
+        paged file's pages, turned upright, to the vision model; fast keeps their text layer. Made once per team, file,
+        OCR settings and tier and kept with the file's readings, so it is never converted twice. A limited read
+        (`limited`, some pages only) converts only its pages and keeps nothing."""
+        accurate = tier == "accurate" and md.paged(file.mime) and pictures is not None
+        key = "" if limited else f"{settings.key}:{md.VERSION}:{'v' if accurate else 't'}"
+        kept = await self.markdown_kept(who, file, key) if key else None
+        if kept is not None:
+            return kept
+        made, whole = await self._converted(
+            who, file, pages, pictures if accurate else None, run=run, usage=usage, limited=limited
+        )
+        # A page the vision model failed on holds its text layer only for this read; kept, it would stand in for that
+        # page on every later read of the file.
+        if key and whole:
+            await self.keep_markdown(who, file, key, made)
+        return made
+
+    async def _converted(
+        self, who: Who, file: FileInfo, pages: Pages, pictures: md.UprightPages | None, *, run: str, usage: Any,
+        limited: bool,
+    ) -> tuple[dict[int, str], bool]:  # fmt: skip
+        """The pages' Markdown, and whether every page the vision model was asked for came back."""
+        if not md.paged(file.mime):
+            data = await self.files.read(who, file)
+            try:
+                units = await asyncio.to_thread(md.native, data, file.name, file.mime)
+            except Exception as e:
+                log.warning("native conversion failed", extra={"run": run, "error": type(e).__name__})
+                units = None
+            return (units if units is not None else dict(pages.texts)), True
+        numbers = sorted(pages.texts) if limited else list(range(1, max(pages.count, 1) + 1))
+        numbers = numbers[:MARKDOWN_PAGES]
+        if pictures is None or self.models is None:
+            return {n: f"{md.TEXT_LAYER}\n{pages.texts[n]}" for n in numbers if n in pages.texts}, True
+        models = self.models
+        slots = asyncio.Semaphore(MARKDOWN_SLOTS)
+
+        async def one(n: int) -> tuple[int, str | None]:
+            async with slots:
+                image = await pictures.upright(n)
+                if image is None:
+                    return n, ""
+
+                async def ask() -> Any:
+                    return await models.structured(
+                        md.VISION, f"Page {n}", md.SCHEMA, run=run, step=md.STEP, tenant=who.tenant_id, usage=usage,
+                        images=[image],
+                    )  # fmt: skip
+
+                return n, await md.vision_page(ask, n)
+
+        out: dict[int, str] = {}
+        whole = True
+        for n, text in await asyncio.gather(*(one(n) for n in numbers)):
+            # "" is a page with no picture to send; None is one the vision model never answered.
+            whole = whole and text is not None
+            if text:
+                out[n] = text
+            elif n in pages.texts:
+                out[n] = f"{md.TEXT_LAYER}\n{pages.texts[n]}"
+        return out, whole
 
     async def markdown_kept(self, who: Who, file: FileInfo, key: str) -> dict[int, str] | None:
         """The file's Markdown kept under `key` (ops_documents.markdown, made for an extraction), by page."""
