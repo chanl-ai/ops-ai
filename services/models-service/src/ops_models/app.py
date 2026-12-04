@@ -2108,7 +2108,7 @@ def create_models_app(
                     http,
                     call=gate.call_id,
                     retries=settings.models_litellm_retries,
-                    timeout=PROVIDER_WAIT_S,
+                    timeout=settings.models_provider_wait_s,
                 )
         except ProviderError as e:
             await gate.log("error", e.code)

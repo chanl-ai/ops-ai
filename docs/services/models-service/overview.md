@@ -143,7 +143,7 @@ An `openai-compatible` connection's whole chat and embedding calls go through Li
 `providers.py`). Streams, Azure OpenAI, Bedrock and the scripted provider keep models-service's own client, and nothing
 of ours retries. Each call builds a LiteLLM router holding the one deployment the alias serves, discarded after the call, and sends it on an
 OpenAI client built on the app's own HTTP client with the account's key, so LiteLLM reads no key from the
-environment. A failure is sent again up to `OPS_MODELS_LITELLM_RETRIES` times (default 2):
+environment. A failure is sent again up to `OPS_MODELS_LITELLM_RETRIES` times (default 2), and one call waits `OPS_MODELS_PROVIDER_WAIT_S` seconds (default 60) for the provider's whole answer:
 
 | The provider | Retried |
 |---|---|

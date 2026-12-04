@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from functools import cache
 from types import ModuleType
-from typing import Any, Literal, Protocol, cast, get_args
+from typing import Any, Literal, Protocol, TypedDict, cast, get_args
 from urllib.parse import quote
 
 import httpx
@@ -522,6 +522,21 @@ def _refused_fields(e: BaseException) -> str:
     return f"code={getattr(e, 'code', None)} param={getattr(e, 'param', None)}"
 
 
+class _CallMetadata(TypedDict, total=False):
+    ops_call: str
+
+
+class _CallParams(TypedDict, total=False):
+    metadata: _CallMetadata
+
+
+class _FailureEvent(TypedDict, total=False):
+    """The parts of LiteLLM's failure event this reads."""
+
+    litellm_params: _CallParams
+    exception: BaseException
+
+
 @cache
 def litellm_module() -> ModuleType:
     """LiteLLM, imported on the first call, so a service that makes none (or a test of another route) never loads it.
@@ -536,10 +551,9 @@ def litellm_module() -> ModuleType:
         this method by its parameter names, so they keep LiteLLM's: under another name the event is dropped."""
 
         async def async_log_failure_event(  # pyright: ignore[reportIncompatibleMethodOverride]
-            self, kwargs: dict[str, Any], response_obj: object, start_time: datetime, end_time: datetime
+            self, kwargs: _FailureEvent, response_obj: object, start_time: datetime, end_time: datetime
         ) -> None:
-            params = cast(dict[str, Any], kwargs.get("litellm_params") or {})
-            call = cast(dict[str, Any], params.get("metadata") or {}).get("ops_call")
+            call = kwargs.get("litellm_params", {}).get("metadata", {}).get("ops_call")
             held = _ATTEMPTS.get(str(call))
             error = kwargs.get("exception")
             if held is None or not isinstance(error, BaseException):
@@ -680,7 +694,8 @@ class LiteLLMProvider(OpenAICompatibleProvider):
         extra = {k: v for k, v in knobs.items() if k not in own}
         sent = {k: v for k, v in knobs.items() if k in own}
         if extra:
-            sent["extra_body"] = {**cast(dict[str, Any], sent.get("extra_body") or {}), **extra}
+            own_extra = sent.get("extra_body")
+            sent["extra_body"] = {**(own_extra if isinstance(own_extra, dict) else {}), **extra}
         answer = await self._through("acompletion", model_id, allowed_openai_params=list(knobs), **sent)
         try:
             return _completion(answer)
@@ -690,7 +705,7 @@ class LiteLLMProvider(OpenAICompatibleProvider):
     async def embed(self, model_id: str, inputs: list[str], dimensions: int | None) -> Embedded:
         # LiteLLM refuses `dimensions` for a model its price map does not list as taking it; the alias's model is the
         # account's choice, so the width is passed through as asked.
-        width: dict[str, Any] = (
+        width: Json = (
             {"dimensions": dimensions, "allowed_openai_params": ["dimensions"]} if dimensions is not None else {}
         )
         answer = await self._through("aembedding", model_id, input=inputs, **width)
