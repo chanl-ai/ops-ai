@@ -10,7 +10,7 @@ import Link from 'next/link';
 import { AgentHelpersTab } from './helpers-tab';
 import { AgentLoopTab } from './loop-tab';
 import { useParams, usePathname, useRouter } from 'next/navigation';
-import { ArrowLeft, Bot, CircleAlert, FlaskConical, Info, MoreHorizontal, Pause, Play, RefreshCw, Rocket, Send, Sparkles, Star, Trash2, Users } from 'lucide-react';
+import { ArrowLeft, Bot, CircleAlert, FlaskConical, Hourglass, Info, MoreHorizontal, Pause, Play, RefreshCw, Rocket, Send, Sparkles, Star, Trash2, Users } from 'lucide-react';
 import { toast } from 'sonner';
 
 import {
@@ -425,7 +425,7 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
                   data-testid="test-agent-button"
                   aria-label="Test"
                 >
-                  {/* At phone width Test and Publish show their icons alone, which keeps the actions on one row. */}
+                  {/* At phone width Test, Publish and In review show their icons alone, which keeps the actions on one row. */}
                   <FlaskConical className="size-4" /> <span className="max-sm:sr-only">Test</span>
                 </Button>
               }
@@ -438,7 +438,9 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
                   )}
                   {newest?.state === 'in_review' && newest.reviewId && (
                     <Button variant="outline" asChild title="Opens the request" data-testid="agent-publish-in-review">
-                      <Link href={`/work/tasks?review=${newest.reviewId}`}>In review</Link>
+                      <Link href={`/work/tasks?review=${newest.reviewId}`} aria-label="In review">
+                        <Hourglass className="size-4" /> <span className="max-sm:sr-only">In review</span>
+                      </Link>
                     </Button>
                   )}
                 </>
