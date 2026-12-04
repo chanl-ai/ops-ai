@@ -441,3 +441,16 @@ def test_ci_ok_judges_a_pull_request_with_the_base_branchs_gate(tmp_path: Path) 
     )
     assert gate.returncode == 1, "the pull request's weakened ci_ok.py judged its own run"
     assert steps and "merge_group" in steps[0]["if"] and "pull_request" in steps[0]["if"]
+
+
+def test_ci_ok_codeql_step_passes_when_the_base_gate_predates_it(tmp_path: Path) -> None:
+    """With the base's ci_ok.py, an open pull request based before --codeql existed failed ci-ok with exit 2."""
+    (tmp_path / "scripts").mkdir()
+    old = 'import sys\nprint("usage: ci_ok.py <needs> <jobs> | --self-test", file=sys.stderr)\nsys.exit(2)\n'
+    (tmp_path / "scripts/ci_ok.py").write_text(old)
+    step = next(s for s in _ci_ok()[0]["steps"] if "--codeql" in s.get("run", ""))
+    env = {"PATH": os.environ["PATH"], "GITHUB_EVENT_NAME": "pull_request", "PR_NUMBER": "5"}
+    out = subprocess.run(
+        ["bash", "-c", step["run"]], cwd=tmp_path, env=env, capture_output=True, text=True, check=False
+    )
+    assert out.returncode == 0 and "codeql gate: base predates the gate, skipped" in out.stdout, out.stdout + out.stderr

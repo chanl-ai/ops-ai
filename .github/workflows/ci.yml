@@ -728,7 +728,13 @@ jobs:
           DRAFT: ${{ github.event.pull_request.draft }}
           PLAN_MAY_SKIP: ${{ github.base_ref == 'main' && (startsWith(github.head_ref, 'rc/') || startsWith(github.head_ref, 'hotfix/')) }}
           CODEQL_WAIT: "300"
-        run: python3 scripts/ci_ok.py --codeql
+        run: |
+          # The base's copy runs here; a pull request based before the gate existed passes, and the queue run, on
+          # develop's current copy, still gates it.
+          if ! python3 scripts/ci_ok.py --help 2>&1 | grep -q -- --codeql; then
+            echo "codeql gate: base predates the gate, skipped"; exit 0
+          fi
+          python3 scripts/ci_ok.py --codeql
       - env:
           NEEDS: ${{ toJSON(needs) }}
           DRAFT: ${{ github.event.pull_request.draft }}
