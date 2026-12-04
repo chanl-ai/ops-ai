@@ -165,3 +165,52 @@ async def test_the_alias_uses_count_each_agent_naming_an_alias_once(tmp_path: Pa
         )
     assert counted.status_code == 200 and counted.json()["data"] == {"bank-standard": 2, "unused": 0}, counted.text
     assert unscoped.status_code == 403, unscoped.text
+
+
+async def test_a_temperature_range_saved_before_its_alias_is_served_is_held_at_publish(tmp_path: Path) -> None:
+    url = f"sqlite+aiosqlite:///{tmp_path / 'db.sqlite'}"
+    engine = create_async_engine(url)
+    async with engine.begin() as c:
+        await c.run_sync(metadata.create_all)
+        await c.run_sync(engine_metadata.create_all)
+    app = create_app(
+        Settings(database_url=url, seed_dir=SEED),
+        model=scripted_model(),
+        engine=engine,
+        checkpointer=InMemorySaver(),
+        graph_models=FakeGraphModels(),
+        knowledge=fixture_knowledge(),
+    )
+
+    class Later(Knobs):
+        """`new-reasoner` is not served until the test maps it, and then onto a model that takes no temperature."""
+
+        served = False
+
+        async def chat_models(self) -> list[Json]:
+            fresh: list[Json] = [{"name": "new-reasoner", "kind": "chat"}] if self.served else []
+            return [*await super().chat_models(), *fresh]
+
+        async def knobs(self, alias: str) -> Json:
+            return await super().knobs("fast-reasoner" if alias == "new-reasoner" else alias)
+
+    hooks = {"response": [response_checker(app)]}
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://t", event_hooks=hooks) as c,
+    ):
+        aliases = Later()
+        app.state.runtime.model_aliases = aliases
+        made = await c.post(
+            "/v1/agents", json={"name": "Claims Helper", "role": "answers claims", "model": "bank-standard"}
+        )
+        assert made.status_code == 201, made.text
+        agent_id = made.json()["data"]["id"]
+        limits = {"allowedModels": ["new-reasoner"], "temperature": {"min": 0, "max": 0.7}}
+        saved = await save_agent(c, agent_id, {"limits": limits})
+        assert saved.status_code == 200, saved.text
+
+        aliases.served = True
+        r = await c.post(f"/v1/agents/{agent_id}/publish-requests", json={"version": saved.json()["data"]["version"]})
+    assert r.status_code == 422 and r.json()["error"]["code"] == "model_setting_invalid", r.text
+    assert "gpt-5-mini" in r.json()["error"]["message"] and "temperature" in r.json()["error"]["message"], r.text
