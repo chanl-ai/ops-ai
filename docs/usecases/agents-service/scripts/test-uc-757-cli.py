@@ -13,16 +13,13 @@ from typing import Any
 
 from apps_walk import ops_cli
 from brief_steps import (
-    COMPLIANCE_HEADINGS,
     COMPLIANCE_TEXT,
-    SECTION_HEADINGS,
     SECTIONS,
     brief,
     compliance_id,
     compliance_sections,
     confirm_skill,
     freeze_skill,
-    headings,
     sections_brief,
     with_compliance,
 )
@@ -79,18 +76,20 @@ with bank_stack() as s:
         "9 opsai applies and publishes a skill with steps and an agent with a brief, after adding what it mentions",
         live_skill.get("publishedVersion") == 1
         and len(live_skill["content"]["steps"]) == 3
-        and agent.get("promptMode") == "brief"
+        and bool(((agent.get("brief") or {}).get("sections")))
         and [p["id"] for p in before["problems"]] == [f"tool:{read}"]
         and [(b["code"], b["field"]) for b in before.get("blockers") or []] == [("missing_reference", "brief.howToAnswer")]
         and (after["canRequest"], after["problems"], after.get("blockers")) == (True, [], [])
         # A brief's never rules are reviewed by a second person, so the request waits for one or is live at once.
         and asked.get("status") in ("pending", "approved")
-        and live["uses"]["skills"] == 2,
-        (live_skill.get("publishedVersion"), agent.get("promptMode"), before, after, asked.get("status"), live.get("uses")),
+        # The freeze skill and the confirm skill it hands to are both on the agent.
+        and len(live.get("skills") or []) == 2,
+        (live_skill.get("publishedVersion"), bool((agent.get("brief") or {}).get("sections")), before, after, asked.get("status"), live.get("skills")),
     )
 
-    # 27. The same sections from a file: `apply` takes the brief's `sections`, and `export` prints them with the
-    # prompt's start written in order (the never rules follow it on every turn, so they are not in the export).
+    # 27. The same sections from a file: `apply` takes the brief's `sections`, and `export` prints them as the spec's
+    # sections, each with its heading. The prompt they make is checked through the API and the SDK; export prints the
+    # spec, not the prompt.
     desk_file = written(
         "sections", {"name": f"Sections desk cli {RUN}", "role": "Freezes accounts", "brief": sections_brief(SECTIONS)}
     )
@@ -98,13 +97,13 @@ with bank_stack() as s:
     stored: dict[str, Any] = {}
     if code == 0 and isinstance(desk, dict):
         stored = answer(ops_cli("builder", "agents", "export", str(desk["id"])))
-    replied = (stored.get("brief") or {}).get("sections")
+    replied = [(x.get("kind"), x.get("heading"), x.get("text")) for x in (stored.get("brief") or {}).get("sections") or []]
     check(
-        "27 opsai applies a brief with Tone and a custom section, and export prints both with the prompt in order",
+        "27 opsai applies a brief with Tone and a custom section, and export prints both with their headings",
         code == 0
-        and replied == [{**SECTIONS[0]}, {"kind": "tone", "name": "Tone", "text": "Calm and plain."}]
-        and headings(str(stored.get("instructions", ""))) == SECTION_HEADINGS[:-1],
-        (code, desk if code else replied, headings(str(stored.get("instructions", "")))),
+        and [x for x in replied if x[0] in ("custom", "tone")]
+        == [("custom", "Freeze wording", SECTIONS[0]["text"]), ("tone", "Tone", "Calm and plain.")],
+        (code, desk if code else replied),
     )
 
     # 31. The workspace's list from files: `opsai agents sections` prints it, `sections-apply` saves a file as an
@@ -126,18 +125,18 @@ with bank_stack() as s:
     )
     code, noted = ops_cli("builder", "agents", "apply", noted_file)
     stored = answer(ops_cli("builder", "agents", "export", str(noted["id"]))) if code == 0 and isinstance(noted, dict) else {}
-    names = [(x.get("name"), x.get("text")) for x in (stored.get("brief") or {}).get("sections") or []]
+    fixed = {"purpose", "goal", "how_to_answer", "hand_off", "examples", "never", "success"}
+    names = [(x.get("heading"), x.get("text")) for x in (stored.get("brief") or {}).get("sections") or [] if x.get("kind") not in fixed]
     reset, _ = ops_cli("admin", "agents", "sections-reset")
     _, restored = ops_cli("admin", "agents", "sections")
     check(
-        "31 opsai saves the workspace's sections as an admin and is refused as a viewer, and export prints the added section in its place",
+        "31 opsai saves the workspace's sections as an admin and is refused as a viewer, and export prints the added section with its name",
         applied == 0
         and by_viewer != 0
         and names == [("Compliance notes", COMPLIANCE_TEXT), ("Voice", "Calm and plain.")]
-        and headings(str(stored.get("instructions", ""))) == COMPLIANCE_HEADINGS[:-1]
         and reset == 0
         and bool(listing)
         and restored == listing,
-        (applied, by_viewer, names, headings(str(stored.get("instructions", ""))), reset, compliance_id(restored)),
+        (applied, by_viewer, names, reset, compliance_id(restored)),
     )
 finish()
