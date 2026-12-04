@@ -125,12 +125,17 @@ def _data(r: httpx.Response) -> Any:
 
 
 async def _upload(
-    c: httpx.AsyncClient, body: bytes = PDF, *, mime: str = "application/pdf", name: str = "s.pdf"
+    c: httpx.AsyncClient,
+    body: bytes = PDF,
+    *,
+    mime: str = "application/pdf",
+    name: str = "s.pdf",
+    purpose: str = "chat_attachment",
 ) -> Any:
     ticket = _data(
         await c.post(
             "/v1/files/uploads",
-            json={"name": name, "size": len(body), "mime": mime, "purpose": "chat_attachment"},
+            json={"name": name, "size": len(body), "mime": mime, "purpose": purpose},
             headers=OPS,
         )
     )
@@ -437,35 +442,62 @@ async def test_a_retried_upload_with_one_idempotency_key_is_one_file(client: Cli
 
 
 async def test_the_detail_says_who_may_delete_and_a_chat_only_member_cannot(client: Client) -> None:
-    """A builder sees Delete and deletes; a chat-only member, who does not read team files, does not delete one."""
+    """A chat-only member reads a team file but neither sees Delete nor deletes it; a builder does both."""
     async with client() as builder:
         ticket = await _upload(builder)
         f = _data(await builder.post(f"/v1/files/uploads/{ticket['fileId']}/complete", headers=OPS))["file"]
         mine = _data(await builder.get(f"/v1/files/{f['id']}", headers=OPS))
     assert (mine["canEdit"], mine["canDelete"], mine["canPublish"]) == (False, True, False)
     async with client(role="chat_user") as chatter:
+        seen = _data(await chatter.get(f"/v1/files/{f['id']}", headers=OPS))
         refused = await chatter.delete(f"/v1/files/{f['id']}", headers=OPS)
+    assert seen["canDelete"] is False
     assert (refused.status_code, refused.json()["error"]["code"]) == (403, "role_required"), refused.text
 
 
-async def test_a_chat_user_holding_a_file_id_reads_nothing_of_the_file(client: Client) -> None:
-    """A chat user (no files.view) who has a file's id from a citation is refused on every read route, as a
-    knowledge base's search refuses them; the builder who uploaded it still downloads it."""
+async def test_a_chat_user_downloads_their_attachment_but_reads_nothing_of_a_knowledge_file(
+    client: Client, tenant: str
+) -> None:
+    """A chat user (no files.view, no knowledge.view) downloads the attachment they sent, and is refused every read
+    of a knowledge base's file whose id a citation gave them, as the base's search refuses them: one stored for a
+    source, or any file a source uses."""
+    kb_token = mint_service_token(
+        dev_service_signer(),
+        service="kb",
+        audience="files",
+        tenant_id=tenant,
+        scopes=["files:edit"],
+        team_id="team_ops",
+    )
+    used = {"type": "source", "refId": "src_1", "name": "Policies"}
     async with client() as builder:
-        ticket = await _upload(builder)
-        f = _data(await builder.post(f"/v1/files/uploads/{ticket['fileId']}/complete", headers=OPS))["file"]
-        assert (await builder.post(f"/v1/files/{f['id']}/download-url", headers=OPS)).status_code == 200
+        ticket = await _upload(builder, purpose="knowledge_source")
+        kb = _data(await builder.post(f"/v1/files/uploads/{ticket['fileId']}/complete", headers=OPS))["file"]
+        assert (await builder.post(f"/v1/files/{kb['id']}/download-url", headers=OPS)).status_code == 200
+        ticket = await _upload(builder, PDF + b"%case\n", purpose="case_attachment")
+        source = _data(await builder.post(f"/v1/files/uploads/{ticket['fileId']}/complete", headers=OPS))["file"]
+        kb_edit = {"Authorization": f"Bearer {kb_token}"}
+        attached = await builder.post(f"/v1/files/{source['id']}/references", json=used, headers=kb_edit)
+        assert attached.status_code in (200, 201), attached.text
     async with client(role="chat_user") as chatter:
+        # Other bytes than the knowledge file's: the same bytes in one team are one file (dedupe).
+        ticket = await _upload(chatter, PDF + b"%own\n")
+        own = _data(await chatter.post(f"/v1/files/uploads/{ticket['fileId']}/complete", headers=OPS))["file"]
+        link = await chatter.post(f"/v1/files/{own['id']}/download-url", headers=OPS)
+        assert link.status_code == 200, link.text
+        got = await chatter.get(_data(link)["url"], headers=OPS)
+        assert (got.status_code, got.content) == (200, PDF + b"%own\n"), got.text[:120]
         refused = [
-            await chatter.post(f"/v1/files/{f['id']}/download-url", headers=OPS),
-            await chatter.get(f"/v1/files/{f['id']}/content", headers=OPS),
-            await chatter.get(f"/v1/files/{f['id']}", headers=OPS),
+            await chatter.post(f"/v1/files/{kb['id']}/download-url", headers=OPS),
+            await chatter.get(f"/v1/files/{kb['id']}/content", headers=OPS),
+            await chatter.get(f"/v1/files/{kb['id']}", headers=OPS),
             await chatter.get("/v1/files", headers=OPS),
-            await chatter.get("/v1/files/options", params={"ids": f["id"]}, headers=OPS),
-            await chatter.get(f"/v1/files/{f['id']}/read-requests/k1", headers=OPS),
+            await chatter.get("/v1/files/options", params={"ids": kb["id"]}, headers=OPS),
+            await chatter.get(f"/v1/files/{kb['id']}/read-requests/k1", headers=OPS),
             await chatter.get("/v1/watches", headers=OPS),
+            await chatter.post(f"/v1/files/{source['id']}/download-url", headers=OPS),
         ]
-    assert [r.status_code for r in refused] == [403] * 7, [r.text[:80] for r in refused]
+    assert [r.status_code for r in refused] == [403] * 8, [r.text[:80] for r in refused]
     assert {r.json()["error"]["code"] for r in refused} == {"role_required"}
 
 
