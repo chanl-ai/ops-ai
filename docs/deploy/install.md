@@ -18,7 +18,7 @@ schema. The script has also run on Docker Desktop for macOS. It has not yet been
 | Item | What you need |
 |---|---|
 | The machine | Linux with Docker Engine 24 or newer, Docker Compose 2.22 or newer, `curl` and `tar`. At least 4 GB of memory for the containers and 15 GB of free disk where Docker keeps its images ([Sizing](../guide/deployment-options.md#sizing)) |
-| A free port | 8890 by default. Your TLS terminator (the reverse proxy or load balancer that serves HTTPS) forwards to it |
+| A free port | 8890 by default. Your TLS terminator (the reverse proxy or load balancer that serves HTTPS) forwards to it, and the address of that terminator or load balancer, as the services see it, must be in `OPS_FORMS_TRUSTED_PROXIES`. Sign-in counts wrong passwords per caller address and reads that address through the trusted proxies only; with the terminator missing from the list, every caller counts as the terminator, and 50 wrong passwords from anyone lock password sign-in for everyone for the lockout time. List only the terminator's own range: a caller inside a trusted range can name the address it is counted as. A terminator that forwards TCP without adding `X-Forwarded-For` cannot pass the address on; there, set `OPS_SIGNIN_ADDRESS_MAX_FAILURES=0` to count per email and per person only ([Compose limits](compose.md#limits)) |
 | A database | For a trial, the script starts one for you. For real use, your own PostgreSQL 15 or newer with the `vector` extension available, and either a login that may change the schema or a DBA who applies the scripts the install writes ([Database](database.md)) |
 | A model | An OpenAI-compatible endpoint, its model name and its key. For a first look, the script's built-in test model needs none of these |
 | The first admin | A name, an email address and a password of at least 12 characters (the script generates one when you give none) |
@@ -172,6 +172,7 @@ OPS_FLAGS=mcp_gateway,tool_search
 | `plugin_updates` | Each team keeps the plugin version it took and reviews an upgrade before its tools change |
 | `area_tabs` | The console shows one area at a time, picked from the top bar |
 | `agents_v2` | A workflow's agent step runs its agent's own loop, so a plan the agent's builder reviews pauses the step in Human Tasks. Off, every agent step runs as it did in 1.1.0 |
+| `risk_area` | The console shows the Risk area (portfolio, project hub, assessment draft) and platform-service answers its `/v1/risk` routes; off, both answer not found. Its data is a fictional sample until a stored source replaces it (`OPS_RISK_SOURCE`) |
 
 If `OPS_FLAGS` contains a name that Ops AI does not recognise, every service stops at start and lists the flags it
 knows. A misspelt flag therefore shows up at once, instead of leaving you to think a feature is on when it is not.

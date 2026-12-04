@@ -37,6 +37,12 @@ BUDGETS = Path(__file__).parents[1] / "budgets.toml"
 statement_budget = pytest.fixture(budget_check)
 
 
+@pytest.fixture(autouse=True)
+def risk_area_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The Risk area's routes answer only with their flag on; on here, so their budget is of the read, not the 404."""
+    monkeypatch.setenv("OPS_FLAGS", '["risk_area"]')
+
+
 @pytest.fixture
 def app(signin: SignInRig) -> FastAPI:
     return signin.app
@@ -52,7 +58,14 @@ def seed_team(signin: SignInRig) -> SeedTeam:
     """`n` more people in the Security team (the rig admin's acting team), invites, API keys, teams, custom roles,
     sign-in secrets and OIDC providers; once, a SAML provider and a test sign-in through it for the ids their paths
     name."""
-    ids: dict[str, str] = {"team_id": signin.ops_team, "role_id": "viewer", "key": "requesterMayDecide"}
+    ids: dict[str, str] = {
+        "team_id": signin.ops_team,
+        "role_id": "viewer",
+        "key": "requesterMayDecide",
+        # The Risk area's sample records (seed/risk-sample.json).
+        "project_id": "prj_atlas",
+        "assessment_id": "asm_atlas_cra",
+    }
 
     async def seed(n: int) -> Seeded:
         now = now_iso()

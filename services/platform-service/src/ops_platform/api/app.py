@@ -25,7 +25,7 @@ from ops_identity.fastapi import Tx
 from ops_policy import STEP_UP_TTL_S, CredentialStore, Ed25519Signer, TokenError, verify
 from ops_service_kit import narrow
 from ops_service_kit.background import BackgroundHealthOut
-from ops_service_kit.client_address import client_address
+from ops_service_kit.client_address import client_address, counted_address
 from ops_service_kit.credentials import credential_store
 from ops_service_kit.errors import Conflict, Forbidden, NotFound, Unauthorized, ValidationFailed
 from ops_service_kit.http import (
@@ -62,6 +62,7 @@ from ..oauth.metadata import server_metadata
 from ..oauth.token import Tokens
 from ..passwords import Passwords, email_key_from
 from ..policies import Policies
+from ..risk import source_for as risk_source_for
 from ..roles import Roles, permissions_view
 from ..signin_options import SignInOptions
 from ..signin_settings import ProviderMetadata, SignInSettings
@@ -85,6 +86,7 @@ from ..team_usage import AgentsUsage, UsageReader, team_usage
 from ..teams import Members
 from ..tenants import install_account
 from ..workspace_lifecycle import WorkspaceLifecycle
+from .risk_routes import install_risk_routes
 from .schemas import (
     DOMAIN,
     AcceptIn,
@@ -378,8 +380,9 @@ def create_public_app(
     # call an identity provider, DNS, the credential store, mail or agents-service take none either, so no
     # transaction is open during the call. Every other route reads and writes in one request transaction.
     @app.post("/v1/auth/sign-in", tags=["auth"], response_model=Envelope[SessionOut], responses=ERRORS)
-    async def sign_in(body: SignIn) -> Any:  # pyright: ignore[reportUnusedFunction]
-        return ok(_issued(await auth.sign_in(body.email, body.password, request_id=new_id("req"))))
+    async def sign_in(body: SignIn, request: Request) -> Any:  # pyright: ignore[reportUnusedFunction]
+        source = counted_address(request, sign.trusted_proxies, dev=sign.dev)
+        return ok(_issued(await auth.sign_in(body.email, body.password, request_id=new_id("req"), source=source)))
 
     if demo_password is not None and dev_people is not None:
         _dev_sign_in(app, auth, store, demo_password, _seeded_people(dev_people), sample_teams=sample_teams)
@@ -612,6 +615,9 @@ def create_public_app(
         if x_team_id is None and len(named) != 1:
             return Actor(str(claims["tenant_id"]), "*", str(claims["sub"]), new_id("req"))
         return await acting(claims, x_team_id)
+
+    app.state.risk_source = risk_source_for(settings)
+    install_risk_routes(app, acting, settings)
 
     readers = services or ServiceAuth(
         audience="platform", verifiers=service_verifiers(settings, "platform"), scopes=settings.service_scopes

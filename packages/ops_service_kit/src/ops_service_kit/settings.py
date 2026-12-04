@@ -485,6 +485,10 @@ class Settings(BaseSettings):
     # Dev only: the one password for every seeded person. Ignored outside dev, where password sign-in is closed.
     platform_demo_password: SecretStr = SecretStr("northfield-demo")
     platform_seed_file: Path = _PLATFORM_SEED
+    # Where the Risk area's reads come from (flag risk_area): "sample" serves the fictional portfolio in
+    # risk_sample_file to every team. A stored source takes its place here, in ops_platform.risk.source_for.
+    risk_source: Literal["sample"] = "sample"
+    risk_sample_file: Path = _REPO_ROOT / "services" / "platform-service" / "seed" / "risk-sample.json"
     # Dev only: the sample teams' manifests (`make sample-teams` installs them). Their people who have an account are
     # offered on the dev sign-in page beside the seed's; a missing folder offers none.
     platform_sample_teams_dir: Path = _REPO_ROOT / "scripts" / "sample-team" / "teams"
@@ -518,6 +522,12 @@ class Settings(BaseSettings):
     signin_max_failures: int = Field(default=5, ge=1)
     signin_failure_window_seconds: int = Field(default=900, ge=1)
     signin_lockout_seconds: int = Field(default=900, ge=1)
+    # Wrong passwords one source address may send in the same window, whichever emails they name, before sign-in
+    # from it is refused for the lockout time. Above the per-person limit, since an office behind one address
+    # shares it; a right password never clears it, or one account of the guesser's own would reset it. 0 turns the
+    # per-address count off, for an install whose proxy cannot pass the caller's address on (see
+    # forms_trusted_proxies): there every caller has the proxy's address, and one count would lock them all.
+    signin_address_max_failures: int = Field(default=50, ge=0)
     password_reset_max_per_window: int = Field(default=3, ge=1)
     password_reset_window_seconds: int = Field(default=3600, ge=1)
     # PBKDF2-SHA256 work factor for stored passwords; a hash made with fewer is replaced at the next sign-in.
@@ -674,12 +684,17 @@ class Settings(BaseSettings):
     # The embed app's own origins (apps/embed), such as https://ops.bank.example. A widget request from one of
     # them speaks for the bank page its session names; nothing in the request (Host, X-Forwarded-Host) can add one.
     embed_origins: list[str] = Field(default_factory=list[str])
-    # The proxies a request may pass through on its way here, as CIDRs (ops_service_kit.client_address): the caller is
-    # the right-most X-Forwarded-For entry outside them, so everyone behind Caddy or the embed app is not counted as one
-    # address. Read by every limit counted per address: hosted form submissions (agents-service) and assistant
+    # The proxies a request may pass through on its way here, as CIDRs (ops_service_kit.client_address): a request from
+    # one of them is counted as the right-most X-Forwarded-For entry outside them, so everyone behind Caddy or the
+    # embed app is not counted as one address; any other request is counted as its own peer, whatever it forwards.
+    # Read by every limit counted per address: hosted form submissions (agents-service) and assistant
     # registrations and sign-in starts (platform-service). Set per deploy: the compose network, or Fly's private one.
     forms_trusted_proxies: list[str] = Field(default_factory=lambda: ["127.0.0.1/32"])
     gateway_sub: str = "runtime:local"
+    # Calls one person (or API key) may make to one tool operation in a minute, beside the operation's own limit for
+    # everyone, so one caller cannot spend a team's whole count. A run acting for nobody is held by the operation's
+    # limit alone: agents-service is the one caller of every such run in a tenant.
+    tools_rate_per_caller_per_min: int = Field(default=30, ge=1)
     opa_url: str = "http://127.0.0.1:8181"
     # make/env.mk's OPS_INFRA: "external" in the devcontainer, where PostgreSQL and OPA are compose side containers and
     # there is no docker to start a private OPA (opa_server.py).

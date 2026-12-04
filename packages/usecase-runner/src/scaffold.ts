@@ -1,13 +1,32 @@
 // `new <service> "<title>"`: the next id, a doc from the template, a registry row, and an api script that fails until
 // it is written, so a new use case cannot pass before it tests anything.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { UseCase } from './registry.ts';
 import { USECASE_DIR } from './resolve.ts';
 
-export function nextId(registry: UseCase[]): string {
-  const max = registry.reduce((m, u) => (/^uc-\d{3}$/.test(u.id) ? Math.max(m, Number(u.id.slice(3))) : m), 0);
-  return `uc-${String(max + 1).padStart(3, '0')}`;
+/** The id after the registry's highest, past any id a script already holds: a branch can add a script before its
+ * registry row lands, and reusing that id overwrites the script. */
+export function nextId(registry: UseCase[], taken: ReadonlySet<string> = new Set()): string {
+  let n = registry.reduce((m, u) => (/^uc-\d{3}$/.test(u.id) ? Math.max(m, Number(u.id.slice(3))) : m), 0) + 1;
+  while (taken.has(`uc-${String(n).padStart(3, '0')}`)) n += 1;
+  return `uc-${String(n).padStart(3, '0')}`;
+}
+
+/** Every id a use case script under `docs/usecases/<service>/scripts/` already holds. */
+export function scriptIds(root: string): Set<string> {
+  const ids = new Set<string>();
+  const base = join(root, USECASE_DIR);
+  if (!existsSync(base)) return ids;
+  for (const service of readdirSync(base, { withFileTypes: true })) {
+    const dir = join(base, service.name, 'scripts');
+    if (!service.isDirectory() || !existsSync(dir)) continue;
+    for (const f of readdirSync(dir)) {
+      const m = /^test-(uc-\d{3})-/.exec(f);
+      if (m) ids.add(m[1]!);
+    }
+  }
+  return ids;
 }
 
 export function slug(title: string): string {
@@ -122,13 +141,14 @@ export function scaffold(root: string, registry: UseCase[], service: string, tit
   const bad = layers.filter((l) => !(ADDABLE_LAYERS as readonly string[]).includes(l));
   if (bad.length || !layers.length) throw new Error(`layers for a new use case are some of ${ADDABLE_LAYERS.join(', ')}; got "${layers.join(',')}" (no new console tests for now)`);
   if (!existsSync(join(root, 'services', service))) throw new Error(`no services/${service}; a use case belongs to a service folder`);
-  const id = nextId(registry);
+  const id = nextId(registry, scriptIds(root));
   const doc = join(USECASE_DIR, service, `${slug(title)}.md`);
   if (existsSync(join(root, doc))) throw new Error(`${doc} already exists; pick a title naming a different topic`);
   const scripts = layers.map((l) => [join(USECASE_DIR, service, 'scripts', `test-${id}-${l}.py`), STUBS[l]!(id)] as const);
   for (const [path, body] of [[doc, docTemplate(id, service, title, layers)] as const, ...scripts]) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
-    writeFileSync(join(root, path), body);
+    // `wx` refuses to replace a file: a scaffold never overwrites a written test.
+    writeFileSync(join(root, path), body, { flag: 'wx' });
   }
   const readme = join(root, USECASE_DIR, 'README.md');
   const lines = readFileSync(readme, 'utf8').split('\n');

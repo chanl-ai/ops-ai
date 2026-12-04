@@ -1,1 +1,0 @@
-{"date": "2026-11-30", "title": "Withdrawing an agent no longer fails at random", "description": "Two changes that set up the same event workflow at once both succeed, instead of one failing with a server error.", "tag": "fix"}

@@ -52,11 +52,18 @@ connections:
 
 
 @contextmanager
-def _worker(auth: dict[str, str], gateway: str) -> Generator[None]:
-    """One worker on the run's database and gateway, so a run goes on after a person connects."""
+def _worker(
+    auth: dict[str, str], gateway: str, models_url: str | None = None, extra: dict[str, str] | None = None
+) -> Generator[None]:
+    """One worker on the run's database and gateway, so a run goes on after a person connects. With `models_url` its AI
+    and agent steps call models-service with agents-service's key; without it they fail with "no model configured"."""
     from usecase_harness import AGENTS_DIR, LOG_DIR, _env, pg_url  # pyright: ignore[reportPrivateUsage]
 
     env = _env() | auth | {"OPS_DATABASE_URL": pg_url(), "OPS_GATEWAY_URL": gateway, "OPS_ENGINE_POLL_SECONDS": "0.2"}
+    if models_url:
+        # bank-standard is one of the aliases models() seeds on the scripted model; there is no "default" there.
+        env |= {"OPS_MODELS_URL": models_url, "OPS_MODELS_KEY": "mk_dev_agents", "OPS_MODEL_ALIAS": "bank-standard"}
+    env |= extra or {}
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     with (LOG_DIR / "worker-page.log").open("ab") as fh:
         proc = subprocess.Popen(
@@ -333,12 +340,39 @@ def _agent_step_stack(stack: ExitStack, names: list[str]) -> dict[str, dict[str,
     return out
 
 
-def _platform_stack(stack: ExitStack, names: list[str], worker: bool = False) -> dict[str, dict[str, Any]]:
+def _extract_alias(api: Any, models_url: str, signed_in: Any, admin: str) -> None:
+    """The install's `extract` alias on the scripted model: extraction asks for it and falls back to `default`, which
+    a scripted stack without the fake OpenAI does not have. Install aliases are the install owner's (the platform
+    role), as on Settings, Models."""
+    from api_as import team_of  # scripts/ is on the path only from _platform_stack
+
+    session = signed_in(api, admin)
+    token, team = session.get("token"), team_of(session.get("principal") or {}) or "team_ops"
+    body = {
+        "name": "extract",
+        "providerId": "prov_install_scripted",
+        "modelId": "scripted-standard",
+        "clearedSensitivity": "confidential",
+        "inputPerMillion": "1.25",
+        "outputPerMillion": "10",
+    }
+    headers = {"Authorization": f"Bearer {token}", "X-Team-Id": team}
+    with httpx.Client(base_url=models_url, timeout=30) as m:
+        made = m.post("/v1/models/aliases?scope=install", json=body, headers=headers)
+    if made.status_code not in (201, 409):
+        raise SystemExit(f"page_stack: the extract alias was refused: {made.status_code} {made.text[:300]}")
+
+
+def _platform_stack(
+    stack: ExitStack, names: list[str], worker: bool = False, files_dir: Path | None = None
+) -> dict[str, dict[str, Any]]:
     """The services the real stack runs, for a page whose row names no stack of its own: platform-service signing the
     page's people in, models-service, tools-service and agents-service (on the scripted model, gateway to that
     tools-service), each verifying platform tokens. A ui script gets the same from the harness
     (packages/usecase-runner/src/harness.ts resolveStack). Each profile is a dev role or a seeded person
-    (scripts/api_as.py email_for), acting in that person's own team with their own tokens."""
+    (scripts/api_as.py email_for), acting in that person's own team with their own tokens. With `files_dir`,
+    files-service (scanning inline) and documents-service too, so a page can upload a file and a worker's Extract
+    from file can read it; the install gets an `extract` alias on the scripted model, as extraction asks for that."""
     sys.path.insert(0, str(ROOT / "scripts"))
     from api_as import Refused, email_for, team_of  # scripts/ is on the path only from here
     from usecase_harness import (
@@ -348,6 +382,9 @@ def _platform_stack(stack: ExitStack, names: list[str], worker: bool = False) ->
         PLATFORM_PORT,
         TOOLS_PORT,
         agents,
+        documents,
+        files,
+        free_port,
         models,
         platform,
         signed_in,
@@ -367,16 +404,31 @@ def _platform_stack(stack: ExitStack, names: list[str], worker: bool = False) ->
     api, _inner = stack.enter_context(platform())
     models_url = stack.enter_context(models(auth))
     stack.enter_context(tools({**auth, "OPS_AGENTS_URL": local_url(AGENTS_PORT)}))
-    stack.enter_context(agents(gateway_url=gateway, models_url=models_url, env=auth))
-    if worker:
-        # A run started with wait goes on only while a worker takes it from the queue.
-        stack.enter_context(_worker(auth, gateway))
     services = {
         "platform": local_url(PLATFORM_PORT),
         "models": local_url(MODELS_PORT),
         "tools": gateway,
         "agents": local_url(AGENTS_PORT),
     }
+    stored: dict[str, str] = {}
+    if files_dir is not None:
+        _extract_alias(api, models_url, signed_in, email_for("platform"))
+        # Ports of their own: agents() starts kb() with a files-service and documents-service on the run's ports.
+        kept = stack.enter_context(
+            files(files_dir, scanning="eicar", agents_url=local_url(AGENTS_PORT), port=free_port())
+        )
+        files_url = str(kept.base_url).rstrip("/")
+        read = stack.enter_context(
+            documents(
+                files_url, models_url=models_url, platform_url=local_url(PLATFORM_PORT), env=auth, port=free_port()
+            )
+        )
+        stored = {"OPS_FILES_URL": files_url, "OPS_DOCUMENTS_URL": str(read.base_url).rstrip("/")}
+        services |= {"files": stored["OPS_FILES_URL"], "documents": stored["OPS_DOCUMENTS_URL"]}
+    stack.enter_context(agents(gateway_url=gateway, models_url=models_url, env=auth | stored))
+    if worker:
+        # A run started with wait goes on only while a worker takes it from the queue.
+        stack.enter_context(_worker(auth, gateway, models_url, stored))
     out: dict[str, dict[str, Any]] = {}
     for name, email in emails.items():
         session = signed_in(api, email)
@@ -450,7 +502,12 @@ def main() -> None:
             sys.stdin.read()
             return
         if not services:
-            profiles = _platform_stack(stack, ns.profiles.split(","), "workflow worker" in ns.services)
+            profiles = _platform_stack(
+                stack,
+                ns.profiles.split(","),
+                "workflow worker" in ns.services,
+                Path(tmp) / "files" if "files" in ns.services else None,
+            )
             Path(ns.config).write_text(json.dumps({"profiles": profiles, "current": next(iter(profiles))}))
             print("READY", flush=True)
             sys.stdin.read()

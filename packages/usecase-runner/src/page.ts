@@ -125,7 +125,9 @@ export function renamed(page: Page, prefix: string): Page {
   const rule = new RegExp(`(?<![A-Za-z0-9_-])(${names.map(escapeRegExp).join('|')})(?![A-Za-z0-9_])`, 'g');
   const code = (text: string) => text.replace(rule, (name) => `${prefix}${/^[a-z0-9_]+$/.test(name) ? '_' : '-'}${name}`);
   const blocks = (list: Block[]) => list.map((b) => ({ ...b, code: code(b.code) }));
-  return { ...page, setup: blocks(page.setup), steps: page.steps.map((st) => ({ ...st, blocks: blocks(st.blocks) })) };
+  // A file the page writes (a workflow file) names the same ids as the code that runs it, so it carries the prefix too.
+  const files = page.files.map((f) => ({ ...f, text: code(f.text) }));
+  return { ...page, files, setup: blocks(page.setup), steps: page.steps.map((st) => ({ ...st, blocks: blocks(st.blocks) })) };
 }
 
 /** The page whose use case table names `id` (`| Id | \`uc-676\` |`), searched one folder deep under docs/usecases. */
@@ -170,6 +172,13 @@ export function pythonProgram(page: Page, sdkSrc: string, tab: Tab = 'Python'): 
     `sys.path.insert(0, ${JSON.stringify(sdkSrc)})`,
     `BLOCKS = json.loads(${JSON.stringify(JSON.stringify(blocks))})`,
     'ns = {"__name__": "__main__"}',
+    // A step that needs what the run lacks (a real model) calls skip(): it prints SKIP, never PASS, so the report does
+    // not count a step that did not run.
+    'skipped = []',
+    'def skip(reason):',
+    '    skipped.append(reason)',
+    '    print(f"step not run: {reason}", flush=True)',
+    'ns["skip"] = skip',
     'for label, line, code, is_step in BLOCKS:',
     `    try:`,
     `        exec(compile("\\n" * (line - 1) + code, ${JSON.stringify(page.path)}, "exec"), ns)`,
@@ -179,7 +188,8 @@ export function pythonProgram(page: Page, sdkSrc: string, tab: Tab = 'Python'): 
     `        print(f"FAIL {label}: {type(exc).__name__}: {exc}" + (f" at ${page.path}:{at[-1]}" if at else ""), flush=True)`,
     '        sys.exit(1)',
     '    if is_step:',
-    '        print(f"PASS {label}", flush=True)',
+    '        print(f"{\'SKIP\' if skipped else \'PASS\'} {label}", flush=True)',
+    '    skipped.clear()',
     '',
   ].join('\n');
 }
@@ -204,7 +214,7 @@ export function typescriptProgram(page: Page, sdkEntry: string): string {
   const head: string[] = [];
   const body: string[] = [];
   const map: Record<number, number> = {};
-  const fixed = 3; // the lines written before the body
+  const fixed = 5; // the lines written before the body
   for (const u of units(page, 'TypeScript')) {
     body.push(`step = ${JSON.stringify(u.label)};`);
     u.block.code.split('\n').forEach((code, k) => {
@@ -215,12 +225,15 @@ export function typescriptProgram(page: Page, sdkEntry: string): string {
       body.push(code);
       map[body.length] = u.block.line + k;
     });
-    if (u.step) body.push('console.log(`PASS ${step}`);');
+    if (u.step) body.push('console.log(`${skipped ? \'SKIP\' : \'PASS\'} ${step}`);');
+    body.push('skipped = false;');
   }
   const offset = head.length + fixed;
   const lines: Record<number, number> = Object.fromEntries(Object.entries(map).map(([g, p]) => [Number(g) + offset, p]));
   return [
     ...head,
+    "let skipped = false;",
+    "const skip = (reason: string) => { skipped = true; console.log(`step not run: ${reason}`); };",
     `const PAGE_LINES = ${JSON.stringify(lines)};`,
     "let step = '';",
     'try {',
@@ -238,11 +251,11 @@ export function typescriptProgram(page: Page, sdkEntry: string): string {
 
 /** CLI: bash with `set -eE` and an ERR trap that names the step and the page line of the command that failed. */
 export function cliProgram(page: Page): string {
-  const out = ['#!/usr/bin/env bash', 'set -eE', "STEP=''; OFF=0", `trap 'echo "FAIL $STEP: exit $? at ${page.path}:$((LINENO + OFF))"' ERR`];
+  const out = ['#!/usr/bin/env bash', 'set -eE', "STEP=''; OFF=0; SKIPPED=''", 'skip() { SKIPPED=1; echo "step not run: $1"; }', `trap 'echo "FAIL $STEP: exit $? at ${page.path}:$((LINENO + OFF))"' ERR`];
   for (const u of units(page, 'CLI')) {
     out.push(`STEP=${JSON.stringify(u.label)}; OFF=${u.block.line - (out.length + 2)}`);
     out.push(...u.block.code.split('\n'));
-    if (u.step) out.push('echo "PASS $STEP"');
+    if (u.step) out.push('if [ -n "$SKIPPED" ]; then echo "SKIP $STEP"; else echo "PASS $STEP"; fi; SKIPPED=\'\'');
   }
   return `${out.join('\n')}\n`;
 }
@@ -336,7 +349,10 @@ export async function runPage(root: string, path: string, layer: Layer, env: Nod
       continue;
     }
     try {
-      const ran = await runTab(root, stack.prefix ? renamed(page, stack.prefix) : page, tab, dir, work, { ...tabEnv, OPS_CONFIG: config }, say);
+      const named = stack.prefix ? renamed(page, stack.prefix) : page;
+      // The prefix is known only once the stack is up, so a deployed run writes the files again with their ids prefixed.
+      for (const f of named.files) writeFileSync(join(work, f.name), f.text);
+      const ran = await runTab(root, named, tab, dir, work, { ...tabEnv, OPS_CONFIG: config }, say);
       output += ran.output;
       for (const line of stepVerdicts(page, tab, ran.code, ran.output)) say(line);
       if (ran.code !== 0) code = ran.code;

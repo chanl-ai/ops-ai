@@ -23,6 +23,7 @@ from ops_agent_kernel.pii import masked
 from ops_contracts.errors import Detail, RunError, run_error
 from ops_documents_client import DocumentNotFound, DocumentsClient
 from ops_engine import default_registry
+from ops_engine.compiler import shown
 from ops_engine.definition import InvalidDefinitionError, WorkflowDefinition, advise, parse, validate
 from ops_engine.diff import diff as definition_diff
 from ops_engine.document_types import pinned, unpinned
@@ -1588,6 +1589,11 @@ def can_cancel(me: Principal, run: StoredRun) -> bool:
     return True
 
 
+class ModelUsedView(TypedDict):
+    alias: str
+    model: str
+
+
 class RunFailureView(TypedDict):
     """Why a run failed (`run_failure`), keys in reply order."""
 
@@ -1604,6 +1610,8 @@ class RunFailureView(TypedDict):
     traceId: str | None
     suggestion: str
     details: dict[str, Detail]
+    # The model alias a failed AI or agent step called and the model that answered; None for any other failure.
+    model: ModelUsedView | None
 
 
 class RunWaitingView(TypedDict):
@@ -1701,6 +1709,7 @@ def run_failure(run: StoredRun, steps: list[Json]) -> RunFailureView | None:
         "traceId": err.trace_id,
         "suggestion": suggestion,
         "details": err.details,
+        "model": {"alias": err.model.alias, "model": err.model.model} if err.model else None,
     }
 
 
@@ -1723,7 +1732,13 @@ def run_view(r: StoredRun) -> RunView:
         "error": r.error,
         "input": r.input,
         "output": r.output,
-        "waiting": RunWaitingView(node=waiting["node"], iteration=waiting["iteration"], payload=waiting["payload"])
+        # The outputs of writes an agent step sent before its review stay with the run for its rerun; anyone who can
+        # read the run would otherwise see what those systems answered.
+        "waiting": RunWaitingView(
+            node=waiting["node"],
+            iteration=waiting["iteration"],
+            payload=shown(waiting["payload"]),
+        )
         if waiting
         else None,
         "createdBy": r.created_by,
@@ -1943,10 +1958,14 @@ async def for_people(rt: Runtime, run: StoredRun, body: Any) -> Any:
 
 
 def _values_masked(body: Any) -> Any:
-    """The run as people read it with masking on: every value under _VALUE_KEYS, wherever it sits. The stored
-    run keeps the real values the steps after them use."""
+    """The run as people read it with masking on: every value under _VALUE_KEYS, wherever it sits, and a failure's
+    message, which repeats the failed step's error (a schema failure quotes the model's reply). The stored run keeps
+    the real values the steps after them use."""
     if isinstance(body, dict):
-        return {k: masked(v) if k in _VALUE_KEYS else _values_masked(v) for k, v in cast(Json, body).items()}
+        shown = {k: masked(v) if k in _VALUE_KEYS else _values_masked(v) for k, v in cast(Json, body).items()}
+        if isinstance(failure := shown.get("failure"), dict) and "message" in failure:
+            shown["failure"] = {**cast(Json, failure), "message": masked(cast(Json, failure)["message"])}
+        return shown
     if isinstance(body, list):
         return [_values_masked(v) for v in cast(JsonList, body)]
     return body
