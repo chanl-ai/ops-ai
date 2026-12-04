@@ -459,11 +459,15 @@ async def _stored_from(rt: Runtime, me: Principal, spec: doc.AgentSpec, raw: Jso
     if settings:
         await _checked_model_settings(rt, own, settings)
     # A temperature range callers may pick from is a temperature every turn carries, on whichever allowed model the
-    # turn switches to (activities/overrides.py), so each allowed model must take one.
+    # turn switches to (activities/overrides.py), so each allowed model must take one. Only served aliases are judged
+    # here: a draft may name one models-service does not serve yet, and a publish refuses that (require_known_alias).
     if "limits" in stored and (t := limits_of(stored).temperature) is not None:
         allowed = [m or rt.settings.model_alias for m in limits_of(stored).allowed_models]
+        assert rt.model_aliases is not None
+        served = await chat_aliases(rt.model_aliases)
         for alias in dict.fromkeys([own, *allowed]):
-            await _checked_model_settings(rt, alias, {"temperature": t.default})
+            if alias in served:
+                await _checked_model_settings(rt, alias, {"temperature": t.default})
     return stored
 
 
