@@ -51,6 +51,8 @@ function measure() {
     iconTop: icon ? box(icon).top : null,
     titleTop: title ? box(title).top : null,
     actionRows: rows.length,
+    actionWidths: kids.map((k) => `${(k.textContent || k.getAttribute('aria-label') || k.tagName).trim().slice(0, 12)}:${Math.round(box(k).width)}`),
+    actionsWidth: actions ? Math.round(box(actions).width) : null,
     saveTop: save ? box(save).top : null,
     saveBtnTop: saveBtn ? box(saveBtn).top : null,
     strips: strips.length,
@@ -77,9 +79,10 @@ await withUiStack(
           await page.locator('main h1').first().waitFor();
           await page.waitForLoadState('networkidle').catch(() => {});
         };
+        // The first record in the list: a builder's New agent button is also a link under the list's path.
         const first = async (list, prefix) => {
           await open(list);
-          const href = await page.locator(`main a[href^="${prefix}"]`).first().getAttribute('href');
+          const href = await page.locator(`main a[href^="${prefix}"]:not([href$="/new"]):not([href$="/describe"])`).first().getAttribute('href');
           return href.split('?')[0];
         };
         const agent = await first('/build/agents', '/build/agents/');
@@ -120,16 +123,21 @@ await withUiStack(
           await step(`4 ${tag} the agent tab strip reaches every tab`, async () => {
             await open(agent);
             const reach = await page.evaluate(() => {
+              // Agent tabs are pages, so they are links in a nav, not ARIA tabs (RouteTabs).
               const row = document.querySelector('[data-testid=page-tabs-row]');
-              const tabs = [...row.querySelectorAll('[role=tab]')];
+              const tabs = [...row.querySelectorAll('nav[aria-label="Page sections"] a')];
               row.scrollLeft = row.scrollWidth;
               const r = row.getBoundingClientRect();
               const last = tabs.at(-1).getBoundingClientRect();
               row.scrollLeft = 0;
               const first = tabs[0].getBoundingClientRect();
-              return { last: last.right <= r.right + 1, first: first.left >= r.left - 1, tabs: tabs.length, scroll: row.scrollWidth, client: row.clientWidth, list: row.querySelector('[data-slot=tabs-list]')?.getBoundingClientRect().width };
+              const hrefs = tabs.map((t) => t.getAttribute('href'));
+              return { hrefs, last: last.right <= r.right + 1, first: first.left >= r.left - 1, tabs: tabs.length, scroll: row.scrollWidth, client: row.clientWidth, list: row.querySelector('[data-slot=tabs-list]')?.getBoundingClientRect().width };
             });
-            check(`4 ${tag} the first and last tab can be scrolled into view`, reach.last && reach.first, reach);
+            // The seeded team turns evals on (step 5 walks the Evals tab), so all nine tabs are required.
+            const want = ['instructions', 'tools', 'knowledge', 'loop', 'helpers', 'evals', 'channels', 'versions', 'settings'].map((t) => `${agent}/${t}`);
+            const linked = JSON.stringify(reach.hrefs) === JSON.stringify(want);
+            check(`4 ${tag} the first and last tab can be scrolled into view and each tab links to its page`, reach.last && reach.first && linked, reach);
           });
 
           await step(`5 ${tag} agent sections share one heading`, async () => {
@@ -137,19 +145,43 @@ await withUiStack(
             const lefts = new Set();
             const notes = [];
             const info = [];
-            for (const tab of ['settings', 'evals', 'channels', 'limits']) {
+            for (const tab of ['settings', 'evals', 'channels', 'instructions']) {
               await open(`${agent}/${tab}`);
               const m = await page.evaluate(measure);
               m.headingSizes.forEach((s) => sizes.add(s));
               m.headingLefts.forEach((l) => lefts.add(l));
               info.push(tab + ': ' + m.headingInfo.join(' | '));
-              if (tab === 'limits') {
-                const w = await page.evaluate(() => {
-                  const c = document.querySelector('[data-testid=agent-limits]');
-                  const main = document.querySelector('[data-testid=page-header]').getBoundingClientRect();
-                  return [Math.round(c.getBoundingClientRect().width), Math.round(main.width)];
+              // Limits fills the width it is given: the Settings column, which fills the builder pane beside the test chat
+              // at desktop width and the page at phone width. Every box between them is compared on both edges with its parent's
+              // content box, so a Limits narrower or wider than its room fails.
+              if (tab === 'settings') {
+                const off = await page.evaluate(() => {
+                  const edges = (el) => {
+                    const r = el.getBoundingClientRect();
+                    const cs = getComputedStyle(el);
+                    return [r.left + parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth), r.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth)];
+                  };
+                  const outer = (el) => [el.getBoundingClientRect().left, el.getBoundingClientRect().right];
+                  // Each box from Limits up to the pane's content fills its parent's content box, edge to edge.
+                  const off = [];
+                  let el = document.querySelector('[data-testid=agent-limits]');
+                  const column = document.querySelector('[data-testid=agent-settings-sections]');
+                  // A box drawn as `display: contents` (the read-only fieldset) has no box of its own and is skipped.
+                  const boxed = (e) => {
+                    while (getComputedStyle(e).display === 'contents') e = e.parentElement;
+                    return e;
+                  };
+                  for (;;) {
+                    const parent = boxed(el.parentElement);
+                    const [l1, r1] = outer(el);
+                    const [l2, r2] = edges(parent);
+                    if (Math.abs(l1 - l2) > 2 || Math.abs(r1 - r2) > 2) off.push(`${el.tagName.toLowerCase()}${el.dataset.testid ? '#' + el.dataset.testid : ''}:${Math.round(l1 - l2)},${Math.round(r1 - r2)}`);
+                    if (el === column) break;
+                    el = parent;
+                  }
+                  return off;
                 });
-                if (w[0] < w[1] - 4) notes.push(`limits ${w[0]} of ${w[1]}`);
+                if (off.length) notes.push(`limits short of its container: ${off.join(' ')}`);
               }
               if (tab === 'evals' && builder && width >= 1024) {
                 const run = page.getByTestId('add-eval-case-button');
@@ -158,7 +190,7 @@ await withUiStack(
                   if (Math.abs(bt - ht) > 16) notes.push(`evals buttons ${bt} vs heading ${ht}`);
                 }
               }
-              if (tab === 'settings') {
+              if (tab === 'instructions') {
                 const gap = await page.evaluate(() => {
                   const b = document.querySelector('[data-testid=agent-view-prompt]');
                   const card = b?.closest('[data-testid=instruction-document]');

@@ -97,7 +97,7 @@ function NoApps() {
 }
 
 /**
- * My apps (the sidebar's lead row, under New chat): one card per app that acts as the person, with what it can do as
+ * My apps (the last row of Work in the sidebar): one card per app that acts as the person, with what it can do as
  * them, whom it signs in as, its state and its one action. Rows, states and counts come joined from tools-service
  * (GET /v1/me/connections). The team's setup is Apps under Data, for admins.
  */

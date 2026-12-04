@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { AREAS, firstPageOf, type NavGate, offeredAreas, rowsOfArea, sidebarSections } from './nav.ts';
+import { AREAS, firstPageOf, NAV, type NavGate, offeredAreas, rowsOfArea, sidebarSections } from './nav.ts';
 
 const everything = () => true;
 
@@ -15,6 +15,8 @@ test('an admin sees every section, each holding every row of its area exactly on
   const offered = AREAS.flatMap((a) => rowsOfArea(a, everything).map((i) => i.url));
   assert.deepEqual([...listed].sort(), [...offered].sort());
   assert.equal(new Set(listed).size, listed.length);
+  // Decided 2026-12-04: Overview first, Chat (drawn as New chat and Chats) after it, then Human Tasks and Cases, My apps last.
+  assert.deepEqual(NAV[0].items.map((i) => i.title), ['Overview', 'Chat', 'Human Tasks', 'Cases', 'My apps']);
 });
 
 // A person who only chats sees My apps under Work and nothing else, so no empty heading is drawn above nothing.
@@ -30,7 +32,7 @@ test('no sidebar row carries child pages, and a title repeating its section is s
   assert.ok(items.some((i) => i.title === 'Knowledge') && !items.some((i) => i.title === 'Knowledge bases'));
 });
 
-// My apps is the lead row under New chat, not a person's home: someone who only chats opens on Chat.
+// My apps is not a person's home: someone who only chats opens on Chat.
 test('a person who only chats opens Work on Chat, not on My apps', () => {
   const chatOnly = (needs?: NavGate) => !!needs && 'area' in needs && needs.area === 'chat';
   assert.equal(firstPageOf('Work', chatOnly), '/chat');
