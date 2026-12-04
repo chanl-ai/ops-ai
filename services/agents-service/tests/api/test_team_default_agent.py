@@ -626,3 +626,19 @@ async def test_a_helpers_steps_open_only_for_a_reader_who_may_view_its_agent(sta
             [run] = await rt.graph_store.runs(helper.id)
             hidden = await c.get(f"/v1/threads/{helper.id}/runs/{run.id}/trace", headers=who)
             assert hidden.status_code == 404, hidden.text
+
+
+async def test_a_citation_offers_its_document_only_to_a_reader_who_may_search_knowledge(stack: Stack) -> None:
+    """A chat user (no knowledge.view) reads the cited passage, but the document route refuses them as search does, so
+    the citation says it does not open, on the live reply and on a reload; a viewer's citation opens."""
+    c, _ = stack
+    for who, opens in ((VIEWER, True), (person("lena", "team_ops", "chat_user"), False)):
+        made = await c.post("/v1/chat/threads", json={"agentId": "ag_fraud", "kbIds": ["kb_people"]}, headers=who)
+        assert made.status_code == 201, made.text
+        thread = made.json()["data"]["id"]
+        frames = await say(c, thread, "What is the daily wire limit for a personal account?", who)
+        [cited] = [e["citations"] for e in frames if e.get("type") == "citations"]
+        reloaded = (await c.get(f"/v1/chat/threads/{thread}", headers=who)).json()["data"]["messages"][-1]
+        assert cited and reloaded["citations"], (cited, reloaded)
+        assert {x.get("mayOpenDocument") for x in cited} == {opens}, cited
+        assert {x.get("mayOpenDocument") for x in reloaded["citations"]} == {opens}, reloaded["citations"]
