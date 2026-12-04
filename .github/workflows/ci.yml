@@ -695,17 +695,21 @@ jobs:
       - name: The base revision's copy of the gate
         # A pull request must not be able to edit the check that judges it (as `ready` does for pr_flow.py): ci-ok runs
         # ci_ok.py from the base's scripts/ (and config/quarantine.json), unpacked into a separate folder so no module
-        # it imports comes from the pull request. The base is the pull request's, or the queue's (develop). This
-        # workflow file itself is still the pull request's. A push judges what is already on its branch.
+        # it imports comes from the pull request. The base is the tip of the pull request's base branch (the event's
+        # base sha can be a develop from before the gate's current options), or the queue's base. This workflow file
+        # itself is still the pull request's. A push judges what is already on its branch.
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
           gate="$RUNNER_TEMP/gate"
           mkdir -p "$gate"
-          if [ -n "$BASE" ]; then
-            git fetch -q --depth=1 origin "$BASE"
-            git archive "$BASE" scripts config/quarantine.json | tar -x -C "$gate"
-            echo "the gate runs from $BASE's scripts/"
+          want=${QUEUE_BASE:-${BASE_REF:+refs/heads/$BASE_REF}}
+          if [ -n "$want" ]; then
+            git fetch -q --depth=1 origin "$want"
+            base=$(git rev-parse FETCH_HEAD)
+            git archive "$base" scripts config/quarantine.json | tar -x -C "$gate"
+            echo "the gate runs from $base's scripts/"
           else
             cp -R scripts config "$gate/"
           fi

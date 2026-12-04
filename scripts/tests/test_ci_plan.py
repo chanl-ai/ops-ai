@@ -411,8 +411,8 @@ def test_the_sql_server_job_has_one_matrix_entry_per_service_with_a_store_and_al
 
 
 def _gate_repos(tmp_path: Path, weaken: str) -> tuple[Path, str, dict[str, str]]:
-    """An origin whose base commit holds the real gate and whose head replaces `weaken` with an exit 0, cloned to a
-    work tree at the head; returns the work tree, the base sha and the env the base-copy step runs with."""
+    """An origin whose develop holds the real gate and whose feat branch replaces `weaken` with an exit 0, cloned to a
+    work tree at feat; returns the work tree, the base sha and the env the base-copy step runs with."""
     up, work = tmp_path / "up", tmp_path / "work"
     (up / "scripts" / "agents").mkdir(parents=True)
     (up / "config").mkdir()
@@ -428,14 +428,17 @@ def _gate_repos(tmp_path: Path, weaken: str) -> tuple[Path, str, dict[str, str]]
     git("add", "-A")
     git(*ident, "commit", "-qm", "base")
     base = git("rev-parse", "HEAD")
+    git("branch", "develop")
+    git("checkout", "-qb", "feat")
     (up / "scripts" / weaken).write_text("import sys\nsys.exit(0)\n")
     git(*ident, "commit", "-qam", "weakened head")
     subprocess.run(["git", "clone", "-q", str(up), str(work)], check=True)
     (tmp_path / "runner").mkdir()
+    # A pull request names its base branch: the event's base sha can predate what is on develop now.
     env = {
         "PATH": os.environ["PATH"],
         "HOME": os.environ["HOME"],
-        "BASE": base,
+        "BASE_REF": "develop",
         "RUNNER_TEMP": str(tmp_path / "runner"),
     }
     env["GITHUB_ENV"] = str(tmp_path / "github_env")
