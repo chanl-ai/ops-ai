@@ -20,8 +20,9 @@ export type OpenDocument = (documentId: string, page?: number, piece?: CitedPiec
 
 const citedPiece = (c: Citation): CitedPiece | undefined => (c.pieceNumber ? { number: c.pieceNumber, version: c.version } : undefined);
 
-/** The document route refuses a reader without knowledge.view, so the citation offers no way to it. */
-const opensDocument = (c: Citation) => c.mayOpenDocument !== false;
+/** The document route refuses a reader without knowledge.view, so the citation offers a way to it only when the
+ *  server said this reader may open it; an unset value (a frame that was not stamped) offers none. */
+const opensDocument = (c: Citation) => c.mayOpenDocument === true;
 
 /** `onOpenDocument` gets the cited page and piece too, so the document opens where the passage is. */
 export function CitationPopover({ citation, onOpenDocument, onOpenTrace }: { citation: Citation; onOpenDocument: OpenDocument; onOpenTrace?: () => void }) {
