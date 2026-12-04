@@ -13,7 +13,6 @@ import httpx
 import pytest
 
 from ops_service_kit.model_calls import IngestModel, ModelCallError, ModelCalls, Usage
-from ops_service_kit.scripted_vectors import scripted_vector
 
 from .conftest import ADMIN, LOCAL, PRICE, Models
 
@@ -84,12 +83,28 @@ async def test_an_answer_with_too_few_vectors_is_an_error_not_a_short_list() -> 
     assert unread.value.code == "models_answer_unreadable"
 
 
-def test_scripted_vectors_put_texts_that_share_words_closer_than_unrelated_ones() -> None:
-    claim = scripted_vector("Can I still claim after the 30 day window?", 1536)
-    late = scripted_vector("Claims reported late, after the notification window", 1536)
-    loan = scripted_vector("Early repayment charge on a personal loan", 1536)
-    assert scripted_vector("Can I still claim after the 30 day window?", 1536) == claim
-    assert _cosine(claim, late) > _cosine(claim, loan) + 0.25
+async def test_scripted_embeddings_score_a_passage_that_answers_the_question_above_the_meaning_floor(
+    models: Models,
+) -> None:
+    """Staging, CI and the local stack embed with the scripted model; a meaning search there finds a passage only if
+    the question's vector is at least as close as a base's floor (0.3 to 0.5), and unrelated text must stay under it.
+    The passage is a page-sized piece, as kb embeds it: one answering rule among sentences repeated on every page."""
+    _, secret = await models.key(budget="5")
+    question = "What is the conference lodging cap outside the United States?"
+    answer = (
+        "Section 30. Travel and expense policy\n\n30.3 Conference lodging. For an approved industry conference "
+        "outside the United States the nightly lodging cap is 265 euros, including taxes, and a stay longer than five "
+        "nights needs written approval from the Chief Financial Officer. "
+        + "Employees keep itemised receipts for every claim and submit claims within thirty days of the trip. "
+        * 3
+    )
+    unrelated = "Staff parking\n\nThe staff parking garage door code is 4471."
+    done = await ModelCalls(models.client, secret).embed(
+        [question, answer, unrelated], alias="bank-embed", width=None, tenant="local", step="kb:test"
+    )
+    q, a, u = done.vectors
+    assert _cosine(q, a) >= 0.5
+    assert _cosine(q, u) < 0.3
 
 
 class Bridge(httpx.BaseTransport):
@@ -135,7 +150,7 @@ async def test_a_structured_call_adds_its_tokens_to_the_callers_usage_and_is_log
     rows = await models.calls(key_id)
     assert {(r["runId"], r["stepId"]) for r in rows} == {("ext_1", "extract"), ("ext_1", "extract:reask")}
     tokens = (sum(r["inputTokens"] for r in rows), sum(r["outputTokens"] for r in rows))
-    assert spent == Usage(2, *tokens, alias="bank-standard") and tokens[0] > 0, (spent, tokens)
+    assert spent == Usage(2, *tokens, alias="bank-standard", reply=spent.reply) and tokens[0] > 0, (spent, tokens)
 
 
 async def test_a_structured_answer_in_another_shape_is_a_named_error_not_a_crash() -> None:

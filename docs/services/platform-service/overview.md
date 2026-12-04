@@ -77,6 +77,7 @@ sequenceDiagram
 | `OPS_SIGNIN_FLOW_SECONDS`, `OPS_PASSWORD_RESET_SECONDS` | 600, 3600 | How long an SSO round trip and a reset link live |
 | `OPS_MAIL_PROVIDER` and its settings | `none` | Reset links go out through `packages/ops_email`; `none` makes forgot answer 503 `mail_not_configured` |
 | `OPS_PLATFORM_SEED_FILE` | `services/platform-service/tests/fixtures/people.json` | Dev seed: `team_ops` with an admin, a builder and an approver |
+| `OPS_RISK_SOURCE`, `OPS_RISK_SAMPLE_FILE` | `sample`, `services/platform-service/seed/risk-sample.json` | Where the Risk area's reads come from (flag `risk_area`); `sample` serves the fictional portfolio in the file to every team and marks each answer `source: "sample"` |
 | `OPS_SERVICE_SIGNING_KEY`, `OPS_SERVICE_SIGNING_KID` | unset, `svc-dev` | A calling service's own key; required outside dev |
 | `OPS_SERVICE_PUBLIC_KEYS` | `{}` | `{kid: {"service", "x"}}`: the services the internal app trusts |
 | `OPS_WORKSPACE_RESTORE_DAYS`, `OPS_TEAM_DELETE_AFTER_DAYS` | 30, 30 | How long a closed workspace can be restored before the purge, and how long a team stays archived before it can be deleted; uc-529 sets the second to 0 |
@@ -130,7 +131,9 @@ step-up count together per person in `signin_lockouts` (migration 0019): five in
 fifteen (429 `signin_locked` with `Retry-After`), a right password clears the count and a used reset link ends the
 lock; one person is sent at most three reset links an hour. The limits are `OPS_SIGNIN_MAX_FAILURES`,
 `OPS_SIGNIN_FAILURE_WINDOW_SECONDS`, `OPS_SIGNIN_LOCKOUT_SECONDS`, `OPS_PASSWORD_RESET_MAX_PER_WINDOW` and
-`OPS_PASSWORD_RESET_WINDOW_SECONDS`.
+`OPS_PASSWORD_RESET_WINDOW_SECONDS`. Wrong passwords also count per source address, whichever emails it names:
+`OPS_SIGNIN_ADDRESS_MAX_FAILURES` (default 50) in the window lock that address, and a right password never clears
+its count.
 
 | Step | What happens |
 |---|---|
@@ -180,6 +183,15 @@ services run, with the workspace's policies, and names the person checked when i
 <action> on <area>". `GET /v1/me/why` answers the signed-in person's own locked button: the roles that grant the action
 and who in the team can give roles; it is not audited. `GET /v1/settings/members/options` lists the team's active people
 as picker choices by email (a Human Task sent back to a person), searched in the query, for anyone who may decide reviews.
+
+## Risk area
+
+`GET /v1/risk/portfolio`, `GET /v1/risk/projects/{project_id}/hub` and `GET /v1/risk/assessments/{assessment_id}/draft`
+(`src/ops_platform/api/risk_routes.py`) answer only while the install turns `risk_area` on; off, each answers 404. Each
+acts in one team as every team route does (another team: 403 `team_forbidden`) and reads through one `RiskSource`
+(`src/ops_platform/risk.py`), chosen by `OPS_RISK_SOURCE`. The only source today serves a fictional sample; every
+answer carries `source`, `sample` or `stored`, which the console shows as a Sample data badge. Any member of the team
+reads them: the area adds no cell to the roles grid yet. Use case: uc-991.
 
 ## Operations
 

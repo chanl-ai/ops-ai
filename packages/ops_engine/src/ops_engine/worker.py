@@ -27,7 +27,7 @@ from typing import Any, cast
 from langgraph.types import Command
 
 from ops_checkpointer import LeaseSupersededError
-from ops_contracts.errors import CODES, RunError, code_of, run_error
+from ops_contracts.errors import CODES, ModelUsed, RunError, code_of, run_error
 from ops_service_kit.http import Json
 from ops_service_kit.logging import get_logger
 from ops_store import background
@@ -35,12 +35,14 @@ from ops_store.retry import jittered
 
 from .compiler import (
     CHANNEL,
+    SENT,
     CompiledCache,
     NodeFailedError,
     WriteInDoubtError,
     WriteNeedsPersonError,
     WriteUncertainError,
     failure_code,
+    shown,
     technical,
 )
 from .definition import parse
@@ -522,6 +524,12 @@ class Worker:
                     run.id, str(here.get("node")), int(cast("str | int | float", here.get("iteration") or 1))
                 )
             resume = cast(Json, work.payload or {}).get("resume")
+            if isinstance(resume, dict):
+                # The writes an agent step sent before this pause come from the run's own wait, never from the
+                # decision, so the rerun answers them from their records and a decision cannot claim one was sent.
+                resume = shown(resume)
+                if resume.get("decision") == "approved" and isinstance(here.get(SENT), list):
+                    resume = {**resume, SENT: here[SENT]}
             if isinstance(here.get("plan"), dict) and isinstance(resume, dict):
                 # An agent step's plan review: the step resumes with the plan the person decided, read from the run's
                 # own wait, never from the decision's body.
@@ -580,7 +588,7 @@ class Worker:
         else:
             await self.runs.update(run.id, generation=generation, status="waiting", waiting=waiting)
             await self.runs.settle_parents(run.id, run.created_by)
-            await self._event(run, generation, "waiting_review", node, {"payload": payload})
+            await self._event(run, generation, "waiting_review", node, {"payload": shown(payload)})
         if payload.get("wakeAfterSeconds"):
             # A step paused for a time (Wait; Run workflow's timeout) is woken by delayed work, queued
             # once per step and iteration at the first pause: later pauses of the same step find it.
@@ -722,6 +730,7 @@ class Worker:
         attempts = f" after {tries} attempts" if tries > 1 else ""
         text = f"{name} failed{attempts}: {said}. The run ended at {end}."
         code = str(out.get("code") or "").lower()
+        used = out.get("model")
         err = run_error(
             code if code in CODES else PORT_CODES[step.port or "error"],
             text,
@@ -729,6 +738,7 @@ class Worker:
             step_name=name if name != step.node_id else None,
             attempt=tries,
             details={"end": end},
+            model=ModelUsed.model_validate(used) if isinstance(used, dict) else None,
         )
         return text, err
 

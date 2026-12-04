@@ -43,6 +43,10 @@ class Install:
         self.members: list[dict[str, str]] = []
         self.invited: list[tuple[str, str]] = []
         self.accepted: list[tuple[str, str]] = []
+        # The second roles team: made by name, its members kept apart from TEAM's (rows with no "team" are TEAM's).
+        self.teams: list[dict[str, str]] = []
+        self.team_posts: list[str] = []
+        self.pending: dict[str, tuple[str, str]] = {}
         install = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -55,11 +59,23 @@ class Install:
 
             def do_POST(self) -> None:
                 sent = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if self.path == "/v1/settings/teams":
+                    install.team_posts.append(sent["name"])
+                    install.teams.append(
+                        {"id": f"team_{len(install.teams) + 2}", "name": sent["name"], "status": "active"}
+                    )
+                    return self.reply(201, install.teams[-1])
                 if self.path == "/v1/settings/members/invite":
                     install.invited.append((sent["emails"][0], sent["role"]))
+                    install.pending[sent["emails"][0]] = (self.headers.get("X-Team-Id") or TEAM, sent["role"])
                     return self.reply(200, {"invites": [{"token": sent["emails"][0]}]})
                 if self.path.startswith("/v1/invites/"):
-                    install.accepted.append((self.path.split("/")[3], sent["password"]))
+                    email = self.path.split("/")[3]
+                    install.accepted.append((email, sent["password"]))
+                    team, role = install.pending.pop(email)
+                    install.members.append(
+                        {"id": email, "email": email, "role": role, "status": "active", "team": team}
+                    )
                     return self.reply(200, {})
                 install.sign_ins.append(sent["email"])
                 known = install.people.get(sent["email"])
@@ -69,11 +85,15 @@ class Install:
                     self.reply(401, None)
 
             def do_GET(self) -> None:
+                if self.path.startswith("/v1/settings/teams"):
+                    return self.reply(200, {"data": install.teams})
                 if self.path.startswith("/v1/settings/members"):
                     # Two rows a page, so a member on a later page is found only by a caller that reads every page.
                     page = int(self.path.split("page=")[1].split("&")[0])
-                    rows = install.members[(page - 1) * 2 : page * 2]
-                    return self.reply(200, {"data": rows, "pagination": {"hasNext": page * 2 < len(install.members)}})
+                    team = self.headers.get("X-Team-Id") or TEAM
+                    mine = [m for m in install.members if m.get("team", TEAM) == team]
+                    rows = mine[(page - 1) * 2 : page * 2]
+                    return self.reply(200, {"data": rows, "pagination": {"hasNext": page * 2 < len(mine)}})
                 email = self.headers["Authorization"].removeprefix("Bearer ")
                 self.reply(200, {"teams": [{"id": TEAM, "role": install.people[email][1]}]})
 
@@ -157,6 +177,41 @@ def test_seed_invites_only_the_missing_account_and_never_invents_or_prints_one(
     assert failed == 1 and "FAIL role chat_user: no account" in out
     assert "FOUND role approver" in out and "MADE role viewer" in out
     assert "@x" not in out
+    # A runner's file (the STAGING_ROLES_ENV secret) may predate the second team: it is skipped, never invented.
+    assert "SKIP team 2" in out and install.team_posts == []
+
+
+def test_a_second_seed_run_makes_no_team_no_account_and_leaves_the_file_as_it_was(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    install = Install({"first@x": ("admin-pw", "admin")})
+    roles_file(tmp_path, monkeypatch, {})
+    admin_env = tmp_path / "admin.env"
+    admin_env.write_text("OPS_BOOTSTRAP_ADMIN_EMAIL=first@x\nOPS_BOOTSTRAP_ADMIN_PASSWORD=admin-pw\n")
+    path = tmp_path / "staging-roles.env"
+
+    assert role_accounts.seed(install.origin, admin_env, generate=True) == 0
+    written = path.read_bytes()
+    values = role_accounts.read_env(path)
+    second = values["STG_ROLES_TEAM_2"]
+    made = list(install.invited)
+    assert install.team_posts == ["Roles team 2"] and second != TEAM
+    # Each team has its own account per role, with its own address: one person in both teams would make every
+    # cross-team check pass for nothing.
+    by_team = {t: sorted(m["role"] for m in install.members if m["team"] == t) for t in (TEAM, second)}
+    assert by_team == {TEAM: sorted(role_accounts.ROLES), second: sorted(role_accounts.ROLES)}
+    assert {values[f"STG_ROLE2_{r.upper()}_EMAIL"] for r in role_accounts.ROLES}.isdisjoint(
+        values[f"STG_ROLE_{r.upper()}_EMAIL"] for r in role_accounts.ROLES
+    )
+    # The addresses and passwords go only to the roles file, mode 600, never to the (public) deploy log.
+    out = capsys.readouterr().out
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert not [v for k, v in values.items() if k.endswith(("_EMAIL", "_PASSWORD")) and v in out]
+
+    assert role_accounts.seed(install.origin, admin_env, generate=True) == 0
+
+    assert install.team_posts == ["Roles team 2"] and install.invited == made
+    assert path.read_bytes() == written
 
 
 def test_staging_calls_verify_with_certifi_unless_ssl_cert_file_is_set(monkeypatch: pytest.MonkeyPatch) -> None:
