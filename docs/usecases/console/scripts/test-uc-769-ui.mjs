@@ -50,8 +50,15 @@ await withUiStack(
           check(label(2, 'Work runs Overview, New chat, then the rest, with My apps last'), at >= 0 && work[work.length - 1] === '/work/apps' && work[0] === '/overview' && work[1] === '/chat' && inWork, { work, inWork });
           // At 390 the sidebar is a sheet; open it so the picture shows the Work rows.
           await shootBothWidths(page, 'console', `uc-769-${who.toLowerCase()}-work-sidebar`, async () => {
-            if ((page.viewportSize()?.width ?? 1440) < 768) await page.locator('[data-sidebar=trigger]').first().click();
-            await page.locator('[data-testid=sidebar-new-chat]:visible').first().waitFor({ timeout: 30_000 });
+            // The picture has to show the row labels: open the phone sheet, or expand a desktop rail a person collapsed.
+            const phone = (page.viewportSize()?.width ?? 1440) < 768;
+            if (phone || (await page.locator('[data-collapsible=icon][data-state=collapsed]').count()) > 0) {
+              await page.locator('[data-sidebar=trigger]').first().click();
+            }
+            const row = phone ? '[data-mobile=true] [data-testid=sidebar-new-chat]' : '[data-sidebar=content] [data-testid=sidebar-new-chat]';
+            await page.locator(row).getByText('New chat').waitFor({ state: 'visible', timeout: 30_000 });
+            // The sheet slides in; shoot once it has stopped moving.
+            await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)).then(() => undefined));
           });
           await page.keyboard.press('Escape');
           await page.setViewportSize({ width: 1440, height: 1000 });
