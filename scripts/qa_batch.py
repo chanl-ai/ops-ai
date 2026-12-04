@@ -30,6 +30,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -137,6 +138,12 @@ def judge_alone(env: Env, tag: str, pr: PR, held: set[str], items: list[str]) ->
     return v
 
 
+def refuse_empty(items: list[str], what: str) -> None:
+    """An empty list would run nothing and post `PASS ... 0 use cases`; stop with the reason instead."""
+    if not items:
+        sys.exit(f"qa_batch: no use cases to run for {what} (no api-layer use case is registered); nothing was posted")
+
+
 def run_batch(env: Env, only: list[int] | None, dry: bool, tag: str) -> dict[str, Any]:
     """The whole run; returns what the log and the table print."""
     prs = env.ready(only)
@@ -153,6 +160,7 @@ def run_batch(env: Env, only: list[int] | None, dry: bool, tag: str) -> dict[str
         batched = [by_number[n] for n in prep.merged]
         ui = sorted({f"{uc}:ui" for p in batched for uc in env.touches(p) if "ui" in env.layers(uc)})
         items = sorted(set(env.api_items()) | set(ui), key=lambda i: (ci_usecases._order(bare(i)), i))
+        refuse_empty(items, "the batch")
         for n in prep.moved:
             verdicts[n] = Verdict(by_number[n], "MOVED", notes=["head moved after the list was read; not run"])
         for p in batched:
@@ -181,6 +189,7 @@ def run_batch(env: Env, only: list[int] | None, dry: bool, tag: str) -> dict[str
             p = by_number[n]
             alone_ui = sorted(f"{uc}:ui" for uc in env.touches(p) if "ui" in env.layers(uc))
             alone_items = sorted(set(env.api_items()) | set(alone_ui), key=lambda i: (ci_usecases._order(bare(i)), i))
+            refuse_empty(alone_items, f"#{n} alone")
             verdicts[n] = judge_alone(env, tag, p, held, alone_items)
             verdicts[n].notes.insert(0, "conflicts with the batch")
         base9 = prep.base[:9]
@@ -423,7 +432,9 @@ class FakeEnv:
         red_on: dict[str, set[str]] | None = None,
         conflicts: tuple[int, ...] = (),
         nightly: set[str] | None = None,
+        api: list[str] | None = None,
     ) -> None:
+        self.api = ["uc-10:api", "uc-20:api"] if api is None else api
         self.red_on = red_on or {}
         self.conflicts = conflicts
         self.nightly = nightly or set()
@@ -443,7 +454,7 @@ class FakeEnv:
         return Prepared("d" * 40, merged=keep, conflicts=list(self.conflicts))
 
     def api_items(self) -> list[str]:
-        return ["uc-10:api", "uc-20:api"]
+        return self.api
 
     def touches(self, pr: PR) -> list[str]:
         return {1: ["uc-10"], 2: ["uc-20"], 3: ["uc-30"]}[pr.number]
@@ -465,6 +476,24 @@ class FakeEnv:
 
     def cleanup(self, tag: str) -> None:
         self.cleaned = True
+
+
+def _missing_result_stops() -> bool:
+    """BoxEnv.run against a result file that records one of two use cases."""
+    global ROOT, sh
+    saved = ROOT, sh
+    with tempfile.TemporaryDirectory() as tmp:
+        logs = Path(tmp) / "x" / ".logs" / "usecases"
+        logs.mkdir(parents=True)
+        (logs / "qa-batch.json").write_text(json.dumps({"results": [{"id": "uc-10:api", "code": 0}]}))
+        ROOT, sh = Path(tmp), lambda *a, **k: "logs: x\n"
+        try:
+            BoxEnv("b").run("t", "evidence", ["uc-10:api", "uc-20:api"])
+            return False
+        except SystemExit as e:
+            return "no result for 1 use cases, first uc-20:api" in str(e)
+        finally:
+            ROOT, sh = saved
 
 
 def self_test() -> bool:
@@ -509,11 +538,25 @@ def self_test() -> bool:
     go(env)
     c5 = c5 and env.posted[0] == (1, "qa #1 PASS @" + "a" * 9 + " (qa batch on develop " + "d" * 9 + ", 3 use cases)")
 
+    # No use case to run is a refusal with its reason, never a PASS that says "0 use cases".
+    env = FakeEnv(api=[])
+    env.prs = env.prs[:2]  # neither touches a ui-layer use case
+    try:
+        go(env)
+        c6 = False
+    except SystemExit as e:
+        c6 = "no use cases to run" in str(e) and env.posted == [] and env.calls == [] and env.cleaned
+
+    # A run whose result file lacks a use case stops the batch and names the first one missing.
+    c7 = _missing_result_stops()
+
     cases = [
         ("a PR that conflicts runs alone and shows its own result", c1),
         ("a red is blamed on the PR whose head fails it, not on develop's", c2),
         ("a quarantined or nightly red is known, not a FAIL", c3),
         ("--dry posts nothing; a PASS is posted in the agreed form", c5),
+        ("an empty use case list refuses with a reason and posts nothing", c6),
+        ("a run with no result for a use case stops and names it", c7),
     ]
     for name, ok in cases:
         print(f"{'PASS' if ok else 'FAIL'} {name}")
