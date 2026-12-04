@@ -82,3 +82,62 @@ def test_a_plan_touching_no_shared_part_needs_no_owner_approval(tmp_path: Path) 
     assert run_gate(*repo_with_card(tmp_path / "free", story)).returncode == 0
     held = {"plan": {"gated": ["deploy/x"]}, "wait": "plan", "events": [{"action": "review-approve"}]}
     assert run_gate(*repo_with_card(tmp_path / "held", held)).returncode == 1
+
+
+def git_in(repo: Path, *args: str) -> str:
+    done = subprocess.run(
+        ["git", "-C", str(repo), *args], capture_output=True, text=True, check=True, env={**os.environ, **GIT_ENV}
+    )
+    return done.stdout.strip()
+
+
+def repo_on_develop(tmp_path: Path) -> tuple[Path, dict[str, str]]:
+    repo, env = repo_with_card(tmp_path, None)  # cl is down: only an exemption can let a push through
+    git_in(repo, "checkout", "-q", "-b", "develop")
+    (repo / "a.txt").write_text("a")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-qm", "base")
+    git_in(repo, "update-ref", "refs/remotes/origin/develop", "HEAD")
+    git_in(repo, "checkout", "-q", "-b", "feat/x-thing")
+    return repo, env
+
+
+def gate_head(repo: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    head = git_in(repo, "rev-parse", "HEAD")
+    return subprocess.run(
+        ["python3", "scripts/push_gate.py", "feat/x-thing", "feat/x-thing", head],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_a_docs_only_branch_needs_no_card_but_an_agent_guide_does(tmp_path: Path) -> None:
+    repo, env = repo_on_develop(tmp_path)
+    (repo / "docs").mkdir()
+    (repo / "docs/page.md").write_text("x")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-qm", "docs")
+    assert gate_head(repo, env).returncode == 0
+    (repo / "CLAUDE.md").write_text("rule")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-qm", "guide")
+    assert gate_head(repo, env).returncode == 1
+
+
+def test_a_branch_that_only_merges_develop_needs_no_card(tmp_path: Path) -> None:
+    repo, env = repo_on_develop(tmp_path)
+    git_in(repo, "checkout", "-q", "develop")
+    (repo / "b.py").write_text("print(1)")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-qm", "develop moves")
+    git_in(repo, "update-ref", "refs/remotes/origin/develop", "HEAD")
+    git_in(repo, "checkout", "-q", "feat/x-thing")
+    git_in(repo, "merge", "-q", "--no-ff", "-m", "merge develop", "origin/develop")
+    assert gate_head(repo, env).returncode == 0
+    (repo / "c.py").write_text("print(2)")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-qm", "code")
+    assert gate_head(repo, env).returncode == 1

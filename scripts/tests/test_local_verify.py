@@ -9,6 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
+import box_gate  # noqa: E402
 import local_verify  # noqa: E402
 
 A = "a" * 40
@@ -57,3 +58,14 @@ def test_a_green_for_an_older_sha_does_not_cover_a_new_commit(tmp_path: Path) ->
         return subprocess.run(cmd, cwd=repo, env=env, check=False).returncode
 
     assert gate(first) == 0 and gate(second) == 1
+
+
+def test_only_the_orchestrators_note_raises_the_box_run_limit() -> None:
+    story = {
+        "events": [
+            {"action": "comment", "actor": "agent-builder", "note": "box-runs: 9"},
+            {"action": "comment", "actor": "agent-orch", "note": "box-runs: 3"},
+        ]
+    }
+    assert box_gate.limit_from(story, {"agent-orch"}) == 3
+    assert box_gate.limit_from(story, set()) == 2

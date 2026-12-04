@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A branch is pushed only when its card has an approved plan and an architecture review, read from cl.
 
-  push_gate.py <branch> [<local-branch>]     exit 0 allow, 1 refuse (one line naming the fix)
+  push_gate.py <branch> [<local-branch> [<head sha>]]     exit 0 allow, 1 refuse (one line naming the fix)
   push_gate.py card <branch>                 print the card id the branch is linked to
 
 Called by .githooks/pre-push for every branch that is not main, develop, release/*, hotfix/* or dependabot/*. The
@@ -11,6 +11,8 @@ no card id appears in a branch name, a pull request or a commit. cl's own state 
   owner: cl's own claim rule;
 - architecture review: the card's last review event is `review-approve` (`cl review <id> approve`), not `review-
   changes`.
+A branch whose own commits (not on origin/develop, merges aside) change only documents, or that only merges
+origin/develop, needs no card; the agent guides and every CLAUDE.md keep the gate.
 cl unreachable or unreadable refuses the push: the gate never guesses. OPS_CL names another cl program (tests).
 """
 
@@ -18,6 +20,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -96,7 +99,36 @@ def log_decision(branch: str, card: str, outcome: str) -> None:
         pass
 
 
-def gate(remote_branch: str, local_branch: str = "") -> tuple[int, str]:
+DOC_FILE = re.compile(r"(^docs/.*|.*\.md)$")
+GUARDED = re.compile(r"(^\.claude/agents/|(^|/)CLAUDE\.md$)")
+
+
+def docs_only(files: list[str]) -> bool:
+    """True when every file is a document (docs/** or *.md), except agent guides and CLAUDE.md, which keep the gate."""
+    return all(DOC_FILE.match(f) and not GUARDED.search(f) for f in files)
+
+
+def own_changes(head: str) -> list[str] | None:
+    """Files changed by the commits that are on `head` and not on origin/develop, merges left out: a merge of
+    origin/develop brings no change of its own. None when origin/develop is unknown (the gate then applies)."""
+    if subprocess.run(
+        ["git", "rev-parse", "-q", "--verify", "origin/develop"], capture_output=True, check=False
+    ).returncode:
+        return None
+    done = subprocess.run(
+        ["git", "log", "--no-merges", "--name-only", "--format=", head, "--not", "origin/develop"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return [f for f in done.stdout.splitlines() if f] if done.returncode == 0 else None
+
+
+def gate(remote_branch: str, local_branch: str = "", head: str = "") -> tuple[int, str]:
+    # A docs-only branch and a branch that only merges develop change no behaviour: no plan to approve.
+    files = own_changes(head) if head else None
+    if files is not None and docs_only(files):
+        return 0, ""
     card = card_for(local_branch, remote_branch)
     if not card:
         log_decision(remote_branch, "", "no-card")
@@ -121,7 +153,7 @@ def main(argv: list[str]) -> int:
     if len(argv) < 2:
         print(__doc__, file=sys.stderr)
         return 2
-    code, msg = gate(argv[1], argv[2] if len(argv) > 2 else "")
+    code, msg = gate(argv[1], argv[2] if len(argv) > 2 else "", argv[3] if len(argv) > 3 else "")
     if msg:
         print(msg, file=sys.stderr)
     return code
