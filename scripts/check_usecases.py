@@ -185,6 +185,10 @@ JS_CHECK = re.compile(r"\bcheck\(\s*(?:`[^`]*`|'[^']*'|\"[^\"]*\")\s*,\s*([^,;\n
 JS_TRIVIAL = re.compile(r"^\s*(true|[\w.?]*\.(?:status|statusCode)\s*===?\s*200)\s*\)?\s*$")
 
 
+# Playwright's isVisible ignores its timeout and answers at once, so a check on it races the page.
+TIMED_PEEK = re.compile(r"\.isVisible\(\s*\{[^}]*\btimeout\b")
+
+
 def js_checks(code: str) -> list[bool]:
     out = [not JS_TRIVIAL.match(m.group(1).rstrip()) for m in JS_CHECK.finditer(code)]
     out += [not re.match(r"\s*true\s*[,)]", m.group(1)) for m in re.finditer(r"\bassert(?:\.\w+)?\(\s*([^;\n]+)", code)]
@@ -356,6 +360,10 @@ def lint(root: Path, ledger: Mapping[str, Mapping[str, object]] | None = None) -
             found.append(Finding("check", rel, "no check that can fail (none, `True`, or only a status 200)"))
         else:
             covered.add(uc)
+        if TIMED_PEEK.search(text):
+            found.append(
+                Finding("check", rel, "isVisible({ timeout }) answers at once; wait with waitFor({ state: 'visible' })")
+            )
         if ext == "py" and _layer == "api" and (why := target_findings(text)):
             found.append(Finding("target", rel, "; ".join(why)))
     for uc, row in sorted(registry.items()):
@@ -689,6 +697,7 @@ def self_test() -> int:
             "script": 'from usecase_harness import check, finish\ncheck("1 ok", r.status_code == 200, "")\nfinish()\n'
         },
         "check:none": {"script": "print('PASS nothing')\n"},
+        "check:peek": {"script": GOOD_SCRIPT + "# await page.getByText('x').isVisible({ timeout: 5_000 })\n"},
         "check:page": {"page": GOOD_PAGE.replace('assert agent["availability"] == "not_published"', "assert True")},
     }
     failed = 0

@@ -1,6 +1,0 @@
-{
-  "date": "2026-11-30",
-  "title": "Renaming a seeded agent's role needs no review",
-  "description": "Under major changes only, a role change on a starter agent now publishes at once, and a viewer editing an agent gets a plain refusal.",
-  "tag": "fix"
-}

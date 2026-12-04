@@ -1,6 +1,0 @@
-{
-  "date": "2026-11-30",
-  "title": "A plan review shows the plan's steps",
-  "description": "When a workflow's agent step asks for its plan to be approved, the task in Human Tasks now lists the plan and its steps.",
-  "tag": "fix"
-}

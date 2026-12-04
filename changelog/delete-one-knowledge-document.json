@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-02",
-  "title": "Delete one document from a knowledge source",
-  "description": "A builder can delete one document from its sheet. It leaves search in every base, and a sync does not bring it back.",
-  "tag": "new"
-}

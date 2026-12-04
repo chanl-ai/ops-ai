@@ -14,7 +14,7 @@ from sqlalchemy.pool import StaticPool
 
 from ops_agent_kernel.contract import ModelEndpoint
 from ops_agent_kernel.ports import KernelPorts, KnowledgeUnavailableError, ToolOutcome
-from ops_agent_kernel.testing import Answer, Reply, Script, Structured, ToolCall, tool_names
+from ops_agent_kernel.testing import Answer, Reply, Script, Structured, ToolCall, last_user_text, tool_names
 from ops_agents.activities.catalog import load_catalog
 from ops_agents.activities.tool_directory import OperationRef
 from ops_agents.api.engine_agents import KernelAgents, StepRules
@@ -167,6 +167,7 @@ async def test_an_ai_step_answer_outside_its_schema_is_an_error_not_a_retry() ->
     )
     assert (result.ok, result.code) == (False, "schema_error"), result
     assert calls <= 2, calls
+    assert result.error and '{"wrong": true}' in result.error, result.error
 
 
 class Rules:
@@ -300,3 +301,59 @@ async def test_with_the_agents_v2_switch_off_a_step_runs_as_before_without_the_p
     port, aid = await port_on(model_on(plans_then_reads), reads, spec=REVIEWED, agent_loop=False)
     done = await port.turn(AgentRequest(agent_id=aid, message="Summarise", turn_id="r:s:1"))
     assert (done.ok, done.code, done.text) == (True, None, "A retail customer."), done
+
+
+# What a workflow AI step's record must say when the model's reply is no use: which model answered, what the reply
+# began with, and why it ended, without paying for the same call again.
+PROSE = "Sure! The category is billing, because the customer was charged twice. " + "x" * 300
+
+
+async def test_an_ai_step_reply_that_is_not_json_names_its_model_and_how_the_reply_began() -> None:
+    calls = 0
+
+    asked: list[str] = []
+
+    def answer(messages: list[Json], tools: list[Json]) -> Answer:
+        nonlocal calls
+        calls += 1
+        asked.append(last_user_text(messages))
+        return PROSE
+
+    result = await _prompt_port(_streamed(answer)).prompt(
+        PromptRequest(instructions="Sort it.", message="x", turn_id="r:sort:1", output_schema=SCHEMA)
+    )
+    assert (result.ok, result.code, calls) == (False, "schema_error", 2), result
+    # The re-ask names the problem only; the reply's start is for the people reading the failure.
+    assert PROSE[:40] not in asked[1], asked
+    assert result.error and PROSE[:200] in result.error and PROSE[:201] not in result.error, result.error
+    assert result.model and result.model["alias"] == "default" and result.model["model"], result.model
+
+
+async def test_an_ai_step_reply_cut_off_at_its_limit_fails_at_once_never_with_empty_fields() -> None:
+    calls = 0
+
+    def answer(messages: list[Json], tools: list[Json]) -> Answer:
+        nonlocal calls
+        calls += 1
+        return Reply(text='{"summary": "Priya hol', finish="length")
+
+    result = await _prompt_port(_streamed(answer)).prompt(
+        PromptRequest(instructions="Summarise.", message="x", turn_id="r:sum:9", output_schema=SCHEMA)
+    )
+    assert (result.ok, result.code, result.output, calls) == (False, "reply_cut_off", None, 1), result
+    assert result.model and result.model["alias"] == "default", result.model
+
+
+async def test_an_ai_step_the_model_declined_fails_at_once_as_no_answer_not_as_bad_json() -> None:
+    calls = 0
+
+    def answer(messages: list[Json], tools: list[Json]) -> Answer:
+        nonlocal calls
+        calls += 1
+        return Reply(text="", refusal="I can't help with that.")
+
+    result = await _prompt_port(_streamed(answer)).prompt(
+        PromptRequest(instructions="Summarise.", message="x", turn_id="r:sum:8", output_schema=SCHEMA)
+    )
+    assert (result.ok, result.code, result.output, calls) == (False, "reply_empty", None, 1), result
+    assert result.error and "not JSON" not in result.error, result.error

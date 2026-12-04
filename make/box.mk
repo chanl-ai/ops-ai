@@ -1,45 +1,65 @@
 # Warm cloud boxes: a Fly Sprite that holds its own checkout and its own running stack, served at its own address.
 # scripts/sprite-lane.sh does the work; scripts/box-setup.sh runs inside the box. Design: docs/architecture/cloud-boxes.md.
-.PHONY: box-up box-url box-status box-check box-sleep box-stop box-reset box-base box-branch box-usecases
+.PHONY: box-up box-url box-status box-check box-sleep box-stop box-reset box-base box-branch box-usecases box-lock box-unlock box-lock-status box-secrets-token box-walk
 
-##@ Cloud boxes (NAME=ops-ai-box-1)
+##@ Cloud boxes (NAME=ops-ai-box-1; the verbs that drive a box take its lock for OWNER=, default <user>@<checkout folder>)
 
 box-up: ## Create the box if it is missing, else wake it, and set the stack up in it (BRANCH=main)
 	@[ -n "$(NAME)" ] || { echo "make box-up: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
-	@bash $(ROOT)/scripts/sprite-lane.sh up $(NAME) $(BRANCH)
+	@OWNER="$(OWNER)" bash $(ROOT)/scripts/sprite-lane.sh up $(NAME) $(BRANCH)
 
 box-url: ## Print the one-time link that opens the box in a browser
 	@[ -n "$(NAME)" ] || { echo "make box-url: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
-	@bash $(ROOT)/scripts/sprite-lane.sh url $(NAME)
+	@OWNER="$(OWNER)" bash $(ROOT)/scripts/sprite-lane.sh url $(NAME)
 
 box-status: ## Awake (running or warm) or asleep (cold), the branch, and the stack's health; does not wake a sleeping box
 	@[ -n "$(NAME)" ] || { echo "make box-status: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
-	@bash $(ROOT)/scripts/sprite-lane.sh status $(NAME)
+	@OWNER="$(OWNER)" bash $(ROOT)/scripts/sprite-lane.sh status $(NAME)
 
 box-check: ## Headless through the public address: gate, link, sign-in, chat, API
 	@[ -n "$(NAME)" ] || { echo "make box-check: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
-	@bash $(ROOT)/scripts/sprite-lane.sh check $(NAME)
+	@OWNER="$(OWNER)" bash $(ROOT)/scripts/sprite-lane.sh check $(NAME)
 
 box-sleep: ## Close sessions and wait until the box is cold (a few minutes); the stack keeps running inside it for an instant wake
 	@[ -n "$(NAME)" ] || { echo "make box-sleep: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
-	@bash $(ROOT)/scripts/sprite-lane.sh sleep $(NAME)
+	@OWNER="$(OWNER)" bash $(ROOT)/scripts/sprite-lane.sh sleep $(NAME)
 
 box-stop: ## Stop the app and the side services as well, then wait until the box is cold
 	@[ -n "$(NAME)" ] || { echo "make box-stop: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
-	@bash $(ROOT)/scripts/sprite-lane.sh stop $(NAME)
+	@OWNER="$(OWNER)" bash $(ROOT)/scripts/sprite-lane.sh stop $(NAME)
 
 box-reset: ## Fresh main (or BRANCH=) and the database back to the seeded state
 	@[ -n "$(NAME)" ] || { echo "make box-reset: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
-	@bash $(ROOT)/scripts/sprite-lane.sh reset $(NAME) $(BRANCH)
+	@OWNER="$(OWNER)" bash $(ROOT)/scripts/sprite-lane.sh reset $(NAME) $(BRANCH)
 
 box-base: ## Build develop on the box once and save it as the box's base checkpoint (FORCE=1 rebuilds; skipped while the lockfiles are unchanged)
 	@[ -n "$(NAME)" ] || { echo "make box-base: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
-	@bash $(ROOT)/scripts/sprite-lane.sh base $(NAME)
+	@OWNER="$(OWNER)" bash $(ROOT)/scripts/sprite-lane.sh base $(NAME)
 
 box-branch: ## Restore the base checkpoint and bring BRANCH up on it (an incremental install, not a fresh one)
 	@[ -n "$(NAME)" ] && [ -n "$(BRANCH)" ] || { echo "make box-branch: name the box and the branch, e.g. NAME=ops-ai-box-1 BRANCH=feat/x"; exit 2; }
-	@bash $(ROOT)/scripts/sprite-lane.sh branch $(NAME) $(BRANCH)
+	@OWNER="$(OWNER)" bash $(ROOT)/scripts/sprite-lane.sh branch $(NAME) $(BRANCH)
 
-box-usecases: ## Run use cases in the box on BRANCH (default develop), UC= and LAYER= optional; logs land in .logs/usecases/
+box-usecases: ## Run use cases in the box on BRANCH (default develop), UC= and LAYER= optional, APPROVED_REAL_CALLS=<n> for real model calls (the model key comes through the box's token, make box-secrets-token); logs land in .logs/usecases/
 	@[ -n "$(NAME)" ] || { echo "make box-usecases: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
-	@bash $(ROOT)/scripts/sprite-lane.sh usecases $(NAME) $(or $(BRANCH),develop) "$(UC)" "$(LAYER)"
+	@OWNER="$(OWNER)" bash $(ROOT)/scripts/sprite-lane.sh usecases $(NAME) $(or $(BRANCH),develop) "$(UC)" "$(LAYER)"
+
+box-walk: ## Walk console routes inside the box against its own console (dev sign-in works there): make box-walk NAME=ops-ai-box-1 ROUTES="/work /tools" [AS=admin,member] [WIDTHS=1440,390] [OWNER=]; screenshots and report land in .logs/agents/
+	@[ -n "$(NAME)" ] && [ -n "$(ROUTES)" ] || { echo "make box-walk: name the box and the routes, e.g. NAME=ops-ai-box-1 ROUTES=/work"; exit 2; }
+	@OWNER="$(OWNER)" bash $(ROOT)/scripts/sprite-lane.sh walk $(NAME) "$(ROUTES)" "$(or $(AS),admin,member)" "$(or $(WIDTHS),1440,390)"
+
+box-secrets-token: ## Give the box its own read-only secrets token (SECRETS_PROJECT/SECRETS_CONFIG, default ops-ai/dev, named after the box) in ~/box/secrets-token; never printed; revokes its older ones first; needs OPS_BOX_TOKEN_CMD, OPS_BOX_TOKEN_REVOKE_CMD and OPS_BOX_SECRETS_RUN
+	@[ -n "$(NAME)" ] || { echo "make box-secrets-token: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
+	@bash $(ROOT)/scripts/box-secrets-token.sh $(NAME)
+
+box-lock: ## Hold the box for OWNER= across several runs; refused while another owner holds it (a lock over 45 minutes old is taken over)
+	@[ -n "$(NAME)" ] || { echo "make box-lock: name the box, e.g. NAME=ops-ai-box-1 [OWNER=builder-roles]"; exit 2; }
+	@OWNER="$(OWNER)" bash $(ROOT)/scripts/sprite-lane.sh lock $(NAME)
+
+box-unlock: ## Give the box back; only the OWNER= that holds it can
+	@[ -n "$(NAME)" ] || { echo "make box-unlock: name the box, e.g. NAME=ops-ai-box-1 [OWNER=builder-roles]"; exit 2; }
+	@OWNER="$(OWNER)" bash $(ROOT)/scripts/sprite-lane.sh unlock $(NAME)
+
+box-lock-status: ## Who holds the box and for how long, or free
+	@[ -n "$(NAME)" ] || { echo "make box-lock-status: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
+	@bash $(ROOT)/scripts/sprite-lane.sh lock-status $(NAME)

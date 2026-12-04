@@ -115,6 +115,7 @@ that has not changed still gets the same answer.
 | `GET /v1/settings/members` | reply fields `needsInvite` and `linksOwnSession` | absent | `needsInvite`: an active member who cannot sign in until invited again; `linksOwnSession`: such a member who manages access, who links from their own session instead | Nothing; the members table shows a Reinvite action from them | Yes |
 | `POST /v1/settings/members/reinvite` | new route | an SSO-only member who could no longer sign in had no way back | a link invite for each member who `needsInvite` (all of them when `ids` is left out), audited `member.reinvite`; skipped `not_affected`, admins `links_own_session` | Nothing; the members table sends it | Yes |
 | `POST /v1/settings/members/unlink` | new route | an admin could not remove a member's provider links | removes each member's links and ends their sessions, audited `signin.unlink`; skipped `not_linked` | Nothing; the members table sends it | Yes |
+| `GET /v1/risk/portfolio`, `GET /v1/risk/projects/{project_id}/hub`, `GET /v1/risk/assessments/{assessment_id}/draft` | new routes | absent | the Risk area's portfolio, one project's hub and one assessment's draft for the acting team, read from the sample source (`ops_platform.risk`, every reply `source: sample`); 404 while the `risk_area` flag is off, 403 `team_forbidden` outside the caller's teams | Nothing; new. Follow (done): the console's Risk pages; no hand-written SDK noun or CLI verb reads them | Yes |
 
 ## kb-service
 
@@ -269,6 +270,7 @@ others. `/health` routes are left out.
 
 | Route | What changed | Before | After | What a caller must change | Old form works |
 |---|---|---|---|---|---|
+| the chat message stream (`citations` event), `GET /v1/threads/{thread_id}`, `POST /v1/agents/{agent_id}/test` | new field | a citation names document, version, page and section | a citation also carries `pieceNumber` from kb-service, null for an attached file and absent on messages stored before it | Nothing; additive. A console that links to the piece checks the citation's version is the document's current one | Yes |
 | `GET /v1/try-targets` | new route | absent | the paths a builder can try from a skill (`skill`) or one tool step of a workflow (`workflow`, `step`), each step with a sample input from the team's own runs (`routers/tries.py`); 400 `target_required` without a target, 400 `no_steps` for a skill with no steps, 403 outside the builder's team | Nothing; new | Yes |
 | `GET /v1/agents/{agent_id}/tool-apps`, `GET /v1/agents/{agent_id}/tool-apps/{app_id}/tools` | new routes | absent | the tools an agent may be granted, grouped by app and paged, then one app's tools (`routers/tool_apps.py`), for the agent page's picker | Nothing; read them for a grouped picker | Yes |
 | `GET /v1/agents/{agent_id}/tool-apps/{app_id}/tool-ids` | new route | absent | the ids of one app's tools the agent does not hold yet that match a search, every page at once (`routers/tool_apps.py`), for the picker's Select all | Nothing; read it to grant a whole app or search | Yes |
@@ -301,6 +303,7 @@ others. `/health` routes are left out.
 
 | Route | What changed | Before | After | What a caller must change | Old form works |
 |---|---|---|---|---|---|
+| `POST /v1/knowledge-bases/search`, `POST /v1/knowledge-bases/{kb_id}/query`, `GET /v1/items/{item_id}/chunks` | new field | a piece's 0-based `chunkIndex` (search) or `index` (pieces) | also `pieceNumber`, the same piece counted from 1 as the pieces tab shows it; search passages and query citations carry it only when the passage has a position | Nothing; additive. Show `pieceNumber` instead of adding 1 to the index | Yes |
 | `GET /v1/knowledge-bases/{kb_id}`, `POST /v1/knowledge-bases/{kb_id}/refresh`, `POST /v1/knowledge-bases/{kb_id}/retry-failed`, `DELETE /v1/knowledge-bases/{kb_id}/sources/{source_id}`, `POST /v1/sources/{source_id}/pause`, `POST /v1/sources/{source_id}/resume`, `POST /v1/sync-runs/{run_id}/cancel`, `GET /v1/knowledge/source-kinds` | reply `data` | an untyped object | a named type | Nothing in the JSON | Yes |
 | `PATCH /v1/knowledge-bases/{kb_id}` | body | any object | declares `metadataProfile` and `precedence` besides the old fields; refuses others | Send only declared fields | No |
 | `POST /v1/knowledge-bases/{kb_id}/query` | body | `question`, `collection` | also `alsoKbIds`, `overrides`, `runAsId`, `runtime`, `settings`; refuses others | Send only declared fields | No |

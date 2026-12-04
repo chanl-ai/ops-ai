@@ -1,0 +1,1085 @@
+{
+  "documents": [
+    {
+      "fields": [
+        {
+          "field": "loan_number",
+          "page": 1,
+          "value": "HCB-2026-04417"
+        },
+        {
+          "field": "note_date",
+          "page": 1,
+          "value": "11/20/2026"
+        },
+        {
+          "field": "property_address",
+          "page": 1,
+          "value": "418 Larkspur Lane, Port Calder, OR 97399"
+        },
+        {
+          "field": "principal_amount",
+          "page": 1,
+          "value": "$412,500.00"
+        },
+        {
+          "field": "lender",
+          "page": 1,
+          "value": "Harborline Community Bank"
+        },
+        {
+          "field": "interest_rate",
+          "page": 1,
+          "value": "6.375%"
+        },
+        {
+          "field": "monthly_payment",
+          "page": 1,
+          "value": "$2,573.42"
+        },
+        {
+          "field": "maturity_date",
+          "page": 1,
+          "value": "12/01/2056"
+        },
+        {
+          "field": "borrowers",
+          "page": 11,
+          "value": "Renata Vasquez and Owen Achebe"
+        }
+      ],
+      "id": "note",
+      "pages": [
+        1,
+        11
+      ],
+      "type": "promissory_note"
+    },
+    {
+      "fields": [
+        {
+          "field": "deed_date",
+          "page": 12,
+          "value": "11/20/2026"
+        },
+        {
+          "field": "trustor",
+          "page": 12,
+          "value": "Renata Vasquez and Owen Achebe"
+        },
+        {
+          "field": "beneficiary",
+          "page": 12,
+          "value": "Harborline Community Bank"
+        },
+        {
+          "field": "trustee",
+          "page": 12,
+          "value": "Calder County Title & Escrow Co"
+        },
+        {
+          "field": "loan_number",
+          "page": 12,
+          "value": "HCB-2026-04417"
+        },
+        {
+          "field": "secured_amount",
+          "page": 13,
+          "value": "$412,500.00"
+        },
+        {
+          "field": "property_address",
+          "page": 13,
+          "value": "418 Larkspur Lane, Port Calder, OR 97399"
+        },
+        {
+          "field": "parcel_number",
+          "page": 13,
+          "value": "R-0418-2271-09"
+        }
+      ],
+      "id": "deed",
+      "pages": [
+        12,
+        62
+      ],
+      "type": "deed_of_trust"
+    },
+    {
+      "fields": [
+        {
+          "field": "loan_number",
+          "page": 63,
+          "value": "HCB-2026-04417"
+        },
+        {
+          "field": "guarantor",
+          "page": 63,
+          "value": "Marisol Vasquez-Lund"
+        },
+        {
+          "field": "guaranteed_amount",
+          "page": 63,
+          "value": "$150,000.00"
+        },
+        {
+          "field": "signed_date",
+          "page": 69,
+          "value": "11/19/2026"
+        }
+      ],
+      "id": "guarantee",
+      "pages": [
+        63,
+        69
+      ],
+      "type": "guarantee"
+    },
+    {
+      "fields": [
+        {
+          "field": "closing_date",
+          "page": 70,
+          "value": "11/20/2026"
+        },
+        {
+          "field": "loan_number",
+          "page": 70,
+          "value": "HCB-2026-04417"
+        },
+        {
+          "field": "loan_amount",
+          "page": 70,
+          "value": "$415,200.00"
+        },
+        {
+          "field": "interest_rate",
+          "page": 70,
+          "value": "6.375%"
+        },
+        {
+          "field": "monthly_principal_interest",
+          "page": 70,
+          "value": "$2,590.26"
+        },
+        {
+          "field": "cash_to_close",
+          "page": 71,
+          "value": "$91,482.17"
+        }
+      ],
+      "id": "cd",
+      "pages": [
+        70,
+        75
+      ],
+      "type": "closing_disclosure"
+    },
+    {
+      "fields": [
+        {
+          "field": "account_holder",
+          "page": 76,
+          "value": "Renata Vasquez"
+        },
+        {
+          "field": "account_last4",
+          "page": 76,
+          "value": "2281"
+        },
+        {
+          "field": "period_start",
+          "page": 76,
+          "value": "05/01/2026"
+        },
+        {
+          "field": "period_end",
+          "page": 76,
+          "value": "05/31/2026"
+        },
+        {
+          "field": "opening_balance",
+          "page": 76,
+          "value": "$8,214.55"
+        },
+        {
+          "field": "closing_balance",
+          "page": 86,
+          "value": "$75,803.97"
+        }
+      ],
+      "id": "statement-1",
+      "pages": [
+        76,
+        86
+      ],
+      "type": "bank_statement"
+    },
+    {
+      "fields": [
+        {
+          "field": "account_holder",
+          "page": 87,
+          "value": "Renata Vasquez"
+        },
+        {
+          "field": "account_last4",
+          "page": 87,
+          "value": "2281"
+        },
+        {
+          "field": "period_start",
+          "page": 87,
+          "value": "06/01/2026"
+        },
+        {
+          "field": "period_end",
+          "page": 87,
+          "value": "06/30/2026"
+        },
+        {
+          "field": "opening_balance",
+          "page": 87,
+          "value": "$75,803.97"
+        },
+        {
+          "field": "closing_balance",
+          "page": 97,
+          "value": "$102,020.55"
+        }
+      ],
+      "id": "statement-2",
+      "pages": [
+        87,
+        97
+      ],
+      "type": "bank_statement"
+    },
+    {
+      "fields": [
+        {
+          "field": "account_holder",
+          "page": 98,
+          "value": "Renata Vasquez"
+        },
+        {
+          "field": "account_last4",
+          "page": 98,
+          "value": "2281"
+        },
+        {
+          "field": "period_start",
+          "page": 98,
+          "value": "07/01/2026"
+        },
+        {
+          "field": "period_end",
+          "page": 98,
+          "value": "07/31/2026"
+        },
+        {
+          "field": "opening_balance",
+          "page": 98,
+          "value": "$102,020.55"
+        },
+        {
+          "field": "closing_balance",
+          "page": 108,
+          "value": "$157,088.63"
+        }
+      ],
+      "id": "statement-3",
+      "pages": [
+        98,
+        108
+      ],
+      "type": "bank_statement"
+    },
+    {
+      "fields": [
+        {
+          "field": "account_holder",
+          "page": 109,
+          "value": "Renata Vasquez"
+        },
+        {
+          "field": "account_last4",
+          "page": 109,
+          "value": "2281"
+        },
+        {
+          "field": "period_start",
+          "page": 109,
+          "value": "08/01/2026"
+        },
+        {
+          "field": "period_end",
+          "page": 109,
+          "value": "08/31/2026"
+        },
+        {
+          "field": "opening_balance",
+          "page": 109,
+          "value": "$157,088.63"
+        },
+        {
+          "field": "closing_balance",
+          "page": 119,
+          "value": "$188,710.57"
+        }
+      ],
+      "id": "statement-4",
+      "pages": [
+        109,
+        119
+      ],
+      "type": "bank_statement"
+    },
+    {
+      "fields": [
+        {
+          "field": "account_holder",
+          "page": 120,
+          "value": "Renata Vasquez"
+        },
+        {
+          "field": "account_last4",
+          "page": 120,
+          "value": "2281"
+        },
+        {
+          "field": "period_start",
+          "page": 120,
+          "value": "09/01/2026"
+        },
+        {
+          "field": "period_end",
+          "page": 120,
+          "value": "09/30/2026"
+        },
+        {
+          "field": "opening_balance",
+          "page": 120,
+          "value": "$188,710.57"
+        },
+        {
+          "field": "closing_balance",
+          "page": 130,
+          "value": "$219,790.45"
+        }
+      ],
+      "id": "statement-5",
+      "pages": [
+        120,
+        130
+      ],
+      "type": "bank_statement"
+    },
+    {
+      "fields": [
+        {
+          "field": "account_holder",
+          "page": 131,
+          "value": "Renata Vasquez"
+        },
+        {
+          "field": "account_last4",
+          "page": 131,
+          "value": "2281"
+        },
+        {
+          "field": "period_start",
+          "page": 131,
+          "value": "10/01/2026"
+        },
+        {
+          "field": "period_end",
+          "page": 131,
+          "value": "10/31/2026"
+        },
+        {
+          "field": "opening_balance",
+          "page": 131,
+          "value": "$219,790.45"
+        },
+        {
+          "field": "closing_balance",
+          "page": 141,
+          "value": "$310,829.39"
+        }
+      ],
+      "id": "statement-6",
+      "pages": [
+        131,
+        141
+      ],
+      "type": "bank_statement"
+    },
+    {
+      "fields": [
+        {
+          "field": "employer",
+          "page": 142,
+          "value": "Tidewater Marine Supply Co"
+        },
+        {
+          "field": "employee_name",
+          "page": 142,
+          "value": "Renata Vasquez"
+        },
+        {
+          "field": "pay_period_end",
+          "page": 142,
+          "value": "10/15/2026"
+        },
+        {
+          "field": "pay_date",
+          "page": 142,
+          "value": "10/20/2026"
+        },
+        {
+          "field": "gross_pay",
+          "page": 142,
+          "value": "$4,615.38"
+        },
+        {
+          "field": "net_pay",
+          "page": 142,
+          "value": "$3,649.91"
+        },
+        {
+          "field": "ytd_gross",
+          "page": 142,
+          "value": "$87,692.22"
+        }
+      ],
+      "id": "stub-1",
+      "pages": [
+        142,
+        142
+      ],
+      "type": "pay_stub"
+    },
+    {
+      "fields": [
+        {
+          "field": "employer",
+          "page": 143,
+          "value": "Tidewater Marine Supply Co"
+        },
+        {
+          "field": "employee_name",
+          "page": 143,
+          "value": "Renata Vasquez"
+        },
+        {
+          "field": "pay_period_end",
+          "page": 143,
+          "value": "10/31/2026"
+        },
+        {
+          "field": "pay_date",
+          "page": 143,
+          "value": "11/05/2026"
+        },
+        {
+          "field": "gross_pay",
+          "page": 143,
+          "value": "$4,615.38"
+        },
+        {
+          "field": "net_pay",
+          "page": 143,
+          "value": "$3,649.91"
+        },
+        {
+          "field": "ytd_gross",
+          "page": 143,
+          "value": "$92,307.60"
+        }
+      ],
+      "id": "stub-2",
+      "pages": [
+        143,
+        143
+      ],
+      "type": "pay_stub"
+    },
+    {
+      "fields": [
+        {
+          "field": "tax_year",
+          "page": 144,
+          "value": "2025"
+        },
+        {
+          "field": "employer_ein",
+          "page": 144,
+          "value": "93-4417206"
+        },
+        {
+          "field": "employer_name",
+          "page": 144,
+          "value": "Tidewater Marine Supply Co"
+        },
+        {
+          "field": "employee_name",
+          "page": 144,
+          "value": "Renata Vasquez"
+        },
+        {
+          "field": "wages",
+          "page": 144,
+          "value": "$118,400.00"
+        },
+        {
+          "field": "federal_tax_withheld",
+          "page": 144,
+          "value": "$15,921.60"
+        }
+      ],
+      "id": "w2",
+      "pages": [
+        144,
+        144
+      ],
+      "type": "w2"
+    },
+    {
+      "fields": [
+        {
+          "field": "property_address",
+          "page": 145,
+          "value": "418 Larkspur Lane, Port Calder, OR 97399"
+        },
+        {
+          "field": "borrower",
+          "page": 145,
+          "value": "Renata Vasquez"
+        },
+        {
+          "field": "appraised_value",
+          "page": 145,
+          "value": "$530,000.00"
+        },
+        {
+          "field": "effective_date",
+          "page": 201,
+          "value": "10/30/2026"
+        },
+        {
+          "field": "appraiser",
+          "page": 201,
+          "value": "Desmond Okoro-Hale"
+        }
+      ],
+      "id": "appraisal",
+      "pages": [
+        145,
+        201
+      ],
+      "type": "appraisal"
+    }
+  ],
+  "fax": {
+    "dpi": 200,
+    "faint": [
+      12,
+      33,
+      45,
+      70,
+      80
+    ],
+    "skewDegrees": {
+      "1": -0.61,
+      "10": -0.25,
+      "100": 1.06,
+      "101": -1.07,
+      "102": -1.25,
+      "103": 0.28,
+      "104": 0.28,
+      "105": -0.92,
+      "106": 1.54,
+      "107": 1.18,
+      "108": -0.66,
+      "109": 0.0,
+      "11": -1.04,
+      "110": -1.58,
+      "111": 1.51,
+      "112": -1.22,
+      "113": -0.34,
+      "114": -0.66,
+      "115": 0.35,
+      "116": 0.81,
+      "117": 0.17,
+      "118": 0.04,
+      "119": -0.2,
+      "12": -0.74,
+      "120": -1.37,
+      "121": 0.37,
+      "122": 1.59,
+      "123": -0.65,
+      "124": 0.36,
+      "125": -0.03,
+      "126": 1.24,
+      "127": 1.09,
+      "128": 0.57,
+      "129": 1.24,
+      "13": -0.19,
+      "130": -0.97,
+      "131": -0.66,
+      "132": -0.99,
+      "133": 1.34,
+      "134": 0.57,
+      "135": 1.43,
+      "136": -0.71,
+      "137": -0.09,
+      "138": -1.38,
+      "139": -1.4,
+      "14": -1.18,
+      "140": 0.79,
+      "141": 1.54,
+      "142": 1.39,
+      "143": 1.53,
+      "144": 1.14,
+      "145": -0.41,
+      "146": 0.54,
+      "147": -1.43,
+      "148": 0.29,
+      "149": -0.09,
+      "15": -0.34,
+      "150": 0.02,
+      "151": -0.59,
+      "152": 0.81,
+      "153": -1.24,
+      "154": 0.82,
+      "155": 1.51,
+      "156": 1.37,
+      "157": 1.51,
+      "158": -0.27,
+      "159": -0.43,
+      "16": -0.34,
+      "160": -0.01,
+      "161": -1.44,
+      "162": -1.39,
+      "163": 0.22,
+      "164": 0.91,
+      "165": 0.59,
+      "166": 0.94,
+      "167": -1.38,
+      "168": -0.33,
+      "169": -0.86,
+      "17": 0.06,
+      "170": -0.68,
+      "171": -0.18,
+      "172": -1.03,
+      "173": -1.52,
+      "174": -0.46,
+      "175": -0.2,
+      "176": -1.04,
+      "177": 1.53,
+      "178": -1.01,
+      "179": 0.67,
+      "18": -1.48,
+      "180": 1.57,
+      "181": -0.18,
+      "182": 0.29,
+      "183": -1.27,
+      "184": 1.14,
+      "185": -0.17,
+      "186": -1.01,
+      "187": -0.14,
+      "188": 0.76,
+      "189": -0.41,
+      "19": -0.16,
+      "190": 0.27,
+      "191": 0.17,
+      "192": 0.73,
+      "193": 1.13,
+      "194": -0.48,
+      "195": 0.32,
+      "196": 0.86,
+      "197": -1.35,
+      "198": 1.12,
+      "199": 0.26,
+      "2": 0.14,
+      "20": 1.33,
+      "200": -0.46,
+      "201": -0.82,
+      "21": 0.24,
+      "22": -1.07,
+      "23": -0.65,
+      "24": 0.25,
+      "25": -0.72,
+      "26": -0.55,
+      "27": -0.76,
+      "28": -1.38,
+      "29": 1.13,
+      "3": -0.44,
+      "30": -1.01,
+      "31": 0.8,
+      "32": 0.82,
+      "33": 0.31,
+      "34": 1.26,
+      "35": -0.66,
+      "36": -0.7,
+      "37": 0.31,
+      "38": 0.35,
+      "39": -1.47,
+      "4": 1.12,
+      "40": 0.21,
+      "41": 1.56,
+      "42": -0.04,
+      "43": -1.25,
+      "44": 0.48,
+      "45": -0.9,
+      "46": -0.34,
+      "47": 0.99,
+      "48": -0.88,
+      "49": -0.35,
+      "5": 0.43,
+      "50": 0.32,
+      "51": -1.09,
+      "52": -0.02,
+      "53": 0.75,
+      "54": 1.58,
+      "55": -0.94,
+      "56": -1.06,
+      "57": 0.17,
+      "58": -1.06,
+      "59": -0.55,
+      "6": -0.24,
+      "60": 1.44,
+      "61": -0.64,
+      "62": 0.6,
+      "63": -0.94,
+      "64": 0.72,
+      "65": -1.27,
+      "66": -1.53,
+      "67": 1.41,
+      "68": -0.57,
+      "69": -0.9,
+      "7": -0.19,
+      "70": -0.79,
+      "71": 0.11,
+      "72": 1.23,
+      "73": 0.62,
+      "74": 0.01,
+      "75": -0.24,
+      "76": -0.59,
+      "77": 0.84,
+      "78": -0.49,
+      "79": 0.71,
+      "8": 0.77,
+      "80": 0.38,
+      "81": -1.48,
+      "82": 0.74,
+      "83": 0.05,
+      "84": 1.57,
+      "85": -1.46,
+      "86": 1.05,
+      "87": -1.29,
+      "88": 1.01,
+      "89": 0.88,
+      "9": -1.12,
+      "90": 0.54,
+      "91": -1.42,
+      "92": 0.27,
+      "93": 0.01,
+      "94": -0.03,
+      "95": -0.42,
+      "96": -0.8,
+      "97": -1.54,
+      "98": 0.9,
+      "99": 0.5
+    }
+  },
+  "pages": 201,
+  "seed": 20261202,
+  "small": false,
+  "types": {
+    "appraisal": {
+      "fields": [
+        {
+          "key": "property_address",
+          "label": "Property address",
+          "type": "text"
+        },
+        {
+          "key": "borrower",
+          "label": "Borrower",
+          "type": "text"
+        },
+        {
+          "key": "appraised_value",
+          "label": "Appraised value",
+          "type": "money"
+        },
+        {
+          "key": "effective_date",
+          "label": "Effective date",
+          "type": "date"
+        },
+        {
+          "key": "appraiser",
+          "label": "Appraiser",
+          "type": "text"
+        }
+      ],
+      "label": "Appraisal summary",
+      "many": false
+    },
+    "bank_statement": {
+      "fieldsFrom": "bank_statement",
+      "label": "Bank statement",
+      "many": true
+    },
+    "closing_disclosure": {
+      "fields": [
+        {
+          "clean": [
+            "stripLabel"
+          ],
+          "key": "loan_number",
+          "label": "Loan number",
+          "type": "text"
+        },
+        {
+          "key": "loan_amount",
+          "label": "Loan amount",
+          "type": "money"
+        },
+        {
+          "clean": [
+            "stripLabel"
+          ],
+          "key": "interest_rate",
+          "label": "Interest rate",
+          "type": "text"
+        },
+        {
+          "key": "monthly_principal_interest",
+          "label": "Monthly principal and interest",
+          "type": "money"
+        },
+        {
+          "key": "closing_date",
+          "label": "Closing date",
+          "type": "date"
+        },
+        {
+          "key": "cash_to_close",
+          "label": "Cash to close",
+          "type": "money"
+        }
+      ],
+      "label": "Closing disclosure",
+      "many": false
+    },
+    "deed_of_trust": {
+      "fields": [
+        {
+          "key": "loan_number",
+          "label": "Loan number",
+          "type": "text"
+        },
+        {
+          "description": "The borrowers who grant the deed",
+          "key": "trustor",
+          "label": "Trustor",
+          "type": "text"
+        },
+        {
+          "description": "The lender",
+          "key": "beneficiary",
+          "label": "Beneficiary",
+          "type": "text"
+        },
+        {
+          "key": "trustee",
+          "label": "Trustee",
+          "type": "text"
+        },
+        {
+          "key": "parcel_number",
+          "label": "Assessor's parcel number",
+          "type": "text"
+        },
+        {
+          "key": "property_address",
+          "label": "Property address",
+          "type": "text"
+        },
+        {
+          "key": "secured_amount",
+          "label": "Secured amount",
+          "type": "money"
+        },
+        {
+          "key": "deed_date",
+          "label": "Deed date",
+          "type": "date"
+        }
+      ],
+      "label": "Deed of trust",
+      "many": false
+    },
+    "guarantee": {
+      "fields": [
+        {
+          "key": "loan_number",
+          "label": "Loan number",
+          "type": "text"
+        },
+        {
+          "key": "guarantor",
+          "label": "Guarantor",
+          "type": "text"
+        },
+        {
+          "key": "guaranteed_amount",
+          "label": "Guaranteed amount",
+          "type": "money"
+        },
+        {
+          "description": "The date the guarantor wrote by hand beside the signature",
+          "key": "signed_date",
+          "label": "Date signed",
+          "type": "date"
+        }
+      ],
+      "label": "Guarantee",
+      "many": false
+    },
+    "pay_stub": {
+      "fields": [
+        {
+          "key": "employee_name",
+          "label": "Employee",
+          "type": "text"
+        },
+        {
+          "key": "employer",
+          "label": "Employer",
+          "type": "text"
+        },
+        {
+          "key": "pay_period_end",
+          "label": "Pay period end",
+          "type": "date"
+        },
+        {
+          "key": "pay_date",
+          "label": "Pay date",
+          "type": "date"
+        },
+        {
+          "key": "gross_pay",
+          "label": "Gross pay this period",
+          "type": "money"
+        },
+        {
+          "key": "net_pay",
+          "label": "Net pay this period",
+          "type": "money"
+        },
+        {
+          "key": "ytd_gross",
+          "label": "Year-to-date gross",
+          "type": "money"
+        }
+      ],
+      "label": "Pay stub",
+      "many": true
+    },
+    "promissory_note": {
+      "fields": [
+        {
+          "key": "loan_number",
+          "label": "Loan number",
+          "type": "text"
+        },
+        {
+          "description": "Every borrower's name, as the note lists them",
+          "key": "borrowers",
+          "label": "Borrowers",
+          "type": "text"
+        },
+        {
+          "key": "lender",
+          "label": "Lender",
+          "type": "text"
+        },
+        {
+          "key": "principal_amount",
+          "label": "Principal amount",
+          "type": "money"
+        },
+        {
+          "description": "The yearly rate as printed, with the percent sign",
+          "key": "interest_rate",
+          "label": "Interest rate",
+          "type": "text"
+        },
+        {
+          "key": "note_date",
+          "label": "Note date",
+          "type": "date"
+        },
+        {
+          "key": "maturity_date",
+          "label": "Maturity date",
+          "type": "date"
+        },
+        {
+          "key": "monthly_payment",
+          "label": "Monthly payment",
+          "type": "money"
+        },
+        {
+          "key": "property_address",
+          "label": "Property address",
+          "type": "text"
+        }
+      ],
+      "label": "Promissory note",
+      "many": false
+    },
+    "w2": {
+      "fields": [
+        {
+          "key": "employee_name",
+          "label": "Employee",
+          "type": "text"
+        },
+        {
+          "key": "employer_name",
+          "label": "Employer",
+          "type": "text"
+        },
+        {
+          "key": "employer_ein",
+          "label": "Employer identification number",
+          "type": "text"
+        },
+        {
+          "key": "tax_year",
+          "label": "Tax year",
+          "type": "text"
+        },
+        {
+          "key": "wages",
+          "label": "Wages, tips, other compensation (box 1)",
+          "type": "money"
+        },
+        {
+          "key": "federal_tax_withheld",
+          "label": "Federal income tax withheld (box 2)",
+          "type": "money"
+        }
+      ],
+      "label": "W-2",
+      "many": false
+    }
+  }
+}

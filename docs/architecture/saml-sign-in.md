@@ -246,7 +246,7 @@ needs `access.create` (`services/platform-service/src/ops_platform/signin_settin
 | `OPS_SIGNIN_FLOW_SECONDS` | 600 | Built (`settings.py:342`) |
 | Clock skew | 120 s | Built (`saml.py:117`) |
 | Response size cap | 256 KB | Built (`saml.py:49`) |
-| `OPS_SIGNIN_MAX_FAILURES`, `OPS_SIGNIN_FAILURE_WINDOW_SECONDS`, `OPS_SIGNIN_LOCKOUT_SECONDS` (password lockout) | 5 failures in 900 s locks for 900 s | Built (`settings.py:333-335`; `store/signin.py:283-325`) |
+| `OPS_SIGNIN_MAX_FAILURES`, `OPS_SIGNIN_ADDRESS_MAX_FAILURES`, `OPS_SIGNIN_FAILURE_WINDOW_SECONDS`, `OPS_SIGNIN_LOCKOUT_SECONDS` (password lockout) | 5 failures per person or email, or 50 per source address, in 900 s lock for 900 s | Built (`settings.py:518-526`; `store/signin.py:283-325`) |
 | `companySignInRequired` | Off | Designed, not built yet |
 | `tiles` per provider | On | Designed, not built yet |
 | `groups.onMissing` | `remove` for new providers; `keep` available | Designed, not built yet |

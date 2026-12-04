@@ -1,1 +1,0 @@
-{"date": "2026-11-28", "title": "Create an agent from its spec", "description": "POST /v1/agents takes a whole agent spec and creates the agent in one call, or refuses it with each broken rule and creates nothing.", "tag": "new"}

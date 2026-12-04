@@ -4,7 +4,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { test as runUseCases } from './cli.ts';
 import { coverage } from './coverage.ts';
@@ -121,6 +121,33 @@ test('new takes the next id, registers it, and its stub script fails until writt
   assert.match(readFileSync(join(root, 'docs/README.md'), 'utf8'), /usecases\/agents-service\/thread-list-by-graph\.md/);
   const stub = readFileSync(join(root, 'docs/usecases/agents-service/scripts/test-uc-003-api.py'), 'utf8');
   assert.match(stub, /check\("1 script written", False/);
+});
+
+test('a new use case skips an id a job-folder page or another branch already uses', () => {
+  const root = repo();
+  const git = (...a: string[]) => execFileSync('git', ['-C', root, ...a], { stdio: 'pipe' });
+  git('init', '-q');
+  git('add', '-A');
+  git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'base');
+  writeFileSync(join(root, 'docs/usecases/README.md'), `${TABLE}| uc-004 | agents-service | Open elsewhere | api | draft |\n`);
+  git('add', '-A');
+  git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'other branch');
+  git('update-ref', 'refs/remotes/origin/other', 'HEAD');
+  git('reset', '-q', '--hard', 'HEAD~1');
+  // Only in this working tree: no remote ref holds uc-003, so the tree walk alone has to see it.
+  mkdirSync(join(root, 'docs/usecases/workflows/an-agent-step-holds-a-write'), { recursive: true });
+  writeFileSync(join(root, 'docs/usecases/workflows/an-agent-step-holds-a-write/index.md'), '# uc-003: An agent step holds a write\n');
+  assert.equal(scaffold(root, parseRegistry(TABLE), 'agents-service', 'Thread list by graph').id, 'uc-005');
+});
+
+test('new skips an id whose script exists without a registry row, and leaves that script as it was', () => {
+  const root = repo();
+  const held = join(root, 'docs/usecases/agents-service/scripts/test-uc-003-ui.mjs');
+  mkdirSync(dirname(held), { recursive: true });
+  writeFileSync(held, 'written');
+  const made = scaffold(root, parseRegistry(TABLE), 'agents-service', 'Thread list by graph');
+  assert.equal(made.id, 'uc-004');
+  assert.equal(readFileSync(held, 'utf8'), 'written');
 });
 
 test('the ui harness starts the services of the tree the runner was invoked from', () => {

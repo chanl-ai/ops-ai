@@ -46,6 +46,7 @@ from ops_extract.shapes import Box, Check, DocumentKind, FieldDefinition, Layout
 from ops_files_client import FileInfo
 from ops_identity import ServiceCallError, ServiceClient, ServiceUnreachable
 from ops_ingest.reading import Reading, ReadingError, read
+from ops_pii import mask
 from ops_service_kit import narrow
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.listing import ListParams
@@ -976,9 +977,13 @@ class Extractor:
                     images=shown,
                 )  # fmt: skip
                 if errors := prompt.schema_errors(answer, schema):
+                    # The alias and the reply's start, so a reader sees which model sent what instead of the fields;
+                    # masked as stored, since a reply can repeat a customer's details.
+                    reply = mask(usage.reply) if usage.reply is not None else None
+                    sent = [f"The model alias {usage.alias} replied: {reply}"] if reply is not None else []
                     return await self._fail(
-                        row, "schema_error", "The answer did not match the fields asked for.", {"details": [*errors]},
-                        usage=usage,
+                        row, "schema_error", "The answer did not match the fields asked for.",
+                        {"details": [*errors, *sent]}, usage=usage,
                     )  # fmt: skip
             # With no platform-service configured the catalogue's default applies; a configured one that cannot be
             # read fails the extraction (FloorUnreadError), so a failed read never lowers the bar.

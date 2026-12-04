@@ -3,13 +3,14 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '@/lib/api';
-import type { NavNeed } from '@/lib/nav';
+import type { NavGate } from '@/lib/nav';
 import type { ListParams } from '@/lib/types/query';
 import type { MemberRole, RoleCell, RoleInput } from '@/lib/types/settings';
 
 import { type OptionSource } from './options-queries';
 import { usePagedQuery } from './paged-query';
 import { useSession } from './auth-queries';
+import { useFlagStates } from './flag-queries';
 import { useTeam } from './use-team';
 import { useSessionQuery, useTeamQuery } from './team-query';
 
@@ -165,9 +166,17 @@ export function useCanInTeam(area: string, action: string): boolean | undefined 
  * Whether the person may open a nav page with these needs (lib/nav.ts): true for a page that needs nothing, undefined
  * while permissions load. The sidebar, the title switcher and search all read it, so none offers a page that refuses.
  */
-export function useNavAllows(): (needs?: NavNeed) => boolean | undefined {
+export function useNavAllows(): (needs?: NavGate) => boolean | undefined {
   const can = useCanCheck();
-  return (needs) => (needs ? can(needs.area, needs.action, needs.everyTeam) : true);
+  const flag = useFlagStates();
+  return (needs) => {
+    if (!needs) return true;
+    if ('flag' in needs) {
+      const state = flag(needs.flag);
+      return state === 'loading' ? undefined : state === 'on';
+    }
+    return can(needs.area, needs.action, needs.everyTeam);
+  };
 }
 
 /**

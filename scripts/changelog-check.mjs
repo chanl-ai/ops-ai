@@ -129,6 +129,20 @@ export function releaseProblems(file, name) {
   return out;
 }
 
+/** Titles that appear in more than one release file, or in a fragment and a release: an entry is shipped once. */
+export function repeatedTitles(releases, fragmentTitles = []) {
+  const first = new Map();
+  const out = [];
+  for (const { name, titles } of releases) {
+    for (const t of titles) {
+      if (first.has(t) && first.get(t) !== name) out.push(`"${t}" is in releases ${first.get(t)} and ${name}`);
+      else first.set(t, name);
+    }
+  }
+  for (const t of fragmentTitles) if (first.has(t)) out.push(`fragment "${t}" is already in release ${first.get(t)}`);
+  return out;
+}
+
 function readRoadmap() {
   const p = join(repo, 'roadmap.json');
   return existsSync(p) ? JSON.parse(readFileSync(p, 'utf8')) : [];
@@ -142,6 +156,7 @@ function checkEntries() {
     if (!/^[a-z0-9-]+\.json$/.test(id)) bad.push(`changelog/${id}: name is not <topic>.json in lower case`);
   }
   const releases = join(repo, 'changelog', 'releases');
+  const shipped = [];
   for (const f of existsSync(releases) ? readdirSync(releases).filter((x) => x.endsWith('.json')).sort() : []) {
     let file = null;
     try {
@@ -151,7 +166,9 @@ function checkEntries() {
       continue;
     }
     for (const p of releaseProblems(file, f.slice(0, -5))) bad.push(`changelog/releases/${f}: ${p}`);
+    shipped.push({ name: f.slice(0, -5), titles: (file.entries ?? []).map((e) => e?.title) });
   }
+  for (const p of repeatedTitles(shipped, readChangelog(null).map(({ entry }) => entry?.title).filter(Boolean))) bad.push(`changelog: ${p}`);
   readRoadmap().forEach((item, i) => roadmapProblems(item).forEach((p) => bad.push(`roadmap.json item ${i + 1}: ${p}`)));
   return bad;
 }
@@ -270,6 +287,9 @@ function selfTest() {
   expect('a 25-word description passes', entryProblems({ ...clean, description: `${'word '.repeat(24)}more.` }).length === 0);
   expect('a folded release passes whatever its wording', releaseProblems({ version: '1.0.0', date: '2026-11-19', entries: [{ title: 'We fixed apps/x.ts', description: 'Long. '.repeat(40), tag: 'fix' }] }, '1.0.0').length === 0);
   expect('refused: a release file that is not named for its version', releaseProblems({ version: '1.0.1', date: '2026-11-19', entries: [] }, '1.0.0').length > 0);
+  expect('refused: a title already in an earlier release', repeatedTitles([{ name: '1.2.0', titles: ['A'] }, { name: '1.3.0', titles: ['A'] }]).length > 0);
+  expect('refused: a fragment whose title is already released', repeatedTitles([{ name: '1.2.0', titles: ['A'] }], ['A']).length > 0);
+  expect('distinct titles pass', repeatedTitles([{ name: '1.2.0', titles: ['A'] }, { name: '1.3.0', titles: ['B'] }], ['C']).length === 0);
   expect('a roadmap item passes', roadmapProblems({ title: 'Cases from chat', line: 'Start a case from any conversation.' }).length === 0);
   expect('refused: a roadmap line with a path', roadmapProblems({ title: 'Cases', line: 'Edits in services/agents-service land.' }).length > 0);
 

@@ -1,6 +1,0 @@
-{
-  "date": "2026-11-28",
-  "title": "Chat answers questions that use a code tool",
-  "description": "A question a code tool answers no longer drops the reply, the conversation reloads, and the terminal chat lists the reply's sources.",
-  "tag": "fix"
-}

@@ -1,0 +1,47 @@
+{
+  "fax": false,
+  "fields": [
+    {
+      "field": "invoice_no",
+      "page": 1,
+      "value": "ZZ-INV-25089"
+    },
+    {
+      "field": "vendor",
+      "page": 1,
+      "value": "Highmoor Signage Co"
+    },
+    {
+      "field": "invoice_date",
+      "page": 1,
+      "value": "09/26/2026"
+    },
+    {
+      "field": "due_date",
+      "page": 1,
+      "value": "10/26/2026"
+    },
+    {
+      "field": "bill_to",
+      "page": 1,
+      "value": "Coppervale Printing Works"
+    },
+    {
+      "field": "tax",
+      "page": 1,
+      "value": "$2,558.16"
+    },
+    {
+      "field": "total",
+      "page": 1,
+      "value": "$33,566.11"
+    }
+  ],
+  "format": "docx",
+  "id": "invoice-4",
+  "layout": "cells",
+  "pages": 1,
+  "scan": false,
+  "seed": 2026120304,
+  "type": "invoice"
+}
