@@ -3,7 +3,7 @@
 # console with chat on the agents service.
 # Each runs in the background with its log in $OPS_LOG_DIR/<svc>.log and its pid in $OPS_RUN_DIR/<svc>.pid. Ports and
 # directories come from make/env.mk; run through make, under your secrets manager.
-# Usage: scripts/stack.sh up|down|restart|health|start <svc>|stop <svc>|logs <svc>|stop-stale|check-fresh|note-migrations|stop-for-reset
+# Usage: scripts/stack.sh up|down|restart|health|start <svc>|stop <svc>|logs <svc>|stop-stale|check-fresh|head-fresh|note-migrations|stop-for-reset
 set -euo pipefail
 # Job control puts each background service in its own process group, so `down` stops its children (uv, node) too.
 set -m
@@ -687,19 +687,46 @@ health() {
   return "$failed"
 }
 
-# One line per running service whose recorded start commit is not HEAD. Any commit counts, docs and tests included:
-# a service two commits behind its neighbour answered 500 on routes the neighbour had changed. Informational only; the
-# exit status of health stays what the probes decide.
-rev_warnings() {
+# Each running service whose recorded start is not this checkout at HEAD, one "<svc> <why>" line each. Any commit
+# counts, docs and tests included: a service two commits behind its neighbour answered 500 on routes the neighbour had
+# changed, and a use case run against it proves code the branch no longer has.
+off_head() {
   local svc root rev head
   head=$(git rev-parse HEAD 2>/dev/null) || return 0
   for svc in "${CHECKED[@]}"; do
-    [[ -n "$1" && "$1" != "$svc" ]] && continue
+    [[ -n "${1:-}" && "$1" != "$svc" ]] && continue
     alive "$svc" || continue
-    read -r root rev <"$(stampfile "$svc")" 2>/dev/null || continue
-    [[ "$rev" == "$head" ]] && continue
-    echo "  WARNING: $svc runs ${rev:0:8}, tree is at ${head:0:8}; restart with make restart SVC=$svc"
+    if ! read -r root rev <"$(stampfile "$svc")" 2>/dev/null; then echo "$svc started with no record of its commit"; continue; fi
+    if [[ "$root" != "$PWD" ]]; then echo "$svc runs from $root"; continue; fi
+    [[ "$rev" == "$head" ]] || echo "$svc runs ${rev:0:8}, HEAD is ${head:0:8}"
   done
+}
+
+# Informational only; the exit status of health stays what the probes decide.
+rev_warnings() {
+  local svc why
+  while read -r svc why; do
+    echo "  WARNING: $svc ${why/HEAD is/tree is at}; restart with make restart SVC=$svc"
+  done < <(off_head "${1:-}")
+  return 0
+}
+
+# Before a use case or walk runs against the stack `make up` started: one line a hand-back can quote, FRESH=1 with the
+# commit served, or FRESH=0 per service off HEAD. Warns by default, since most use cases start their own stack;
+# OPS_REQUIRE_FRESH=1 refuses. Quiet when nothing of the stack runs.
+head_fresh() {
+  local lines line any=0 svc
+  lines=$(off_head)
+  if [[ -n "$lines" ]]; then
+    while read -r line; do echo "FRESH=0 $line; make up restarts it"; done <<<"$lines"
+    if [[ "${OPS_REQUIRE_FRESH:-0}" == 1 ]]; then
+      echo "refused: the running stack is not this checkout at HEAD (OPS_REQUIRE_FRESH=1)" >&2
+      return 1
+    fi
+    return 0
+  fi
+  for svc in "${CHECKED[@]}"; do alive "$svc" && any=1 && break; done
+  ((any)) && echo "FRESH=1 stack serves $(git rev-parse --short=9 HEAD)"
   return 0
 }
 
@@ -734,6 +761,7 @@ case "${1:-}" in
   stop-stale) stop_stale ;;
   note-migrations) note_migrations ;;
   check-fresh) check_fresh ;;
+  head-fresh) head_fresh ;;
   stop-for-reset) stop_for_reset ;;
   *) echo "usage: scripts/stack.sh up|down|restart [svc]|health [svc]|start <svc>|stop <svc>|logs <svc>" >&2; exit 2 ;;
 esac

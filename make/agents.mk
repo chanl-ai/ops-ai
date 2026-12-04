@@ -14,6 +14,7 @@ agent-test-audit: db-up ## Test effectiveness on the changed lines (mutation sco
 
 agent-ui-walk: ## Screenshots and findings per route, role and width on the running console: make agent-ui-walk ROUTES="/knowledge /tools" [AS=admin,member] [WIDTHS=1440,390] [STATES=1]
 	@[ -n "$(ROUTES)" ] || { echo "make agent-ui-walk: name the routes, e.g. ROUTES='/knowledge /tools'" >&2; exit 2; }
+	@bash $(STACK) head-fresh
 	@node scripts/agents/ui_walk.mjs --routes $(ROUTES) $(if $(AS),--as $(AS)) $(if $(WIDTHS),--widths $(WIDTHS)) $(if $(STATES),--states) --out $(AGENT_OUT)/ui-walk
 
 agent-affected-usecases: ## The use cases to run for a change, with layers, and the changed files none covers: make agent-affected-usecases [BASE=origin/develop] [HEAD=HEAD]

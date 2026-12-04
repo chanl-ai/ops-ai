@@ -26,6 +26,16 @@ Status: pilot. The pool is two boxes, `ops-ai-box-1` and `ops-ai-try`; no box is
 | `make box-branch NAME= BRANCH=` | Restores the base, then runs the same `scripts/box-setup.sh` for the branch: incremental install, console build, migrate, seed, start. Prints the address. |
 | `make box-usecases NAME= [BRANCH=develop] [UC=] [LAYER=]` | Moves a separate worktree (`~/uc`; the box's own checkout is untouched) to the branch's tip, installs, runs `make usecase-test`, and copies `.logs/usecases` back to `.logs/usecases/box-<name>-<time>/`. It does not rebuild the box's console; each use case starts its own stack. |
 
+## One driver per box
+
+Two agents driving one box at once move its checkout and stack under each other. `box-up`, `box-reset`, `box-base`, `box-branch` and `box-usecases` therefore take the box's lock for `OWNER=<your name>` before they change anything, and give it back when they end; without `OWNER=` they refuse. The lock is `~/box/lock` inside the box, holding the owner and the time by the box's clock (`scripts/box-lock.sh`, piped in the way `box-setup.sh` is).
+
+| Command | What it does |
+|---|---|
+| `make box-lock NAME= OWNER=` | Holds the box across several runs. Another owner is refused with who holds it and for how long; a lock older than 45 minutes is stale and is taken over with a line saying so. Taking it again refreshes the time. While you hold it, the driving commands keep it yours instead of giving it back |
+| `make box-unlock NAME= OWNER=` | Gives it back; only the owner that holds it can |
+| `make box-lock-status NAME=` | Who holds it and for how long, or free |
+
 Measured on `ops-ai-box-1` (8 cores), 2026-11-28:
 
 | Run | Time |

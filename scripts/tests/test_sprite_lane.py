@@ -44,6 +44,7 @@ def run(tmp_path: Path, *args: str, box: tuple[str, str] | None = None) -> subpr
         "SPRITE_ORG": "chanl",
         "BOX_SLEEP_WAIT": "1",
         "BOX_SLEEP_POLL": "1",
+        "OWNER": "builder-a",
     }
     result = subprocess.run(
         ["bash", str(SCRIPT), *args],
@@ -128,3 +129,29 @@ def test_the_base_key_moves_when_the_apt_list_changes(tmp_path: Path) -> None:
         for f in (whole, fewer)
     ]
     assert keys[0].strip() and keys[0] != keys[1], keys
+
+
+def test_box_runs_stop_when_another_owner_holds_the_box(tmp_path: Path) -> None:
+    """The lock is taken inside the box before anything moves its checkout; a refused take stops the run there."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "log"
+    exe = bin_dir / "sprite"
+    exe.write_text(
+        "#!/bin/sh\n"
+        'case "$1" in\n'
+        '  list) printf "ops-ai-box-1   \\n" ;;\n'
+        '  exec) case "$*" in *VERB=take*) echo "box held by builder-a for 3 min" >&2; exit 1 ;; esac;'
+        f' printf "%s\\n" "$*" >> "{log}" ;;\n'
+        f'  *) printf "%s\\n" "$*" >> "{log}" ;;\n'
+        "esac\n"
+    )
+    exe.chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "SPRITE_ORG": "chanl", "OWNER": "qa-b"}
+    for args in (["usecases", "ops-ai-box-1", "develop"], ["branch", "ops-ai-box-1", "feat/x"]):
+        out = subprocess.run(
+            ["bash", str(SCRIPT), *args], cwd=ROOT, env=env, capture_output=True, text=True, check=False
+        )
+        assert out.returncode != 0 and "held by builder-a" in out.stderr, (args, out.stderr)
+        assert "checkout" not in (log.read_text() if log.exists() else ""), args
+        assert "restore" not in (log.read_text() if log.exists() else ""), args

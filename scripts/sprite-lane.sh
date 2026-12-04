@@ -17,6 +17,8 @@
 #   scripts/sprite-lane.sh base <name>          build develop on the box once and save it as the box's base checkpoint
 #   scripts/sprite-lane.sh branch <name> <branch>  restore the base checkpoint, then bring the branch up on it
 #   scripts/sprite-lane.sh usecases <name> [branch] [uc] [layer]  run the use cases on the branch, logs to .logs/usecases/
+#   scripts/sprite-lane.sh lock|unlock <name>   take or give back the box for OWNER (up, reset, base, branch and
+#                                               usecases take it for their own run; a lock over 45 minutes old is stale)
 # Checkpoints are copy-on-write and belong to one sprite (`sprite checkpoint` has no clone across sprites), so each box
 # in the pool (ops-ai-box-1, ops-ai-try) keeps its own base. No box is created for a branch: the pool is reused.
 set -euo pipefail
@@ -58,6 +60,21 @@ base_id() {
   "$(sprite_bin)" checkpoint list -o "$org" -s "$1" 2>/dev/null | awk -v t="$BASE_TAG $2" 'index($0, t) {print $1; exit}'
 }
 
+# One owner drives a box at a time (scripts/box-lock.sh runs inside it, on the box's clock). The verbs that move the
+# box's checkout or stack take the lock under OWNER first and give it back when they end, unless the owner already
+# held it (make box-lock), in which case it stays theirs.
+box_lock() {
+  "$(sprite_bin)" exec -o "$org" -s "$1" --no-port-forward -- env "VERB=$2" "OWNER=${OWNER:-}" bash -s \
+    <"$(dirname "$0")/box-lock.sh"
+}
+hold_box() {
+  local out
+  [ -n "${OWNER:-}" ] || die "name who drives the box, e.g. OWNER=builder-roles (make box-lock takes it for longer)"
+  out=$(box_lock "$1" take) || exit 1
+  echo "$out"
+  case "$out" in *refreshed*) ;; *) trap 'box_lock "'"$1"'" release >/dev/null || true' EXIT ;; esac
+}
+
 case "${1:-}" in
   add)
     name=${2:?usage: sprite-lane.sh add <name>}
@@ -79,6 +96,7 @@ case "${1:-}" in
     sprite=$(sprite_name "$name")
     branch=${3:-main}
     exists "$sprite" || "$(sprite_bin)" create --skip-console -o "$org" "$sprite"
+    hold_box "$sprite"
     origin=$(box_url "$sprite")
     # The address is public; the box's own gate (scripts/box-setup.sh) admits only browsers that opened the link from
     # `make box-url`. Fly's org-only setting would strip the app's Authorization header on every call.
@@ -95,6 +113,7 @@ case "${1:-}" in
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh base <name>}")
     hash=$(base_hash)
     existing=$(base_id "$sprite" "$hash" || true)
+    [ -n "$existing" ] && [ -z "${FORCE:-}" ] || hold_box "$sprite"
     if [ -n "$existing" ] && [ -z "${FORCE:-}" ]; then
       echo "$sprite: base $existing is current ($hash); FORCE=1 rebuilds"
       exit 0
@@ -111,6 +130,7 @@ case "${1:-}" in
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh branch <name> <branch>}")
     branch=${3:?usage: sprite-lane.sh branch <name> <branch>}
     exists "$sprite" || die "no box named $sprite"
+    hold_box "$sprite"
     hash=$(base_hash)
     id=$(base_id "$sprite" "$hash" || true)
     if [ -z "$id" ]; then
@@ -133,6 +153,7 @@ case "${1:-}" in
     branch=${3:-develop} uc=${4:-} layer=${5:-}
     case "$uc" in [0-9]*) uc="uc-$uc" ;; esac
     exists "$sprite" || die "no box named $sprite"
+    hold_box "$sprite"
     # A separate worktree of the branch, ~/uc, beside the box's checkout: ~/ops-ai is never cleaned or force-checked-out.
     # It is made once and moved to the branch's tip on each run. Each use case starts its own stack on its own ports and
     # database, so the box's console is not rebuilt. The box must have been set up once (make box-up or box-branch).
@@ -152,6 +173,16 @@ case "${1:-}" in
       'cd ~/uc && tar -cz .logs/usecases 2>/dev/null' | tar -xz -C "$out" 2>/dev/null || true
     echo "logs: $out"
     exit "$rc"
+    ;;
+  lock | unlock)
+    sprite=$(sprite_name "${2:?usage: sprite-lane.sh lock|unlock <name>, with OWNER set}")
+    exists "$sprite" || die "no box named $sprite"
+    verb=take; [ "$1" = unlock ] && verb=release
+    box_lock "$sprite" "$verb"
+    ;;
+  lock-status)
+    sprite=$(sprite_name "${2:?usage: sprite-lane.sh lock-status <name>}")
+    box_lock "$sprite" show
     ;;
   setup-key)
     # What base_hash takes from a box-setup.sh (the file given): a change here makes box-base rebuild.
