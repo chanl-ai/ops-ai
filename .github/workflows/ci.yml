@@ -188,8 +188,9 @@ jobs:
           browser: ${{ matrix.service == 'agents-service' && !startsWith(matrix.part, 'test') }}
           infra: "true"
       # documents-service converts Word, HTML and RTF through pandoc and turns scans upright with Tesseract's
-      # orientation data; its tests fail rather than skip when CI lacks them (tests/test_vision_reader.py).
-      - if: contains(matrix.service, 'documents-service') && startsWith(matrix.part, 'test')
+      # orientation data; its tests fail rather than skip when CI lacks them (tests/test_vision_reader.py), and
+      # the verify part runs them too.
+      - if: contains(matrix.service, 'documents-service') && (startsWith(matrix.part, 'test') || matrix.part == 'verify')
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends pandoc tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd
