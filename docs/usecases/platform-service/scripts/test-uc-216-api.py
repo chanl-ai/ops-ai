@@ -55,13 +55,18 @@ with people_stack() as (api, agents):
     # A viewer chats with the team's agents; once an admin takes chat run off the role, they still read their
     # conversation, but no way of starting a reply in it works.
     stream = {**h, "Accept": "text/event-stream"}
-    made = agents.post("/v1/chat/threads", json={}, headers=h)
+    offered = agents.get("/v1/chat/agents", headers=h)
+    chattable = data(offered) if offered.status_code == 200 else []
+    check("the viewer is offered an agent to chat with (200)", bool(chattable), offered.text[:200])
+    agent_id = str(chattable[0]["id"]) if chattable else "ag_missing"
+    made = agents.post("/v1/chat/threads", json={"agentId": agent_id, "kbIds": []}, headers=h)
+    check("the viewer starts a conversation (201)", made.status_code == 201, made.text[:200])
     thread = str(data(made).get("id", "th_missing")) if made.status_code == 201 else "th_missing"
     sent = agents.post(f"/v1/chat/threads/{thread}/messages", json={"content": "Hello"}, headers=stream, timeout=120)
     check("the viewer chats with the team's default agent (200)", sent.status_code == 200, sent.text[:200])
     role = data(api.get("/v1/roles/viewer", headers=priya))
     cells = [c for c in role.get("permissions", []) if (c["area"], c["action"]) != ("chat", "run")]
-    r = api.put("/v1/roles/viewer/permissions", json={"permissions": cells}, headers={"Authorization": priya["Authorization"]})
+    r = api.put("/v1/roles/viewer/permissions", json={"permissions": cells}, headers=priya)
     check("Priya takes chat run off the viewer role (200)", r.status_code == 200, r.text[:200])
     h = bearer(signed_in(api, email, INVITED_PASSWORD), "team_ops")
     stream = {**h, "Accept": "text/event-stream"}
@@ -78,6 +83,9 @@ with people_stack() as (api, agents):
         r = agents.post(path, json=body, headers=stream, timeout=120)
         check(f"the viewer without chat run cannot {name} a reply (403)", r.status_code == 403, r.text[:200])
     after = agents.get(f"/v1/chat/threads/{thread}", headers=h)
-    check("no refused reply changed the conversation", len(data(after).get("messages", [])) == len(shown), after.text[:200])
+    kept = data(after).get("messages", []) if after.status_code == 200 else None
+    check("no refused reply changed the conversation", kept is not None and len(kept) == len(shown), after.text[:200])
+    r = api.put("/v1/roles/viewer/permissions", json={"permissions": role.get("permissions", [])}, headers=priya)
+    check("Priya puts chat run back on the viewer role (200)", r.status_code == 200, r.text[:200])
 
 finish()
