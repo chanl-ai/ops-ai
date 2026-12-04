@@ -57,6 +57,7 @@ class Models:
         self.calls: list[dict[str, Any]] = []
         self.fail_once: set[int] = set()
         self.refuse: set[int] = set()
+        self.cut: set[int] = set()
 
     async def structured(
         self, system: str, user: str, schema: dict[str, Any], *, run: str, step: str, tenant: str, usage: Any = None,
@@ -70,6 +71,8 @@ class Models:
                 raise ModelCallError("provider error", code="provider_error", status=502)
             if page in self.refuse:
                 raise ModelCallError("refused key", code="provider_auth_failed", status=502)
+            if page in self.cut:
+                raise ModelCallError("cut off", code="reply_cut_off")
             return {"markdown": self.markdown.get(page, f"page {page}")}
         answer = self.steps.get(step.replace(":", "_"))
         if answer is None:

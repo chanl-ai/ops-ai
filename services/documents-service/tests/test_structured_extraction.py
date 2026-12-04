@@ -18,15 +18,19 @@ import json
 from typing import Annotated, Any, cast
 
 import httpx
+import pytest
 import sqlalchemy as sa
 from fastapi import Header, Request
+from PIL import Image
 from reportlab.lib.pagesizes import LETTER
 from reportlab.pdfgen.canvas import Canvas
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_access.catalogue import encode_grid
+from ops_documents import extraction
 from ops_documents.extraction import PlatformPageImages
 from ops_documents.store.extractions import extractions
+from ops_extract import shapes
 from ops_identity import Principal, ServiceUnreachable, dev_service_signer, mint_service_token
 from ops_identity.fastapi import current_caller
 from ops_store import isolation
@@ -711,3 +715,62 @@ async def test_12d_the_cost_per_tier_is_a_per_page_estimate(make: Make) -> None:
     assert all(t["label"] == "Estimate" and float(t["perPage"]) > 0 for t in tiers.values()), tiers
     assert float(tiers["accurate"]["perPage"]) > float(tiers["fast"]["perPage"]), tiers
     assert not any("token" in k.lower() for t in tiers.values() for k in t), tiers
+
+
+def image_pdf(pages: int) -> bytes:
+    """A PDF of picture pages only, with no text layer, as a scanner gives it."""
+    shots = [Image.new("L", (850, 1100), 255) for _ in range(pages)]
+    buf = io.BytesIO()
+    shots[0].save(buf, "PDF", save_all=True, append_images=shots[1:], resolution=100)
+    return buf.getvalue()
+
+
+MARK = [{"key": "mark", "type": "text", "required": True}]
+
+
+async def test_16_a_file_longer_than_the_vision_cap_reads_every_page_on_either_tier(
+    make: Make, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The vision model transcribes the first 50 pages; the rest keep their text layer, so no page is left out.
+    monkeypatch.setattr(extraction, "SYNC_BYTES", 10**9)  # read inline, not queued
+    monkeypatch.setattr(extraction, "SYNC_PAGES", 100)
+    models = Models(extract={"mark": leaf("MARK052", "MARK052", 52)})
+    s = service(make, models)
+    fid = await s.stored(text_pdf([[f"MARK{n:03d}"] for n in range(1, 53)]), name="statement.pdf", mime=PDF)
+    async with s.client as c:
+        accurate = await read(c, fid, fields=MARK)
+        fast = await read(c, fid, fields=MARK, readingTier="fast")
+    assert sorted(c["images"][0].page for c in models.seen("read:markdown")) == list(range(1, 51))
+    for body, prompt in ((accurate, models.seen("extract")[0]["user"]), (fast, models.seen("extract")[-1]["user"])):
+        assert "MARK051" in prompt and "MARK052" in prompt, prompt[-300:]
+        assert len(body["readingTier"]["pages"]) == 52, body["readingTier"]
+
+
+async def test_16b_a_vision_page_cut_off_is_named_and_one_with_no_text_to_stand_in_fails_the_read(make: Make) -> None:
+    models = Models({1: "Statement page one"}, extract={"mark": leaf("MARK002", "MARK002", 2)})
+    models.cut = {2}
+    s = service(make, models)
+    with_text = await s.stored(text_pdf([["MARK001"], ["MARK002"]]), name="two.pdf", mime=PDF)
+    pictures = await s.stored(image_pdf(2), name="scan.pdf", mime=PDF)
+    async with s.client as c:
+        body = await read(c, with_text, fields=MARK)
+        lost = await read(c, pictures, fields=MARK, ocr=False)
+    assert body["status"] == "done", body
+    assert body["readingTier"]["pages"][1] == {"page": 2, "reader": "text", "missed": "reply_cut_off"}, body
+    assert (lost["status"], lost["error"]["code"]) == ("failed", "reply_cut_off"), lost
+    assert "Page 2" in lost["error"]["message"] and not lost.get("fields"), lost
+
+
+async def test_16c_a_type_saved_with_more_fields_than_the_cap_still_reads(
+    make: Make, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Types were saved with no field cap before it came in; reading one must never be refused for it.
+    wide = [{"key": f"f{n}", "type": "text"} for n in range(160)]
+    s = make(Models(), None)
+    async with s.client as c:
+        with monkeypatch.context() as m:
+            m.setattr(shapes, "MAX_LEAVES", 1000)
+            await typed(c, wide)
+        fid = await s.stored(b"Invoice INV-77", name="invoice.txt")
+        r = await c.post("/v1/documents/extractions", json={"fileId": fid, "documentTypeId": "invoice"}, headers=OPS)
+    assert r.status_code == 200, r.text
