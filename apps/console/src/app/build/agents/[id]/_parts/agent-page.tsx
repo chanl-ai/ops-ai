@@ -423,8 +423,10 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
                     setPanelWanted(true);
                   }}
                   data-testid="test-agent-button"
+                  aria-label="Test"
                 >
-                  <FlaskConical className="size-4" /> Test
+                  {/* At phone width the icon alone keeps the five actions on one row. */}
+                  <FlaskConical className="size-4" /> <span className="max-sm:sr-only">Test</span>
                 </Button>
               }
               primary={

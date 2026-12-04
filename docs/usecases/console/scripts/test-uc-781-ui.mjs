@@ -114,8 +114,7 @@ await withUiStack(
           await step(`3 ${tag} save state and actions in one row`, async () => {
             await open(agent);
             const m = await page.evaluate(measure);
-            // At phone width the actions may wrap; 3b holds that layout (no action alone on its row).
-            const ok = builder ? (width < 1024 || m.actionRows === 1) && m.saveTop !== null && Math.abs(m.saveTop - m.saveBtnTop) <= 6 && m.lastCrumb === m.titleText : m.lastCrumb === m.titleText;
+            const ok = builder ? m.actionRows === 1 && m.saveTop !== null && Math.abs(m.saveTop - m.saveBtnTop) <= 6 && m.lastCrumb === m.titleText : m.lastCrumb === m.titleText;
             check(`3 ${tag} the agent's actions share one row and the breadcrumb names the agent`, ok, m);
           });
 
@@ -130,9 +129,13 @@ await withUiStack(
               const last = tabs.at(-1).getBoundingClientRect();
               row.scrollLeft = 0;
               const first = tabs[0].getBoundingClientRect();
-              return { last: last.right <= r.right + 1, first: first.left >= r.left - 1, tabs: tabs.length, scroll: row.scrollWidth, client: row.clientWidth, list: row.querySelector('[data-slot=tabs-list]')?.getBoundingClientRect().width };
+              const hrefs = tabs.map((t) => t.getAttribute('href'));
+              return { hrefs, last: last.right <= r.right + 1, first: first.left >= r.left - 1, tabs: tabs.length, scroll: row.scrollWidth, client: row.clientWidth, list: row.querySelector('[data-slot=tabs-list]')?.getBoundingClientRect().width };
             });
-            check(`4 ${tag} the first and last tab can be scrolled into view`, reach.last && reach.first, reach);
+            // Evals shows only where the team turns evals on.
+            const want = ['instructions', 'tools', 'knowledge', 'loop', 'helpers', 'evals', 'channels', 'versions', 'settings'].map((t) => `${agent}/${t}`);
+            const linked = JSON.stringify(reach.hrefs) === JSON.stringify(want) || JSON.stringify(reach.hrefs) === JSON.stringify(want.filter((h) => !h.endsWith('/evals')));
+            check(`4 ${tag} the first and last tab can be scrolled into view and each tab links to its page`, reach.last && reach.first && linked, reach);
           });
 
           await step(`5 ${tag} agent sections share one heading`, async () => {
@@ -146,13 +149,15 @@ await withUiStack(
               m.headingSizes.forEach((s) => sizes.add(s));
               m.headingLefts.forEach((l) => lefts.add(l));
               info.push(tab + ': ' + m.headingInfo.join(' | '));
-              // Limits is a section of Settings: its card is as wide as the Widgets card above it.
+              // Limits fills the width it is given: the page's at phone width, and at desktop width the builder pane
+              // beside the test chat (the split's left panel), which every builder tab shares.
               if (tab === 'settings') {
                 const w = await page.evaluate(() => {
-                  const card = (name) => [...document.querySelectorAll('main h2')].find((h) => h.textContent.startsWith(name))?.closest('.rounded-lg');
-                  return [card('Limits'), card('Widgets')].map((c) => (c ? Math.round(c.getBoundingClientRect().width) : null));
+                  const c = document.querySelector('[data-testid=agent-limits]');
+                  const room = c.closest('[data-panel]') ?? document.querySelector('[data-testid=page-header]');
+                  return [Math.round(c.getBoundingClientRect().width), Math.round(room.getBoundingClientRect().width)];
                 });
-                if (w[0] === null || w[1] === null || Math.abs(w[0] - w[1]) > 4) notes.push(`limits ${w[0]} beside widgets ${w[1]}`);
+                if (w[0] < w[1] - 16) notes.push(`limits ${w[0]} of ${w[1]}`);
               }
               if (tab === 'evals' && builder && width >= 1024) {
                 const run = page.getByTestId('add-eval-case-button');

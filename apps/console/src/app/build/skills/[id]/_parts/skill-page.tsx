@@ -152,12 +152,12 @@ function SkillView({ skill: s }: { skill: SkillDetail }) {
             test={
               <>
                 {canBuild && ((newest.content.steps ?? []).length > 0 || !!newest.content.source) && (
-                  <Button variant="outline" onClick={() => setTrying(true)} title="Run one path with sample values; writes wait for your confirm" data-testid="skill-open-try">
-                    <Play className="size-4" /> Try
+                  <Button variant="outline" onClick={() => setTrying(true)} title="Run one path with sample values; writes wait for your confirm" data-testid="skill-open-try" aria-label="Try">
+                    <Play className="size-4" /> <span className="max-sm:sr-only">Try</span>
                   </Button>
                 )}
-                <Button variant="outline" onClick={() => setTab('tests')} title={`${plural(s.tests.length, 'test')}`} data-testid="skill-open-tests">
-                  <FlaskConical className="size-4" /> Test
+                <Button variant="outline" onClick={() => setTab('tests')} title={`${plural(s.tests.length, 'test')}`} data-testid="skill-open-tests" aria-label="Test">
+                  <FlaskConical className="size-4" /> <span className="max-sm:sr-only">Test</span>
                 </Button>
               </>
             }
