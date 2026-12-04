@@ -3,6 +3,7 @@
 import * as React from 'react';
 import type { Editor, Range } from '@tiptap/core';
 import { EditorContent, useEditor } from '@tiptap/react';
+import { toast } from 'sonner';
 import { GitBranch, Heading2, List, ListOrdered, Minus, Quote } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -99,7 +100,15 @@ export function RichTextEditor({ value, onChange, readOnly = false, context, lab
       // images without a word. A table pasted from a sheet arrives with its cells tab-separated and stays so.
       handlePaste: (_view, event) => {
         const text = event.clipboardData?.getData('text/plain');
-        if (!text || !event.clipboardData?.types.includes('text/html')) return false;
+        const html = event.clipboardData?.types.includes('text/html') ? event.clipboardData.getData('text/html') : '';
+        // A copied image arrives as HTML with no text; the editor keeps text only, so the person is told rather than
+        // left wondering why nothing appeared.
+        if (!text?.trim() && /<img\b/i.test(html)) {
+          event.preventDefault();
+          toast('Images are not pasted. Add a link to the image instead.');
+          return true;
+        }
+        if (!text || !html) return false;
         event.preventDefault();
         editorRef.current?.commands.insertContent(text, { contentType: 'markdown' });
         return true;
