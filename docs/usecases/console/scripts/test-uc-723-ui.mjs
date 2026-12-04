@@ -359,12 +359,14 @@ async function walk(consoleUrl, browser, errors, mode) {
       const page = await signedIn(email);
       await page.setViewportSize({ width: 1440, height: 1000 });
       await settle(page);
-      // The first row the sidebar draws in each section; Chat is its own hidden entry, not a row of Work.
-      const first = await page.evaluate(() =>
-        Object.fromEntries(
-          [...document.querySelectorAll('[data-sidebar=content] [data-nav-group]')].map((g) => [g.getAttribute('data-nav-group'), [...g.querySelectorAll('a')].map((a) => a.getAttribute('href')).find((h) => h && !h.startsWith('/chat'))]),
-        ),
-      );
+      // The first page the sidebar draws in each section; Work's first pages (Overview) sit in the header beside New chat, and Chat is its own hidden entry, not a row.
+      const first = await page.evaluate(() => {
+        const hrefs = (root) => [...root.querySelectorAll('a')].map((a) => a.getAttribute('href')).find((h) => h && !h.startsWith('/chat'));
+        const header = document.querySelector('[data-sidebar=header]');
+        return Object.fromEntries(
+          [...document.querySelectorAll('[data-sidebar=content] [data-nav-group]')].map((g) => [g.getAttribute('data-nav-group'), g.getAttribute('data-nav-group') === 'Work' && header ? (hrefs(header) ?? hrefs(g)) : hrefs(g)]),
+        );
+      });
       for (const [root, label] of [['/work', 'Work'], ['/build', 'Agent Builder'], ['/data', 'Data Gateway'], ['/govern', 'Governance']]) {
         await page.goto(`${consoleUrl}${root}`, { waitUntil: 'domcontentloaded' });
         await page.waitForURL((u) => u.pathname !== root, { timeout: 20_000 }).catch(() => undefined);
