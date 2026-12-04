@@ -187,12 +187,14 @@ async def test_a_refused_key_is_not_retried_and_its_echo_never_leaves(
         assert LEAKED_KEY not in seen and "sk-upstream" not in seen
 
 
-async def test_a_forbidden_answer_is_retried_as_litellm_retries_it(rig: Rig) -> None:
-    # LiteLLM reads an openai-compatible 403 as a generic API error, retried under the same count as a 502.
+async def test_a_forbidden_answer_is_not_retried(rig: Rig) -> None:
+    # LiteLLM reads an openai-compatible 403 as a generic API error, in the same retry count as a 502.
     rig.upstream.steps["gpt-up"] = ["403"]
     r = await rig.complete()
-    assert (r.status_code, len(rig.upstream.hits)) == (200, 2), r.text
-    retried_then_ok(await rows(rig.models, rig.key_id), "provider_auth_failed")
+    assert (r.status_code, len(rig.upstream.hits)) == (502, 1), r.text
+    assert r.json()["error"]["code"] == "provider_auth_failed"
+    found = await rows(rig.models, rig.key_id)
+    assert [(c["outcome"], c["reason"]) for c in found] == [("error", "provider_auth_failed")]
 
 
 async def test_a_rate_limit_that_holds_passes_the_providers_wait_through(rig: Rig) -> None:
