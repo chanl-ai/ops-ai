@@ -44,7 +44,7 @@ box-usecases: ## Run use cases in the box on BRANCH (default develop), UC= and L
 	@[ -n "$(NAME)" ] || { echo "make box-usecases: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
 	@OWNER="$(OWNER)" bash $(ROOT)/scripts/sprite-lane.sh usecases $(NAME) $(or $(BRANCH),develop) "$(UC)" "$(LAYER)"
 
-box-secrets-token: ## Give the box its own read-only secrets token (SECRETS_PROJECT/SECRETS_CONFIG, default ops-ai/dev, named after the box) in ~/box/secrets-token; never printed; needs OPS_BOX_TOKEN_CMD and OPS_BOX_SECRETS_RUN; FORCE=1 replaces one
+box-secrets-token: ## Give the box its own read-only secrets token (SECRETS_PROJECT/SECRETS_CONFIG, default ops-ai/dev, named after the box) in ~/box/secrets-token; never printed; revokes its older ones first; needs OPS_BOX_TOKEN_CMD, OPS_BOX_TOKEN_REVOKE_CMD and OPS_BOX_SECRETS_RUN
 	@[ -n "$(NAME)" ] || { echo "make box-secrets-token: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
 	@bash $(ROOT)/scripts/box-secrets-token.sh $(NAME)
 

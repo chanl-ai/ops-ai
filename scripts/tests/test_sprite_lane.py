@@ -137,7 +137,7 @@ def test_usecases_passes_the_approved_real_calls_to_the_run_on_the_box(tmp_path:
         assert forwarded == ([f"APPROVED_REAL_CALLS={approved}"] if approved else []), run_line
 
 
-def box_usecases_in_a_fake_home(tmp_path: Path, token: str | None) -> list[str]:
+def box_usecases_in_a_fake_home(tmp_path: Path, token: str | None, approved: str = "") -> list[str]:
     """Runs `usecases` with a sprite whose use-case exec really runs, in a fake box home, against a fake make. A box
     with a token also has the secrets runner `make box-secrets-token` writes. Every other exec is only logged."""
     home, bin_dir, log = tmp_path / "home", tmp_path / "bin", tmp_path / "log"
@@ -162,6 +162,7 @@ def box_usecases_in_a_fake_home(tmp_path: Path, token: str | None) -> list[str]:
         (bin_dir / name).write_text(f"#!/usr/bin/env bash\n{body}\n")
         (bin_dir / name).chmod(0o755)
     env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "SPRITE_ORG": "chanl", "OWNER": "a"}
+    env["APPROVED_REAL_CALLS"] = approved
     subprocess.run(
         ["bash", str(SCRIPT), "usecases", "ops-ai-b-x", "develop", "uc-988", "sdk"],
         cwd=ROOT,
@@ -173,13 +174,16 @@ def box_usecases_in_a_fake_home(tmp_path: Path, token: str | None) -> list[str]:
     return [c for c in log.read_text().splitlines() if c.startswith(("secrets-run ", "make "))]
 
 
-def test_usecases_reads_the_box_secrets_token_only_when_the_box_has_one(tmp_path: Path) -> None:
-    """Each box holds its own read-only token; a box without one runs as before, with no secrets manager."""
-    assert box_usecases_in_a_fake_home(tmp_path / "with", "tok-box-1") == [
+def test_usecases_reads_the_box_secrets_only_for_an_approved_run_on_a_box_with_a_token(tmp_path: Path) -> None:
+    """The secrets runner puts the whole config in the run's env, so only an approved real-call run goes through it;
+    a box without a token, or a run without APPROVED_REAL_CALLS, runs as before."""
+    plain = ["make usecase-test UC=uc-988 LAYER=sdk"]
+    assert box_usecases_in_a_fake_home(tmp_path / "approved", "tok-box-1", approved="3") == [
         "secrets-run tok-box-1",
-        "make usecase-test UC=uc-988 LAYER=sdk",
+        *plain,
     ]
-    assert box_usecases_in_a_fake_home(tmp_path / "without", None) == ["make usecase-test UC=uc-988 LAYER=sdk"]
+    assert box_usecases_in_a_fake_home(tmp_path / "scripted", "tok-box-1") == plain
+    assert box_usecases_in_a_fake_home(tmp_path / "no-token", None, approved="3") == plain
 
 
 def test_the_base_key_moves_when_the_apt_list_changes(tmp_path: Path) -> None:
