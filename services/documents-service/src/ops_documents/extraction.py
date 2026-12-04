@@ -30,7 +30,7 @@ from ops_access import team_off, team_on
 from ops_contracts import readings as readings_contract
 from ops_contracts.field_values import FIELD_TYPES
 from ops_documents import markdown, second_read
-from ops_documents.errors import IdempotencyConflictError, InvalidRequestError, StateError
+from ops_documents.errors import CreateNotAllowedError, IdempotencyConflictError, InvalidRequestError, StateError
 from ops_documents.files import Files, Who
 from ops_documents.models import reading_words
 from ops_documents.pending import Pending
@@ -160,6 +160,8 @@ class ReadingTierPolicy(Protocol):
 FAST, ACCURATE = "fast", "accurate"
 TIERS = (FAST, ACCURATE)
 IMAGES_OFF = "Page images are not allowed in this team, so the pages were read from their text layer and OCR."
+# A call that names accurate itself is refused rather than read fast: it asked for page images the team does not allow.
+IMAGES_REFUSED = "Page images are not allowed in this team, so an accurate read cannot run. Ask for fast instead."
 
 
 # How a read was made: from a layout template's zones or by the model.
@@ -639,6 +641,9 @@ class Extractor:
         naming `documentTypeId` reads with that type's version (the newest when `version` is not given); one asking
         `detect` classifies the file over the team's types first, and reads with the kind it found, or
         answers outcome unknown, for a person, when no kind fits or the model is less sure than the floor."""
+        # Checked first, so a refused call pays for no classification and writes no row.
+        if _called_tier(body) == ACCURATE and not await self._images_allowed(who):
+            raise CreateNotAllowedError(IMAGES_REFUSED)
         if body.get("detect") and not body.get("documentTypeId") and not body.get("fields"):
             if idempotency_key is not None:
                 held = await self.store.held(_key_hash(who, idempotency_key))
@@ -752,11 +757,13 @@ class Extractor:
             asked = await self.reading_tier_policy.tier(who.tenant_id, who.team)
         if asked == FAST:
             return {"asked": FAST, "used": FAST}
-        policy = self.page_image_policy
-        allowed = policy is not None and await policy.allowed(who.tenant_id, who.team)
-        if allowed:
+        if await self._images_allowed(who):
             return {"asked": asked, "used": ACCURATE}
         return {"asked": asked, "used": FAST, **({"reason": IMAGES_OFF} if asked == ACCURATE else {})}
+
+    async def _images_allowed(self, who: Who) -> bool:
+        policy = self.page_image_policy
+        return policy is not None and await policy.allowed(who.tenant_id, who.team)
 
     async def _cut_off(self, extraction_id: str, cause: BaseException) -> None:
         """Settles a still-pending extraction as failed. Shielded, so a second cancel cannot leave it half settled,
