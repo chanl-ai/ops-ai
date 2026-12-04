@@ -42,7 +42,7 @@ import { MemorySection } from '@/components/agents/memory-section';
 import { RequestAgentPublishDialog } from '@/components/agents/request-agent-publish-dialog';
 import { useSendMessage } from '@/hooks/chat-queries';
 import { useAddReference } from '@/hooks/references-queries';
-import type { InstructionDocumentHandle } from '@/components/shared/instruction-document';
+import type { BriefBandsHandle } from '@/components/agents/brief-bands';
 import { keptEdits, keptEditsByGroup } from '@/lib/kept-edits';
 import { LeaveGuard } from '@/components/shared/leave-guard';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -229,7 +229,7 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
   const dirty = sections.length > 0 || briefDirty;
   const [attach, setAttach] = React.useState<AttachFilter | null>(null);
   const [modeAsked, setModeAsked] = React.useState<PromptMode | null>(null);
-  const docControls = React.useRef<InstructionDocumentHandle>(null);
+  const docControls = React.useRef<BriefBandsHandle>(null);
   const addReference = useAddReference(agent.id);
   const assist = useInstructionsAssist({
     agent,
