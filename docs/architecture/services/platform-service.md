@@ -8,7 +8,7 @@ Status: current. Facts come from the code and docs cited on each line. Working r
 | What | Source |
 |---|---|
 | The identity issuer: tenants, teams, users, members, roles, sessions, invites, API keys, sign-in settings and the audit log; the only service that mints identity tokens | `services/platform-service/CLAUDE.md:5-8`; `docs/architecture/service-map.md:19` |
-| One process, two apps: public on :8710 (`create_public_app`, `api/app.py:289`) and internal on :8711 (`create_internal_app`, `api/app.py:1940`) | `services/platform-service/CLAUDE.md:10-11` and the code (the guide cites `:195` and `:1209`, which are stale) |
+| One process, two apps: public on :8710 (`create_public_app`, `api/app.py:289`) and internal on :8711 (`create_internal_app`, `api/app.py:1940`) | `services/platform-service/CLAUDE.md:10-11` |
 
 ## Contracts
 

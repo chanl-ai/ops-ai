@@ -15,7 +15,7 @@ service rules: [services/CLAUDE.md](../CLAUDE.md). Cross-folder rules: [root gui
 
 | Path | Holds |
 |---|---|
-| `src/ops_agents/api/app.py` | `create_app` (`:243`): the FastAPI app, wiring of stores, gateway, models and background loops |
+| `src/ops_agents/api/app.py` | `create_app` (`:459`): the FastAPI app, wiring of stores, gateway, models and background loops |
 | `src/ops_agents/api/routers/` | One router per area (agents, chat, workflows, cases, reviews, tasks, widgets, mailboxes, ...) |
 | `src/ops_agents/api/` (other modules) | Chat turns, leases and the sweeper, timers, metering, the journal, the worker, review and publish flows |
 | `src/ops_agents/api/auth.py` | The route dependencies: `caller` (`:55`), `caller_in(area)` (`:61`), which still asks a service token for `<area>:view` |
