@@ -355,6 +355,7 @@ class PassageOut(TypedDict, closed=True):
     location: NotRequired[str]
     matched: NotRequired[str]
     page: NotRequired[int | None]
+    pieceNumber: NotRequired[int | None]
     reranked: NotRequired[float | None]
     score: float
     section: str
@@ -383,6 +384,7 @@ class PlaygroundCitation(TypedDict, closed=True):
     documentId: str
     n: int
     page: NotRequired[int | None]
+    pieceNumber: NotRequired[int | None]
     section: str
     snippet: str
     title: str
@@ -917,6 +919,7 @@ class ItemChunk(TypedDict, closed=True):
     location: str
     metadata: dict[str, JsonValue]
     page: NotRequired[int | None]
+    pieceNumber: int
     text: str
     tokens: int
     units: list[ItemUnit]
