@@ -49,6 +49,8 @@ FIXED = time.gmtime(1796169600)  # 2026-12-02
 BANNER = "SYNTHETIC TEST DOCUMENT - FICTIONAL BANK, PEOPLE AND ACCOUNTS"
 
 BANK = "Harborline Community Bank"
+# The line a fax machine prints across the top of each page; `{page}` is the page number.
+FAX_HEADER = f"FROM: {BANK} LOAN OPS  FAX 503-555-0170   PAGE {{page:03d}}"
 BANK_ADDRESS = "1200 Quayside Avenue, Port Calder, OR 97399"
 BORROWER_1 = "Renata Vasquez"
 BORROWER_2 = "Owen Achebe"
@@ -223,9 +225,11 @@ class Doc:
 
 
 class Writer:
-    """A canvas with a line cursor that records, as it draws, the page each field lands on."""
+    """A canvas with a line cursor that records, as it draws, the page each field lands on. `header` is the line
+    printed across the top of each page (`{page}` is its number), or None for none."""
 
-    def __init__(self) -> None:
+    def __init__(self, header: str | None = FAX_HEADER) -> None:
+        self.header = header
         self.buf = io.BytesIO()
         self.c = Canvas(self.buf, pagesize=LETTER, pageCompression=1, invariant=1)
         self.page = 0
@@ -245,7 +249,8 @@ class Writer:
         self.page += 1
         self.y = H - MARGIN
         self.c.setFont("Helvetica", 7)
-        self.c.drawString(MARGIN, H - 30, f"FROM: {BANK} LOAN OPS  FAX 503-555-0170   PAGE {self.page:03d}")
+        if self.header:
+            self.c.drawString(MARGIN, H - 30, self.header.format(page=self.page))
         self.c.drawString(MARGIN, 24, BANNER)
         self.c.setFont("Helvetica", 10)
         assert self.doc is not None
@@ -271,9 +276,9 @@ class Writer:
     def value(self, key: str, label: str, shown: str, *, expected: str | None = None) -> None:
         """Draws `label: shown` and records the field with the page it was drawn on."""
         self.text(f"{label}: {shown}")
-        self._record(key, expected if expected is not None else shown)
+        self.record(key, expected if expected is not None else shown)
 
-    def _record(self, key: str, value: str) -> None:
+    def record(self, key: str, value: str) -> None:
         assert self.doc is not None
         self.doc.fields.append({"field": key, "value": value, "page": self.page})
 
@@ -292,7 +297,7 @@ class Writer:
             self.c.restoreState()
             x += rng.uniform(8.5, 10.5)
         self.y -= LINE * 2
-        self._record(key, shown)
+        self.record(key, shown)
 
     def row(self, cells: list[str], widths: list[float], *, bold: bool = False) -> None:
         self.room()

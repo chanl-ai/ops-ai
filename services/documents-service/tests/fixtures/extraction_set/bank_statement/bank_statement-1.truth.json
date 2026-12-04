@@ -1,0 +1,42 @@
+{
+  "fax": false,
+  "fields": [
+    {
+      "field": "account_holder",
+      "page": 1,
+      "value": "Ilse Castellane"
+    },
+    {
+      "field": "account_last4",
+      "page": 1,
+      "value": "1380"
+    },
+    {
+      "field": "period_start",
+      "page": 1,
+      "value": "03/01/2026"
+    },
+    {
+      "field": "period_end",
+      "page": 1,
+      "value": "03/31/2026"
+    },
+    {
+      "field": "opening_balance",
+      "page": 1,
+      "value": "$6,082.58"
+    },
+    {
+      "field": "closing_balance",
+      "page": 5,
+      "value": "$8,363.00"
+    }
+  ],
+  "format": "pdf",
+  "id": "bank_statement-1",
+  "layout": "lines",
+  "pages": 5,
+  "scan": false,
+  "seed": 2026120311,
+  "type": "bank_statement"
+}
