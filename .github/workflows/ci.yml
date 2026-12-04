@@ -683,10 +683,13 @@ jobs:
     if: always()
     needs: [plan, checks, service, package, console, docs, repo, store-mssql, release-proof, usecases, maintainer-review, generated, generated-commit, ready]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # The CodeQL step waits up to 5 minutes for an analysis `ready` did not already wait for.
+    timeout-minutes: 15
     permissions:
       contents: read
       actions: read
+      checks: read
+      security-events: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: A red job fails this check even where needs says success
@@ -702,6 +705,19 @@ jobs:
           printf '%s' "$NEEDS" > "$RUNNER_TEMP/needs.json"
           python3 scripts/ci_ok.py --fetch "$RUNNER_TEMP/jobs.json"
           python3 scripts/ci_ok.py "$RUNNER_TEMP/needs.json" "$RUNNER_TEMP/jobs.json"
+      - name: No new high or critical CodeQL alert in apps or services
+        # Alerts open on the pull request's merge ref minus those open on its base branch; scripts, tests and docs are
+        # printed and never gate. A queue group or push has no pull request and skips; an unread alert list fails.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.base_ref }}
+          TRIVIAL: ${{ needs.plan.outputs.trivial }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          PLAN_MAY_SKIP: ${{ github.base_ref == 'main' && (startsWith(github.head_ref, 'rc/') || startsWith(github.head_ref, 'hotfix/')) }}
+          CODEQL_WAIT: "300"
+        run: python3 scripts/ci_ok.py --codeql
       - env:
           NEEDS: ${{ toJSON(needs) }}
           DRAFT: ${{ github.event.pull_request.draft }}
