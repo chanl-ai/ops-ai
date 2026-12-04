@@ -61,9 +61,9 @@ def _gh(*args: str) -> str:
     return done.stdout
 
 
-def _pages(text: str) -> list[dict[str, Any]]:
+def _pages(text: str) -> list[Any]:
     """`gh api --paginate` prints one JSON document per page, back to back."""
-    dec, i, out = json.JSONDecoder(), 0, []
+    dec, i, out = json.JSONDecoder(), 0, list[Any]()
     while i < len(text):
         if text[i].isspace():
             i += 1
@@ -75,7 +75,9 @@ def _pages(text: str) -> list[dict[str, Any]]:
 
 def fetch_jobs(repo: str, run_id: str) -> list[dict[str, Any]]:
     try:
-        jobs = json.loads(_gh(f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100")).get("jobs") or []
+        jobs: list[dict[str, Any]] = (
+            json.loads(_gh(f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100")).get("jobs") or []
+        )
         if not jobs:
             # ci-ok's own job is always in the list, so an empty one is a failed read, not a green run.
             raise RuntimeError("the jobs list came back empty")
@@ -84,12 +86,12 @@ def fetch_jobs(repo: str, run_id: str) -> list[dict[str, Any]]:
         print(f"ci-ok: jobs list failed ({first}); reading this run's check runs instead")
     run = json.loads(_gh(f"repos/{repo}/actions/runs/{run_id}"))
     suite, sha = run["check_suite_id"], run["head_sha"]
-    runs = [
+    runs: list[dict[str, Any]] = [
         c
         for page in _pages(_gh(f"repos/{repo}/commits/{sha}/check-runs?per_page=100", "--paginate"))
         for c in page.get("check_runs", [])
         # Another workflow's runs and an older attempt sit on the same commit, in other suites.
-        if (c.get("check_suite") or {}).get("id") == suite
+        if dict[str, Any](c.get("check_suite") or {}).get("id") == suite
     ]
     if not runs:
         raise RuntimeError(f"no check runs in suite {suite}")
@@ -114,10 +116,12 @@ def codeql_verdict(pr_alerts: list[dict[str, Any]], base_open: set[int]) -> tupl
     for a in pr_alerts:
         if a.get("number") in base_open or a.get("state", "open") != "open":
             continue
-        sev = (a.get("rule") or {}).get("security_severity_level") or "none"
-        loc = (a.get("most_recent_instance") or {}).get("location") or {}
-        path = loc.get("path", "?")
-        line = f"#{a['number']} {sev} {(a.get('rule') or {}).get('id', '?')} at {path}:{loc.get('start_line', '?')}"
+        rule: dict[str, Any] = a.get("rule") or {}
+        instance: dict[str, Any] = a.get("most_recent_instance") or {}
+        loc: dict[str, Any] = instance.get("location") or {}
+        sev = str(rule.get("security_severity_level") or "none")
+        path = str(loc.get("path", "?"))
+        line = f"#{a['number']} {sev} {rule.get('id', '?')} at {path}:{loc.get('start_line', '?')}"
         (blocking if sev in BLOCKING_SEVERITY and path.startswith(GATED_PATHS) else reported).append(line)
     return blocking, reported
 
@@ -125,6 +129,7 @@ def codeql_verdict(pr_alerts: list[dict[str, Any]], base_open: set[int]) -> tupl
 def _alerts(repo: str, query: str) -> list[dict[str, Any]]:
     endpoint = f"repos/{repo}/code-scanning/alerts?{query}&state=open&per_page=100"
     try:
+        # Each page of this endpoint is a list of alerts, not an object.
         return [a for page in _pages(_gh(endpoint, "--paginate")) for a in page]
     except (RuntimeError, ValueError) as exc:
         raise RuntimeError(f"could not read {endpoint}: {exc}") from exc
