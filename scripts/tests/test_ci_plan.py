@@ -408,3 +408,19 @@ def test_the_sql_server_job_has_one_matrix_entry_per_service_with_a_store_and_al
     with_store = {p.parents[2].name for p in (ROOT / "services").glob("*/src/*/store")}
     assert with_store and with_store <= entries and "packages" in entries, (with_store, entries)
     assert plan(tmp_path, "docs/guide/plugins.md")["mssql_jobs"] == "[]"
+
+
+def test_a_queue_group_of_docs_or_tests_only_skips_the_use_case_shards(tmp_path: Path) -> None:
+    """The pull request's own run already ran the use cases its diff picks; in the queue, a group that changes only
+    docs, use-case scripts or tests spent four browser runners again for nothing. A group with any other file runs them,
+    and a pull request's own run always does."""
+    docs = ("docs/architecture/x.md", "docs/usecases/console/scripts/test-uc-1-ui.mjs", "README.md")
+    tests = ("services/agents-service/tests/test_chat.py", "apps/console/src/a.test.tsx", "scripts/tests/test_x.py")
+    mixed = ("docs/architecture/x.md", "services/agents-service/tests/test_chat.py", "services/kb-service/src/a.py")
+    assert plan(tmp_path, *docs, event="merge_group")["usecases"] == "false"
+    assert plan(tmp_path, *tests, event="merge_group")["usecases"] == "false"
+    assert plan(tmp_path, *mixed, event="merge_group")["usecases"] == "true"
+    assert plan(tmp_path, *docs, event="pull_request")["usecases"] == "true"
+    wf = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    assert "needs.plan.outputs.usecases == 'true'" in wf["usecases"]["if"]
+    assert wf["plan"]["outputs"]["usecases"] == "${{ steps.plan.outputs.usecases }}"
