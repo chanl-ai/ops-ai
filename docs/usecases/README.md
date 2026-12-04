@@ -434,6 +434,10 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-964 | agents-service | A workflow step waits for its plan to be approved | api, ui | current |
 | uc-965 | agents-service | Edit an agent's brief and skills | sdk, cli, ui | draft |
 | uc-966 | agents-service | A workflow's agent step holds a write for a reviewer, sends it once approved and stops with the reason when rejected | api, ui | draft |
+| uc-980 | tools-service | A builder finds a tool by describing its job | api | draft | safe |
+| uc-981 | tools-service | Re-importing an API shows what changed and updates the module | api | draft | safe |
+| uc-982 | tools-service | Each app shows the state its test call proves | api | draft | safe |
+| uc-983 | tools-service | An app on an address not yet allowed sends Security a request | api | draft |
 | uc-967 | platform-service | One caller cannot spend everyone's limits; retired: proven by the tools-service and platform-service lockout tests, since no person reaches these limits through the target | api | retired |
 | uc-985 | kb-service | A knowledge base writes a cited answer in its test | api | draft | safe: api |
 | uc-986 | kb-service | Delete one document from a knowledge base | api | draft | safe: api |
