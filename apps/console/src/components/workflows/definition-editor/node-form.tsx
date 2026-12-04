@@ -15,7 +15,10 @@ import { AccountSelect } from '@/components/connections/account-select';
 import { JsonInput } from '@/components/shared/json-input';
 import { asList, asObject, NONE, schemaChoices, without, type Schema } from '@/components/shared/schema-form';
 
+import { RichTextEditor } from '@/components/shared/rich-text-editor';
+
 import { chipFor, FieldChip, FieldPicker, FieldSourceContext } from './field-picker';
+import { promptEditorFor } from './prompt-field';
 
 import type { EngineOption, NodeForm, NodeFormField, OptionSource } from '@/lib/types/engine';
 
@@ -59,6 +62,7 @@ export function NodeSettingsForm({
   errors,
   testIds,
   advanced,
+  nodeType,
 }: {
   form: NodeForm;
   schema: Record<string, unknown>;
@@ -72,6 +76,8 @@ export function NodeSettingsForm({
   testIds?: Record<string, string>;
   /** Settings drawn inside a closed "Advanced" section, after the rest. */
   advanced?: string[];
+  /** The step's type id; the agent step's prompt is written in the text editor. */
+  nodeType?: string;
 }) {
   const schema = raw as Schema;
   const required = new Set(schema.required ?? []);
@@ -80,7 +86,7 @@ export function NodeSettingsForm({
     const id = `${idPrefix}-${name}`;
     return (
       <FormField key={name} id={id} label={spec.label} optional={!required.has(name)} hint={spec.help} error={errors?.[name]}>
-        <FieldControl id={id} spec={spec} schema={schema.properties?.[name] ?? {}} value={value[name]} steps={steps} onChange={(v) => onChange(without(value, name, v))} testId={testIds?.[name]} />
+        <FieldControl id={id} spec={spec} schema={schema.properties?.[name] ?? {}} value={value[name]} steps={steps} promptEditor={nodeType ? promptEditorFor(nodeType, name, value) : null} onChange={(v) => onChange(without(value, name, v))} testId={testIds?.[name]} />
       </FormField>
     );
   };
@@ -103,11 +109,13 @@ export function NodeSettingsForm({
   );
 }
 
-function FieldControl({ id, spec, schema, value, steps, onChange, testId }: { id: string; spec: NodeFormField; schema: Schema; value: unknown; steps: StepRefs; onChange: (v: unknown) => void; testId?: string }) {
+function FieldControl({ id, spec, schema, value, steps, onChange, testId, promptEditor }: { id: string; spec: NodeFormField; schema: Schema; value: unknown; steps: StepRefs; onChange: (v: unknown) => void; testId?: string; promptEditor?: ReturnType<typeof promptEditorFor> }) {
   switch (spec.widget) {
     case 'text':
       return <Input id={id} value={typeof value === 'string' ? value : ''} placeholder={spec.placeholder ?? (typeof schema.default === 'string' ? `e.g. ${schema.default}` : undefined)} onChange={(e) => onChange(e.target.value || undefined)} data-field={id} />;
     case 'textarea':
+      // Mentions stay off here: the engine sends this text to the agent as written and does not read `@kind:id`.
+      if (promptEditor) return <div className="overflow-hidden rounded-md border bg-card" data-field={id}><RichTextEditor value={typeof value === 'string' ? value : ''} onChange={(t) => onChange(t || undefined)} context={promptEditor.context} mentions={false} ariaLabel={spec.label} placeholder="What the agent is asked to do. Type / for headings and lists." testId={`${id}-text`} /></div>;
       return <Textarea id={id} value={typeof value === 'string' ? value : ''} rows={4} onChange={(e) => onChange(e.target.value || undefined)} data-field={id} />;
     case 'number':
       return <Input id={id} type="number" inputMode="decimal" value={typeof value === 'number' ? String(value) : ''} onChange={(e) => onChange(e.target.value === '' ? undefined : Number(e.target.value))} data-field={id} />;

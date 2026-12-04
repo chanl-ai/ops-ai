@@ -1,11 +1,18 @@
 import type { Ref } from '@/lib/types/references';
 
-export const listToText = (_items: string[]): string => {
-  throw new Error('listToText is not written yet');
-};
-export const textToList = (_text: string): string[] => {
-  throw new Error('textToList is not written yet');
-};
-export const mergeMissing = (_reports: Record<string, Ref[]>): Ref[] => {
-  throw new Error('mergeMissing is not written yet');
-};
+/** The brief stores a list heading (Hand off when, Never) as strings; the text editor writes it as bullet lines. */
+export const listToText = (items: string[]): string => items.map((i) => `- ${i}`).join('\n');
+
+/** Each non-empty line is one item; a bullet or number the editor wrote in front of it is not part of the item. */
+export const textToList = (text: string): string[] =>
+  text
+    .split('\n')
+    .map((line) => line.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, ''))
+    .filter((line) => line !== '');
+
+/** Every band reports the mentions the team lacks on its own; the page needs them all, each once. */
+export function mergeMissing(reports: Record<string, Ref[]>): Ref[] {
+  const found = new Map<string, Ref>();
+  for (const refs of Object.values(reports)) for (const r of refs) found.set(`${r.kind}:${r.id}`, r);
+  return [...found.values()];
+}

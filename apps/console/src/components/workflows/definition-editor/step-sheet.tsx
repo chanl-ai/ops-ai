@@ -358,7 +358,7 @@ function StepFields({
         <Input id="definition-node-name" value={node.name ?? ''} placeholder={`e.g. ${type?.label ?? 'Review the refund'}`} onChange={(e) => onChange({ name: e.target.value || undefined })} />
       </FormField>
       {type?.ui?.order.length ? (
-        <NodeSettingsForm form={type.ui} schema={type.parameters} value={node.parameters ?? {}} steps={steps} idPrefix={`node-${node.id}`}
+        <NodeSettingsForm form={type.ui} schema={type.parameters} value={node.parameters ?? {}} steps={steps} idPrefix={`node-${node.id}`} nodeType={node.type}
           errors={errors}
           advanced={scheduled && node.type === 'ops.trigger.schedule' ? ['key'] : undefined}
           onChange={(parameters) => onChange({ parameters })}
