@@ -680,7 +680,7 @@ export interface EngineWorker {
 
 /** Removes the containers of runs whose process is gone, labelled as ops_service_kit.harness_containers labels them. */
 function reapHarnessContainers() {
-  const listed = execFileSync('docker', ['ps', '--filter', 'label=ops.harness.owner', '--format', '{{.ID}} {{.Label "ops.harness.owner"}}'], { encoding: 'utf8' });
+  const listed = execFileSync('docker', ['ps', '-a', '--filter', 'label=ops.harness.owner', '--filter', 'status=running', '--filter', 'status=created', '--format', '{{.ID}} {{.Label "ops.harness.owner"}}'], { encoding: 'utf8' });
   const orphans = listed
     .split('\n')
     .map((l) => l.split(' '))
@@ -698,7 +698,14 @@ async function startOpa(): Promise<{ url: string; stop: () => void }> {
   if (process.env.OPS_INFRA === 'external') return { url: process.env.OPS_OPA_URL ?? 'http://opa:8181', stop: () => {} };
   const policy = join(ROOT, 'services/tools-service/policy');
   reapHarnessContainers();
-  const cid = execFileSync('docker', ['run', '-d', '--rm', '--label', `ops.harness.owner=${process.pid}`, '-p', '127.0.0.1::8181', '-v', `${policy}:/policy:ro`, 'openpolicyagent/opa:1.21.4', 'run', '--server', '--addr', '0.0.0.0:8181', '--log-level', 'error', '/policy'], { encoding: 'utf8' }).trim();
+  // `docker run -d` returns once the container started; a wedged Docker Desktop never returns, so it is cut off.
+  let cid: string;
+  try {
+    cid = execFileSync('docker', ['run', '-d', '--rm', '--label', `ops.harness.owner=${process.pid}`, '-p', '127.0.0.1::8181', '-v', `${policy}:/policy:ro`, 'openpolicyagent/opa:1.21.4', 'run', '--server', '--addr', '0.0.0.0:8181', '--log-level', 'error', '/policy'], { encoding: 'utf8', timeout: 60_000 }).trim();
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ETIMEDOUT') throw new Error('Docker did not start the OPA container within 60 s; restart Docker Desktop');
+    throw e;
+  }
   const stopOpa = () => {
     cleanups.delete(stopOpa);
     try {

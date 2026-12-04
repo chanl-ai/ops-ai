@@ -565,8 +565,9 @@ owner_of() {
 docker_disk() {
   command -v docker >/dev/null 2>&1 || return 0
   local used image=${OPS_DOCKER_DISK_IMAGE:-postgres:17-alpine}
-  used=$(docker run --rm --entrypoint df "$image" -P / 2>/dev/null | awk 'NR==2 {gsub("%", "", $5); print $5}') || true
-  [[ -n "$used" ]] || return 0
+  # A wedged Docker Desktop never returns from `docker run`; the check gives up after 60 s instead of hanging make up.
+  used=$(perl -e 'alarm 60; exec @ARGV' docker run --rm --entrypoint df "$image" -P / 2>/dev/null | awk 'NR==2 {gsub("%", "", $5); print $5}') || true
+  [[ -n "$used" ]] || { echo "  WARNING: docker did not answer a container start within 60 s; restart Docker Desktop" >&2; return 0; }
   if (( used >= ${OPS_DOCKER_DISK_WARN:-80} )); then
     echo "  WARNING: the Docker disk is ${used}% full (warns from ${OPS_DOCKER_DISK_WARN:-80}%). make db-sweep drops finished runs' databases; docker system df shows the rest" >&2
   else
