@@ -38,11 +38,30 @@ await withUiStack(
           check(label(1, 'the old address lands on My apps with no switch'), new URL(page.url()).pathname === '/work/apps' && title === 'My apps' && (await page.getByTestId('title-switcher').count()) === 0 && !/Team setup|connectors/i.test(body), { url: page.url(), title });
         });
 
-        await step(label(2, 'My apps leads Work under New chat'), async () => {
+        await step(label(2, 'Work runs Overview, New chat, then the rest, with My apps last'), async () => {
           await page.setViewportSize({ width: 1440, height: 1000 });
+          // The sidebar's rows render after the page body; read them only once My apps is drawn.
+          await page.locator('[data-sidebar=content] a[href="/work/apps"]').first().waitFor({ timeout: 30_000 });
           const hrefs = await page.locator('[data-sidebar=header] a, [data-sidebar=content] a').evaluateAll((as) => as.map((a) => new URL(a.href).pathname));
           const at = hrefs.indexOf('/work/apps');
-          check(label(2, 'My apps leads Work under New chat'), at >= 0 && hrefs.slice(0, at).every((h) => h === '/chat'), hrefs.slice(0, 6));
+          const work = hrefs.filter((h) => h === '/work/apps' || h.startsWith('/work/') || h === '/overview' || h === '/chat');
+          // New chat sits inside Work's list, not in the sidebar header, right after Overview.
+          const inWork = (await page.locator('[data-sidebar=content] [data-testid=sidebar-new-chat]').count()) === 1;
+          check(label(2, 'Work runs Overview, New chat, then the rest, with My apps last'), at >= 0 && work[work.length - 1] === '/work/apps' && work[0] === '/overview' && work[1] === '/chat' && inWork, { work, inWork });
+          // At 390 the sidebar is a sheet; open it so the picture shows the Work rows.
+          await shootBothWidths(page, 'console', `uc-769-${who.toLowerCase()}-work-sidebar`, async () => {
+            // The picture has to show the row labels: open the phone sheet, or expand a desktop rail a person collapsed.
+            const phone = (page.viewportSize()?.width ?? 1440) < 768;
+            if (phone || (await page.locator('[data-collapsible=icon][data-state=collapsed]').count()) > 0) {
+              await page.locator('[data-sidebar=trigger]').first().click();
+            }
+            const row = phone ? '[data-mobile=true] [data-testid=sidebar-new-chat]' : '[data-sidebar=content] [data-testid=sidebar-new-chat]';
+            await page.locator(row).getByText('New chat').waitFor({ state: 'visible', timeout: 30_000 });
+            // The sheet slides in; shoot once it has stopped moving.
+            await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)).then(() => undefined));
+          });
+          await page.keyboard.press('Escape');
+          await page.setViewportSize({ width: 1440, height: 1000 });
         });
 
         await step(label(4, 'the person’s own sign-in is Connect, never Add an auth config'), async () => {
