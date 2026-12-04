@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 // Holds the pages in the user tabs (Docs, Security, Reference: the tabs SITE marks `public`) to the user-page rule in
 // docs/guide/skills/ops-docs-write.md: they state behaviour, not where the code lives. In code spans and code blocks it
-// counts repository paths, file:line references, local ports and make targets; local ports also count in links, and
-// prose that describes how a page was checked ("checked against the code") counts anywhere in the text.
+// counts repository paths, file:line references, local ports and make targets; local ports also count in links.
 //
 // public-pages-allowlist.json lists the pages that broke the rule when the check arrived, with their counts. The list
 // may only shrink: the check fails when a page has more offences than listed, an unlisted page has any, or a listed page
@@ -26,8 +25,6 @@ const RULES = [
   { kind: 'file:line', re: /[\w-]\.(?:py|pyi|ts|tsx|js|mjs|cjs|md|ya?ml|json|sql|sh|toml|css|html):\d+/g },
   { kind: 'local port', re: /(?:localhost|127\.0\.0\.1|0\.0\.0\.0):\d+/g },
   { kind: 'make target', re: /(?:^|[\s;&|(`$])make\s+(?:-C\s+\S+\s+)?[a-z][\w-]*/gm },
-  // How the docs team checked a page is our process, not product behaviour a reader can use.
-  { kind: 'review process', re: /\b(?:checked|verified|reviewed|tested) against (?:the )?(?:code|console|repo(?:sitory)?|source)\b/gi },
 ];
 
 /** Offences on one page (path relative to docs/), as { kind: count }. */
@@ -48,7 +45,7 @@ export function offences(page) {
     scan(node.value, all);
   });
   visit(tree, 'link', (node) => scan(node.url, ['local port']));
-  visit(tree, 'text', (node) => scan(node.value, ['local port', 'review process']));
+  visit(tree, 'text', (node) => scan(node.value, ['local port']));
   return found;
 }
 

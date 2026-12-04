@@ -82,11 +82,9 @@ this order (INSTALL.md, "Database"):
 01-agents.sql to 07-documents.sql hold each service's part of bundle.sql for review; apply bundle.sql, not them.
 manifest.json names each chain's revision; \`shasum -a 256 -c SHA256SUMS\` checks the files.
 
-Upgrades: this package holds the schema of $VERSION only, with no scripts that move an older database forward. Run the
-install's schema job (INSTALL.md, "Upgrade"), or have your DBA generate upgrade-roles.sql, upgrade.sql and downgrade.sql
-from a clone of the repository with: make db-upgrade-sql FROM=<your version tag> TO=$VERSION OUT=<folder>. Run
-upgrade-roles.sql as a superuser, upgrade.sql as ops_migrator, then this package's grants.sql, then start the new
-images. Every service refuses to start on a schema older than its build.
+Upgrades: each later release ships upgrade-from-<your version>/upgrade.sql (and upgrade-roles.sql when a release adds
+a role). Run it as ops_migrator, then that release's grants.sql, then start the new images. Every service refuses to
+start on a schema older than its build.
 EOF
 
 cat >"$PKG/db/azure-sql/README.md" <<EOF

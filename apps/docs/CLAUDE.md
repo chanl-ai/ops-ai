@@ -47,7 +47,3 @@ listed in `docs/README.md` and placed in `SITE`; the page's opening paragraph st
 The rules the code in this folder is held to, each with a real example from this repository and the check that
 enforces it: [delivery, deploy and upgrade](../../docs/architecture/standards/delivery.md) (`DL1` to `DL9`). The index of every rule is
 [engineering standards](../../docs/architecture/engineering-standards.md); a review cites the rule id.
-
-## Known traps
-
-- A reader page states a policy default from the catalogue (`packages/ops_access/src/ops_access/policies.py`) => also read `new_workspace_values` in `services/platform-service/src/ops_platform/store/policies.py`: a newly created workspace starts on other values (egress new addresses: Any public address, publish review: never).

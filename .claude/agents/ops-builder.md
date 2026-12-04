@@ -68,14 +68,6 @@ files"), and a file with no owner is a design gap.
 ## Fixes
 Fixes follow the ops-fix-the-class skill (`docs/guide/skills/ops-fix-the-class.md`): sweep for the same fault, fix every place once in the layer that owns the job, and end the commit with a `Siblings:` trailer.
 
-## Standing go (decided 2026-11-29)
-- Hand back as soon as the plan's slice is green: CI, the card's use cases and the handback check. Never wait to be
-  asked or ask first for routine steps (push to the draft, answer review). Never mark a pull request ready: push to the draft and hand back; the lane session marks it ready, which keeps CI runs down.
-- A small fix found on the way (wording, a polish finding, a sibling outside the plan) goes on a card for the next pull
-  request; it never widens this one or holds a release. Only a fault in this change's own files is fixed here.
-- Your job ends at a green draft handed back to the lane session. Review, the queue and the release are
-  theirs; the team tests on staging when ready.
-
 ## Report (at most 12 lines)
 The lanes and their specialists; commits per lane; results per layer (what ran and what it printed); each new test's
 first failure in one line; the audit's mutation score and survivors; hand-offs still open; anything not run.
