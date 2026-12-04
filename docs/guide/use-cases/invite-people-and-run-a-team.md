@@ -60,7 +60,9 @@ leaver keeps their access until somebody remembers to remove it.
 - Removing a person ends their access to one team. How long a sign-in lasts and which email domains may be invited are
   set under **Settings › Govern › Security › Sign-in**. The domain rule is tested end to end, and the sign-in length is not.
 - This page doesn't cover people seeing where they are signed in, signing one device out or changing their password. It
-  also doesn't cover a team admin choosing where team alerts and webhooks go. None of these is tested end to end yet.
+  also doesn't cover a team admin choosing where team alerts and webhooks go. The Notifications, Webhooks and My
+  security pages show sample data, so they stay hidden unless your operator turns on `sample_settings`. None of these
+  is tested end to end yet.
 - You can change a role, remove a person and accept an invite only in the console. The command line can list members
   and create invites, but neither the SDKs nor the command line can change a role, remove a person or accept an
   invite, so this page shows no code for them.

@@ -64,6 +64,13 @@ to ask.
 - The server checks access on every request. When an admin changes someone's roles, the change applies on that
   person's next request, so they do not need to sign out.
 
+## What each person sees
+
+The sidebar lists only the sections and pages a person's role allows: **Work**, **Agent Builder**, **Data Gateway**
+and **Governance**. A section's own address, such as `/work`, opens the first page in that section the person may open.
+A person with no page in a section sees the not-found page there. A Chat user, who may only chat, opens **Work** on the
+chat home.
+
 ## Default roles
 
 | Role | What it may do |
@@ -89,6 +96,7 @@ a paused workflow, they need the right to edit it. A Viewer or Chat user sees th
 | Team policies | Governance › Policies | Stricter rules a team switches on, such as step-up before decisions | Off |
 | Approvals | Settings › Govern › Policies › Approvals | Which writes wait for a person ([Human tasks and approvals](human-tasks.md)) | Off |
 | Sign-in | Settings | Single sign-on over OIDC or SAML, chosen by verified email domain, or password | Password |
+| Settings pages on sample data | The install's feature flags (`OPS_FLAGS`) | Usage and cost, Notifications, Webhooks, Gate policies and My security still show sample data. With `sample_settings` off, the sidebar, Find and the user menu leave them out and their addresses answer not found | Off |
 
 ## Not built yet
 

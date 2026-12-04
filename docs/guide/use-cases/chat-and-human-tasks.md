@@ -12,7 +12,9 @@ nobody knows they are waiting, and the chat home lists them first.
 ## The plan
 
 <!-- site: steps -->
-1. **Sign in.** The chat home opens first, with four starting points under the message box: **What needs me today**,
+1. **Sign in and open the chat home.** In the sidebar's **Work** section, **New chat** sits right after **Overview**,
+   with your recent chats under it, then **Human Tasks**, **Cases** and **My apps**. If your role can only chat,
+   **Work** opens on the chat home. The home has four starting points under the message box: **What needs me today**,
    **Find a case**, **Start a workflow** (shown to people who may run workflows) and **What happened to a run**. When
    something is waiting for you, up to three hints from your own work take their place. They point to your
    longest-waiting Human Task, the case due soonest and your newest run in flight.
