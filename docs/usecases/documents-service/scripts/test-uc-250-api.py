@@ -332,14 +332,14 @@ def page_images(
     made = model_admin.post("/v1/models/providers", json=own, headers=sam)
     assert made.status_code == 201, made.text
     provider = made.json()["data"]["id"]
-    alias = {"name": "extract", "providerId": provider, "modelId": "default"}
+    alias = {"name": "extract-vision", "providerId": provider, "modelId": "default"}
     alias |= {"clearedSensitivity": "confidential", "inputPerMillion": "1.25", "outputPerMillion": "10"}
     cleared = model_admin.post("/v1/models/aliases", json={**alias, "images": True}, headers=sam).status_code
     reads["all on"] = scan_read()
     team("w.kamau@harborpine.example", False)
     reads["team off again"] = scan_read()
     shown = reads["all on"].get("imageCalls") or []
-    logged = every_page(model_admin, "/v1/models/calls", headers=MODELS_ADMIN, alias="extract")
+    logged = every_page(model_admin, "/v1/models/calls", headers=MODELS_ADMIN, alias="extract-vision")
     with_images = [c for c in logged if c["runId"] == reads["all on"].get("id") and c["images"]]
     gated = {k: bool(r.get("imageCalls")) for k, r in reads.items()}
     check(
@@ -350,7 +350,7 @@ def page_images(
         and gated == {k: k == "all on" for k in reads}
         and all(r.get("status") == "done" for r in reads.values())
         and "not cleared for page images" in str(reads["alias off"].get("imageRefused"))
-        and shown[:1] == [{"step": "extract", "pages": [1], "images": 1, "alias": "extract"}]
+        and shown[:1] == [{"step": "read:markdown", "pages": [1], "images": 1, "alias": "extract-vision"}]
         and len(with_images) == len(shown),
         {
             "turned": turned.status_code,
