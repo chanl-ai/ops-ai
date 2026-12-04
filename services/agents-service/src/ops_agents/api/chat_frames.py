@@ -21,6 +21,7 @@ from ops_access.check import DEFAULT as ACCESS
 from ops_contracts.chat import (
     ApprovalWidget,
     ChatStreamEvent,
+    CitationsEvent,
     DoneEvent,
     ErrorEvent,
     StartEvent,
@@ -41,7 +42,9 @@ from .chat_threads import (
     approvals_of,
     assistant_id,
     decisions_of,
+    may_open_document,
     messages_of,
+    stamped_for,
 )
 from .deps import Runtime
 from .memory import person_of
@@ -92,7 +95,7 @@ async def as_read(rt: Runtime, me: Principal, row: StoredThread, messages: list[
 async def read_messages(rt: Runtime, me: Principal, row: StoredThread) -> list[MessageDraft]:
     """The conversation's messages exactly as its thread read answers them to `me`."""
     audit = ACCESS.may(caller_of(me), "audit", "view", team=me.team_id)
-    messages = (await messages_of(rt, [row.id], audit=audit, reader=person_of(me)))[row.id]
+    messages = (await messages_of(rt, [row.id], audit=audit, reader=person_of(me), me=me))[row.id]
     return await as_read(rt, me, row, messages)
 
 
@@ -109,6 +112,9 @@ async def seen(rt: Runtime, me: Principal, row: StoredThread, frame: ChatStreamE
         return frame.model_copy(update={"message": message})
     if isinstance(frame, ErrorEvent):
         return frame.model_copy(update={"partial": hitl_facade.message_as_seen_by(me, frame.partial, row.team_id)})
+    if isinstance(frame, CitationsEvent):
+        # Logged without a reader, so whether a citation opens is this reader's, as the thread read stamps it.
+        return frame.model_copy(update={"citations": stamped_for(frame.citations, may_open_document(me))})
     return frame
 
 

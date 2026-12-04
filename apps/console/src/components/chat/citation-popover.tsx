@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { ExternalLink, FileText, ListTree } from 'lucide-react';
 
 import { CitationFlags } from '@/components/knowledge/citation-flags';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import type { Citation, CitedPiece } from '@/lib/types/chat';
@@ -18,6 +19,9 @@ const flagWords = (c: Citation) => [c.stale && 'stale', c.connectionRevoked && '
 export type OpenDocument = (documentId: string, page?: number, piece?: CitedPiece) => void;
 
 const citedPiece = (c: Citation): CitedPiece | undefined => (c.pieceNumber ? { number: c.pieceNumber, version: c.version } : undefined);
+
+/** The document route refuses a reader without knowledge.view, so the citation offers no way to it. */
+const opensDocument = (c: Citation) => c.mayOpenDocument !== false;
 
 /** `onOpenDocument` gets the cited page and piece too, so the document opens where the passage is. */
 export function CitationPopover({ citation, onOpenDocument, onOpenTrace }: { citation: Citation; onOpenDocument: OpenDocument; onOpenTrace?: () => void }) {
@@ -52,11 +56,11 @@ export function CitationPopover({ citation, onOpenDocument, onOpenTrace }: { cit
             <Button asChild size="sm" variant="outline" className="h-7 text-xs">
               <Link href={fileHref(citation)!}>Open in Files</Link>
             </Button>
-          ) : (
+          ) : opensDocument(citation) ? (
             <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => onOpenDocument(citation.documentId, citation.page, citedPiece(citation))}>
               {citation.pieceNumber ? `Open at piece ${citation.pieceNumber}` : citation.page ? `Open at p.${citation.page}` : 'Open document'}
             </Button>
-          )}
+          ) : null}
           {onOpenTrace && (
             <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={onOpenTrace}>
               <ListTree className="size-3" /> How it was found
@@ -98,10 +102,14 @@ export function SourcesList({ citations, onOpenDocument }: { citations: Citation
               {chip}
             </Link>
           </Button>
-        ) : (
+        ) : opensDocument(c) ? (
           <Button key={c.documentId} variant="outline" size="sm" className="h-6 max-w-80 gap-1 rounded-full px-2 text-xs font-normal" aria-label={label} onClick={() => onOpenDocument(c.documentId, c.page, citedPiece(c))}>
             {chip}
           </Button>
+        ) : (
+          <Badge key={c.documentId} variant="outline" className="h-6 max-w-80 gap-1 rounded-full px-2 text-xs font-normal">
+            {chip}
+          </Badge>
         );
       })}
     </div>

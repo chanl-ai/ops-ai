@@ -579,6 +579,7 @@ class Citation(TypedDict, closed=True):
     documentId: str
     fileId: str | None
     inForceOn: str | None
+    mayOpenDocument: bool | None
     n: int
     page: int | None
     pieceNumber: int | None
