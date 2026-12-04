@@ -342,6 +342,16 @@ def test_a_stack_started_from_another_tree_is_refused_by_default(stack_repo: Pat
     assert "refused" in out.stderr and "OPS_INFRA=shared" in out.stderr and "OPS_PORT_OFFSET" in out.stderr, out.stderr
 
 
+def test_a_box_run_in_its_use_case_tree_accepts_the_one_tree_that_owns_the_stack(stack_repo: Path) -> None:
+    """On a box the use cases run in ~/uc against the stack started from ~/ops-ai, so the stack always looks foreign.
+    sprite-lane.sh names that one tree in OPS_STACK_TREE; any other tree, and a Mac run with it unset, stay refused."""
+    head = git(stack_repo, "rev-parse", "HEAD").strip()
+    ok = head_fresh(stack_repo, f"/home/sprite/ops-ai {head}\n", OPS_STACK_TREE="/home/sprite/ops-ai")
+    assert ok.returncode == 0, (ok.stdout, ok.stderr)
+    other = head_fresh(stack_repo, f"/elsewhere/ops-ai {head}\n", OPS_STACK_TREE="/home/sprite/ops-ai")
+    assert other.returncode == 1 and "refused" in other.stderr, other.stderr
+
+
 def test_no_running_stack_is_quiet(tmp_path: Path) -> None:
     repo = tmp_path / "bare"
     (repo / "scripts").mkdir(parents=True)
