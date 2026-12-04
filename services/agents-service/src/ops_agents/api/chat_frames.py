@@ -111,7 +111,10 @@ async def seen(rt: Runtime, me: Principal, row: StoredThread, frame: ChatStreamE
         message = read or hitl_facade.message_as_seen_by(me, frame.message, row.team_id)
         return frame.model_copy(update={"message": message})
     if isinstance(frame, ErrorEvent):
-        return frame.model_copy(update={"partial": hitl_facade.message_as_seen_by(me, frame.partial, row.team_id)})
+        partial = hitl_facade.message_as_seen_by(me, frame.partial, row.team_id)
+        if partial.citations:
+            partial = partial.model_copy(update={"citations": stamped_for(partial.citations, may_open_document(me))})
+        return frame.model_copy(update={"partial": partial})
     if isinstance(frame, CitationsEvent):
         # Logged without a reader, so whether a citation opens is this reader's, as the thread read stamps it.
         return frame.model_copy(update={"citations": stamped_for(frame.citations, may_open_document(me))})

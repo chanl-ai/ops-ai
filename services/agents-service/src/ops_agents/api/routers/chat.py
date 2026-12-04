@@ -101,6 +101,7 @@ from ..chat_threads import (
     MessageDraft,
     assistant_id,
     chat_row,
+    may_open_document,
     may_open_helper,
     may_read,
     messages_of,
@@ -167,6 +168,12 @@ def _allowed_kbs(rt: Runtime, agent: AgentDefinition) -> list[str]:
     return limits_for(agent, rt.settings.model_alias).allowed_knowledge_base_ids
 
 
+def _require_choosing_kbs(me: Principal) -> None:
+    """Choosing a thread's bases is a knowledge reader's (knowledge.view, what kb-service's search asks): a chat user
+    chats on the agent's own bases, and is refused before any base is looked up, so the refusal names none."""
+    can(caller_of(me), "knowledge", "view", team=me.team_id, what="to choose the knowledge bases a chat searches")
+
+
 async def _check_kbs(rt: Runtime, agent: AgentDefinition, kb_ids: list[str]) -> list[str]:
     """A thread may narrow the agent's knowledge bases, never widen them (spec 07 CD-8). Returns their names, kept on
     the thread so its list and page name them without asking kb-service again. An agent and thread with no knowledge
@@ -196,8 +203,10 @@ async def agents(rt: Rt, me: Me) -> JSONResponse:
     kb-service for the bases' names."""
     require_chat_use(me, team_id=me.team_id or None)
     ours = {r.id for r in await registry(rt).rows()}
+    # A chat user chooses no bases, so their list names none.
+    reads = may_open_document(me)
     try:
-        names = {k.id: k.name for k in await rt.kbs().bases()}
+        names = {k.id: k.name for k in await rt.kbs().bases()} if reads else {}
     except ApiError:
         # The agent picker still opens when kb-service is down; knowledge bases show by id.
         names = {}
@@ -209,9 +218,9 @@ async def agents(rt: Rt, me: Me) -> JSONResponse:
                 role=a.role,
                 version=a.version,
                 model=rt.settings.model_alias,
-                default_kb_ids=a.default_kb_ids,
+                default_kb_ids=a.default_kb_ids if reads else [],
                 suggestions=a.suggestions,
-                kbs=[KbRef(id=k, name=names.get(k, k)) for k in _allowed_kbs(rt, a)],
+                kbs=[KbRef(id=k, name=names.get(k, k)) for k in _allowed_kbs(rt, a)] if reads else [],
             ).wire()
             for a in rt.catalog.agents
             if a.id in ours
@@ -469,6 +478,8 @@ async def create_thread(rt: Rt, me: Me, body: ChatThreadInput) -> JSONResponse:
     assert agent is not None
     if not body.test:
         require_chat_use(me, team_id=await agent_team(rt, agent.id))
+    if body.kb_ids:
+        _require_choosing_kbs(me)
     # Started on the default without choosing bases, the chat searches the default agent's own.
     kb_ids = body.kb_ids if body.kb_ids or body.agent_id is not None else list(agent.default_kb_ids)
     kb_names = await _check_kbs(rt, agent, kb_ids)
@@ -558,6 +569,7 @@ async def update_thread(rt: Rt, me: Me, thread_id: str, body: ChatThreadPatch) -
     if body.archived is not None:
         patch["archived"] = body.archived
     if body.kb_ids is not None:
+        _require_choosing_kbs(me)
         agent = await thread_agent(rt, me, meta)
         if agent is None:
             raise Unprocessable("This conversation's agent is no longer live.")

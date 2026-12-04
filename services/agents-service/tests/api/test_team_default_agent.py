@@ -630,15 +630,37 @@ async def test_a_helpers_steps_open_only_for_a_reader_who_may_view_its_agent(sta
 
 async def test_a_citation_offers_its_document_only_to_a_reader_who_may_search_knowledge(stack: Stack) -> None:
     """A chat user (no knowledge.view) reads the cited passage, but the document route refuses them as search does, so
-    the citation says it does not open, on the live reply and on a reload; a viewer's citation opens."""
+    the citation says it does not open, on the live reply, its done frame and a reload; a viewer's citation opens.
+    Each searches the agent's own bases: a chat user may not choose them."""
     c, _ = stack
     for who, opens in ((VIEWER, True), (person("lena", "team_ops", "chat_user"), False)):
-        made = await c.post("/v1/chat/threads", json={"agentId": "ag_fraud", "kbIds": ["kb_people"]}, headers=who)
+        made = await c.post("/v1/chat/threads", json={"agentId": "ag_fraud", "kbIds": []}, headers=who)
         assert made.status_code == 201, made.text
         thread = made.json()["data"]["id"]
         frames = await say(c, thread, "What is the daily wire limit for a personal account?", who)
         [cited] = [e["citations"] for e in frames if e.get("type") == "citations"]
+        [done] = [e["message"]["citations"] for e in frames if e.get("type") == "done"]
         reloaded = (await c.get(f"/v1/chat/threads/{thread}", headers=who)).json()["data"]["messages"][-1]
-        assert cited and reloaded["citations"], (cited, reloaded)
+        assert cited and done and reloaded["citations"], (cited, done, reloaded)
         assert {x.get("mayOpenDocument") for x in cited} == {opens}, cited
+        assert {x.get("mayOpenDocument") for x in done} == {opens}, done
         assert {x.get("mayOpenDocument") for x in reloaded["citations"]} == {opens}, reloaded["citations"]
+
+
+async def test_a_chat_user_may_not_choose_or_list_an_agents_knowledge_bases(stack: Stack) -> None:
+    """Choosing bases is a reader's: a chat user is refused kbIds on a new thread and on a change, before any base is
+    named, and the agent list gives them no base ids or names. A viewer chooses as before."""
+    c, _ = stack
+    lena = person("lena", "team_ops", "chat_user")
+    for body in ({"agentId": "ag_fraud", "kbIds": ["kb_people"]}, {"agentId": "ag_fraud", "kbIds": ["kb_nobody"]}):
+        refused = await c.post("/v1/chat/threads", json=body, headers=lena)
+        assert refused.status_code == 403 and "kb_" not in refused.text, refused.text
+    thread = (await c.post("/v1/chat/threads", json={"agentId": "ag_fraud", "kbIds": []}, headers=lena)).json()["data"][
+        "id"
+    ]
+    changed = await c.patch(f"/v1/chat/threads/{thread}", json={"kbIds": ["kb_people"]}, headers=lena)
+    assert changed.status_code == 403, changed.text
+    [fraud] = [a for a in (await c.get("/v1/chat/agents", headers=lena)).json()["data"] if a["id"] == "ag_fraud"]
+    assert not fraud.get("kbs") and not fraud.get("defaultKbIds"), fraud
+    chosen = await c.post("/v1/chat/threads", json={"agentId": "ag_fraud", "kbIds": ["kb_people"]}, headers=VIEWER)
+    assert chosen.status_code == 201, chosen.text
