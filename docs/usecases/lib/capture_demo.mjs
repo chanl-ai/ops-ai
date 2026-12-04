@@ -306,7 +306,7 @@ async function taskDecided(page) {
   await pause(page, 3000);
   await page.getByRole('button', { name: 'Approve', exact: true }).last().click();
   const confirm = page.getByRole('dialog').getByRole('button', { name: /^Approve/ });
-  if (await confirm.isVisible({ timeout: 2000 }).catch(() => false)) await confirm.click();
+  if (await confirm.waitFor({ state: 'visible', timeout: 2000 }).then(() => true, () => false)) await confirm.click();
   await pause(page, 1500);
   for (let i = 0; i < 20 && (await api('agents', `/v1/runs/${testRun}`, as)).status !== 'succeeded'; i++) await pause(page, 1000);
   await page.goto(`${ORIGIN}/workflows/runs/${testRun}`, { waitUntil: 'domcontentloaded' });

@@ -50,7 +50,7 @@ await withUiStack(
       await page.getByRole('button', { name: 'Send', exact: true }).click();
       const resSkill = await sentSkill;
       await replyDone(resSkill, 60_000);
-      const skillAnswer = await page.getByText(/hardship request form/).last().isVisible({ timeout: 60_000 }).catch(() => false);
+      const skillAnswer = await page.getByText(/hardship request form/).last().waitFor({ state: 'visible', timeout: 60_000 }).then(() => true, () => false);
       const skillLines = await page.getByTestId('loaded-skills').count();
       check('a hardship question answers from the hardship skill, with no skill line in the reply', skillAnswer && skillLines === 0, { skillAnswer, skillLines });
 
