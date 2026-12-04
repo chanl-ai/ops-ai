@@ -290,6 +290,7 @@ others. `/health` routes are left out.
 | Route | What changed | Before | After | What a caller must change | Old form works |
 |---|---|---|---|---|---|
 | `GET /v1/document-types/{type_id}`, `POST /v1/document-types/{type_id}/versions`, `GET /v1/document-types/{type_id}/versions/{version}`, `POST /v1/document-types/{type_id}/versions/{version}/test-runs`, `GET /v1/document-types/{type_id}/test-runs/{test_id}`, `POST /v1/document-types/{type_id}/templates/suggest`, `GET /v1/documents/extractions/{extraction_id}`, `PATCH /v1/documents/extractions/{extraction_id}/fields/{key}`, `POST /v1/resources/{resource}/copies`, `POST /v1/resources/{resource}/copies/{copy}/detach` | reply `data` | an untyped object | a named type | Nothing in the JSON | Yes |
+| `GET /v1/documents/reading-cost`, `POST /v1/documents/extractions/{extraction_id}/confirm`, `POST /v1/documents/extractions/{extraction_id}/rows`, `POST /v1/documents/extractions/{extraction_id}/rows/remove` | new routes | absent | the per-page reading estimate for fast and accurate, labelled Estimate, from `services/documents-service/budgets.toml`; confirming a leaf and adding or removing a list row, each guarded by the extraction's `revision` (the three correction routes answer 501 until they are built) | Nothing; new | Yes |
 
 ### files-service
 
