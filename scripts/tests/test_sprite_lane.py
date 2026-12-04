@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -30,7 +31,15 @@ def fake_box_sprite(bin_dir: Path, log: Path, existing: str, status: str) -> Non
     exe.chmod(0o755)
 
 
-def run(tmp_path: Path, *args: str, box: tuple[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+@dataclass
+class Run:
+    returncode: int
+    stdout: str
+    stderr: str
+    log: str
+
+
+def run(tmp_path: Path, *args: str, box: tuple[str, str] | None = None) -> Run:
     log = tmp_path / "log"
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(parents=True)
@@ -54,8 +63,7 @@ def run(tmp_path: Path, *args: str, box: tuple[str, str] | None = None) -> subpr
         text=True,
         check=False,
     )
-    result.log = log.read_text() if log.exists() else ""  # type: ignore[attr-defined]
-    return result
+    return Run(result.returncode, result.stdout, result.stderr, log.read_text() if log.exists() else "")
 
 
 def test_add_creates_one_sprite_and_does_not_attach(tmp_path: Path) -> None:
@@ -110,7 +118,7 @@ def test_sleep_leaves_the_stack_running_and_stop_does_not(tmp_path: Path) -> Non
 def test_usecases_puts_the_stand_in_address_back_before_the_run(tmp_path: Path) -> None:
     """A wake or restore drops the address on lo, so a use-case run on a woken box could not reach the fake bank."""
     result = run(tmp_path, "usecases", "ops-ai-b-x", "develop", "uc-568", "api", box=("ops-ai-b-x", "warm"))
-    calls = result.log.splitlines()  # type: ignore[attr-defined]
+    calls = result.log.splitlines()
     standin = [i for i, c in enumerate(calls) if "BOX_STEP=standin-address" in c]
     run_at = [i for i, c in enumerate(calls) if "usecase-test" in c]
     assert standin and run_at and standin[0] < run_at[0], calls
