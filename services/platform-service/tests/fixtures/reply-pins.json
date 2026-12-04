@@ -113,6 +113,11 @@
         "description": "A workflow's agent step runs its agent's own loop, so a plan review pauses the step.",
         "name": "agents_v2",
         "on": false
+      },
+      {
+        "description": "The console shows the Risk area: portfolio, project hub and drafts, on sample data.",
+        "name": "risk_area",
+        "on": false
       }
     ],
     "permissions": {
