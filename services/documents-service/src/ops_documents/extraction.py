@@ -1190,7 +1190,7 @@ class Extractor:
         settings = ocr_of(row.request.get("ocr"))
         made = await self.readings.markdown(
             who, file, "accurate" if seen else "fast", settings=settings, pages=pages, pictures=pictures, run=row.id,
-            usage=usage, limited=limited,
+            usage=usage, limited=limited, alias=VISION_ALIAS,
         )  # fmt: skip
         texts = {n: t for n, t in made.items() if t.strip()}
         return replace(pages, texts=texts, ocr=set(), confidence={})

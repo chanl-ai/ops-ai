@@ -19,10 +19,13 @@ from typing import Any
 
 import openpyxl
 import pytest
+import sqlalchemy as sa
 from PIL import Image
 from reportlab.lib.pagesizes import LETTER
 from reportlab.pdfgen.canvas import Canvas
+from sqlalchemy.ext.asyncio import AsyncEngine
 
+from ops_documents.store.readings import documents_reading_pages, documents_readings
 from ops_service_kit.model_calls import ModelCallError
 
 from .conftest import OPS, Make
@@ -241,3 +244,27 @@ async def test_a_page_the_vision_model_never_read_is_read_again_on_the_next_extr
     asked = [c["images"][0].page for c in models.seen("read:markdown")]
     assert asked.count(2) == 2, asked
     assert "Closing balance 1,204.55" in models.seen("extract")[-1]["user"]
+
+
+async def test_markdown_kept_under_the_key_before_the_vision_alias_joined_it_is_never_read_again(
+    make: Make, engine: AsyncEngine
+) -> None:
+    # Accurate Markdown kept before the alias was part of its key stands; reading it again would pay for every page.
+    need("tesseract")
+    models = Models({1: "Statement page one"})
+    s = service(make, models)
+    fid = await s.stored(scan_pdf(), name="statement.pdf", mime=PDF)
+    body = {"fileId": fid, "fields": RATE, "pageImages": True}
+    async with s.client as c:
+        assert (await c.post("/v1/documents/extractions", json=body, headers=OPS)).status_code == 200
+        async with engine.begin() as conn:
+            r = documents_readings.c
+            kept = (await conn.execute(sa.select(r.settings_key).where(r.tenant_id == s.tenant))).scalars().all()
+            for key in [k for k in kept if k.endswith(":v:extract-vision")]:
+                for t in (documents_readings, documents_reading_pages):
+                    where = sa.and_(t.c.tenant_id == s.tenant, t.c.settings_key == key)
+                    await conn.execute(
+                        sa.update(t).where(where).values(settings_key=key.removesuffix(":extract-vision"))
+                    )
+        assert (await c.post("/v1/documents/extractions", json=body, headers=OPS)).status_code == 200
+    assert len(models.seen("read:markdown")) == 1, models.seen("read:markdown")

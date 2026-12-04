@@ -351,16 +351,24 @@ class Readings:
 
     async def markdown(
         self, who: Who, file: FileInfo, tier: Literal["fast", "accurate"], *, settings: ReadingSettings, pages: Pages,
-        pictures: md.UprightPages | None, run: str, usage: Any = None, limited: bool = False,
+        pictures: md.UprightPages | None, run: str, usage: Any = None, limited: bool = False, alias: str = "",
     ) -> dict[int, str]:  # fmt: skip
         """The file as annotated Markdown by page (ops_documents.markdown), the text every reader reads. `pages` is the
         file's reading as text, for page numbers and each page the vision model does not transcribe. Accurate sends a
-        paged file's pages, turned upright, to the vision model; fast keeps their text layer. Made once per team, file,
-        OCR settings and tier and kept with the file's readings, so it is never converted twice. A limited read
+        paged file's pages, turned upright, to the vision model (`alias`); fast keeps their text layer. Made once per
+        team, file, OCR settings, Markdown version, tier and (accurate only) alias, and kept with the file's readings,
+        so it is never converted twice. A limited read
         (`limited`, some pages only) converts only its pages and keeps nothing."""
         accurate = tier == "accurate" and md.paged(file.mime) and pictures is not None
         key = "" if limited else f"{settings.key}:{md.VERSION}:{'v' if accurate else 't'}"
+        # Accurate Markdown is kept per vision alias. One kept before the alias joined the key still stands, so a
+        # file is never converted (and paid for) again because the key changed.
+        before = key if key and accurate and alias else ""
+        if before:
+            key = f"{key}:{alias}"
         kept = await self.markdown_kept(who, file, key) if key else None
+        if kept is None and before:
+            kept = await self.markdown_kept(who, file, before)
         if kept is not None:
             return kept
         made, whole = await self._converted(
