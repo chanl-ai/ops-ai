@@ -401,6 +401,18 @@ class Pictures:
 LOW_CONFIDENCE = "was read with too little confidence to trust"
 
 
+class CheckRejected(Exception):
+    """A check whose `onFail` is reject failed: the extraction ends failed, naming it."""
+
+    def __init__(self, check: str) -> None:
+        super().__init__(f"The read failed the check {check}, which rejects the document.")
+        self.check = check
+
+
+# Settled answers a retry with the same key reads instead of running again: the same read gives the same failure.
+FINAL_ERRORS = ("schema_error", "check_rejected")
+
+
 class UnfitReply(Exception):
     """A model's reply that still does not fit its schema after the one re-ask."""
 
@@ -707,7 +719,7 @@ class Extractor:
                 held.id != extraction_id
                 and held.request_hash == request_hash
                 and held.status == "failed"
-                and held.error_code != "schema_error"
+                and held.error_code not in FINAL_ERRORS
             )
             if again:
                 held = await self.store.requeue(held.id)
@@ -1153,7 +1165,10 @@ class Extractor:
             word_confidence=pages.confidence,
         )
         if not many:
-            outcome, out = await self._ruled(row, out, pages, usage, floor, pictures=pictures, took=took)
+            try:
+                outcome, out = await self._ruled(row, out, pages, usage, floor, pictures=pictures, took=took)
+            except CheckRejected as e:
+                return await self._fail(row, "check_rejected", str(e), {"details": [e.check]}, usage=usage)
             outcome = result.marked(out, took, second_read.unsettled(reads))
         if pages.layout is not None:
             out = boxes.with_boxes(out, pages.layout)
@@ -1279,7 +1294,10 @@ class Extractor:
                 best = templates.Miss(found.template_id, 1.0, [f"zone {k} read nothing" for k in empty])
                 continue
             usage = Usage()
-            outcome, out = await self._ruled(row, out, pages, usage, floor, pictures=pictures)
+            try:
+                outcome, out = await self._ruled(row, out, pages, usage, floor, pictures=pictures)
+            except CheckRejected as e:
+                return await self._fail(row, "check_rejected", str(e), {"details": [e.check]}, usage=usage), None
             out = boxes.with_boxes(out, pages.layout) | {"path": PATH_TEMPLATE, "templateId": found.template_id}
             _recorded(out, usage)
             if usage.input_tokens or usage.output_tokens:
@@ -1303,7 +1321,8 @@ class Extractor:
         pictures: Pictures | None = None,
         took: set[str] | None = None,
     ) -> tuple[result.Status, Json]:
-        """The read after its checks. A failing check whose `onFail` is judge sends the lists and fields it names to
+        """The read after its checks. A failing check whose `onFail` is reject ends the read (CheckRejected) before
+        anything else runs. A failing check whose `onFail` is judge sends the lists and fields it names to
         the judge first (`_judged`), and the paths the judge settled join `took`. Then every field a rule rejected (its
         type, pattern, emptyWhen or a `sum` or `before` check) is asked again in one model call naming only those
         fields and why; a value that now passes every rule replaces the first, and one that still fails goes to review
@@ -1311,7 +1330,10 @@ class Extractor:
         re-read too, and each field whose words were found goes with a crop of the page around them."""
         checks = [CHECK(c) for c in entries(row.request.get("checks"))]
         fields = an_object(out["fields"], "fields")
-        judge = [c for c in rules.failing(fields, checks) if rules.action(c) == rules.JUDGE]
+        failing = rules.failing(fields, checks)
+        if rejected := [c for c in failing if rules.action(c) == rules.REJECT]:
+            raise CheckRejected(str(rejected[0]["id"]))
+        judge = [c for c in failing if rules.action(c) == rules.JUDGE]
         if judge and self.models is not None and self.second_opinion:
             settled = await self._judged(row, fields, judge, pages, usage, floor=floor, pictures=pictures)
             if took is not None:

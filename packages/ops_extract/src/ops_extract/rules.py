@@ -20,7 +20,8 @@ should add up to, and `required_if` fails on the missing value itself.
 `onFail` says what a failing check does. `review` sends the leaves it names to a person, marked
 `rejected: "check:<id>"`; `judge` (the default for every kind but `sum` and `before`) first sends the lists and fields
 it names to the judge with the page images, takes the judge's answer, and runs the checks again, and a check still
-failing then goes to review. `sum` and `before` keep review, and only their leaves join the one targeted re-read."""
+failing then goes to review. `sum` and `before` keep review, and only their leaves join the one targeted re-read.
+`reject` ends the extraction as failed, naming the check, before any judge or review runs."""
 
 from __future__ import annotations
 
@@ -42,8 +43,8 @@ ORDERED = "ordered"
 CHECK_KINDS = (SUM, BEFORE, ROWS_SUM, RUNNING_BALANCE, FORMAT, REQUIRED_IF, ORDERED)
 # The two kinds saved before `onFail` existed keep what they did: review, and a re-read of their fields.
 REREAD_KINDS = (SUM, BEFORE)
-JUDGE, REVIEW = "judge", "review"
-ACTIONS = (JUDGE, REVIEW)
+JUDGE, REVIEW, REJECT = "judge", "review", "reject"
+ACTIONS = (JUDGE, REVIEW, REJECT)
 CHECK_PREFIX = "check:"
 DEFAULT_TOLERANCE = 0.01
 # Why each rule failed, in the words a re-read is told.
