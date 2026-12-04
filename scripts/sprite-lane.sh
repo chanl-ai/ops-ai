@@ -212,7 +212,7 @@ case "${1:-}" in
     # goes through ~/box/secrets-run, since that puts the whole config in the run's env.
     "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- env "UC=$uc" "LAYER=$layer" \
       ${APPROVED_REAL_CALLS:+"APPROVED_REAL_CALLS=$APPROVED_REAL_CALLS"} bash -c \
-      'cd ~/uc && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 && rm .logs/usecases/*.log 2>/dev/null
+      'cd ~/uc && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_STACK_TREE="$HOME/ops-ai" && rm .logs/usecases/*.log 2>/dev/null
        secrets=(); [ -n "${APPROVED_REAL_CALLS:-}" ] && [ -x ~/box/secrets-run ] && [ -f ~/box/secrets-token ] && secrets=(~/box/secrets-run)
        export OPS_PG_PORT=5432 OPS_INFRA=external
        case "$UC" in

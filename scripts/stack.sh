@@ -697,7 +697,8 @@ off_head() {
     [[ -n "${1:-}" && "$1" != "$svc" ]] && continue
     alive "$svc" || continue
     if ! read -r root rev <"$(stampfile "$svc")" 2>/dev/null; then echo "$svc started with no record of its commit"; continue; fi
-    if [[ "$root" != "$PWD" ]]; then echo "$svc runs from $root"; continue; fi
+    # OPS_STACK_TREE: a box runs use cases in ~/uc against the stack started from ~/ops-ai; sprite-lane.sh names that one tree.
+    if [[ "$root" != "$PWD" && "$root" != "${OPS_STACK_TREE:-}" ]]; then echo "$svc runs from $root"; continue; fi
     [[ "$rev" == "$head" ]] || echo "$svc runs ${rev:0:8}, HEAD is ${head:0:8}"
   done
 }
