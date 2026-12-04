@@ -72,6 +72,7 @@ make api GET /v1/templates AS=builder SVC=documents
 - A new `GET` route => add its row to `budgets.toml`, and open no second transaction in its session check; `tests/test_statement_budget.py` fails any route without a row
 - Pages drawn at once (the vision transcription) => draw them under `Pictures._drawing`; PDFium is not thread-safe and two `to_thread` renders abort the process
 - A suite that scripts the first reader's answers call by call => keep `second_opinion=False` (the conftest default); only `tests/test_vision_reader.py` runs the second reader and the judge
+- A fixture script that needs byte-stable PDFs => pass `invariant=1` to its `Canvas`; setting `rl_config.invariant` at import makes every later PDF in the test process identical, so two test files share one reading
 - A store change (tables, repositories, migrations, queries) pushed after `make ci-local` alone => ci-local lists `store-mssql` as skipped, so run `deploy/database/mssql_remote.sh test services/documents-service -q <tests>` before the push
 
 ## Reference docs
