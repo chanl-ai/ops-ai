@@ -1,0 +1,261 @@
+"""A chat call on an openai-compatible connection sent through LiteLLM (`models_call_through_litellm`), which retries
+the provider's passing failures for us, by failure mode: a rate limit or a failure on the provider's side not retried;
+a Retry-After not waited for; a request the provider refuses as sent, or a refused key, retried; the key a 401 echoes
+reaching the answer or a log line; a call's attempts counted as calls in the list or the rate limit, charged, or
+written to another call's or another team's rows; a recorded answer sent to the provider again; and the setting off
+loading LiteLLM or changing a call. Every test counts the provider's hits against the rows written."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import subprocess
+import sys
+import time
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
+from decimal import Decimal
+from typing import Any
+from uuid import uuid4
+
+import httpx
+import pytest
+import sqlalchemy as sa
+
+from ops_models.app import create_models_app
+from ops_service_kit.contract import response_checker
+
+from .conftest import ADMIN, PRICE, Models, accounts, admin_as, past_the_call_log_policy, save_key, service_as
+
+LEAKED_KEY = "sk-live-4f9a0c7d1e2b3a4c5d6e7f80"
+ANSWER = {
+    "id": "up-1",
+    "object": "chat.completion",
+    "created": 1,
+    "model": "gpt-up",
+    "choices": [
+        {"index": 0, "message": {"role": "assistant", "content": "The case is open."}, "finish_reason": "stop"}
+    ],
+    "usage": {"prompt_tokens": 12, "completion_tokens": 4, "total_tokens": 16},
+}
+
+
+@dataclass
+class Upstream:
+    """A fake provider answering each model's requests by its own list of steps (a status, `timeout`, `reset` or
+    `ok`), then `ok`; every request it receives is a hit."""
+
+    steps: dict[str, list[str]] = field(default_factory=lambda: {})
+    hits: list[tuple[str, str, float]] = field(default_factory=lambda: [])
+    headers: dict[str, str] = field(default_factory=lambda: {})
+    body: dict[str, Any] = field(default_factory=lambda: {"error": {"message": "refused"}})
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        model = str(json.loads(request.content).get("model"))
+        planned = self.steps.get(model) or []
+        step = planned.pop(0) if planned else "ok"
+        self.hits.append((model, step, time.monotonic()))
+        if step == "timeout":
+            raise httpx.ReadTimeout("timed out", request=request)
+        if step == "reset":
+            raise httpx.RemoteProtocolError("peer closed connection", request=request)
+        if step != "ok":
+            return httpx.Response(int(step), json=self.body, headers=self.headers)
+        return httpx.Response(200, json={**ANSWER, "model": model})
+
+
+@dataclass
+class Rig:
+    models: Models
+    upstream: Upstream
+    alias: str
+    key_id: str
+    secret: str
+
+    async def complete(self, tenant: str = "local", alias: str | None = None, **headers: str) -> httpx.Response:
+        body = {"model": alias or self.alias, "messages": [{"role": "user", "content": "Is case DSP-2210 open?"}]}
+        sent = {"Authorization": f"Bearer {self.secret}", "X-Tenant-Id": tenant, **headers}
+        return await self.models.client.post("/v1/models/chat/completions", json=body, headers=sent)
+
+
+async def connect(client: httpx.AsyncClient, model: str, headers: dict[str, str]) -> str:
+    """An openai-compatible connection on the fake provider, and an alias on it serving `model`, as `headers`'s
+    account."""
+    await save_key(client, "UPSTREAM_KEY", "sk-upstream", headers)
+    conn = {"name": f"up-{uuid4().hex[:8]}", "type": "openai-compatible", "baseUrl": "http://up/v1"}
+    made = await client.post("/v1/models/providers", json={**conn, "keyRef": "UPSTREAM_KEY"}, headers=headers)
+    assert made.status_code == 201, made.text
+    alias = f"bank-up-{uuid4().hex[:8]}"
+    version = {"name": alias, "providerId": made.json()["data"]["id"], "modelId": model}
+    r = await client.post(
+        "/v1/models/aliases", json={**version, "clearedSensitivity": "internal", **PRICE}, headers=headers
+    )
+    assert r.status_code == 201, r.text
+    return alias
+
+
+@pytest.fixture
+async def rig(models: Models, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Rig]:
+    """The models app with calls through LiteLLM on, its provider the fake `Upstream`."""
+    monkeypatch.setenv("OPS_MODELS_CALL_THROUGH_LITELLM", "true")
+    upstream = Upstream()
+    app = create_models_app(models.engine, upstream=httpx.AsyncClient(transport=httpx.MockTransport(upstream.handle)))
+    hooks = {"response": [response_checker(app)]}
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://models", event_hooks=hooks
+    ) as client:
+        alias = await connect(client, "gpt-up", ADMIN)
+        on_app = Models(client, models.engine, app)
+        key_id, secret = await on_app.key(budget="5")
+        yield Rig(on_app, upstream, alias, key_id, secret)
+
+
+async def rows(models: Models, key_id: str) -> list[dict[str, Any]]:
+    """The key's call rows in every tenant's log, read past the policy, attempts included."""
+    async with models.engine.connect() as c, past_the_call_log_policy(c):
+        q = sa.text("SELECT id, tenant_id, outcome, reason, attempt_of, cost FROM model_call_log WHERE key_id = :k")
+        return [dict(r._mapping) for r in (await c.execute(q, {"k": key_id})).all()]
+
+
+async def rated_calls(models: Models, key_id: str) -> int:
+    """The calls the key's rate limit counts (its per-second rows)."""
+    async with models.engine.connect() as c:
+        q = sa.text("SELECT coalesce(sum(calls), 0) FROM model_key_spend WHERE key_id = :k AND period LIKE 'sec:%'")
+        return int((await c.execute(q, {"k": key_id})).scalar_one())
+
+
+def retried_then_ok(found: list[dict[str, Any]], reason: str) -> None:
+    """One `retried` row per failed attempt, each linked to the call's own `ok` row, at no cost."""
+    ok = [r for r in found if r["outcome"] == "ok"]
+    assert len(ok) == 1 and ok[0]["attempt_of"] is None, found
+    attempts = [r for r in found if r["outcome"] == "retried"]
+    assert attempts and all(r["attempt_of"] == ok[0]["id"] for r in attempts), found
+    assert {(r["reason"], Decimal(str(r["cost"]))) for r in attempts} == {(reason, Decimal(0))}, found
+
+
+async def test_a_rate_limit_is_retried_after_its_wait_and_counted_as_one_call(rig: Rig) -> None:
+    rig.upstream.steps["gpt-up"] = ["429"]
+    rig.upstream.headers = {"Retry-After": "1"}
+    r = await rig.complete()
+    hits = rig.upstream.hits
+    assert (r.status_code, len(hits)) == (200, 2), r.text
+    assert hits[1][2] - hits[0][2] >= 1, "the retry waited the provider's Retry-After"
+    found = await rows(rig.models, rig.key_id)
+    assert len(found) == len(hits)
+    retried_then_ok(found, "provider_rate_limited")
+    ok = next(row for row in found if row["outcome"] == "ok")
+    assert await rig.models.spent(rig.key_id) == Decimal(str(ok["cost"])) > 0, "only the answered attempt is charged"
+    assert await rated_calls(rig.models, rig.key_id) == 1, "an attempt counted toward the key's rate limit"
+    listed = await rig.models.client.get("/v1/models/calls", params={"keyId": rig.key_id}, headers=service_as("local"))
+    page = listed.json()["data"]
+    assert ([c["outcome"] for c in page["data"]], [k["calls"] for k in page["byKey"]]) == (["ok"], [1])
+
+
+@pytest.mark.parametrize("step", ["500", "502", "503", "504", "reset", "timeout"])
+async def test_a_failure_on_the_providers_side_is_retried(rig: Rig, step: str) -> None:
+    rig.upstream.steps["gpt-up"] = [step]
+    r = await rig.complete()
+    assert (r.status_code, len(rig.upstream.hits)) == (200, 2), r.text
+    found = await rows(rig.models, rig.key_id)
+    assert len(found) == len(rig.upstream.hits)
+    reason = {"timeout": "provider_timeout", "reset": "provider_unreachable"}.get(step, "provider_error")
+    retried_then_ok(found, reason)
+
+
+async def test_a_request_refused_as_sent_is_not_retried(rig: Rig) -> None:
+    rig.upstream.steps["gpt-up"] = ["400"]
+    r = await rig.complete()
+    assert (r.status_code, r.json()["error"]["code"], len(rig.upstream.hits)) == (502, "provider_bad_request", 1)
+    found = await rows(rig.models, rig.key_id)
+    assert [(c["outcome"], c["reason"]) for c in found] == [("error", "provider_bad_request")]
+
+
+async def test_a_refused_key_is_not_retried_and_its_echo_never_leaves(
+    rig: Rig, capfd: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
+) -> None:
+    rig.upstream.steps["gpt-up"] = ["401"]
+    rig.upstream.body = {"error": {"message": f"Incorrect API key provided: {LEAKED_KEY}", "code": "invalid_api_key"}}
+    r = await rig.complete()
+    assert (r.status_code, r.json()["error"]["code"], len(rig.upstream.hits)) == (502, "provider_auth_failed", 1)
+    found = await rows(rig.models, rig.key_id)
+    assert [(c["outcome"], c["reason"]) for c in found] == [("error", "provider_auth_failed")]
+    printed = capfd.readouterr()
+    for seen in (r.text, str(found), printed.out, printed.err, caplog.text):
+        assert LEAKED_KEY not in seen and "sk-upstream" not in seen
+
+
+async def test_a_forbidden_answer_is_retried_as_litellm_retries_it(rig: Rig) -> None:
+    # LiteLLM reads an openai-compatible 403 as a generic API error, retried under the same count as a 502.
+    rig.upstream.steps["gpt-up"] = ["403"]
+    r = await rig.complete()
+    assert (r.status_code, len(rig.upstream.hits)) == (200, 2), r.text
+    retried_then_ok(await rows(rig.models, rig.key_id), "provider_auth_failed")
+
+
+async def test_a_rate_limit_that_holds_passes_the_providers_wait_through(rig: Rig) -> None:
+    # A Retry-After past a minute is not waited for: LiteLLM retries after its own backoff.
+    rig.upstream.steps["gpt-up"] = ["429", "429", "429"]
+    rig.upstream.headers = {"Retry-After": "90"}
+    started = time.monotonic()
+    r = await rig.complete()
+    assert (r.status_code, len(rig.upstream.hits)) == (429, 3), r.text
+    assert time.monotonic() - started < 60
+    assert (r.json()["error"]["code"], r.headers.get("retry-after")) == ("provider_rate_limited", "90")
+    found = await rows(rig.models, rig.key_id)
+    assert len(found) == len(rig.upstream.hits)
+    error = [c for c in found if c["outcome"] == "error"]
+    assert [(c["reason"], c["attempt_of"]) for c in error] == [("provider_rate_limited", None)]
+    assert sorted((c["outcome"], c["attempt_of"]) for c in found if c["outcome"] != "error") == [
+        ("retried", error[0]["id"]),
+        ("retried", error[0]["id"]),
+    ]
+    assert await rig.models.spent(rig.key_id) == 0
+
+
+async def test_a_replayed_call_after_a_retry_never_reaches_the_provider(rig: Rig) -> None:
+    budget_id, replay_key = f"thread:th_{uuid4().hex[:8]}", f"turn:{uuid4().hex[:8]}"
+    body = {"kind": "thread", "teamId": "team_ops", "createdBy": "tests", "maxCalls": 10}
+    made = await rig.models.client.put(f"/v1/models/budgets/{budget_id}", json=body, headers=service_as("local"))
+    assert made.status_code == 200, made.text
+    rig.upstream.steps["gpt-up"] = ["500"]
+    headers = {"X-Budget-Id": budget_id, "X-Replay-Key": replay_key}
+    first = await rig.complete(**headers)
+    assert (first.status_code, len(rig.upstream.hits)) == (200, 2), first.text
+    again = await rig.complete(**headers)
+    assert (again.status_code, again.headers.get("x-replayed"), len(rig.upstream.hits)) == (200, "true", 2)
+    assert again.json()["choices"] == first.json()["choices"]
+
+
+async def test_two_teams_at_once_each_see_only_their_own_attempts(rig: Rig) -> None:
+    other = f"t_{uuid4().hex[:8]}"
+    await accounts(rig.models.engine, other)
+    theirs = await connect(rig.models.client, "gpt-other", admin_as(other))
+    rig.upstream.steps["gpt-up"] = ["500"]
+    mine, them = await asyncio.gather(rig.complete(), rig.complete(other, theirs))
+    assert (mine.status_code, them.status_code, len(rig.upstream.hits)) == (200, 200, 3), mine.text
+    found = await rows(rig.models, rig.key_id)
+    assert len(found) == len(rig.upstream.hits)
+    retried_then_ok([c for c in found if c["tenant_id"] == "local"], "provider_error")
+    assert [(c["outcome"], c["attempt_of"]) for c in found if c["tenant_id"] == other] == [("ok", None)]
+
+
+def test_importing_the_app_does_not_load_litellm() -> None:
+    loaded = subprocess.run(
+        [sys.executable, "-c", "import sys, ops_models.app; print('litellm' in sys.modules)"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert loaded.stdout.strip() == "False", "importing the app loaded LiteLLM"
+
+
+async def test_with_the_setting_off_a_failure_is_not_retried(models: Models) -> None:
+    upstream = Upstream(steps={"gpt-up": ["500"]})
+    app = create_models_app(models.engine, upstream=httpx.AsyncClient(transport=httpx.MockTransport(upstream.handle)))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://models") as client:
+        alias = await connect(client, "gpt-up", ADMIN)
+        on_app = Models(client, models.engine, app)
+        key_id, secret = await on_app.key(budget="5")
+        r = await Rig(on_app, upstream, alias, key_id, secret).complete()
+    assert (r.status_code, r.json()["error"]["code"], len(upstream.hits)) == (502, "provider_error", 1)
+    assert [(c["outcome"], c["attempt_of"]) for c in await rows(models, key_id)] == [("error", None)]
