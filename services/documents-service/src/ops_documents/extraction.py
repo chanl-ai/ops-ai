@@ -1441,9 +1441,12 @@ class Extractor:
         except ModelCallError as e:
             log.info("judge unavailable", extra={"extraction": eid, "code": e.code})
             return first, reads, set()
+        if not isinstance(judged, dict):
+            log.info("judge answered no object", extra={"extraction": eid})
+            return first, reads, set()
         # Only the fields asked are read from the judge's answer; one naming more is not refused for it.
         wanted = {f["key"] for f in doubted}
-        said: Json = {k: v for k, v in an_object(judged, "the judge's answer").items() if k in wanted}
+        said: Json = {k: v for k, v in cast(Json, judged).items() if k in wanted}
         if prompt.schema_errors(said, asked):
             return first, reads, set()
         answer, took = second_read.settled(fields, first, said, reads)
@@ -1607,7 +1610,10 @@ class Extractor:
         except ModelCallError as e:
             log.info("judge unavailable for a failed check", extra={"extraction": row.id, "code": e.code})
             return set()
-        said: Json = {k: v for k, v in an_object(judged, "the judge's answer").items() if k in why}
+        if not isinstance(judged, dict):
+            log.info("judge answered no object for a failed check", extra={"extraction": row.id})
+            return set()
+        said: Json = {k: v for k, v in cast(Json, judged).items() if k in why}
         given = [f for f in asked if f["key"] in said]
         if not given or prompt.schema_errors(said, prompt.schema_for(given, many=False)):
             return set()

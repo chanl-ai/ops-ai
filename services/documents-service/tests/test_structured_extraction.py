@@ -206,6 +206,26 @@ async def test_4_instructions_carry_to_the_next_version_and_reach_every_reader(m
         assert note in call["user"], (step, call["user"])
 
 
+async def test_4b_a_judge_answering_json_that_is_no_object_keeps_the_first_read(make: Make) -> None:
+    """The judge's reply is JSON a model wrote; a list in place of the object asked must leave reader 1's values,
+    on a disagreement and on a failed check alike, and never fail the read."""
+    balance = {"id": "runs", "kind": "running_balance", "rows": "lines[*]", "opening": "opening", "amount": "amount",
+               "balance": "balance"}  # fmt: skip
+    models = Models(
+        extract={"invoice": leaf("INV-77", "Invoice INV-77"), **statement("58.00")},
+        extract_second={"invoice": leaf("INV-78", "Invoice INV-77"), **statement("58.00")},
+        extract_judge=["INV-78"],
+    )
+    s = service(make, models)
+    fid = await s.stored(f"Invoice INV-77\n{STATEMENT_TEXT}".encode(), name="statement.txt")
+    async with s.client as c:
+        got = await read(c, fid, documentTypeId=await typed(c, INVOICE[:1] + STATEMENT, checks=[balance]))
+    assert got["status"] == "done", got.get("error")
+    assert got["fields"]["invoice"]["value"] == "INV-77", got["fields"]["invoice"]
+    assert got["summary"]["checksFailed"] == ["runs"], got["summary"]
+    assert len(models.seen("extract:judge")) == 2, "the disagreement and the failed check each asked the judge"
+
+
 async def test_5_a_list_over_two_pages_keeps_every_row_and_boxes_each_cell_in_its_own_row(make: Make) -> None:
     need("tesseract")
     models = Models(INVOICE_MD, extract=INVOICE_READ, extract_second=INVOICE_READ)
