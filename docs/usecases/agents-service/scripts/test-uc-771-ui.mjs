@@ -73,8 +73,7 @@ await withUiStack(
         await fill(dialog.getByLabel('Name'), NAME);
         await fill(dialog.getByLabel('Use when'), USE_WHEN);
         await click(james.getByTestId('new-skill-submit'));
-        // The first visit to the skill page compiles its route on a cold console build, which takes longer than a minute.
-        await james.waitForURL(/\/build\/skills\/[^/?#]+/, { timeout: 180_000 });
+        await james.waitForURL(/\/build\/skills\/[^/?#]+/, { timeout: 60_000 });
         await james.getByTestId('rich-text').waitFor({ timeout: 120_000 });
       });
       await step('3 write the SOP with one guard', async () => {
