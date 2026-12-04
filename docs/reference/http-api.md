@@ -55,6 +55,7 @@ it twice. The table below says how to avoid each.
 | Errors | Every refusal answers `{"success": false, "error": {"code", "message", "status", "requestId", "kind", "retryable", "details"}}` with the HTTP status of `error.status`. Branch on `code`; `kind` is `input`, `refused`, `upstream`, `timeout` or `internal`; quote `requestId` to support |
 | Bodies | Request bodies are closed: a field a route does not declare answers 400 `validation_failed` |
 | Retries | Reads can be retried. A write is safe to send again only when its route takes an `Idempotency-Key` header and the call sends one |
+| Held for Security | A route that names a host (`POST /api/tools/v1/apps`, `/v1/tool-modules/discover`, `/v1/tool-modules/{id}/operations/import`) answers 202 with `{"heldFor": "security", "host", "runKey"}` when the host is not on the egress list and the workspace asks Security. Nothing is saved. `runKey` is the human task's id; send the same request again once the task is approved. A refused task answers 422 `egress_host_refused` |
 | Starting a run | `POST /v1/runs` starts a live run unless the body says `"mode": "test"`. A `runKey` of up to 200 characters makes a second start with the same key for the same workflow the same run |
 
 ## Where each area's routes live

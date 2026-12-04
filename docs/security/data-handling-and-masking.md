@@ -25,6 +25,7 @@ If your agent echoes the number back, the echo is masked too. A number split acr
   - Answers, structured output and tool call records
   - Cited passages from your knowledge bases
   - Output of workflow AI steps and document type examples
+  - The start of a reply quoted in a failed AI step's error
 
 Masking applies to email addresses, national ID numbers (SSNs), card numbers, phone numbers and account numbers. It also masks a value by the name of its field, so the last four digits of a card, or an account id that contains letters, under a field named account, card, iban, tax or ssn is masked even though no pattern matches it. A field that only mentions one of those words, such as an account name or a card limit, stays readable. Service logs go through the same masking.
 

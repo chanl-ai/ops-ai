@@ -115,6 +115,7 @@ code. Read the area your use case touches, then start with the [Quickstart](quic
 | A publish review for every definition, with a team policy for which publishes need one | Built |
 | The audit log and the security audits | Built |
 | A tamper-evident audit chain, retention settings and export to WORM storage | Planned |
+| An AI Risk area: a portfolio of risk projects, each project's hub and an assessment draft | Partial: an install turns it on with the `risk_area` feature flag, and it shows fictional sample data marked as such until a stored source replaces it; any member of the team can read it |
 
 ## Deployment and operations
 
