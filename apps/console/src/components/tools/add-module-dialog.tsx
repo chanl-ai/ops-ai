@@ -9,6 +9,7 @@ import { FormField } from '@/components/shared/form-field';
 import { LoadingButton } from '@/components/shared/loading-button';
 import { Stepper } from '@/components/shared/stepper';
 import { SaveProblem } from '@/components/shared/save-problem';
+import { HostHeldError } from '@/lib/api/held-host';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -171,6 +172,8 @@ export function AddModuleDialog({
         setSelected(new Map(reads.map((o) => [o.name, o.access])));
         setStep(2);
       } catch (e) {
+        // A host nobody listed waits on Security: the dialog says the request was sent, not that the address is wrong.
+        if (e instanceof HostHeldError) return setError(e);
         // Discovery failures are about the address the user typed, so they sit on that field.
         const message = (e as Error).message;
         if (kind === 'mcp') setFieldErr({ url: message });

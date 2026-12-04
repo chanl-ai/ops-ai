@@ -348,3 +348,6 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-985 | kb-service | A knowledge base writes a cited answer in its test | api | `kb-service/a-knowledge-base-writes-a-cited.md` |
 | uc-986 | kb-service | Delete one document from a knowledge base | api | `kb-service/delete-one-document-from-a-knowledge.md` |
 | uc-987 | platform-service | A person of another team cannot read this team's knowledge or tools | api | `platform-service/a-person-of-another-team-cannot.md` |
+| uc-988 | agents-service | Sort a support email and draft the reply: the category and the draft's text are checked, not only the run's end | none | `workflows/sort-a-support-email-and-draft-the-reply.md` |
+| uc-989 | agents-service | Read an invoice file into fields: the values read are checked, not only the run's end | none | `workflows/read-an-invoice-file-into-fields.md` |
+| uc-991 | platform-service | The second line reads the risk portfolio, a project hub and a draft | ui | `platform-service/the-second-line-reads-the-risk.md` |
