@@ -456,6 +456,10 @@ class Settings(BaseSettings):
     models_replay_strip_fields: list[str] = Field(default_factory=list[str])
     # Life of a reservation whose call never settled.
     models_reservation_seconds: int = Field(default=300, ge=1)
+    # The most one model call may take before its answer starts, its retries and their waits included; below
+    # models_reservation_seconds, so the reservation outlives the call. A provider's Retry-After longer than the time
+    # left ends the call with the provider's refusal.
+    models_call_deadline_s: float = Field(default=240, gt=0)
     # Output tokens a reservation assumes when the request sets no max_tokens.
     models_reserve_output_tokens: int = Field(default=1024, ge=1)
     # Calls of purpose check or judge admitted past a spent budget, per replay key.
@@ -855,6 +859,15 @@ class Settings(BaseSettings):
         """Whether this install has any plugin: one in the plugins folder, a developer's plugin path, or an installed
         plugin package. With none, no plugin is read, no plugin route is mounted and kb-service calls no tool."""
         return bool(self.plugin_folders) or _installed_plugins()
+
+    @model_validator(mode="after")
+    def _call_inside_its_reservation(self) -> Settings:
+        if self.models_call_deadline_s >= self.models_reservation_seconds:
+            raise ValueError(
+                f"models_call_deadline_s ({self.models_call_deadline_s:g}) must be below models_reservation_seconds "
+                f"({self.models_reservation_seconds}): a reservation that lapses mid-call frees budget the call spends"
+            )
+        return self
 
     @model_validator(mode="after")
     def _signup_and_reserved_tenant(self) -> Settings:

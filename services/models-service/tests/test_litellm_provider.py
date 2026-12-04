@@ -15,7 +15,7 @@ import logging
 import subprocess
 import sys
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -156,7 +156,7 @@ async def rig(models: Models) -> AsyncIterator[Rig]:
 
 
 @asynccontextmanager
-async def rigged(models: Models) -> AsyncIterator[Rig]:
+async def rigged(models: Models) -> AsyncGenerator[Rig]:
     """The models app, its provider the fake `Upstream`, built with the settings the environment holds now."""
     upstream = Upstream()
     app = create_models_app(models.engine, upstream=httpx.AsyncClient(transport=httpx.MockTransport(upstream.handle)))

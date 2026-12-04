@@ -1916,6 +1916,7 @@ def create_models_app(
 
         async def broke(self, reason: str) -> None:
             """A stream that ended without settling: the provider failed part-way or the client went."""
+            await self.retried()
             async with isolation.request_transaction():
                 await self.release()
                 await self.observed()
@@ -1937,7 +1938,6 @@ def create_models_app(
             failure = e if isinstance(e, ProviderError) else ProviderError(why="the provider answered an empty stream")
             # The caller gets only the code; the reason (never a 401 or 403 body) is for whoever reads the log.
             log.warning("models.provider_refused", code=failure.code, why=str(failure)[:400])
-            await self.retried()
             await self.broke(failure.code)
             return provider_refused(failure)
 
@@ -2100,7 +2100,7 @@ def create_models_app(
         try:
             secrets_by_ref = {str(ref): provider_key} if ref and provider_key else {}
             gate.provider = provider_for(alias_row, secrets_by_ref, http, registry)
-            # Every openai-compatible chat and embedding call goes through LiteLLM; a stream keeps the parent's client.
+            # Every openai-compatible chat, stream and embedding call goes through LiteLLM.
             if type(gate.provider) is OpenAICompatibleProvider:
                 gate.provider = LiteLLMProvider(
                     gate.provider.base_url,
@@ -2109,6 +2109,7 @@ def create_models_app(
                     call=gate.call_id,
                     retries=settings.models_litellm_retries,
                     timeout=settings.models_provider_wait_s,
+                    deadline=settings.models_call_deadline_s,
                 )
         except ProviderError as e:
             await gate.log("error", e.code)

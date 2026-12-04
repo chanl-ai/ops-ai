@@ -139,9 +139,10 @@ refusal: those statuses mean the caller's model key or clearance.
 
 ### Retries through LiteLLM
 
-An `openai-compatible` connection's whole chat and embedding calls go through LiteLLM 1.108.0, embedded in models-service as a package (`LiteLLMProvider` in
-`providers.py`). Streams, Azure OpenAI, Bedrock and the scripted provider keep models-service's own client, and nothing
-of ours retries. Each call builds a LiteLLM router holding the one deployment the alias serves, discarded after the call, and sends it on an
+An `openai-compatible` connection's whole chat, stream and embedding calls go through LiteLLM 1.108.0, embedded in models-service as a package (`LiteLLMProvider` in
+`providers.py`). Azure OpenAI, Bedrock and the scripted provider keep models-service's own client, and nothing
+of ours retries. A stream is retried only until its first chunk; a failure after it ends the stream as before, never
+sent again, since the caller already has part of the answer. Each call builds a LiteLLM router holding the one deployment the alias serves, discarded after the call, and sends it on an
 OpenAI client built on the app's own HTTP client with the account's key, so LiteLLM reads no key from the
 environment. A failure is sent again up to `OPS_MODELS_LITELLM_RETRIES` times (default 2), and one call waits `OPS_MODELS_PROVIDER_WAIT_S` seconds (default 60) for the provider's whole answer:
 
@@ -150,6 +151,10 @@ environment. A failure is sent again up to `OPS_MODELS_LITELLM_RETRIES` times (d
 | 429 | Yes, after its `Retry-After` when that is 60 seconds or less, else after LiteLLM's own backoff |
 | 5xx (500, 502, 503, 504), a timeout, a dropped or refused connection | Yes |
 | 400, 401, 403, 404 | No: a 403 is refused before LiteLLM's retry, which would otherwise count it with a 502 |
+
+A call has `OPS_MODELS_CALL_DEADLINE_S` seconds (default 240, refused at start unless below
+`OPS_MODELS_RESERVATION_SECONDS`) until its answer starts, retries and waits included. A `Retry-After` or backoff longer
+than the time left is not waited: the call ends with that attempt's code, a 429 with the provider's `Retry-After`.
 
 When the retries run out the caller gets the code in the table above, and a 429 carries the provider's last
 `Retry-After` (90 stays 90). Each attempt that failed and was retried writes a call-log row of outcome `retried`, its

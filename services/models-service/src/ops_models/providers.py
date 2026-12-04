@@ -12,6 +12,7 @@ deltas, in OpenAI's chunk shape.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from collections.abc import AsyncIterator, Iterator, Mapping
@@ -571,9 +572,22 @@ def litellm_module() -> ModuleType:
     return litellm
 
 
+def _retry_after_s(e: BaseException) -> float | None:
+    """The provider's Retry-After on a failed attempt, in seconds, when it gives one as a number."""
+    headers = getattr(e, "litellm_response_headers", None)
+    found = headers.get("retry-after") if headers is not None else None
+    try:
+        return float(found) if found is not None else None
+    except ValueError:
+        return None
+
+
 @cache
 def _router_class() -> Any:
-    """LiteLLM's Router, refusing to retry a 403. With no retry policy, LiteLLM's own rules decide the rest: a 400,
+    """LiteLLM's Router, refusing to retry a 403, or to wait past the call's `deadline` (a time on the event loop's
+    clock): a Retry-After or backoff longer than the time left raises the attempt's own failure instead of sleeping.
+    LiteLLM reads a Retry-After past a minute as no wait at all, so the provider's own wait is compared here. With no
+    retry policy, LiteLLM's own rules decide the rest: a 400,
     401 or 404 is answered after one attempt, a 429, 5xx, timeout or dropped connection is sent again. For the openai
     provider LiteLLM maps a 403 to none of its named errors: it raises its base `APIError` with status 403, which is
     not an `openai.PermissionDeniedError`, so its own rules retry it, and a retry policy would give it DefaultRetries,
@@ -583,11 +597,21 @@ def _router_class() -> Any:
     litellm = litellm_module()
 
     class _Router(litellm.Router):
+        deadline: float = float("inf")
+
         def should_retry_this_error(self, error: Exception, *args: Any, **kwargs: Any) -> Any:
             if getattr(error, "status_code", None) == 403 or _unread(error):
                 raise error
             parent: Any = super()
             return parent.should_retry_this_error(error, *args, **kwargs)
+
+        def _time_to_sleep_before_retry(self, e: Exception, *args: Any, **kwargs: Any) -> float:
+            parent: Any = super()
+            wait = float(parent._time_to_sleep_before_retry(e, *args, **kwargs))
+            left = self.deadline - asyncio.get_running_loop().time()
+            if max(wait, _retry_after_s(e) or 0) >= left:
+                raise e
+            return wait
 
     return _Router
 
@@ -627,14 +651,23 @@ class LiteLLMProvider(OpenAICompatibleProvider):
     limit, a failure on the provider's side or a timeout up to `retries` times and never a request refused as sent or a
     refused key. A router per call holds the one deployment the alias serves; the key and base URL go with the call,
     on an OpenAI client built on the app's own HTTP client, so nothing is read from the environment or kept between
-    calls. After each call `attempts` holds the attempts that failed and were retried. `stream` is the parent's: a
-    stream is not retried."""
+    calls. A stream is retried the same way until its first chunk and never after it: a caller that has part of an
+    answer would get it twice. `deadline` bounds the whole call until its answer starts, retries and waits included.
+    After each call `attempts` holds the attempts that failed and were retried."""
 
     def __init__(
-        self, base_url: str, api_key: str | None, client: httpx.AsyncClient, *, call: str, retries: int, timeout: float
+        self,
+        base_url: str,
+        api_key: str | None,
+        client: httpx.AsyncClient,
+        *,
+        call: str,
+        retries: int,
+        timeout: float,
+        deadline: float,
     ) -> None:
         super().__init__(base_url, api_key, client)
-        self.call, self.retries, self.timeout = call, retries, timeout
+        self.call, self.retries, self.timeout, self.deadline = call, retries, timeout, deadline
         self.attempts: list[Attempt] = []
 
     def _router(self, model_id: str) -> Any:
@@ -642,9 +675,11 @@ class LiteLLMProvider(OpenAICompatibleProvider):
             "model_name": _SERVING,
             "litellm_params": {"model": f"openai/{model_id}", "api_base": self.base_url, "max_retries": 0},
         }
-        return _router_class()(
+        router = _router_class()(
             model_list=[deployment], num_retries=self.retries, timeout=self.timeout, disable_cooldowns=True
         )
+        router.deadline = asyncio.get_running_loop().time() + self.deadline
+        return router
 
     def _openai(self) -> Any:
         """The OpenAI client LiteLLM sends this call's chat or embedding request with (`_keyless_openai`)."""
@@ -662,30 +697,36 @@ class LiteLLMProvider(OpenAICompatibleProvider):
             timeout=self.timeout,
         )
 
-    async def _through(self, send: str, model_id: str, **request: Any) -> JsonValue:
-        """The provider's answer to one call, sent through the router's `send`, as JSON; its failed attempts in
-        `attempts`, the last one left out when the call failed, as the call's own row records it."""
+    async def _through(self, send: str, model_id: str, **request: Any) -> Any:
+        """The router's answer to one call, sent through its `send`: a response, or for a stream the stream once its
+        first chunk has arrived. Its failed attempts are in `attempts`, the last one left out when the call failed, as
+        the call's own row records it."""
         failed: list[Attempt] = []
         _ATTEMPTS[self.call] = failed
         router = self._router(model_id)
         try:
-            r = await getattr(router, send)(
-                model=_SERVING, client=self._openai(), metadata={"ops_call": self.call}, **request
-            )
+            # The router's deadline check covers its waits; this covers an attempt still running when time is up.
+            async with asyncio.timeout_at(router.deadline):
+                r = await getattr(router, send)(
+                    model=_SERVING, client=self._openai(), metadata={"ops_call": self.call}, **request
+                )
         except Exception as e:
             self.attempts = failed[:-1]
-            code, retry_after = _failure(e)
+            code, retry_after = _failure(e) if not isinstance(e, TimeoutError) else ("provider_timeout", None)
             last = failed[-1].retry_after if failed else None
             why = f"{code}: {type(e).__name__} {_refused_fields(e)}"
             raise ProviderError(code, why=why, retry_after=retry_after or last) from e
         finally:
             _ATTEMPTS.pop(self.call, None)
-            # A router adds its own entries to LiteLLM's process-wide callback lists; discarded, they go.
+            # A router adds its own entries to LiteLLM's process-wide callback lists; discarded, they go. An open
+            # stream keeps its own connection.
             router.discard()
         self.attempts = failed
-        return cast(JsonValue, r.model_dump())
+        return r
 
-    async def complete(self, model_id: str, body: Json) -> Completion:
+    @staticmethod
+    def _sent(body: Json) -> tuple[dict[str, Any], list[str]]:
+        """The request's settings as the OpenAI client takes them, and their names for LiteLLM to pass through."""
         knobs = {k: v for k, v in body.items() if k not in ("model", "stream", "stream_options")}
         # The body is already fitted to the model (model_knobs), so every setting is passed through as sent:
         # LiteLLM's own list of what a model takes would refuse one such as `thinking` before sending, and the OpenAI
@@ -699,11 +740,43 @@ class LiteLLMProvider(OpenAICompatibleProvider):
             if not isinstance(own_extra, dict):
                 raise ProviderError("provider_bad_request", why="extra_body must be a JSON object")
             sent["extra_body"] = {**cast(dict[str, Any], own_extra), **extra}
-        answer = await self._through("acompletion", model_id, allowed_openai_params=list(knobs), **sent)
+        return sent, list(knobs)
+
+    async def complete(self, model_id: str, body: Json) -> Completion:
+        sent, named = self._sent(body)
+        r = await self._through("acompletion", model_id, allowed_openai_params=named, **sent)
         try:
-            return _completion(answer)
+            return _completion(cast(JsonValue, r.model_dump()))
         except ValueError as e:
             raise malformed(e) from e
+
+    async def stream(self, model_id: str, body: Json, usage: StreamUsage) -> AsyncIterator[Json]:
+        sent, named = self._sent(body)
+        # include_usage puts the totals on a last chunk with no choices; metering needs them.
+        opened = await self._through(
+            "acompletion",
+            model_id,
+            stream=True,
+            stream_options={"include_usage": True},
+            allowed_openai_params=named,
+            **sent,
+        )
+        try:
+            async for part in opened:
+                try:
+                    chunk = an_object(cast(JsonValue, part.model_dump(exclude_none=True)), "stream chunk")
+                    if u := _usage(chunk):
+                        usage.input_tokens = _count(u.get("prompt_tokens", 0))
+                        usage.output_tokens = _count(u.get("completion_tokens", 0))
+                except ValueError as e:
+                    raise malformed(e) from e
+                yield chunk
+        except ProviderError:
+            raise
+        except Exception as e:
+            # After the first chunk nothing is sent again: the failure ends the stream as the provider's.
+            code, _ = _failure(e)
+            raise ProviderError(code, why=f"{code}: {type(e).__name__} {_refused_fields(e)}") from e
 
     async def embed(self, model_id: str, inputs: list[str], dimensions: int | None) -> Embedded:
         # LiteLLM refuses `dimensions` for a model its price map does not list as taking it; the alias's model is the
@@ -711,8 +784,8 @@ class LiteLLMProvider(OpenAICompatibleProvider):
         width: Json = (
             {"dimensions": dimensions, "allowed_openai_params": ["dimensions"]} if dimensions is not None else {}
         )
-        answer = await self._through("aembedding", model_id, input=inputs, **width)
-        return _embedded(answer, len(inputs))
+        r = await self._through("aembedding", model_id, input=inputs, **width)
+        return _embedded(cast(JsonValue, r.model_dump()), len(inputs))
 
 
 def _embedded(answer: JsonValue, count: int) -> Embedded:
