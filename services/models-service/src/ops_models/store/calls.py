@@ -1,7 +1,8 @@
 """The model call log: one row per authenticated completion, a denial included, holding metadata and never a prompt
-or a completion. A call that names a tenant is that tenant's row; one that names none, refused or served, is a row
-of model_calls_untenanted. Either way the key's spend per period moves in the same transaction (`CallLog.record`
-opens one when no request has), which is what its caps read."""
+or a completion, plus one `retried` row per provider attempt that failed and was retried, linked to its call by
+`attempt_of` and left out of the list and its counts. A call that names a tenant is that tenant's row; one that names
+none, refused or served, is a row of model_calls_untenanted. Either way the key's spend per period moves in the same
+transaction (`CallLog.record` opens one when no request has), which is what its caps read."""
 
 from __future__ import annotations
 
@@ -81,6 +82,8 @@ class CallLogRow(TypedDict):
     served_by_shared: NotRequired[bool]
     # Set only by a replay or a test that places a call in the past; the table defaults it to now.
     created_at: NotRequired[datetime]
+    # Set only on a provider attempt that failed and was retried: its call's own row id.
+    attempt_of: NotRequired[str | None]
 
 
 class CallRow(Out):
@@ -372,7 +375,8 @@ class CallLog(Store):
         """Writes the call's row, in the current tenant's log when it names a tenant, and its key's spend, in one
         transaction: the request's when one is open, else one of its own, so a row never commits without its spend.
         A replay passes `at`, when the provider answered, so the spend lands in that call's day, and `once`: False,
-        and nothing written, when the call's id already has its row."""
+        and nothing written, when the call's id already has its row. A replayed answer and a retried attempt (part of
+        one call) are left out of the key's rate limit."""
         now = at or datetime.now(UTC)
         untenanted = None
         cost, run_id = Decimal(str(row.get("cost") or 0)), row.get("run_id")
@@ -391,7 +395,7 @@ class CallLog(Store):
                     else untenanted_calls.insert().values(**values)
                 )
             run = str(run_id) if run_id else None
-            rated = row.get("outcome") != "replayed"
+            rated = row.get("outcome") not in ("replayed", "retried")
             return await self.spend.record(
                 str(row["key_id"]), cost, run, now, untenanted=untenanted, once=once, rated=rated
             )
@@ -412,7 +416,8 @@ class CallLog(Store):
         of all matching calls and their cost, read in one transaction so the totals count the rows the page counts.
         `search` matches the key, the alias or the outcome; `ids` names exact rows whatever the search says."""
         given = {"key_id": key_id, "alias": alias, "outcome": outcome, "thread_id": thread_id}
-        where = [t.c[name] == value for name, value in given.items() if value]
+        # A retried attempt is part of its call, which is listed and counted once.
+        where = [t.c.attempt_of.is_(None), *(t.c[name] == value for name, value in given.items() if value)]
         words = (params.search or "").strip()
         if params.ids is not None:
             where.append(t.c.id.in_(params.ids))

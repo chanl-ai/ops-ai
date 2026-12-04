@@ -148,13 +148,16 @@ def _call_columns() -> list[sa.Column[Any]]:
         sa.Column("output_tokens", sa.Integer, nullable=False),
         sa.Column("cost", MONEY, nullable=False),
         sa.Column("latency_ms", sa.Integer, nullable=False),
-        sa.Column("outcome", sa.String(16), nullable=False),  # ok | error | denied
+        sa.Column("outcome", sa.String(16), nullable=False),  # ok | error | denied | replayed | retried
         sa.Column("reason", sa.String(64)),
         sa.Column("sensitivity", sa.String(16)),
         sa.Column("run_id", sa.String(64)),
         sa.Column("step_id", sa.String(200)),
         sa.Column("thread_id", sa.String(64), index=True),
         sa.Column("request_hash", sa.String(64)),
+        # Set on a provider attempt that failed and was retried (outcome `retried`): the id of its call's own row.
+        # Null on the call's row itself, which is what usage counts.
+        sa.Column("attempt_of", sa.String(64)),
     ]
 
 

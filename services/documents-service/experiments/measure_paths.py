@@ -1,4 +1,4 @@
-"""Accuracy, time and cost of a read per path, on the shared stack with the real extract alias (c-255).
+"""Accuracy, time and cost of a read per path, on the shared stack with the real extract alias.
 
     uv run python experiments/measure_paths.py
 
@@ -8,6 +8,7 @@ which calls no model. The script stops before an eleventh model call. Prints one
 per path; the levy reads measured earlier the same day are added from the database, marked stored. The 2026-10-19
 runs' output (run 1 the model reads, run 2 with --reuse the template reads and the summary) is
 measure_paths_results.jsonl."""
+# pyright: basic
 
 from __future__ import annotations
 
@@ -20,7 +21,7 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import asyncpg
 import httpx
@@ -33,7 +34,11 @@ from ops_extract import templates  # noqa: E402
 from ops_extract.layout import build_layout  # noqa: E402
 
 DB = "postgresql://ops:ops@localhost:5477/ops_runtime"
-CALLS = "select count(*), coalesce(sum(cost), 0), coalesce(sum(latency_ms), 0) from model_call_log where run_id = $1"
+# A call's retried attempts are its own rows (attempt_of set); each call is counted once.
+CALLS = (
+    "select count(*), coalesce(sum(cost), 0), coalesce(sum(latency_ms), 0) from model_call_log"
+    " where run_id = $1 and attempt_of is null"
+)
 CAP = 10
 REAL = [
     ("restraining_notice", "TEST001.pdf"),
@@ -68,7 +73,7 @@ TEMPLATE_READS = {
     ],
 }
 MASTERS = {"supplier_invoice": "INVA01.pdf", "bank_statement": "STMTA01.pdf"}
-# The five default-effort levy reads measured on 2026-10-19 before the cleanup rules (c-287): kept, not repeated, and
+# The five default-effort levy reads measured on 2026-10-19 before the cleanup rules: kept, not repeated, and
 # reported as stored with the values they saved then.
 STORED_SINCE, STORED_UNTIL = "2026-10-19T01:45:33Z", "2026-10-19T01:48:16Z"
 
@@ -115,7 +120,7 @@ def scored(definition: dict[str, Any], expected: dict[str, Any], got: dict[str, 
     fields = {f["key"]: f for f in dated(definition["fields"], definition.get("dateOrder"))}
     found = got.get("fields") or {}
     keys = [k for k in expected if k in fields]
-    wrong = [k for k in keys if not matches(fields[k], expected[k], (found.get(k) or {}).get("value"))]
+    wrong = [k for k in keys if not matches(cast(Any, fields[k]), expected[k], (found.get(k) or {}).get("value"))]
     return len(keys) - len(wrong), len(keys), wrong
 
 
@@ -192,7 +197,7 @@ async def stored(kinds: dict[str, Any]) -> list[dict[str, Any]]:
 def would_match(template: dict[str, Any], folder: Path, name: str, ocr: bool) -> bool:
     """Whether the template matches the file, checked here before the read so a miss never spends a model call."""
     layout = build_layout((folder / name).read_bytes(), filename=name, ocr=ocr)
-    return isinstance(templates.match(template, layout), templates.Match)
+    return isinstance(templates.match(cast(Any, template), layout), templates.Match)
 
 
 def main() -> None:

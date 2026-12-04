@@ -1,5 +1,4 @@
-"""Field accuracy of scans read with and without the page image, on the shared stack with the real extract alias
-(c-295).
+"""Field accuracy of scans read with and without the page image, on the shared stack with the real extract alias.
 
     uv run python experiments/measure_page_images.py
     uv run python experiments/measure_page_images.py --images-only < earlier.jsonl   # reuses its text reads
@@ -10,6 +9,7 @@ alias version cleared for images. One invoice scan read by its template, with a 
 confidence, shows a doubtful field's crop on the re-read. The team policy is turned off again at the end. A guard stops
 before any read that could take the run past 10 provider calls. Prints one JSON object per read and a summary; the
 2026-10-19 run's output is measure_page_images_results.jsonl."""
+# pyright: basic
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ import os
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import asyncpg
 import httpx
@@ -42,7 +42,7 @@ SCANS = [("restraining_notice", "TEST001_scan.pdf"), ("tax_levy", "TAXLEVY03_sca
 DOUBTFUL = ("supplier_invoice", "INVA07_scan.pdf", 0.99)
 SENT = (
     "select count(*), coalesce(sum(cost), 0), coalesce(sum(images), 0) from model_call_log"
-    " where run_id = any($1) and outcome <> 'denied'"
+    " where run_id = any($1) and outcome <> 'denied' and attempt_of is null"
 )
 
 
@@ -84,7 +84,9 @@ def scored(fields: list[dict[str, Any]], order: str | None, expected: dict[str, 
     by_key = {f["key"]: f for f in dated(fields, order)}
     found = got.get("fields") or {}
     return [
-        k for k in expected if k in by_key and not matches(by_key[k], expected[k], (found.get(k) or {}).get("value"))
+        k
+        for k in expected
+        if k in by_key and not matches(cast(Any, by_key[k]), expected[k], (found.get(k) or {}).get("value"))
     ]
 
 
@@ -163,7 +165,7 @@ def main() -> None:
                 "reviewBelow": v["reviewBelow"],
                 "dateOrder": v["dateOrder"],
             }
-            body = keep | {"pageImages": on, "note": f"c-295 measurement: page images {'on' if on else 'off'}"}
+            body = keep | {"pageImages": on, "note": f"Page-image measurement: page images {'on' if on else 'off'}"}
             admin_docs.post(f"/v1/document-types/{type_id}/versions", json=body).raise_for_status()
 
     try:

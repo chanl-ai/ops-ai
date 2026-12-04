@@ -22,10 +22,11 @@ import httpx
 import pytest
 import sqlalchemy as sa
 
+from ops_identity.fastapi import current_principal, current_tenant_caller
 from ops_models.app import create_models_app
 from ops_service_kit.contract import response_checker
 
-from .conftest import ADMIN, PRICE, Models, accounts, admin_as, past_the_call_log_policy, save_key, service_as
+from .conftest import ADMIN, PRICE, Models, accounts, admin_as, admins, past_the_call_log_policy, save_key, service_as
 
 LEAKED_KEY = "sk-live-4f9a0c7d1e2b3a4c5d6e7f80"
 ANSWER = {
@@ -100,6 +101,8 @@ async def rig(models: Models, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[
     monkeypatch.setenv("OPS_MODELS_CALL_THROUGH_LITELLM", "true")
     upstream = Upstream()
     app = create_models_app(models.engine, upstream=httpx.AsyncClient(transport=httpx.MockTransport(upstream.handle)))
+    app.dependency_overrides[current_principal] = admins(current_principal)
+    app.dependency_overrides[current_tenant_caller] = admins(current_tenant_caller)
     hooks = {"response": [response_checker(app)]}
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://models", event_hooks=hooks
@@ -114,7 +117,7 @@ async def rows(models: Models, key_id: str) -> list[dict[str, Any]]:
     """The key's call rows in every tenant's log, read past the policy, attempts included."""
     async with models.engine.connect() as c, past_the_call_log_policy(c):
         q = sa.text("SELECT id, tenant_id, outcome, reason, attempt_of, cost FROM model_call_log WHERE key_id = :k")
-        return [dict(r._mapping) for r in (await c.execute(q, {"k": key_id})).all()]
+        return [dict(r) for r in (await c.execute(q, {"k": key_id})).mappings().all()]
 
 
 async def rated_calls(models: Models, key_id: str) -> int:

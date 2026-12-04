@@ -16,7 +16,10 @@ import json
 import re
 from collections.abc import AsyncIterator, Iterator, Mapping
 from dataclasses import dataclass, field
-from typing import Literal, Protocol, cast, get_args
+from datetime import datetime
+from functools import cache
+from types import ModuleType
+from typing import Any, Literal, Protocol, cast, get_args
 from urllib.parse import quote
 
 import httpx
@@ -26,6 +29,7 @@ from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.names import slugify
 from ops_service_kit.narrow import Malformed, a_list, an_object, json_list, json_object
 from ops_service_kit.scripted_vectors import SCRIPTED_WIDTH, scripted_vector
+from ops_service_kit.settings import litellm_import_switches
 
 from .connection_settings import AZURE_OPENAI_V1
 from .registry import ProviderEntry, Registry
@@ -426,20 +430,10 @@ class OpenAICompatibleProvider:
             raise unreached(e) from e
         await self._answered(r)
         try:
-            data = an_object(r.json(), "answer")
-            listed = data.get("data")
-            rows = sorted(
-                (an_object(d, "vector row") for d in (a_list(listed, "data") if listed else [])),
-                key=lambda d: _count(d.get("index", 0)),
-            )
-            usage = _usage(data)
-            vectors = [_VECTOR.validate_python(d["embedding"]) for d in rows]
-            used = _count(usage.get("prompt_tokens", 0))
-        except (ValueError, KeyError) as e:
+            answer: JsonValue = r.json()
+        except ValueError as e:
             raise ProviderError(why=f"provider answer malformed: {e!r}") from e
-        if len(rows) != len(inputs):
-            raise ProviderError(why=f"provider returned {len(rows)} vectors for {len(inputs)} inputs")
-        return Embedded(vectors, used)
+        return _embedded(answer, len(inputs))
 
     async def stream(self, model_id: str, body: Json, usage: StreamUsage) -> AsyncIterator[Json]:
         # include_usage puts the totals on a last chunk with no choices; metering needs them.
@@ -468,6 +462,182 @@ class OpenAICompatibleProvider:
                         yield kept
         except httpx.HTTPError as e:
             raise unreached(e) from e
+
+
+@dataclass(frozen=True)
+class Attempt:
+    """A provider attempt that failed: its code (PROVIDER_FAILURES), how long it took, the provider's Retry-After."""
+
+    code: str
+    latency_ms: int
+    retry_after: str | None
+
+
+# The failed attempts of each call LiteLLM is working on, by the call's own row id: filled by `_AttemptLog`, read and
+# removed by the call that made them.
+_ATTEMPTS: dict[str, list[Attempt]] = {}
+
+# The one deployment each call's router holds; its name is LiteLLM's alone.
+_SERVING = "serving"
+
+
+def _failure(e: BaseException) -> tuple[str, str | None]:
+    """A LiteLLM exception as models-service's code (the same code an answer or a failure to reach the provider gets
+    on models-service's own client), and the provider's Retry-After. Only an exception that carries the provider's
+    headers was answered: LiteLLM reads a 504 as a timeout and a dropped connection as a 500, so its classes alone
+    would misname both. Its message is never read: on a 401 or 403 it quotes the provider's body, which can echo the
+    key."""
+    headers = getattr(e, "litellm_response_headers", None)
+    status = getattr(e, "status_code", None)
+    if headers is None or not isinstance(status, int) or status < 400:
+        return ("provider_timeout" if isinstance(e, litellm_module().Timeout) else "provider_unreachable"), None
+    found = headers.get("retry-after")
+    return answered(status), str(found) if found else None
+
+
+@cache
+def litellm_module() -> ModuleType:
+    """LiteLLM, imported on the first call that uses it, so an install with `models_call_through_litellm` off never
+    loads it. No prompt or answer text in its own logging, none of its callbacks but the one that records attempts."""
+    litellm_import_switches()
+    # Imported here, not at the top: with the setting off the service never pays LiteLLM's import.
+    import litellm  # noqa: PLC0415
+    from litellm.integrations.custom_logger import CustomLogger  # noqa: PLC0415
+
+    class _AttemptLog(CustomLogger):
+        """Records each failed provider attempt against the call that made it (`metadata.ops_call`). LiteLLM calls
+        this method by its parameter names, so they keep LiteLLM's: under another name the event is dropped."""
+
+        async def async_log_failure_event(  # pyright: ignore[reportIncompatibleMethodOverride]
+            self, kwargs: dict[str, Any], response_obj: object, start_time: datetime, end_time: datetime
+        ) -> None:
+            params = cast(dict[str, Any], kwargs.get("litellm_params") or {})
+            call = cast(dict[str, Any], params.get("metadata") or {}).get("ops_call")
+            held = _ATTEMPTS.get(str(call))
+            error = kwargs.get("exception")
+            if held is None or not isinstance(error, BaseException):
+                return
+            code, retry_after = _failure(error)
+            took = int((end_time - start_time).total_seconds() * 1000)
+            held.append(Attempt(code, took, retry_after))
+
+    litellm.turn_off_message_logging = True
+    litellm.suppress_debug_info = True
+    litellm.success_callback, litellm.failure_callback = [], []
+    litellm.callbacks = [_AttemptLog()]
+    return litellm
+
+
+class LiteLLMProvider(OpenAICompatibleProvider):
+    """An openai-compatible connection's whole chat and embedding calls sent through LiteLLM, which retries a rate
+    limit, a failure on the provider's side or a timeout up to `retries` times and never a request refused as sent or a
+    refused key. A router per call holds the one deployment the alias serves; the key and base URL go with the call,
+    on an OpenAI client built on the app's own HTTP client, so nothing is read from the environment or kept between
+    calls. After each call `attempts` holds the attempts that failed and were retried. `stream` is the parent's: a
+    stream is not retried."""
+
+    def __init__(
+        self, base_url: str, api_key: str | None, client: httpx.AsyncClient, *, call: str, retries: int, timeout: float
+    ) -> None:
+        super().__init__(base_url, api_key, client)
+        self.call, self.retries, self.timeout = call, retries, timeout
+        self.attempts: list[Attempt] = []
+
+    def _router(self, model_id: str) -> Any:
+        litellm = litellm_module()
+        from litellm.types.router import RetryPolicy  # noqa: PLC0415  # pyright: ignore[reportMissingTypeStubs]
+
+        n = self.retries
+        # A 403 is retried under DefaultRetries: LiteLLM reads an openai-compatible 403 as a generic API error, as it
+        # reads a 502, and the two cannot be told apart in its policy.
+        policy = RetryPolicy(
+            BadRequestErrorRetries=0,
+            AuthenticationErrorRetries=0,
+            ContentPolicyViolationErrorRetries=0,
+            NotFoundErrorRetries=0,
+            RateLimitErrorRetries=n,
+            InternalServerErrorRetries=n,
+            TimeoutErrorRetries=n,
+            ServiceUnavailableErrorRetries=n,
+            DefaultRetries=n,
+        )
+        deployment = {
+            "model_name": _SERVING,
+            "litellm_params": {"model": f"openai/{model_id}", "api_base": self.base_url, "max_retries": 0},
+        }
+        return litellm.Router(
+            model_list=[deployment], num_retries=n, timeout=self.timeout, retry_policy=policy, disable_cooldowns=True
+        )
+
+    def _openai(self) -> Any:
+        import openai  # noqa: PLC0415
+
+        # A key is always given, so the OpenAI client never reads OPENAI_API_KEY from the environment.
+        # openai 3 types its client as httpx2's; the app's httpx client is given as it is and sends every request.
+        client: Any = self.client
+        return openai.AsyncOpenAI(
+            api_key=self.api_key or "none",
+            base_url=self.base_url,
+            http_client=client,
+            max_retries=0,
+            timeout=self.timeout,
+        )
+
+    async def _through(self, send: str, model_id: str, **request: Any) -> JsonValue:
+        """The provider's answer to one call, sent through the router's `send`, as JSON; its failed attempts in
+        `attempts`, the last one left out when the call failed, as the call's own row records it."""
+        failed: list[Attempt] = []
+        _ATTEMPTS[self.call] = failed
+        try:
+            r = await getattr(self._router(model_id), send)(
+                model=_SERVING, client=self._openai(), metadata={"ops_call": self.call}, **request
+            )
+        except Exception as e:
+            self.attempts = failed[:-1]
+            code, retry_after = _failure(e)
+            last = failed[-1].retry_after if failed else None
+            raise ProviderError(code, why=f"{code}: {type(e).__name__}", retry_after=retry_after or last) from e
+        finally:
+            _ATTEMPTS.pop(self.call, None)
+        self.attempts = failed
+        return cast(JsonValue, r.model_dump())
+
+    async def complete(self, model_id: str, body: Json) -> Completion:
+        knobs = {k: v for k, v in body.items() if k not in ("model", "stream", "stream_options")}
+        answer = await self._through("acompletion", model_id, **knobs)
+        try:
+            return _completion(answer)
+        except ValueError as e:
+            raise malformed(e) from e
+
+    async def embed(self, model_id: str, inputs: list[str], dimensions: int | None) -> Embedded:
+        # LiteLLM refuses `dimensions` for a model its price map does not list as taking it; the alias's model is the
+        # account's choice, so the width is passed through as asked.
+        width: dict[str, Any] = (
+            {"dimensions": dimensions, "allowed_openai_params": ["dimensions"]} if dimensions is not None else {}
+        )
+        answer = await self._through("aembedding", model_id, input=inputs, **width)
+        return _embedded(answer, len(inputs))
+
+
+def _embedded(answer: JsonValue, count: int) -> Embedded:
+    """An embeddings answer read as `Embedded`, its vectors in input order; one of the wrong shape, or with another
+    number of vectors than `count` inputs, fails as the provider's error."""
+    try:
+        data = an_object(answer, "answer")
+        listed = data.get("data")
+        rows = sorted(
+            (an_object(d, "vector row") for d in (a_list(listed, "data") if listed else [])),
+            key=lambda d: _count(d.get("index", 0)),
+        )
+        usage = _usage(data)
+        vectors = [_VECTOR.validate_python(d["embedding"]) for d in rows]
+        used = _count(usage.get("prompt_tokens", 0))
+    except (ValueError, KeyError) as e:
+        raise ProviderError(why=f"provider answer malformed: {e!r}") from e
+    if len(rows) != count:
+        raise ProviderError(why=f"provider returned {len(rows)} vectors for {count} inputs")
+    return Embedded(vectors, used)
 
 
 # Azure's annotations, which no OpenAI client reads: dropped so callers see OpenAI's shape.

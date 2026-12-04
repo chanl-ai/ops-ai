@@ -2,8 +2,9 @@
 
 Admin and admission routes are internal (the service token). `/v1/models/chat/completions` is OpenAI-compatible
 and streams when asked. It is authenticated by the model key's own secret, so a worker holds a key and never a
-provider credential. Every authenticated completion writes exactly one `model_call_log` row, a denial included,
-with no prompt or completion text in it.
+provider credential. Every authenticated completion writes one `model_call_log` row of its own, a denial included,
+with no prompt or completion text in it; a call sent through LiteLLM also writes one `retried` row per provider attempt
+that failed and was retried, linked to the call's row by `attempt_of`.
 """
 
 from __future__ import annotations
@@ -87,6 +88,8 @@ from .providers import (
     ADAPTERS,
     AzureOpenAIProvider,
     Completion,
+    LiteLLMProvider,
+    OpenAICompatibleProvider,
     ProviderError,
     StreamUsage,
     completion_chunks,
@@ -1740,6 +1743,8 @@ def create_models_app(
 
         def __init__(self, key: KeyRow, row: dict[str, str | int | None], tenant: str | None) -> None:
             self.key, self.row, self.tenant = key, row, tenant
+            # The id of the call's own row, whether it settles or fails; a retried attempt's row names it.
+            self.call_id = new_id("mc")
             self.started = time.perf_counter()
             self.version: ServedVersion = {}
             self.alias_row: ServingAlias | None = None
@@ -1856,11 +1861,12 @@ def create_models_app(
             """Records what the provider charged, in a task of its own: a client gone or a cancel after the answer
             does not roll it back. When neither the write nor its fallback lands, the whole charge is logged at error
             level, for `ops_models.recovery` to replay."""
+            await self.retried()
             spend = cost(Usage(input_tokens=input_tokens, output_tokens=output_tokens), self.price)
             charged = {"input_tokens": input_tokens, "output_tokens": output_tokens, "cost": spend}
             # One id for the call's row whichever attempt or replay writes it, so one after a write that committed
             # fails on the row and adds no spend again.
-            row = self.row_of("error", "settle_failed", id=new_id("mc"), **charged, **self.version)
+            row = self.row_of("error", "settle_failed", id=self.call_id, **charged, **self.version)
             failed = Charge(row=row, per_tenant=self.key.tenant_budget is not None, at=datetime.now(UTC))
             task = asyncio.ensure_future(self._settle(failed))
             # Held until it ends, so the server's stop waits for it (`drain_settles`).
@@ -1913,7 +1919,7 @@ def create_models_app(
             async with isolation.request_transaction():
                 await self.release()
                 await self.observed()
-                await self.log("error", reason, **self.version)
+                await self.log("error", reason, id=self.call_id, **self.version)
                 await self.release_hold()
 
         async def observed(self) -> None:
@@ -1931,8 +1937,19 @@ def create_models_app(
             failure = e if isinstance(e, ProviderError) else ProviderError(why="the provider answered an empty stream")
             # The caller gets only the code; the reason (never a 401 or 403 body) is for whoever reads the log.
             log.warning("models.provider_refused", code=failure.code, why=str(failure)[:400])
+            await self.retried()
             await self.broke(failure.code)
             return provider_refused(failure)
+
+        async def retried(self) -> None:
+            """One `retried` row per provider attempt that failed and was retried, linked to the call's own row, at no
+            cost and outside the key's rate limit: the call is counted once however many attempts it took."""
+            attempts = self.provider.attempts if isinstance(self.provider, LiteLLMProvider) else []
+            if not attempts:
+                return
+            async with isolation.request_transaction():
+                for a in attempts:
+                    await self.log("retried", a.code, attempt_of=self.call_id, latency_ms=a.latency_ms, **self.version)
 
         @property
         def serving(self) -> ServingAlias:
@@ -2083,6 +2100,15 @@ def create_models_app(
         try:
             secrets_by_ref = {str(ref): provider_key} if ref and provider_key else {}
             gate.provider = provider_for(alias_row, secrets_by_ref, http, registry)
+            if settings.models_call_through_litellm and type(gate.provider) is OpenAICompatibleProvider:
+                gate.provider = LiteLLMProvider(
+                    gate.provider.base_url,
+                    gate.provider.api_key,
+                    http,
+                    call=gate.call_id,
+                    retries=settings.models_litellm_retries,
+                    timeout=PROVIDER_WAIT_S,
+                )
         except ProviderError as e:
             await gate.log("error", e.code)
             return provider_refused(e)

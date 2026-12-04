@@ -465,6 +465,11 @@ class Settings(BaseSettings):
     # Refuse a model key of kind agent, workflow or purpose that sends no X-Budget-Id (422 budget_required). Off
     # until every caller sends the budget headers.
     models_require_budget: bool = False
+    # Send an openai-compatible connection's whole chat and embedding calls through LiteLLM, embedded in
+    # models-service, which retries a rate limit or a failure on the provider's side. Off: models-service's own client.
+    models_call_through_litellm: bool = False
+    # With LiteLLM on: how many times a call the provider failed as passing (a 429, a 5xx, a timeout) is sent again.
+    models_litellm_retries: int = Field(default=2, ge=0, le=5)
     # platform-service: the identity issuer. The public port serves sign-in and the key set; the internal port serves
     # API-key introspection and is never exposed by the public host.
     platform_url: str | None = None
@@ -928,6 +933,13 @@ def unanswered_endpoints(*names: str) -> None:
 
 # The live stack's database name; tests refuse it (testdb.refusal).
 LIVE_DATABASE = "ops_runtime"
+
+
+def litellm_import_switches() -> None:
+    """Set before LiteLLM is first imported, through the environment, which is where it reads them: its price map is
+    read from the copy it ships with, never fetched from GitHub, and it loads no `.env` file from the working folder."""
+    os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+    os.environ.setdefault("LITELLM_MODE", "PRODUCTION")
 
 
 def migration_test_urls() -> tuple[str | None, str | None]:
