@@ -74,3 +74,11 @@ def test_the_hook_gates_a_feature_branch_and_lets_develop_through(tmp_path: Path
     blocked = push("refs/heads/feat/x-thing")
     assert blocked.returncode == 1 and "push_gate" in blocked.stderr, blocked.stdout + blocked.stderr
     assert push("refs/heads/develop").returncode == 0
+
+
+def test_a_plan_touching_no_shared_part_needs_no_owner_approval(tmp_path: Path) -> None:
+    # cl records such a plan as claimable with the owner reviewing the result; a plan held for the owner is not.
+    story = {"plan": {"gated": []}, "wait": None, "events": [{"action": "review-approve"}]}
+    assert run_gate(*repo_with_card(tmp_path / "free", story)).returncode == 0
+    held = {"plan": {"gated": ["deploy/x"]}, "wait": "plan", "events": [{"action": "review-approve"}]}
+    assert run_gate(*repo_with_card(tmp_path / "held", held)).returncode == 1

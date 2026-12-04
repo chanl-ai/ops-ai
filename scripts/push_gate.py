@@ -7,7 +7,8 @@
 Called by .githooks/pre-push for every branch that is not main, develop, release/*, hotfix/* or dependabot/*. The
 link from branch to card is `git config branch.<branch>.card <id>` in the clone (scripts/lane.sh --card writes it), so
 no card id appears in a branch name, a pull request or a commit. cl's own state decides:
-- plan approved: the card's `plan.approvedBy` is set (the field `cl claim` refuses work without);
+- plan approved: `plan.approvedBy` is set, or the plan touches no shared part (`gated` empty) and is not waiting for the
+  owner: cl's own claim rule;
 - architecture review: the card's last review event is `review-approve` (`cl review <id> approve`), not `review-
   changes`.
 cl unreachable or unreadable refuses the push: the gate never guesses. OPS_CL names another cl program (tests).
@@ -50,9 +51,18 @@ def cl_story(card: str) -> dict[str, Any]:
     return data
 
 
+def plan_approved(story: dict[str, Any]) -> bool:
+    """cl's claim rule (packages/engine/src/workflow.ts): `approvedBy` is set, or the plan touches no shared part and is
+    not waiting for the owner, which cl records as claimable with the owner reviewing the result."""
+    plan = story.get("plan") or {}
+    if plan.get("approvedBy"):
+        return True
+    return bool(plan) and plan.get("gated") == [] and story.get("wait") != "plan"
+
+
 def problems(story: dict[str, Any]) -> list[str]:
     out = []
-    if not (story.get("plan") or {}).get("approvedBy"):
+    if not plan_approved(story):
         out.append("the plan is not approved (the owner or orchestrator approves it in cl)")
     verdicts = [
         e.get("action") for e in story.get("events") or [] if e.get("action") in ("review-approve", "review-changes")
