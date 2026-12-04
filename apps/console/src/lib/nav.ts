@@ -83,15 +83,15 @@ export const NAV: NavGroup[] = [
   {
     label: 'Work',
     items: [
-      // A person's own app sign-ins, for everyone who can chat: first, under New chat, the sidebar's lead row.
-      { title: MY_APPS, url: '/work/apps', icon: IconPlugConnected, needs: cell('chat', 'run') },
       { title: 'Overview', url: '/overview', icon: IconHome, needs: OVERVIEW_NEEDS[0], or: OVERVIEW_NEEDS.slice(1) },
-      // The team's customer issues, with their deadlines and timelines; workflow runs are under Workflows.
-      { title: 'Cases', url: '/work/cases', icon: IconMail, needs: cell('cases', 'view') },
+      // The sidebar draws this as New chat and the Chats group, right after Overview, where this row sits; All chats lists every conversation the person has had.
+      { title: 'Chat', url: '/chat', icon: IconMessages, tabIcon: IconMessage, hidden: true, needs: cell('chat', 'run'), children: [{ title: 'All chats', url: '/chat/conversations', icon: IconHistory }] },
       // Reviews is daily work for reviewers, so it sits with Cases and Chat rather than with configuration.
       { title: 'Human Tasks', url: '/work/tasks', icon: IconUserCheck, needs: cell('reviews', 'view') },
-      // The sidebar draws this as New chat and the Chats group; All chats lists every conversation the person has had.
-      { title: 'Chat', url: '/chat', icon: IconMessages, tabIcon: IconMessage, hidden: true, needs: cell('chat', 'run'), children: [{ title: 'All chats', url: '/chat/conversations', icon: IconHistory }] },
+      // The team's customer issues, with their deadlines and timelines; workflow runs are under Workflows.
+      { title: 'Cases', url: '/work/cases', icon: IconMail, needs: cell('cases', 'view') },
+      // A person's own app sign-ins, for everyone who can chat: last in Work, below every other row.
+      { title: MY_APPS, url: '/work/apps', icon: IconPlugConnected, needs: cell('chat', 'run') },
     ],
   },
   {

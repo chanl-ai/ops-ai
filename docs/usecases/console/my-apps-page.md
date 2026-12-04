@@ -2,7 +2,7 @@
 
 Status: draft. Id: `uc-769`. Service: `console`. Layers: ui.
 
-Every person who can chat has My apps first in Work, under New chat, at `/work/apps` outside Settings. It has no Mine
+Every person who can chat has My apps last in Work, below every other row, at `/work/apps` outside Settings. It has no Mine
 and Team setup switch, each card opens the app's own page at `/work/apps/<id>`, and the old Settings address lands on it.
 An admin sees Connect wherever the person's own sign-in is the next step, as a member does. Where the team has not set
 an app up, an admin is offered the setup on the card and a member reads who can do it.

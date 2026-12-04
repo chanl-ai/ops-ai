@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { AREAS, type NavGate, offeredAreas, rowsOfArea, sidebarSections } from './nav.ts';
+import { AREAS, NAV, type NavGate, offeredAreas, rowsOfArea, sidebarSections } from './nav.ts';
 
 const everything = () => true;
 
@@ -15,6 +15,8 @@ test('an admin sees every section, each holding every row of its area exactly on
   const offered = AREAS.flatMap((a) => rowsOfArea(a, everything).map((i) => i.url));
   assert.deepEqual([...listed].sort(), [...offered].sort());
   assert.equal(new Set(listed).size, listed.length);
+  // Owner, 4 December: Overview first, Chat (drawn as New chat and Chats) after it, then Human Tasks and Cases, My apps last.
+  assert.deepEqual(NAV[0].items.map((i) => i.title), ['Overview', 'Chat', 'Human Tasks', 'Cases', 'My apps']);
 });
 
 // A person who only chats sees My apps under Work and nothing else, so no empty heading is drawn above nothing.
