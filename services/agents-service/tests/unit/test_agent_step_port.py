@@ -357,3 +357,60 @@ async def test_an_ai_step_the_model_declined_fails_at_once_as_no_answer_not_as_b
     )
     assert (result.ok, result.code, result.output, calls) == (False, "reply_empty", None, 1), result
     assert result.error and "not JSON" not in result.error, result.error
+
+
+class Writes:
+    """Notes save; the bank refuses the refund; the gateway holds the transfer for a review before sending it."""
+
+    def __init__(self) -> None:
+        self.sent: list[str] = []
+
+    async def execute(
+        self, tool: str, arguments: dict[str, Any], *, key: str, approval_token: str | None
+    ) -> ToolOutcome:
+        self.sent.append(tool)
+        if tool == "refund":
+            return ToolOutcome(False, {"error": "refused by the bank"})
+        if tool == "transfer":
+            return ToolOutcome(False, None, needs_review="over the team's limit")
+        return ToolOutcome(True, {"id": "N-1"} if tool == "add_note" else {"id": "CUS-1002"})
+
+
+class BankTools:
+    async def operations(self) -> list[OperationRef]:
+        def op(name: str, access: str) -> OperationRef:
+            return OperationRef(name, name, access, {"type": "object", "properties": {}}, False, None, "Bank")
+
+        return [op("get_customer", "read"), op("add_note", "write"), op("refund", "write"), op("transfer", "write")]
+
+
+# One call a reply, in this order (the loop asks for the plan before any write).
+CALLS = [
+    ToolCall("plan", PLAN),
+    ToolCall("get_customer", {"customerId": "C-1"}),
+    ToolCall("add_note", {"text": "called"}),
+    ToolCall("refund", {"amount": 5}),
+    ToolCall("transfer", {"amount": 50}),
+]
+
+
+def writes_then_transfers(messages: list[Json], tools: list[Json]) -> Answer:
+    done = len([m for m in messages if m.get("role") == "tool"])
+    return Reply(tool_calls=[CALLS[min(done, len(CALLS) - 1)]])
+
+
+async def test_a_step_paused_for_a_review_keeps_only_the_writes_it_sent(local_tenant: None) -> None:
+    # The rerun after the decision answers these from the record instead of sending them again, so a read, a failed
+    # write or a kernel tool kept here would be skipped on the rerun or answered with the wrong result.
+    writes = Writes()
+    spec: Json = {"name": "Teller", "role": "Moves money", "instructions": "",
+                  "toolIds": ["get_customer", "add_note", "refund", "transfer"]}  # fmt: skip
+    db = create_async_engine("sqlite+aiosqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+    async with db.begin() as c:
+        await c.run_sync(metadata.create_all)
+    aid = await AgentRegistry(db).create(spec, by="seed", team_id="team_ops", agent_id="ag_t", published=True)
+    ports = KernelPorts(model_on(writes_then_transfers), writes, KnowledgeDown())
+    port = KernelAgents(db, load_catalog(SEED), ports, BankTools(), "default")  # type: ignore[arg-type]
+    paused = await port.turn(AgentRequest(agent_id=aid, message="Pay Priya back", turn_id="r:t:1"))
+    assert (paused.ok, paused.code) == (False, "write_review"), paused
+    assert [(r["tool"], r["output"]) for r in paused.ran] == [("add_note", {"id": "N-1"})], paused.ran
