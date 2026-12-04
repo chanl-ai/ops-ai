@@ -28,6 +28,8 @@ export async function caretAtLineEnd(page, text) {
       const sel = window.getSelection();
       sel.removeAllRanges();
       sel.addRange(range);
+      // The editor reads the page's selection when this event fires; a key pressed before then lands where the caret was.
+      document.dispatchEvent(new Event('selectionchange'));
       return;
     }
   }, text);

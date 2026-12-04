@@ -915,6 +915,12 @@ await withUiStack(
       check('38 an indented if line typed into a plain-text skill is still a plain line after a save and a reopen, not a code block', again.codeBlocks === 0 && again.asLine === 1 && INDENTED.test(again.saved), again);
       await caretAtLineEnd(page, 'Check the account.');
       await page.keyboard.press('Enter');
+      // The paste goes on the new empty line, so the walk waits for that line before pasting.
+      await page.waitForFunction(() => {
+        const lines = [...document.querySelectorAll('[data-testid="rich-text"][contenteditable="true"] p')];
+        const at = lines.findIndex((p) => p.textContent === 'Check the account.');
+        return at >= 0 && lines[at + 1]?.textContent === '';
+      }, null, { timeout: 10_000 }).catch(() => undefined);
       // A spreadsheet copy carries an HTML table and its plain text; the plain text, with tabs between cells, is what a
       // skill keeps.
       await textBox(page).evaluate((el) => {
