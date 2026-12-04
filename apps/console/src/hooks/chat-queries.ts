@@ -1,10 +1,12 @@
 'use client';
 
 import * as React from 'react';
+import { toast } from 'sonner';
 import { keepPreviousData, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 
 import { usePagedQuery } from '@/hooks/paged-query';
 import { api } from '@/lib/api';
+import { ApiError } from '@/lib/api/contract';
 import { IdleTimeout, withIdleTimeout } from '@/lib/api/idle';
 import { withPart } from '@/lib/chat-parts';
 import { applyTurnFrame } from '@/lib/turn-blocks';
@@ -125,7 +127,7 @@ async function run(qc: QueryClient, threadId: string, input: SendInput, cutFrom?
     [threadId]: {
       threadId,
       cutFrom,
-      userMessage: input.regenerate ? undefined : { id: input.edit ?? 'pending-user', role: 'user', content: input.content, at, attachments: input.attachments },
+      userMessage: input.regenerate || input.retry ? undefined : { id: input.edit ?? 'pending-user', role: 'user', content: input.content, at, attachments: input.attachments },
       assistant: { id: 'pending-assistant', role: 'assistant', content: '', at },
       phase: 'sending',
       streaming: true,
@@ -170,6 +172,12 @@ async function run(qc: QueryClient, threadId: string, input: SendInput, cutFrom?
       ctrl.abort();
       patch(threadId, (t) => ({ ...t, streaming: false, failed: { message: `No reply after ${Math.round(REPLY_IDLE_MS / 60_000)} minutes. The agent may be busy; send it again.`, input } }));
       await qc.invalidateQueries({ queryKey: ['chat'] });
+      return;
+    }
+    // A refused retry (409) leaves the failed reply as it was: the sentence goes in a toast, no live turn stays.
+    if (input.retry && e instanceof ApiError && e.status === 409) {
+      toast.error(e.message);
+      clear(threadId);
       return;
     }
     if (!ctrl.signal.aborted && !started) {

@@ -79,6 +79,29 @@ so a reader can find the cited piece without adding 1. A passage with no positio
 a citation of a file attached in a chat or a message sent before this field existed. Your own app can use these fields to
 open the document at the cited paragraph.
 
+## Open a cited passage
+
+If you want to check an answer against its source, press the citation in the chat. The popover names the section, page,
+piece and version, and its button opens the document where the passage sits.
+
+<!-- site: steps -->
+1. **Press a citation marker** in the answer, or a document's name in the list of sources under the answer.
+2. **Press the button in the popover.** It reads **Open at piece 5** when the citation names a piece, **Open at p.3**
+   when it names only a page, and **Open document** otherwise.
+3. **Read the marked passage.** The document opens on its **Pieces** tab at the cited piece, marked **Cited piece**. If
+   the piece is far down the list, press **Show earlier** to load the pieces above it.
+
+A piece number belongs to one version of a document. If the document has changed since the answer cited it, the piece
+number may now point to a different passage. In that case the document opens at the cited page instead, marked
+**Cited page**. A citation of a file attached in the chat shows **Open in Files** instead of these buttons.
+
+An uploaded file is cited by the title stored in the file. When a file has no title, or has a placeholder such as
+"(anonymous)", "Untitled" or "Microsoft Word - fees.docx", it is cited by its file name, extension included. A
+spreadsheet is cited by the title in its file properties, and a workbook without one is cited by its file name, because
+the name of its first sheet is not a title. A file already indexed under a placeholder title such as "(anonymous)" takes
+its file name the next time its source syncs. A file whose own name looks like a placeholder, such as `Untitled.pdf`,
+keeps that name.
+
 ## Open a document beside its text
 
 When you open a document from a base's **Documents** tab or a source's **Items** tab, you see the text that was
