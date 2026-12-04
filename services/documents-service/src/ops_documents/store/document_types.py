@@ -250,7 +250,9 @@ class VersionOptions(TypedDict):
     date_order: str
     templates: JsonList
     checks: JsonList
-    page_images: bool
+    # True accurate, false fast, None the team's default.
+    page_images: bool | None
+    instructions: str | None
     offer_at: int
     note: JsonValue
 
@@ -273,7 +275,8 @@ class _VersionValues(TypedDict):
     date_order: str
     templates: str
     checks: str
-    page_images: bool
+    page_images: bool | None
+    instructions: str | None
     offer_at: int | None
     note: JsonValue
     created_by: str
@@ -385,7 +388,8 @@ class DocumentTypesStore(Store):
             "date_order": version.get("date_order") or DEFAULT_DATE_ORDER,
             "templates": json.dumps(version.get("templates") or []),
             "checks": json.dumps(version.get("checks") or []),
-            "page_images": bool(version.get("page_images")),
+            "page_images": version.get("page_images"),
+            "instructions": version.get("instructions"),
             "offer_at": version.get("offer_at"),
             "note": version.get("note"),
             "created_by": version["created_by"],

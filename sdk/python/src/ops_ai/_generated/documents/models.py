@@ -43,6 +43,12 @@ class ClassifyIn(TypedDict, closed=True):
     ocr: NotRequired[bool]
 
 
+class ConfirmIn(TypedDict, closed=True):
+    paths: list[str]
+    record: NotRequired[int | None]
+    revision: int
+
+
 class CopyRef(TypedDict, closed=True):
     detachedAt: str | None
     id: str
@@ -63,24 +69,10 @@ class CopyRef(TypedDict, closed=True):
 
 
 class CorrectionIn(TypedDict, closed=True):
+    path: NotRequired[str | None]
     record: NotRequired[int | None]
+    revision: NotRequired[int | None]
     value: Any
-
-
-class DocumentTypeIn(TypedDict, closed=True):
-    checks: NotRequired[list[dict[str, Any]] | None]
-    dateOrder: NotRequired[Literal["MDY", "DMY"]]
-    description: NotRequired[str | None]
-    fields: list[dict[str, Any]]
-    id: NotRequired[str | None]
-    many: NotRequired[bool]
-    name: str
-    note: NotRequired[str | None]
-    offerAt: NotRequired[int | None]
-    pageImages: NotRequired[bool]
-    reviewBelow: NotRequired[float | None]
-    sampleFileId: NotRequired[str | None]
-    templates: NotRequired[list[dict[str, Any]]]
 
 
 class DocumentTypeRef(TypedDict, closed=True):
@@ -94,18 +86,6 @@ class DocumentTypeRow(TypedDict, closed=True):
     id: str
     latestVersion: int
     name: str
-
-
-class DocumentTypeVersionIn(TypedDict, closed=True):
-    checks: NotRequired[list[dict[str, Any]] | None]
-    dateOrder: NotRequired[Literal["MDY", "DMY"]]
-    fields: list[dict[str, Any]]
-    many: NotRequired[bool]
-    note: NotRequired[str | None]
-    offerAt: NotRequired[int | None]
-    pageImages: NotRequired[bool | None]
-    reviewBelow: NotRequired[float | None]
-    templates: NotRequired[list[dict[str, Any]] | None]
 
 
 class EnvelopeClassification(TypedDict, closed=True):
@@ -149,17 +129,28 @@ class ExtractionRequest(TypedDict, closed=True):
     maxPages: NotRequired[int | None]
     maxTokens: NotRequired[int | None]
     ocr: NotRequired[bool]
-    pageImages: NotRequired[bool]
+    pageImages: NotRequired[bool | None]
     proposePages: NotRequired[int | None]
     read: NotRequired[Literal["fields", "propose"]]
+    readingTier: NotRequired[Literal["fast", "accurate"] | None]
     reviewBelow: NotRequired[float | None]
     version: NotRequired[int | None]
+
+
+class ExtractionSummary(TypedDict, closed=True):
+    checksFailed: NotRequired[list[str]]
+    rows: NotRequired[dict[str, int]]
+    statuses: NotRequired[dict[str, int]]
 
 
 class FieldScore(TypedDict, closed=True):
     accuracy: float | None
     matches: int
     misses: int
+
+
+class FieldsFrom(TypedDict, closed=True):
+    jsonSchema: dict[str, Any]
 
 
 class FileFacts(TypedDict, closed=True):
@@ -315,6 +306,21 @@ class ReviewedDigests(TypedDict, closed=True):
     recordDigest: str | None
 
 
+class RowAddIn(TypedDict, closed=True):
+    cells: dict[str, Any]
+    index: int
+    list: str
+    record: NotRequired[int | None]
+    revision: int
+
+
+class RowRemoveIn(TypedDict, closed=True):
+    index: int
+    list: str
+    record: NotRequired[int | None]
+    revision: int
+
+
 class Sample(TypedDict, closed=True):
     addedAt: str
     addedBy: str
@@ -423,6 +429,18 @@ class TestRun(TypedDict, closed=True):
     version: int
 
 
+class TierCost(TypedDict, closed=True):
+    aliases: list[str]
+    basis: Literal["type", "tenant", "default"]
+    perDocument: str | None
+    tier: Literal["fast", "accurate"]
+
+
+class TierPage(TypedDict, closed=True):
+    page: int
+    reader: Literal["model", "text", "ocr"]
+
+
 class UpdateExpect(TypedDict, closed=True):
     digest: NotRequired[str | None]
     recordDigest: NotRequired[str | None]
@@ -450,6 +468,25 @@ class DocumentTypeExample(TypedDict, closed=True):
     value: JsonValue
 
 
+class DocumentTypeIn(TypedDict, closed=True):
+    checks: NotRequired[list[dict[str, Any]] | None]
+    dateOrder: NotRequired[Literal["MDY", "DMY"]]
+    description: NotRequired[str | None]
+    fields: NotRequired[list[dict[str, Any]] | None]
+    fieldsFrom: NotRequired[FieldsFrom | None]
+    id: NotRequired[str | None]
+    instructions: NotRequired[str | None]
+    many: NotRequired[bool]
+    name: str
+    note: NotRequired[str | None]
+    offerAt: NotRequired[int | None]
+    pageImages: NotRequired[bool | None]
+    readingTier: NotRequired[Literal["fast", "accurate"] | None]
+    reviewBelow: NotRequired[float | None]
+    sampleFileId: NotRequired[str | None]
+    templates: NotRequired[list[dict[str, Any]]]
+
+
 class DocumentTypeList(TypedDict, closed=True):
     canCreate: bool
     data: list[DocumentTypeRow]
@@ -463,13 +500,30 @@ class DocumentTypeVersion(TypedDict, closed=True):
     createdBy: str
     dateOrder: Literal["MDY", "DMY"]
     fields: list[dict[str, JsonValue]]
+    instructions: NotRequired[str | None]
     many: bool
     note: str | None
     offerAt: int
     pageImages: NotRequired[bool]
+    readingTier: NotRequired[Literal["fast", "accurate"] | None]
     reviewBelow: float | None
     templates: list[dict[str, JsonValue]]
     version: int
+
+
+class DocumentTypeVersionIn(TypedDict, closed=True):
+    checks: NotRequired[list[dict[str, Any]] | None]
+    dateOrder: NotRequired[Literal["MDY", "DMY"]]
+    fields: NotRequired[list[dict[str, Any]] | None]
+    fieldsFrom: NotRequired[FieldsFrom | None]
+    instructions: NotRequired[str | None]
+    many: NotRequired[bool]
+    note: NotRequired[str | None]
+    offerAt: NotRequired[int | None]
+    pageImages: NotRequired[bool | None]
+    readingTier: NotRequired[Literal["fast", "accurate"] | None]
+    reviewBelow: NotRequired[float | None]
+    templates: NotRequired[list[dict[str, Any]] | None]
 
 
 class EnvelopeDocumentTypeList(TypedDict, closed=True):
@@ -523,6 +577,7 @@ class EnvelopeListTemplateOffer(TypedDict, closed=True):
 
 
 class ExtractionCorrection(TypedDict, closed=True):
+    action: NotRequired[Literal["set", "confirm", "add_row", "remove_row"]]
     corrected: JsonValue
     correctedAt: str
     correctedBy: str
@@ -579,6 +634,11 @@ class ReadingBlock(TypedDict, closed=True):
     text: str
 
 
+class ReadingCost(TypedDict, closed=True):
+    documentTypeId: str | None
+    tiers: list[TierCost]
+
+
 class ReadingPage(TypedDict, closed=True):
     blocks: NotRequired[list[ReadingBlock]]
     durationMs: NotRequired[int]
@@ -593,6 +653,13 @@ class ReadingPage(TypedDict, closed=True):
     warnings: NotRequired[list[str]]
     width: NotRequired[float | None]
     words: NotRequired[list[ReadingWord]]
+
+
+class ReadingTierUsed(TypedDict, closed=True):
+    asked: NotRequired[Literal["fast", "accurate"] | None]
+    pages: NotRequired[list[TierPage] | None]
+    reason: NotRequired[str | None]
+    used: Literal["fast", "accurate"]
 
 
 class UpdateReview(TypedDict, closed=True):
@@ -632,6 +699,11 @@ class EnvelopeListResultTemplateView(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeReadingCost(TypedDict, closed=True):
+    data: ReadingCost
+    success: Literal[True]
+
+
 class EnvelopeUpdateReview(TypedDict, closed=True):
     data: UpdateReview
     success: Literal[True]
@@ -656,12 +728,15 @@ class Extraction(TypedDict, closed=True):
     path: NotRequired[Literal["template", "model"] | None]
     proposal: NotRequired[dict[str, JsonValue] | None]
     readPages: NotRequired[int | None]
+    readingTier: NotRequired[ReadingTierUsed | None]
     reads: NotRequired[dict[str, FieldReads] | None]
     reason: NotRequired[ExtractionError | None]
     records: NotRequired[list[dict[str, JsonValue]] | None]
     rereadTokens: NotRequired[dict[str, int] | None]
+    revision: NotRequired[int]
     schema: NotRequired[list[dict[str, JsonValue]] | None]
     status: Literal["queued", "running", "done", "failed", "unreadable"]
+    summary: NotRequired[ExtractionSummary | None]
     templateId: NotRequired[str | None]
     templateMiss: NotRequired[TemplateMiss | None]
     text: NotRequired[str | None]

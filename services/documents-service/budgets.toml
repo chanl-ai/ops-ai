@@ -50,6 +50,12 @@ queries = 6
 transactions = 2
 connections = 2
 
+# Answers 501 until the cost per tier is served; then the measured tokens in one transaction, closed before
+# models-service prices each alias.
+["GET /v1/documents/reading-cost"]
+queries = 0
+status = 501
+
 # Every row in one transaction, closed before models-service prices the alias.
 ["GET /v1/document-types/{type_id}/versions/{version}/test-estimate"]
 queries = 4

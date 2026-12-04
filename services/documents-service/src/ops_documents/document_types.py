@@ -163,6 +163,21 @@ class TypePage(TypedDict):
     canCreate: bool
 
 
+def tier_of(page_images: bool | None) -> str | None:
+    """A version's reading tier from its column: true accurate, false fast, null the team's default."""
+    return None if page_images is None else ("accurate" if page_images else "fast")
+
+
+def tier_column(body: Json) -> bool | None:
+    """The column a version's asked tier is kept in: readingTier, else its deprecated alias pageImages (true means
+    accurate), else null, which reads the team's default."""
+    tier = body.get("readingTier")
+    if tier is not None:
+        return tier == "accurate"
+    shown = body.get("pageImages")
+    return None if shown is None else bool(shown)
+
+
 def _version_view(v: VersionRow) -> Json:
     return {
         "version": v.version,
@@ -172,7 +187,10 @@ def _version_view(v: VersionRow) -> Json:
         "dateOrder": v.date_order or DEFAULT_DATE_ORDER,
         "templates": [*(v.templates or [])],
         "checks": [*(v.checks or [])],
+        # The deprecated alias of readingTier: true when the version reads accurate.
         "pageImages": bool(v.page_images),
+        "readingTier": tier_of(v.page_images),
+        "instructions": v.instructions,
         "offerAt": v.offer_at or DEFAULT_OFFER_AT,
         "note": v.note,
         "createdBy": v.created_by,
@@ -323,7 +341,8 @@ class DocumentTypes:
             "date_order": order,
             "templates": layouts,
             "checks": checks,
-            "page_images": bool(body.get("pageImages")),
+            "page_images": tier_column(body),
+            "instructions": note if isinstance(note := body.get("instructions"), str) and note.strip() else None,
             "offer_at": offer_at,
             "note": body.get("note"),
         }
@@ -351,8 +370,11 @@ class DocumentTypes:
             # Checks carry forward too; one naming a field the new version lacks is dropped, since it cannot run.
             held = latest["checks"]
             body = {**body, "checks": [c for c in held if set(rules.named(c)) <= keys]}
-        if body.get("pageImages") is None:
-            body = {**body, "pageImages": latest["pageImages"]}
+        if body.get("readingTier") is None and body.get("pageImages") is None:
+            # Left out, the latest version's tier carries forward, a team default (null) included.
+            body = {**body, "readingTier": latest["readingTier"]}
+        if body.get("instructions") is None:
+            body = {**body, "instructions": latest["instructions"]}
         if body.get("offerAt") is None:
             body = {**body, "offerAt": latest["offerAt"]}
         version = self._checked(body, carried_forward=carried_forward)
@@ -439,6 +461,8 @@ class DocumentTypes:
             "allTemplates": found.templates or [],
             "checks": found.checks or [],
             "pageImages": bool(found.page_images),
+            "readingTier": tier_of(found.page_images),
+            "instructions": found.instructions,
             "offerAt": found.offer_at or DEFAULT_OFFER_AT,
         }
 

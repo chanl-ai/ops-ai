@@ -1,1 +1,1 @@
-{"date": "2026-12-04", "title": "Document types read tables, checks and instructions", "description": "A document type can hold groups and repeating rows with instructions; each read keeps a revision so a stale correction is refused.", "tag": "new"}
+{"date": "2026-12-04", "title": "Document types read tables, checks and instructions", "description": "Document types hold groups, repeating rows and instructions; a team picks fast or accurate reading, and a stale correction is refused.", "tag": "new"}

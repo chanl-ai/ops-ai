@@ -38,6 +38,7 @@ from ops_documents.files import Who
 from ops_documents.models import (
     Classification,
     ClassifyIn,
+    ConfirmIn,
     CorrectionIn,
     DocumentType,
     DocumentTypeExample,
@@ -52,7 +53,10 @@ from ops_documents.models import (
     LayoutIn,
     Purged,
     PurgeIn,
+    ReadingCost,
     ReadingIn,
+    RowAddIn,
+    RowRemoveIn,
     Sample,
     SampleIn,
     TemplateOffer,
@@ -96,6 +100,11 @@ log = get_logger(__name__)
 
 # The longest side of a page image asked for at low detail.
 LOW_DETAIL_SIDE = 512
+
+
+class NotYetAvailable(ApiError):
+    status = 501
+    code = "not_implemented"
 
 
 class Health(Out):
@@ -423,7 +432,62 @@ def create_documents_app(
         """A checker's value for one field; the original value and confidence are kept beside it."""
         if not who.edits:
             raise CreateNotAllowedError("Your role in this team cannot correct documents.")
+        if body.path is not None:
+            raise NotYetAvailable("Correcting a cell of a group or list is not available on this service yet.")
         return ok(found(await extractor.correct(who, extraction_id, key, body.value, record=body.record), "Extraction"))
+
+    @docs.post(
+        "/extractions/{extraction_id}/confirm",
+        response_model=Envelope[Extraction],
+        responses=error_responses({501: "Not available on this service yet"}),
+        dependencies=[service_scope("edit")],
+    )
+    async def confirm_fields(extraction_id: str, body: ConfirmIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """Leaves a person checked and found right: each kept as it is, marked confirmed, and the checks and the
+        verdict worked out again. 409 when the extraction changed since `revision`."""
+        if not who.edits:
+            raise CreateNotAllowedError("Your role in this team cannot correct documents.")
+        raise NotYetAvailable("Confirming fields is not available on this service yet.")
+
+    @docs.post(
+        "/extractions/{extraction_id}/rows",
+        response_model=Envelope[Extraction],
+        responses=error_responses({501: "Not available on this service yet"}),
+        dependencies=[service_scope("edit")],
+    )
+    async def add_row(extraction_id: str, body: RowAddIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """A row a reader missed, put into a list at `index`; the checks and the verdict are worked out again. 409 when
+        the extraction changed since `revision`, so a repeated add with the same revision adds nothing."""
+        if not who.edits:
+            raise CreateNotAllowedError("Your role in this team cannot correct documents.")
+        raise NotYetAvailable("Adding a row is not available on this service yet.")
+
+    @docs.post(
+        "/extractions/{extraction_id}/rows/remove",
+        response_model=Envelope[Extraction],
+        responses=error_responses({501: "Not available on this service yet"}),
+        dependencies=[service_scope("edit")],
+    )
+    async def remove_row(extraction_id: str, body: RowRemoveIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """A row that is not on the document, removed from its list and kept as the correction's original; the checks
+        and the verdict are worked out again. 409 when the extraction changed since `revision`."""
+        if not who.edits:
+            raise CreateNotAllowedError("Your role in this team cannot correct documents.")
+        raise NotYetAvailable("Removing a row is not available on this service yet.")
+
+    @docs.get(
+        "/reading-cost",
+        response_model=Envelope[ReadingCost],
+        responses=error_responses({501: "Not available on this service yet"}),
+        dependencies=[service_scope("view")],
+    )
+    async def reading_cost(  # pyright: ignore[reportUnusedFunction]
+        who: Caller,
+        document_type_id: str | None = Query(None, alias="documentTypeId", min_length=1, max_length=64),
+    ) -> JSONResponse:
+        """What reading one document costs at each tier, from the measured tokens of the type's reads (the tenant's,
+        else a default) at each alias's current price."""
+        raise NotYetAvailable("Reading cost is not available on this service yet.")
 
     @docs.post("/purge", response_model=Envelope[Purged], dependencies=[service_scope("delete", services_only=True)])
     async def purge(body: PurgeIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
@@ -451,6 +515,8 @@ def create_documents_app(
     )
     async def create_type(body: DocumentTypeIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """A document type and its version 1; the name is unique in the team."""
+        if body.fields_from is not None:
+            raise NotYetAvailable("Fields from a JSON Schema are not available on this service yet.")
         try:
             asked = body.model_dump(mode="json", by_alias=True, exclude={"sample_file_id"})
             # The type and its version 1 in one transaction, committed before a sample asks files-service.
@@ -507,6 +573,8 @@ def create_documents_app(
     )
     async def add_version(type_id: str, body: DocumentTypeVersionIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """The type's next version; earlier versions stay as they were."""
+        if body.fields_from is not None:
+            raise NotYetAvailable("Fields from a JSON Schema are not available on this service yet.")
         made = await document_types.add_version(who, type_id, body.model_dump(mode="json", by_alias=True))
         return ok(found(made, "Document type"), 201)
 

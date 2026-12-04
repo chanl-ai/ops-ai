@@ -31,10 +31,12 @@
         "type": "text"
       }
     ],
+    "instructions": null,
     "many": false,
     "note": "adds the customer",
     "offerAt": 5,
     "pageImages": false,
+    "readingTier": null,
     "reviewBelow": null,
     "templates": [],
     "version": 2
@@ -102,6 +104,7 @@
   "correct": {
     "corrections": [
       {
+        "action": "set",
         "corrected": "2207",
         "correctedAt": "<time+00:00>",
         "correctedBy": "j.richardson@harborpine.example",
@@ -158,6 +161,7 @@
     "needsReview": [],
     "outcome": "ok",
     "path": "model",
+    "revision": 1,
     "schema": [
       {
         "key": "invoice",
@@ -208,10 +212,12 @@
             "type": "money"
           }
         ],
+        "instructions": null,
         "many": false,
         "note": null,
         "offerAt": 5,
         "pageImages": false,
+        "readingTier": null,
         "reviewBelow": null,
         "templates": [],
         "version": 1
@@ -290,6 +296,7 @@
         "needsReview": [],
         "outcome": "ok",
         "path": "model",
+        "revision": 1,
         "schema": [
           {
             "key": "invoice",
@@ -359,6 +366,7 @@
         "needsReview": [],
         "outcome": "ok",
         "path": "model",
+        "revision": 1,
         "schema": [
           {
             "key": "invoice",
@@ -436,10 +444,12 @@
             "type": "text"
           }
         ],
+        "instructions": null,
         "many": false,
         "note": "adds the customer",
         "offerAt": 5,
         "pageImages": false,
+        "readingTier": null,
         "reviewBelow": null,
         "templates": [],
         "version": 2
@@ -461,10 +471,12 @@
             "type": "money"
           }
         ],
+        "instructions": null,
         "many": false,
         "note": null,
         "offerAt": 5,
         "pageImages": false,
+        "readingTier": null,
         "reviewBelow": null,
         "templates": [],
         "version": 1
@@ -474,6 +486,7 @@
   "getExtraction": {
     "corrections": [
       {
+        "action": "set",
         "corrected": "2207",
         "correctedAt": "<time+00:00>",
         "correctedBy": "j.richardson@harborpine.example",
@@ -530,6 +543,7 @@
     "needsReview": [],
     "outcome": "ok",
     "path": "model",
+    "revision": 1,
     "schema": [
       {
         "key": "invoice",
@@ -623,10 +637,12 @@
         "type": "money"
       }
     ],
+    "instructions": null,
     "many": false,
     "note": null,
     "offerAt": 5,
     "pageImages": false,
+    "readingTier": null,
     "reviewBelow": null,
     "templates": [],
     "version": 1

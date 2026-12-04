@@ -82,6 +82,7 @@
     "needsReview": [],
     "outcome": "ok",
     "path": "model",
+    "revision": 1,
     "schema": [
       {
         "key": "invoice",

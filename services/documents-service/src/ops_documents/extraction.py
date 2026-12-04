@@ -177,6 +177,9 @@ class ResolvedVersion(TypedDict):
     allTemplates: list[Json]
     checks: list[Json]
     pageImages: bool
+    # The version's tier, or None to read the team's; what every reader of the type is told.
+    readingTier: str | None
+    instructions: str | None
     offerAt: int
 
 
@@ -505,7 +508,7 @@ def request_of(body: Json) -> Json:
 def answer_of(row: ExtractionRow) -> Json:
     """What a caller reads: the id and status, then the scored answer once done (or what the file had when it could
     not be read), or the error once failed."""
-    out: Json = {"id": row.id, "fileId": row.file_id, "status": row.status}
+    out: Json = {"id": row.id, "revision": row.revision, "fileId": row.file_id, "status": row.status}
     if row.status in ("done", "unreadable") and row.result is not None:
         out |= {"outcome": row.outcome, **row.result}
     if row.status == "failed":
@@ -743,6 +746,7 @@ class Extractor:
         corrections: JsonList = [
             {
                 "field": k.field,
+                "action": k.action,
                 "record": k.record,
                 "original": k.original,
                 "originalConfidence": k.original_confidence,

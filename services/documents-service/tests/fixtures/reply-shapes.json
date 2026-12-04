@@ -2,6 +2,7 @@
   "correctRecord": {
     "corrections": [
       {
+        "action": "set",
         "corrected": "2208",
         "correctedAt": "<time+00:00>",
         "correctedBy": "j.richardson@harborpine.example",
@@ -88,6 +89,7 @@
         }
       }
     ],
+    "revision": 1,
     "schema": [
       {
         "key": "invoice",
@@ -111,6 +113,7 @@
     },
     "fileId": "fil_0001",
     "id": "<ext>",
+    "revision": 1,
     "status": "failed"
   },
   "failedReading": {
