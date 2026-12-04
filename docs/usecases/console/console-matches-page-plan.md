@@ -29,7 +29,7 @@ The script starts the stack with the console's mock sign-in (James).
 
 | Layer | Script | State |
 |---|---|---|
-| ui | none | removed 2026-12-04: the Overview and the chats column are steps of the uc-552 ui script, and a lit sidebar row on every screen is the shared `sidebar-lit` check; nothing checks the missing Templates tab or the Reviewer label now |
+| ui | held by uc-552 | removed 2026-12-04: the Overview and the chats column are steps of the uc-552 ui script, as are step 8b, which holds the missing Templates tab and the Reviewer label, and the shared `sidebar-lit` check |
 
 ## Non-vacuous check
 

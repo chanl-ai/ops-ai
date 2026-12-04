@@ -157,7 +157,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-093 | files-service | A member stores a file once and it is downloaded, held and deleted under its rules | api | passing |
 | uc-094 | files-service | Another team's file is missing on every files-service route | api | passing |
 | uc-096 | console | Make, fill, ask and retire a knowledge base | sdk, cli, ui | passing |
-| uc-097 | console | A builder saves create dialogs and account settings with Enter, and Cancel never saves | ui | superseded |
+| uc-097 | console | A builder saves create dialogs and account settings with Enter, and Cancel never saves | ui | passing |
 | uc-098 | console | A builder pages and searches a growing list on the server | ui | superseded |
 | uc-099 | console | A viewer sees the team's records read-only | api | passing |
 | uc-100 | console | The console matches the page plan: Overview, no Templates, All chats under Chat, reviewer | ui | superseded |
@@ -364,7 +364,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-707 | agents-service | An account a workflow or agent names is not deleted until nothing names it | api, ui | current |
 | uc-708 | agents-service | An expired sign-in on an account a step, agent or chat names waits for a new sign-in and never uses another account | api | current |
 | uc-709 | tools-service | Changing who signs in to each person makes calls act as the person, and schedules keep the shared login | api | current |
-| uc-710 | console | A new row shows right after it is added, whatever page or search the list is on | ui | superseded |
+| uc-710 | console | A new row shows right after it is added, whatever page or search the list is on | ui | passing |
 | uc-720 | models-service | A refused model call in chat says what went wrong with the provider and what to do, worded for an admin or a member | ui | passing |
 | uc-721 | tools-service | A connected app writes at once: every tool on and writes run without asking until a team admin turns asking on, per team or per app; a turned-off tool says how to turn it on | api, sdk | passing |
 | uc-730 | console | A team admin decides whether agents ask before changing an app with one switch on Approvals, who answers once it is on, and a test-account checkbox under Advanced | ui | current |
@@ -381,7 +381,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-748 | agents-service | A pick over the reply's budget is refused | api | page |
 | uc-749 | agents-service | A part needing a tool the agent lacks is locked | api | page |
 | uc-750 | agents-service | An admin limits what the menu offers | api | page |
-| uc-723 | console | The console lists every area as an open sidebar section, offered only by what the person may open: admin, builder, reviewer, viewer, a chat-only person and a person in two teams; with the area_tabs flag on, the area tabs come back | ui | superseded |
+| uc-723 | console | The console lists every area as an open sidebar section, offered only by what the person may open: admin, builder, reviewer, viewer, a chat-only person and a person in two teams; with the area_tabs flag on, the area tabs come back | ui | passing |
 | uc-722 | console | The areas rest on server facts: the seeded people hold the cells the areas are built from, and the tool-call list shows one call by its id | api | failing |
 | uc-workflows-1 | agents-service | A Schedule trigger starts one run when its tick is due and once per key, and a saved schedule starts one run at each slot from the worker's clock | api, sdk, cli | passing |
 | uc-workflows-2 | agents-service | A builder reads why a test run failed: its kind, code, the failed step, a sentence for an end user and the End it stopped at | api, sdk, cli | passing |
@@ -402,11 +402,11 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-765 | console | A builder asks two versions of an agent one question and reads the replies side by side | ui | passing |
 | uc-766 | console | A role given to a group, and the approvals cell on the role's page | ui | draft |
 | uc-767 | console | A person who only chats sees My apps in the sidebar and can chat | ui | draft |
-| uc-768 | console | One create form holds a name to the same rule the server keeps | ui | superseded |
+| uc-768 | console | One create form holds a name to the same rule the server keeps | ui | draft |
 | uc-769 | console | My apps is a page of its own, the same for an admin and a member | ui | draft |
 | uc-770 | tools-service | Admins see people's app sign-ins and end one | ui | current |
 | uc-771 | agents-service | A builder takes a new skill to its first publish in under ten minutes | ui | current |
-| uc-781 | console | Record editors and list pages share one header, one tab strip and one section style | ui | superseded |
+| uc-781 | console | Record editors and list pages share one header, one tab strip and one section style | ui | draft |
 | uc-772 | kb-service | Search a long document's pieces on the server | api | draft | safe |
 | uc-782 | agents-service | Only a person who may decide a review decides, resumes or replays it | api | current |
 | uc-790 | tools-service | A chat user never chooses between their own login and the team's | api, ui | current |

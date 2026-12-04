@@ -337,6 +337,19 @@ await withUiStack(
         await page.setViewportSize({ width: 1440, height: 1000 });
       });
 
+      await step('8b Agents has no Templates tab, and members are called reviewers', async () => {
+        // Held here from uc-100: Priya, an admin, sees the members table and the Agents page.
+        const priya = await consoleSignIn(browser, consoleUrl, 'p.shah@harborpine.example', PASSWORD, errors);
+        priya.setDefaultTimeout(60_000);
+        await priya.goto(`${consoleUrl}/agents`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await priya.getByTestId('create-agent-button').waitFor({ timeout: 120_000 });
+        const agentsPage = { templatesTab: await priya.getByRole('tab', { name: 'Templates' }).count(), startFromTemplate: await priya.getByRole('button', { name: 'Start from template' }).count() };
+        await priya.goto(`${consoleUrl}/settings/members`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await priya.getByRole('table').first().waitFor({ timeout: 120_000 });
+        const names = { reviewer: await priya.getByRole('table').getByText('Reviewer', { exact: true }).count(), approver: await priya.getByText('Approver', { exact: true }).count() };
+        check('8b Agents has no Templates tab, and members are called reviewers', agentsPage.templatesTab === 0 && agentsPage.startFromTemplate === 0 && names.reviewer > 0 && names.approver === 0, { agentsPage, names });
+      });
+
       check('9 no page errors', errors.length === 0, errors.slice(0, 3));
     } finally {
       await browser.close();
