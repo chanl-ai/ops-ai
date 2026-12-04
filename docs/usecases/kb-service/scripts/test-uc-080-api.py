@@ -137,8 +137,10 @@ def main() -> None:
             {"run": run["status"], "counts": run["counts"], "scan": reason},
         )
         check(
-            "the scan's reason is plain words with no internal code and says what to upload instead",
-            "_" not in reason.split(":", maxsplit=1)[0] and "no_text_layer" not in reason and "Upload a copy" in reason,
+            "the scan's reason is plain words with no internal code or term and says what to upload instead",
+            "_" not in reason.split(":", maxsplit=1)[0]
+            and "OCR" not in reason
+            and "Upload a PDF with selectable text, or the original document." in reason,
             reason,
         )
         locked = until(

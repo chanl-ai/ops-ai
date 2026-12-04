@@ -357,9 +357,18 @@ FAILING_AFTER = timedelta(days=1)
 NO_READER = ("parse", "Files are read by documents-service, which this installation does not run.")
 
 
-def _no_text(error: str) -> tuple[str, str]:
-    """A file with pages no text could be read from: plain words only, as the item shows them."""
-    return "parse", error
+UPLOAD_INSTEAD = "Upload a PDF with selectable text, or the original document."
+
+
+def _no_text(pages: int | None) -> tuple[str, str]:
+    """A file with pages no text could be read from, in plain words with what to upload instead; `pages` is None when
+    the reader stopped before counting them (no text recognition on this server)."""
+    if pages is None:
+        said = "Some pages of this file have no text that could be read."
+    else:
+        said = "1 page has" if pages == 1 else f"{pages} pages have"
+        said += " no text that could be read."
+    return "parse", f"{said} {UPLOAD_INSTEAD}"
 
 
 # What the item shows for each reason documents-service gives. The reader's own message can name the file or a path
@@ -379,7 +388,7 @@ def _reading_failed(answer: ReadingAnswer) -> tuple[str, str]:
     """Why documents-service could not read the file, as the item shows it: fixed words per reason."""
     code = answer.error.code if answer.error is not None else None
     if code == "ocr_unavailable":
-        return _no_text("Pages with no text layer need OCR, and OCR is not installed on this server.")
+        return _no_text(None)
     return "parse", READING_FAILED.get(code or "", READING_FAILED_OTHERWISE)
 
 
@@ -1963,7 +1972,7 @@ class KnowledgeService:
         if chunks:
             warning = _unread(doc)
         else:
-            error = _empty(doc, settings.parsing.ocr)
+            error = _empty(doc)
         values: ItemChanges = {
             "title": title,
             "page_count": pages,
@@ -2225,7 +2234,7 @@ class KnowledgeService:
         if chunks:
             warning = _unread(doc)
         else:
-            error = _empty(doc, settings.parsing.ocr)
+            error = _empty(doc)
         item: ItemWrite = {
             "tenant_id": who.tenant_id,
             "id": item_id,
@@ -3570,16 +3579,10 @@ def repeats_of(s: SourceRow) -> list[str]:
     return [str(d) for d in found]
 
 
-def _empty(doc: ParsedDocument, ocr: str) -> tuple[str, str]:
+def _empty(doc: ParsedDocument) -> tuple[str, str]:
     """Why a read document gave nothing to index."""
     if doc.pages_without_text:
-        n = len(doc.pages_without_text)
-        pages = "1 page has" if n == 1 else f"{n} pages have"
-        if ocr == "off":
-            fix = "and OCR is off for this source. Turn OCR on in its settings, or upload a copy with text in it."
-        else:
-            fix = "not even by OCR. Upload a copy with text in it, or a clearer scan."
-        return _no_text(f"{pages} no text that could be read, {fix}")
+        return _no_text(len(doc.pages_without_text))
     return ("parse", "The document has no text to index.")
 
 
