@@ -578,6 +578,26 @@ def _router_class() -> Any:
     return _Router
 
 
+async def _no_key() -> str:
+    return ""
+
+
+@cache
+def _keyless_openai() -> Any:
+    """The OpenAI client for a connection that holds no key (a local server): it sends no Authorization header. Its
+    key is read as empty at each request (`_no_key`; an empty key given directly is refused at construction, and a
+    placeholder would go as a bearer the server refuses), and it skips its check that a request carries some
+    authentication. Omitting the header per request is no alternative: LiteLLM refuses an omitted header in an
+    embedding's `extra_headers` before sending."""
+    import openai  # noqa: PLC0415
+
+    class _Keyless(openai.AsyncOpenAI):
+        def _validate_headers(self, headers: Any, custom_headers: Any) -> None:
+            return None
+
+    return _Keyless
+
+
 @cache
 def _openai_arguments() -> frozenset[str]:
     """The arguments the OpenAI client's chat call takes by name."""
@@ -613,29 +633,20 @@ class LiteLLMProvider(OpenAICompatibleProvider):
         )
 
     def _openai(self) -> Any:
+        """The OpenAI client LiteLLM sends this call's chat or embedding request with (`_keyless_openai`)."""
         import openai  # noqa: PLC0415
 
-        # A key is always given, so the OpenAI client never reads OPENAI_API_KEY from the environment. The client
-        # refuses an empty key; a keyless connection's placeholder is never sent (`_keyless`).
+        # A key is always given, so the OpenAI client never reads OPENAI_API_KEY from the environment.
         # openai 3 types its client as httpx2's; the app's httpx client is given as it is and sends every request.
         client: Any = self.client
-        return openai.AsyncOpenAI(
-            api_key=self.api_key or "none",
+        made, key = (openai.AsyncOpenAI, self.api_key) if self.api_key else (_keyless_openai(), _no_key)
+        return made(
+            api_key=key,
             base_url=self.base_url,
             http_client=client,
             max_retries=0,
             timeout=self.timeout,
         )
-
-    def _keyless(self) -> dict[str, Any]:
-        """A keyless connection (a local server) sends no Authorization header, as a request with its placeholder
-        bearer is refused. The OpenAI client counts the header as omitted only when the request omits it, not the
-        client's defaults."""
-        if self.api_key:
-            return {}
-        import openai  # noqa: PLC0415
-
-        return {"extra_headers": {"Authorization": openai.omit}}
 
     async def _through(self, send: str, model_id: str, **request: Any) -> JsonValue:
         """The provider's answer to one call, sent through the router's `send`, as JSON; its failed attempts in
@@ -645,7 +656,7 @@ class LiteLLMProvider(OpenAICompatibleProvider):
         router = self._router(model_id)
         try:
             r = await getattr(router, send)(
-                model=_SERVING, client=self._openai(), metadata={"ops_call": self.call}, **self._keyless(), **request
+                model=_SERVING, client=self._openai(), metadata={"ops_call": self.call}, **request
             )
         except Exception as e:
             self.attempts = failed[:-1]
