@@ -410,47 +410,73 @@ def test_the_sql_server_job_has_one_matrix_entry_per_service_with_a_store_and_al
     assert plan(tmp_path, "docs/guide/plugins.md")["mssql_jobs"] == "[]"
 
 
-def test_ci_ok_judges_a_pull_request_with_the_base_branchs_gate(tmp_path: Path) -> None:
-    """ci-ok ran the pull request's own scripts/ci_ok.py: a head that made it always exit 0 passed its own red run."""
+def _gate_repos(tmp_path: Path, weaken: str) -> tuple[Path, str, dict[str, str]]:
+    """An origin whose base commit holds the real gate and whose head replaces `weaken` with an exit 0, cloned to a
+    work tree at the head; returns the work tree, the base sha and the env the base-copy step runs with."""
     up, work = tmp_path / "up", tmp_path / "work"
-    (up / "scripts").mkdir(parents=True)
+    (up / "scripts" / "agents").mkdir(parents=True)
     (up / "config").mkdir()
-    for f in ("ci_ok.py", "ci_usecases.py", "quarantine.py"):
-        (up / "scripts" / f).write_text((ROOT / "scripts" / f).read_text())
+    for f in [*ROOT.joinpath("scripts").glob("*.py"), *ROOT.joinpath("scripts/agents").glob("*.py")]:
+        (up / f.relative_to(ROOT)).write_text(f.read_text())
     (up / "config/quarantine.json").write_text((ROOT / "config/quarantine.json").read_text())
 
-    def git(*a: str, where: Path = up) -> str:
-        return subprocess.run(["git", "-C", str(where), *a], capture_output=True, text=True, check=True).stdout.strip()
+    def git(*a: str) -> str:
+        return subprocess.run(["git", "-C", str(up), *a], capture_output=True, text=True, check=True).stdout.strip()
 
-    git("init", "-q")
     ident = ("-c", "user.name=t", "-c", "user.email=t@t")
+    git("init", "-q")
     git("add", "-A")
     git(*ident, "commit", "-qm", "base")
     base = git("rev-parse", "HEAD")
-    (up / "scripts/ci_ok.py").write_text("import sys\nsys.exit(0)\n")
+    (up / "scripts" / weaken).write_text("import sys\nsys.exit(0)\n")
     git(*ident, "commit", "-qam", "weakened head")
     subprocess.run(["git", "clone", "-q", str(up), str(work)], check=True)
-    steps = [s for s in _ci_ok()[0]["steps"] if s.get("name") == "The base revision's copy of the gate"]
-    env = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], "BASE": base}
-    for step in steps:
-        subprocess.run(["bash", "-c", step["run"]], cwd=work, env=env, check=True, capture_output=True)
-    (work / "needs.json").write_text('{"plan": {"result": "success"}}')
-    (work / "jobs.json").write_text('{"jobs": [{"name": "usecases (1)", "conclusion": "failure"}]}')
-    gate = subprocess.run(
-        ["python3", "scripts/ci_ok.py", "needs.json", "jobs.json"], cwd=work, capture_output=True, check=False
-    )
-    assert gate.returncode == 1, "the pull request's weakened ci_ok.py judged its own run"
-    assert steps and "merge_group" in steps[0]["if"] and "pull_request" in steps[0]["if"]
+    (tmp_path / "runner").mkdir()
+    env = {
+        "PATH": os.environ["PATH"],
+        "HOME": os.environ["HOME"],
+        "BASE": base,
+        "RUNNER_TEMP": str(tmp_path / "runner"),
+    }
+    env["GITHUB_ENV"] = str(tmp_path / "github_env")
+    step = next(s for s in _ci_ok()[0]["steps"] if s.get("name") == "The base revision's copy of the gate")
+    subprocess.run(["bash", "-c", step["run"]], cwd=work, env=env, check=True, capture_output=True)
+    if Path(env["GITHUB_ENV"]).exists():
+        env.update(line.split("=", 1) for line in Path(env["GITHUB_ENV"]).read_text().splitlines())
+    return work, base, env
+
+
+def test_ci_ok_judges_a_pull_request_with_the_base_branchs_gate(tmp_path: Path) -> None:
+    """ci-ok ran the pull request's own gate: a head that made ci_ok.py, or a module it imports, exit 0 passed its own
+    red run."""
+    for weaken in ("ci_ok.py", "atomic_json.py"):
+        work, _, env = _gate_repos(tmp_path / weaken, weaken)
+        (work / "needs.json").write_text('{"plan": {"result": "success"}}')
+        (work / "jobs.json").write_text('{"jobs": [{"name": "usecases (1)", "conclusion": "failure"}]}')
+        run = next(s for s in _ci_ok()[0]["steps"] if s.get("name", "").startswith("A red job fails"))["run"]
+        gate = run.splitlines()[-1].replace(
+            '"$RUNNER_TEMP/needs.json" "$RUNNER_TEMP/jobs.json"', "needs.json jobs.json"
+        )
+        gate = gate.replace('"$GATE', '"${GATE:-scripts}')
+        out = subprocess.run(["bash", "-c", gate], cwd=work, env=env, capture_output=True, text=True, check=False)
+        assert out.returncode == 1, (weaken, "the pull request's weakened gate judged its own run", out.stderr[-300:])
 
 
 def test_ci_ok_codeql_step_passes_when_the_base_gate_predates_it(tmp_path: Path) -> None:
-    """With the base's ci_ok.py, an open pull request based before --codeql existed failed ci-ok with exit 2."""
+    """With the base's ci_ok.py, an open pull request based before --codeql existed failed ci-ok with exit 2; and a base
+    gate that has --codeql but crashes must fail, not read as one that predates the gate."""
     (tmp_path / "scripts").mkdir()
-    old = 'import sys\nprint("usage: ci_ok.py <needs> <jobs> | --self-test", file=sys.stderr)\nsys.exit(2)\n'
-    (tmp_path / "scripts/ci_ok.py").write_text(old)
     step = next(s for s in _ci_ok()[0]["steps"] if "--codeql" in s.get("run", ""))
     env = {"PATH": os.environ["PATH"], "GITHUB_EVENT_NAME": "pull_request", "PR_NUMBER": "5"}
+    env["GATE"] = str(tmp_path / "scripts")
+    gate = tmp_path / "scripts/ci_ok.py"
+    gate.write_text('import sys\nprint("usage: ci_ok.py <needs> <jobs> | --self-test", file=sys.stderr)\nsys.exit(2)\n')
     out = subprocess.run(
         ["bash", "-c", step["run"]], cwd=tmp_path, env=env, capture_output=True, text=True, check=False
     )
     assert out.returncode == 0 and "codeql gate: base predates the gate, skipped" in out.stdout, out.stdout + out.stderr
+    gate.write_text('"""ci_ok.py --codeql"""\nimport missing_module\n')
+    out = subprocess.run(
+        ["bash", "-c", step["run"]], cwd=tmp_path, env=env, capture_output=True, text=True, check=False
+    )
+    assert out.returncode != 0 and "predates" not in out.stdout, out.stdout + out.stderr
