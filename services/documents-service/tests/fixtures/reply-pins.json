@@ -158,7 +158,7 @@
         "extractedValue": "INV-2207",
         "located": "page",
         "needsReview": false,
-        "status": "found",
+        "status": "corrected",
         "value": "2207"
       }
     },
@@ -178,7 +178,7 @@
       ],
       "used": "fast"
     },
-    "revision": 1,
+    "revision": 2,
     "schema": [
       {
         "key": "invoice",
@@ -203,7 +203,8 @@
     "summary": {
       "checksFailed": [],
       "counts": {
-        "found": 3
+        "corrected": 1,
+        "found": 2
       },
       "rows": {}
     }
@@ -316,7 +317,7 @@
             "extractedValue": "INV-2207",
             "located": "page",
             "needsReview": false,
-            "status": "found",
+            "status": "corrected",
             "value": "2207"
           }
         },
@@ -336,7 +337,7 @@
           ],
           "used": "fast"
         },
-        "revision": 1,
+        "revision": 2,
         "schema": [
           {
             "key": "invoice",
@@ -361,7 +362,8 @@
         "summary": {
           "checksFailed": [],
           "counts": {
-            "found": 3
+            "corrected": 1,
+            "found": 2
           },
           "rows": {}
         }
@@ -609,7 +611,7 @@
         "extractedValue": "INV-2207",
         "located": "page",
         "needsReview": false,
-        "status": "found",
+        "status": "corrected",
         "value": "2207"
       }
     },
@@ -629,7 +631,7 @@
       ],
       "used": "fast"
     },
-    "revision": 1,
+    "revision": 2,
     "schema": [
       {
         "key": "invoice",
@@ -654,7 +656,8 @@
     "summary": {
       "checksFailed": [],
       "counts": {
-        "found": 3
+        "corrected": 1,
+        "found": 2
       },
       "rows": {}
     }

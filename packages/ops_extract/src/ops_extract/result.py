@@ -127,6 +127,8 @@ def scored(
 FOUND, NOT_ON_PAGE, JUDGED, DISAGREED, ONE_READER, REJECTED = (
     "found", "not_on_page", "judged", "disagreed", "one_reader", "rejected",
 )  # fmt: skip
+# Settled by a person: a value they put in, or one they checked and kept.
+CORRECTED, CONFIRMED = "corrected", "confirmed"
 
 
 def _container(r: Json) -> str | None:
@@ -151,6 +153,28 @@ def walked(results: Json, prefix: str = "") -> list[tuple[str, Json]]:
         else:
             out.append((path, r))
     return out
+
+
+def replained(results: Json, fields: list[FieldDefinition]) -> None:
+    """Each group's and list's plain `value` built again from its leaves and cells after a person changed one, a row
+    or the rows; a required list left with no rows is marked `emptyRequired` again, and one given a row is not."""
+    for f in fields:
+        r = json_object(results.get(f["key"]))
+        kind = kind_of(f)
+        if kind == GROUP and isinstance(r.get("fields"), dict):
+            replained(json_object(r["fields"]), children(f))
+            r["value"] = {k: json_object(c).get("value") for k, c in json_object(r["fields"]).items()}
+        elif kind == LIST and isinstance(r.get("rows"), list):
+            values: JsonList = []
+            for row in entries(r["rows"]):
+                cells = json_object(json_object(row).get("cells"))
+                replained(cells, children(f))
+                values.append({k: json_object(c).get("value") for k, c in cells.items()})
+            r["value"] = values
+            if not values and f.get("required"):
+                r["emptyRequired"] = True
+            else:
+                r.pop("emptyRequired", None)
 
 
 def flagged(results: Json) -> list[str]:
@@ -196,6 +220,10 @@ def marked(out: Json, judged: set[str], unsettled: dict[str, str]) -> Status:
             status, reason = REJECTED, str(r["rejected"])
             if reason.startswith("check:") and reason[6:] not in failed:
                 failed.append(reason[6:])
+        elif r.get("corrected"):
+            status = CORRECTED
+        elif r.get("confirmed"):
+            status = CONFIRMED
         elif r.get("value") is None:
             status = NOT_ON_PAGE
         else:

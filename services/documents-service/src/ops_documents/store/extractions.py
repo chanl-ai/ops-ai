@@ -18,6 +18,7 @@ import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from ops_documents.errors import StateError
 from ops_documents.store.columns import JSON_TEXT
 from ops_documents.store.document_types import EXAMPLES_KEPT_PER_FIELD, document_type_examples
 from ops_documents.store.metadata import RECOVER_PENDING, ROLE, SYSTEM_ROLE, metadata
@@ -142,7 +143,9 @@ class NewCorrection(TypedDict):
 
     tenant_id: str
     extraction_id: str
+    # The leaf's path (`line_items[2].amount`), or the row's (`line_items[2]`) for an added or removed row.
     field: str
+    action: str
     record: int | None
     original: JsonValue
     original_confidence: float
@@ -449,15 +452,32 @@ class ExtractionsStore(Store):
 
     async def correct(
         self,
-        values: NewCorrection,
+        changes: list[NewCorrection],
         result: Json,
         *,
+        revision: int | None = None,
+        outcome: str | None = None,
         event: CorrectedEvent | None = None,
         example: NewExample | None = None,
     ) -> None:
-        """Records a correction and writes the extraction's answer with the corrected value, its event when given, and
-        the example it teaches its document type, in one transaction."""
+        """Records a change's correction rows and writes the extraction's answer (and its outcome, when the verdict was
+        worked out again), its event when given and the example it teaches its document type, in one transaction.
+        Every change adds 1 to the revision; one made against `revision` writes only while the row still has it, so
+        two people changing the same answer, or one sending the same change twice, cannot both land (StateError)."""
+        first = changes[0]
         async with self.tx() as c:
+            x = extractions.c
+            change = (
+                sa.update(extractions)
+                .where(x.tenant_id == first["tenant_id"], x.id == first["extraction_id"])
+                .values(result=json.dumps(result), revision=x.revision + 1)
+            )
+            if revision is not None:
+                change = change.where(x.revision == revision)
+            if outcome is not None:
+                change = change.values(outcome=outcome)
+            if (await c.execute(change)).rowcount != 1:
+                raise StateError(f"{first['extraction_id']} changed since revision {revision}; read it again")
             if example is not None:
                 await _keep_example(c, example)
             if event is not None:
@@ -468,30 +488,26 @@ class ExtractionsStore(Store):
                     .where(
                         o.c.tenant_id == event["tenant_id"],
                         o.c.name == event["name"],
-                        o.c.event_key.like(f"{values['extraction_id']}:%"),
+                        o.c.event_key.like(f"{first['extraction_id']}:%"),
                         o.c.sent_at.is_(None),
                     )
                     # Never sent and never due again: a superseded event must not look delivered.
                     .values(next_at=None, last_error=SUPERSEDED)
                 )
                 await add(c, service_outbox, **event, now=now, due_at=now + CORRECTION_SETTLE_SECONDS)
-            await c.execute(
-                sa.insert(extraction_corrections).values(
-                    **{
-                        **values,
-                        "original": json.dumps(values["original"]),
-                        "corrected": json.dumps(values["corrected"]),
-                        "team": sa.select(extractions.c.team)
-                        .where(extractions.c.id == values["extraction_id"], team_visible(extractions))
-                        .scalar_subquery(),
-                    }
+            for values in changes:
+                await c.execute(
+                    sa.insert(extraction_corrections).values(
+                        **{
+                            **values,
+                            "original": json.dumps(values["original"]),
+                            "corrected": json.dumps(values["corrected"]),
+                            "team": sa.select(extractions.c.team)
+                            .where(extractions.c.id == values["extraction_id"], team_visible(extractions))
+                            .scalar_subquery(),
+                        }
+                    )
                 )
-            )
-            await c.execute(
-                sa.update(extractions)
-                .where(extractions.c.tenant_id == values["tenant_id"], extractions.c.id == values["extraction_id"])
-                .values(result=json.dumps(result))
-            )
 
     async def corrections(self, extraction_id: str) -> list[CorrectionRow]:
         k = extraction_corrections.c

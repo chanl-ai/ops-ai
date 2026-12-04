@@ -403,7 +403,9 @@ export interface paths {
         head?: never;
         /**
          * Correct Field
-         * @description A checker's value for one field; the original value and confidence are kept beside it.
+         * @description A checker's value for one field, or for the leaf or cell `path` names under it; the original value and
+         *     confidence are kept beside it, and the checks and the verdict are worked out again. 409 when the extraction
+         *     changed since `revision`.
          */
         patch: operations["documents_correct_field"];
         trace?: never;
@@ -4420,7 +4422,7 @@ export interface operations {
                     "application/json": components["schemas"]["Envelope_Extraction_"];
                 };
             };
-            /** @description Invalid request */
+            /** @description No such field, cell, row or column */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -4447,7 +4449,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Not found */
+            /** @description No such extraction for the team */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -4456,7 +4458,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Conflicts with the current state */
+            /** @description The extraction changed since `revision`, or is not done */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4485,15 +4487,6 @@ export interface operations {
             };
             /** @description Server error */
             500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not available on this service yet */
-            501: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4537,7 +4530,7 @@ export interface operations {
                     "application/json": components["schemas"]["Envelope_Extraction_"];
                 };
             };
-            /** @description Invalid request */
+            /** @description No such field, cell, row or column */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -4564,7 +4557,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Not found */
+            /** @description No such extraction for the team */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -4573,7 +4566,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Conflicts with the current state */
+            /** @description The extraction changed since `revision`, or is not done */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4602,15 +4595,6 @@ export interface operations {
             };
             /** @description Server error */
             500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not available on this service yet */
-            501: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4653,7 +4637,7 @@ export interface operations {
                     "application/json": components["schemas"]["Envelope_Extraction_"];
                 };
             };
-            /** @description Invalid request */
+            /** @description No such field, cell, row or column */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -4680,7 +4664,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Not found */
+            /** @description No such extraction for the team */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -4689,7 +4673,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Conflicts with the current state */
+            /** @description The extraction changed since `revision`, or is not done */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4718,15 +4702,6 @@ export interface operations {
             };
             /** @description Server error */
             500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not available on this service yet */
-            501: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4769,7 +4744,7 @@ export interface operations {
                     "application/json": components["schemas"]["Envelope_Extraction_"];
                 };
             };
-            /** @description Invalid request */
+            /** @description No such field, cell, row or column */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -4796,7 +4771,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Not found */
+            /** @description No such extraction for the team */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -4805,7 +4780,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Conflicts with the current state */
+            /** @description The extraction changed since `revision`, or is not done */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4834,15 +4809,6 @@ export interface operations {
             };
             /** @description Server error */
             500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not available on this service yet */
-            501: {
                 headers: {
                     [name: string]: unknown;
                 };

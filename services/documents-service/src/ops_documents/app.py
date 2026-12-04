@@ -110,11 +110,6 @@ def may_correct(who: Who) -> None:
         raise CreateNotAllowedError("Your role in this team cannot correct documents.")
 
 
-class NotYetAvailable(ApiError):
-    status = 501
-    code = "not_implemented"
-
-
 class Health(Out):
     """200 ok, or degraded with the reason: 503 when the database is out of reach, 200 when only OCR is missing."""
 
@@ -449,51 +444,84 @@ def create_documents_app(
         "/extractions/{extraction_id}/fields/{key}",
         response_model=Envelope[Extraction],
         dependencies=[service_scope("edit")],
-        # 501 for a `path` into a group or list until cell corrections are built.
-        responses=error_responses({501: "Not available on this service yet"}),
+        responses=error_responses(
+            {
+                404: "No such extraction for the team",
+                409: "The extraction changed since `revision`, or is not done",
+                400: "No such field, cell, row or column",
+            }
+        ),
     )
     async def correct_field(extraction_id: str, key: str, body: CorrectionIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        """A checker's value for one field; the original value and confidence are kept beside it."""
+        """A checker's value for one field, or for the leaf or cell `path` names under it; the original value and
+        confidence are kept beside it, and the checks and the verdict are worked out again. 409 when the extraction
+        changed since `revision`."""
         may_correct(who)
-        if body.path is not None:
-            raise NotYetAvailable("Correcting a cell of a group or list is not available on this service yet.")
-        return ok(found(await extractor.correct(who, extraction_id, key, body.value, record=body.record), "Extraction"))
+        changed = await extractor.correct(
+            who, extraction_id, key, body.value, record=body.record, path=body.path, revision=body.revision
+        )
+        return ok(found(changed, "Extraction"))
 
     @docs.post(
         "/extractions/{extraction_id}/confirm",
         response_model=Envelope[Extraction],
-        responses=error_responses({501: "Not available on this service yet"}),
+        responses=error_responses(
+            {
+                404: "No such extraction for the team",
+                409: "The extraction changed since `revision`, or is not done",
+                400: "No such field, cell, row or column",
+            }
+        ),
         dependencies=[service_scope("edit")],
     )
     async def confirm_fields(extraction_id: str, body: ConfirmIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Leaves a person checked and found right: each kept as it is, marked confirmed, and the checks and the
         verdict worked out again. 409 when the extraction changed since `revision`."""
         may_correct(who)
-        raise NotYetAvailable("Confirming fields is not available on this service yet.")
+        changed = await extractor.confirm(who, extraction_id, body.paths, revision=body.revision, record=body.record)
+        return ok(found(changed, "Extraction"))
 
     @docs.post(
         "/extractions/{extraction_id}/rows",
         response_model=Envelope[Extraction],
-        responses=error_responses({501: "Not available on this service yet"}),
+        responses=error_responses(
+            {
+                404: "No such extraction for the team",
+                409: "The extraction changed since `revision`, or is not done",
+                400: "No such field, cell, row or column",
+            }
+        ),
         dependencies=[service_scope("edit")],
     )
     async def add_row(extraction_id: str, body: RowAddIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """A row a reader missed, put into a list at `index`; the checks and the verdict are worked out again. 409 when
         the extraction changed since `revision`, so a repeated add with the same revision adds nothing."""
         may_correct(who)
-        raise NotYetAvailable("Adding a row is not available on this service yet.")
+        changed = await extractor.add_row(
+            who, extraction_id, body.list_path, body.index, body.cells, revision=body.revision, record=body.record
+        )
+        return ok(found(changed, "Extraction"))
 
     @docs.post(
         "/extractions/{extraction_id}/rows/remove",
         response_model=Envelope[Extraction],
-        responses=error_responses({501: "Not available on this service yet"}),
+        responses=error_responses(
+            {
+                404: "No such extraction for the team",
+                409: "The extraction changed since `revision`, or is not done",
+                400: "No such field, cell, row or column",
+            }
+        ),
         dependencies=[service_scope("edit")],
     )
     async def remove_row(extraction_id: str, body: RowRemoveIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """A row that is not on the document, removed from its list and kept as the correction's original; the checks
         and the verdict are worked out again. 409 when the extraction changed since `revision`."""
         may_correct(who)
-        raise NotYetAvailable("Removing a row is not available on this service yet.")
+        changed = await extractor.remove_row(
+            who, extraction_id, body.list_path, body.index, revision=body.revision, record=body.record
+        )
+        return ok(found(changed, "Extraction"))
 
     @docs.get(
         "/reading-cost",

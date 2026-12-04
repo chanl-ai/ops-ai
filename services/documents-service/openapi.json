@@ -8729,7 +8729,7 @@
                 }
               }
             },
-            "description": "Invalid request"
+            "description": "No such field, cell, row or column"
           },
           "401": {
             "content": {
@@ -8759,7 +8759,7 @@
                 }
               }
             },
-            "description": "Not found"
+            "description": "No such extraction for the team"
           },
           "409": {
             "content": {
@@ -8769,7 +8769,7 @@
                 }
               }
             },
-            "description": "Conflicts with the current state"
+            "description": "The extraction changed since `revision`, or is not done"
           },
           "422": {
             "content": {
@@ -8801,16 +8801,6 @@
             },
             "description": "Server error"
           },
-          "501": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Not available on this service yet"
-          },
           "503": {
             "content": {
               "application/json": {
@@ -8831,7 +8821,7 @@
     },
     "/v1/documents/extractions/{extraction_id}/fields/{key}": {
       "patch": {
-        "description": "A checker's value for one field; the original value and confidence are kept beside it.",
+        "description": "A checker's value for one field, or for the leaf or cell `path` names under it; the original value and\nconfidence are kept beside it, and the checks and the verdict are worked out again. 409 when the extraction\nchanged since `revision`.",
         "operationId": "documents_correct_field",
         "parameters": [
           {
@@ -8946,7 +8936,7 @@
                 }
               }
             },
-            "description": "Invalid request"
+            "description": "No such field, cell, row or column"
           },
           "401": {
             "content": {
@@ -8976,7 +8966,7 @@
                 }
               }
             },
-            "description": "Not found"
+            "description": "No such extraction for the team"
           },
           "409": {
             "content": {
@@ -8986,7 +8976,7 @@
                 }
               }
             },
-            "description": "Conflicts with the current state"
+            "description": "The extraction changed since `revision`, or is not done"
           },
           "422": {
             "content": {
@@ -9017,16 +9007,6 @@
               }
             },
             "description": "Server error"
-          },
-          "501": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Not available on this service yet"
           },
           "503": {
             "content": {
@@ -9154,7 +9134,7 @@
                 }
               }
             },
-            "description": "Invalid request"
+            "description": "No such field, cell, row or column"
           },
           "401": {
             "content": {
@@ -9184,7 +9164,7 @@
                 }
               }
             },
-            "description": "Not found"
+            "description": "No such extraction for the team"
           },
           "409": {
             "content": {
@@ -9194,7 +9174,7 @@
                 }
               }
             },
-            "description": "Conflicts with the current state"
+            "description": "The extraction changed since `revision`, or is not done"
           },
           "422": {
             "content": {
@@ -9225,16 +9205,6 @@
               }
             },
             "description": "Server error"
-          },
-          "501": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Not available on this service yet"
           },
           "503": {
             "content": {
@@ -9362,7 +9332,7 @@
                 }
               }
             },
-            "description": "Invalid request"
+            "description": "No such field, cell, row or column"
           },
           "401": {
             "content": {
@@ -9392,7 +9362,7 @@
                 }
               }
             },
-            "description": "Not found"
+            "description": "No such extraction for the team"
           },
           "409": {
             "content": {
@@ -9402,7 +9372,7 @@
                 }
               }
             },
-            "description": "Conflicts with the current state"
+            "description": "The extraction changed since `revision`, or is not done"
           },
           "422": {
             "content": {
@@ -9433,16 +9403,6 @@
               }
             },
             "description": "Server error"
-          },
-          "501": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "Not available on this service yet"
           },
           "503": {
             "content": {

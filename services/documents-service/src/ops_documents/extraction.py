@@ -456,6 +456,78 @@ def _confidence(result: Json) -> float:
     return float(value)
 
 
+# One change a correction makes: the path, the action, the original, the corrected value, the original's confidence
+# and, for a set, the leaf as it was (what the type's example is taught from).
+Change = tuple[str, str, JsonValue, JsonValue, float, Json | None]
+
+
+def _results(fields: Json, path: str) -> Json:
+    """The one result a path names in a stored answer (a leaf, a cell, a group or a list); a path that names none, or
+    several, is refused."""
+    found = rules.results_at(fields, path)
+    if len(found) != 1:
+        raise InvalidRequestError(f"there is no field {path}")
+    return found[0]
+
+
+def _one_leaf(fields: Json, path: str) -> Json:
+    found = _results(fields, path)
+    if isinstance(found.get("rows"), list) or isinstance(found.get("fields"), dict):
+        raise InvalidRequestError(f"{path} is a group or a list; correct a field or a cell under it")
+    return found
+
+
+def _a_list(fields: Json, path: str) -> Json:
+    found = _results(fields, path)
+    if not isinstance(found.get("rows"), list):
+        raise InvalidRequestError(f"{path} is not a list")
+    return found
+
+
+def _definition(fields: list[FieldDefinition], path: str) -> FieldDefinition:
+    """The field definition a path names, its row indexes read as any row."""
+    asked = fields
+    found: FieldDefinition | None = None
+    for step in rules.shape_path(path).replace("[*]", "").split("."):
+        found = next((f for f in asked if f["key"] == step), None)
+        if found is None:
+            raise InvalidRequestError(f"there is no field {path}")
+        asked = shapes.children(found)
+    assert found is not None
+    return found
+
+
+def _rechecked(answer: Json, request: Json) -> str:
+    """A single read's checks and verdict worked out again after a person changed it, with no model call. A leaf a
+    check held is let go first, back to the review its own confidence asks; the judge's and the readers' doubts stay
+    unless a person settled the leaf. Returns the outcome."""
+    fields = an_object(answer["fields"], "fields")
+    defs = dict(shapes.leaves(fields_of(request)))
+    below = review_below(request)
+    kept = answer.get("floor")
+    floor = float(kept) if isinstance(kept, int | float) and not isinstance(kept, bool) else DEFAULT_FLOOR
+    judged: set[str] = set()
+    unsettled: dict[str, str] = {}
+    for path, r in result.walked(fields):
+        settled = bool(r.get("corrected") or r.get("confirmed"))
+        if str(r.get("rejected") or "").startswith(rules.CHECK_PREFIX):
+            del r["rejected"]
+            f = defs.get(rules.shape_path(path), {"key": path})
+            conf = r.get("confidence")
+            own = (
+                bool(f.get("alwaysReview"))
+                or (isinstance(conf, int | float) and conf < threshold(f, below, floor))
+                or (r.get("value") is None and bool(f.get("required")))
+            )
+            r["needsReview"] = own and not settled
+        if r.get("status") == result.JUDGED:
+            judged.add(path)
+        elif r.get("status") in (result.DISAGREED, result.ONE_READER) and not settled:
+            unsettled[path] = str(r.get("reason") or "")
+    rules.apply(fields, [CHECK(c) for c in entries(request.get("checks"))])
+    return result.marked(answer, judged, unsettled)
+
+
 def _sha(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
@@ -880,10 +952,107 @@ class Extractor:
         return page
 
     async def correct(
-        self, who: Who, extraction_id: str, key: str, value: JsonValue, *, record: int | None = None
+        self,
+        who: Who,
+        extraction_id: str,
+        key: str,
+        value: JsonValue,
+        *,
+        record: int | None = None,
+        path: str | None = None,
+        revision: int | None = None,
     ) -> Json | None:
-        """A checker's value for one field of a done extraction. The answer then carries the corrected value, and the
-        correction row keeps the original value and confidence, so a correction never erases what was extracted."""
+        """A checker's value for one field of a done extraction, or for one leaf or cell under it (`path`). The answer
+        then carries the corrected value, and the correction row keeps the original value and confidence, so a
+        correction never erases what was extracted."""
+        leaf_path = path or key
+        if rules.root(leaf_path) != key:
+            raise InvalidRequestError(f"path {leaf_path} is not under the field {key}")
+
+        def change(fields: Json, request: Json) -> list[Change]:
+            original = _one_leaf(fields, leaf_path)
+            before = dict(original)
+            original.pop("rejected", None)
+            original.update(value=value, corrected=True, needsReview=False)
+            return [(leaf_path, "set", before.get("value"), value, _confidence(before), before)]
+
+        return await self._change(who, extraction_id, change, record=record, revision=revision, value=value)
+
+    async def confirm(
+        self, who: Who, extraction_id: str, paths: list[str], *, revision: int, record: int | None = None
+    ) -> Json | None:
+        """Leaves and cells a person checked and found right, kept as they are and marked confirmed; a group's or a
+        list's path confirms everything under it."""
+
+        def change(fields: Json, request: Json) -> list[Change]:
+            out: list[Change] = []
+            for p in paths:
+                found = _results(fields, p)
+                leaves = [r for _, r in result.walked({"_": found})]
+                for r in leaves:
+                    r.pop("rejected", None)
+                    r.update(confirmed=True, needsReview=False)
+                low = min((_confidence(r) for r in leaves), default=0.0)
+                out.append((p, "confirm", found.get("value"), found.get("value"), low, None))
+            return out
+
+        return await self._change(who, extraction_id, change, record=record, revision=revision)
+
+    async def add_row(
+        self, who: Who, extraction_id: str, list_path: str, index: int, cells: Json, *, revision: int,
+        record: int | None = None,
+    ) -> Json | None:  # fmt: skip
+        """A row a reader missed, put at `index` of the list, each cell marked corrected; a column the list does not
+        have is refused."""
+
+        def change(fields: Json, request: Json) -> list[Change]:
+            listed = _a_list(fields, list_path)
+            rows = a_list(listed["rows"], list_path)
+            if index > len(rows):
+                raise InvalidRequestError(f"{list_path} has {len(rows)} rows; a row goes at {len(rows)} at most")
+            columns = [c["key"] for c in shapes.children(_definition(fields_of(request), list_path))]
+            if unknown := sorted(set(cells) - set(columns)):
+                raise InvalidRequestError(f"{list_path} has no column {', '.join(unknown)}")
+            given: Json = {
+                c: {"value": cells.get(c), "extractedValue": None, "confidence": None, "needsReview": False,
+                    "citation": None, "corrected": True}
+                for c in columns
+            }  # fmt: skip
+            rows.insert(index, {"quote": None, "page": None, "cells": given})
+            return [(f"{list_path}[{index}]", "add_row", None, {c: cells.get(c) for c in columns}, 0.0, None)]
+
+        return await self._change(who, extraction_id, change, record=record, revision=revision)
+
+    async def remove_row(
+        self, who: Who, extraction_id: str, list_path: str, index: int, *, revision: int, record: int | None = None
+    ) -> Json | None:
+        """A row that is not on the document, taken out of its list; the correction keeps the row as its original."""
+
+        def change(fields: Json, request: Json) -> list[Change]:
+            rows = a_list(_a_list(fields, list_path)["rows"], list_path)
+            if index >= len(rows):
+                raise InvalidRequestError(f"{list_path} has no row {index}")
+            cells = json_object(json_object(rows.pop(index)).get("cells"))
+            low = min((_confidence(json_object(c)) for c in cells.values()), default=0.0)
+            plain = {k: json_object(c).get("value") for k, c in cells.items()}
+            return [(f"{list_path}[{index}]", "remove_row", plain, None, low, None)]
+
+        return await self._change(who, extraction_id, change, record=record, revision=revision)
+
+    async def _change(
+        self,
+        who: Who,
+        extraction_id: str,
+        change: Callable[[Json, Json], list[Change]],
+        *,
+        record: int | None,
+        revision: int | None,
+        value: JsonValue = None,
+    ) -> Json | None:
+        """Every correction's one path: the team's done extraction (None for another team's, so it answers 404 before
+        anything else is told), the change made to its answer, the checks and the verdict worked out again with no
+        model call, and the answer, its correction rows and one extraction.corrected event written against
+        `revision` in one transaction."""
         row = await self.store.get(extraction_id)
         if row is None or row.team != who.team:
             return None
@@ -902,30 +1071,42 @@ class Extractor:
         else:
             target = answer
         fields = an_object(target["fields"], "fields")
-        if key not in fields:
-            raise InvalidRequestError(f"there is no field {key}")
-        original = an_object(fields[key], f"field {key}")
-        fields[key] = {**original, "value": value, "corrected": True, "needsReview": False}
-        # A person set the value, so it no longer waits for one: the to-check count follows the correction.
-        target["needsReview"] = [k for k in a_list(target.get("needsReview") or [], "needsReview") if k != key]
+        made = change(fields, row.request)
+        asked = fields_of(row.request)
+        result.replained(fields, asked)
+        outcome: str | None = None
         if many:
-            an_object(target["values"], "values")[key] = value
+            target["needsReview"] = [*result.flagged(fields)]
+            an_object(target["values"], "values").update(rules.plain(fields))
             answer["needsReview"] = [i for i, r in enumerate(records) if an_object(r, f"record {i}")["needsReview"]]
+        else:
+            outcome = _rechecked(answer, row.request)
+        now = self.clock()
+        first = made[0]
+        top = first[0] if first[1] == "set" and first[0] in fields else None
+        before = first[5]
         await self.store.correct(
-            {
-                "tenant_id": who.tenant_id,
-                "extraction_id": extraction_id,
-                "field": key,
-                "record": record,
-                "original": original.get("value"),
-                "original_confidence": _confidence(original),
-                "corrected": value,
-                "corrected_by": who.actor,
-                "corrected_at": self.clock(),
-            },
+            [
+                {
+                    "tenant_id": who.tenant_id,
+                    "extraction_id": extraction_id,
+                    "field": path,
+                    "action": action,
+                    "record": record,
+                    "original": original,
+                    "original_confidence": confidence,
+                    "corrected": corrected,
+                    "corrected_by": who.actor,
+                    "corrected_at": now,
+                }
+                for path, action, original, corrected, confidence, _ in made
+            ],
             answer,
-            event=await self._corrected_event(who, row, answer, key, record),
-            example=self._example(who, row, key, original, value, record=record),
+            revision=revision,
+            outcome=outcome,
+            event=await self._corrected_event(who, row, answer, first[0], record),
+            # Only a value put into a whole field teaches the type: a cell or a row has no line of its own to learn.
+            example=self._example(who, row, top, before, value, record=record) if top and before else None,
         )
         return await self.get(who, extraction_id)
 
