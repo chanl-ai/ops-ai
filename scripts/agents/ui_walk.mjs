@@ -62,18 +62,13 @@ function settings(profile) {
   const origin = originOf(flag('origin'), process.env, value('console origin').split(/\s/)[0]);
   const local = /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(origin);
   const rolesEnv = typeof flag('roles-env') === 'string' ? flag('roles-env') : local ? undefined : join(process.env.OPS_STAGING_CONFIG ?? join(homedir(), '.config', 'ops-ai'), 'staging-roles.env');
-  // A cloud box signs in through its demo picker (no email and password); --demo picks the person whose label names the role.
-  const demo = flag('demo') === true;
-  const roles = demo
-    ? list('as', ['admin', 'member']).map((role) => ({ role, email: '', password: '' }))
-    : rolesEnv
+  const roles = rolesEnv
     ? deployedRoles(rolesEnv)
     : profile.table('Console', 'Role for walks').map((r) => ({ role: plain(r['Role for walks']), email: plain(r.Email), password: plain(r.Password) }));
   const signIn = value('sign-in page');
   const states = value('loading, error and empty states');
   return {
     origin,
-    demo,
     loginPath: (signIn.match(/^(\/[\w/-]*)/) ?? [, '/login'])[1],
     emailLabel: (signIn.match(/labelled (\w+) and (\w+)/) ?? [, 'Email', 'Password'])[1],
     passwordLabel: (signIn.match(/labelled (\w+) and (\w+)/) ?? [, 'Email', 'Password'])[2],
@@ -272,15 +267,6 @@ export async function inspect(page, url, { settleMs = 800, member = false, narro
 
 async function signIn(page, s, role) {
   await page.goto(`${s.origin}${s.loginPath}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
-  if (s.demo) {
-    await page.getByTestId('login-demo').click({ timeout: 60_000 });
-    const people = page.getByTestId('login-demo-person');
-    await people.first().waitFor({ timeout: 30_000 });
-    const match = people.filter({ hasText: new RegExp(role.role, 'i') });
-    await ((await match.count()) ? match.first() : people.first()).click();
-    await page.waitForURL((u) => !u.pathname.startsWith(s.loginPath), { timeout: 60_000 });
-    return;
-  }
   // The form renders only after the sign-in policy request answers, which is slow on a cold start.
   await page.getByLabel(s.emailLabel).waitFor({ state: 'visible', timeout: 60_000 });
   await page.getByLabel(s.emailLabel).fill(role.email);
