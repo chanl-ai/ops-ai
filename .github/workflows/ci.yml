@@ -700,8 +700,7 @@ jobs:
           # A job's conclusion in this run's job list is red when its check is red. A failed lookup fails the gate: it
           # must not pass a red run.
           printf '%s' "$NEEDS" > "$RUNNER_TEMP/needs.json"
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" > "$RUNNER_TEMP/jobs.json" \
-            || { echo "ci-ok: could not read this run's jobs"; exit 1; }
+          python3 scripts/ci_ok.py --fetch "$RUNNER_TEMP/jobs.json"
           python3 scripts/ci_ok.py "$RUNNER_TEMP/needs.json" "$RUNNER_TEMP/jobs.json"
       - env:
           NEEDS: ${{ toJSON(needs) }}
