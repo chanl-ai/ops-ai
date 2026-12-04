@@ -153,10 +153,10 @@ docs-accuracy: ## Measure extraction on a generated 200-page faxed loan packet t
 	@uv run --quiet python services/documents-service/scripts/measure_loan_packet.py --as $(AS) \
 		$(if $(SMALL),--small) $(if $(ALLOW_FAKE),--allow-fake) $(if $(OUT),--out $(OUT))
 
-docs-baseline: ## Measure extraction on the 20-document short set and 4 look-alike pages, per kind and field; refuses without BUDGET (USD, at most 10); SCRIPTED=1 scores a scripted model with no network; MODEL_AS=platform reads a shared-connection model as the install's Owner; SET=<dir> measures a generated set (set.json and truth files) instead
+docs-baseline: ## Measure extraction on the 20-document short set and 4 look-alike pages, per kind and field; refuses without BUDGET (USD, at most 10); SCRIPTED=1 scores a scripted model with no network; MODEL_AS=platform reads a shared-connection model as the install's Owner; SET=<dir> measures a generated set (set.json and truth files) instead; RECORD=<file> keeps its replies, REPLAY=<file> scores them again with no model or key
 	@uv run --quiet python services/documents-service/scripts/measure_extraction_set.py --as $(AS) \
 		$(if $(SCRIPTED),--scripted,$(if $(BUDGET),--budget-usd $(BUDGET))) $(if $(ALLOW_FAKE),--allow-fake) $(if $(OUT),--out $(OUT)) \
-		$(if $(MODEL_AS),--model-as $(MODEL_AS)) $(if $(SET),--set $(SET))
+		$(if $(MODEL_AS),--model-as $(MODEL_AS)) $(if $(SET),--set $(SET)) $(if $(RECORD),--record $(RECORD)) $(if $(REPLAY),--replay $(REPLAY))
 
 ports: ## Print the ports this stack uses
 	@printf '  offset %s, compose project %s, state in %s\n' "$(OPS_PORT_OFFSET)" "$(OPS_COMPOSE_PROJECT)" "$(OPS_RUN_DIR)"

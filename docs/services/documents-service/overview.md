@@ -280,6 +280,15 @@ after the run, since an answer does not name its model.
 | rejected | the service refused the value under the field's rules (no value, `rejected` names the rule) |
 | unread | the page never reached the model, or the extraction failed |
 
+`SET=<dir>` measures a generated set instead. A kind in its `set.json` with a `shape` (groups and lists) reads through a
+document type `measure-<kind>` made or versioned from that shape and its instructions, with no checks, and its
+documents carry `values` truth. Those are scored per header leaf, per cell (truth rows aligned to read rows in order,
+else by best match on half the cells) and per list row count, and a document is exact when all three are right. Every
+number is printed twice: strict (`document_types.matches`, what the bar is read on) and loose (case, edge punctuation
+and spaces around `-` or `/` ignored, or the printed value matching); the loose comparison lives only in the scorer.
+`RECORD=<file>` writes each read's reply (each leaf and cell as printed, with its quote and page) after a real run, and
+`REPLAY=<file> SET=<dir>` scores those replies again through `ops_extract.result.scored` with no stack, model or key.
+
 "Right page" counts correct values cited on the page the truth names; it is tracked, not gated. The report prints a
 table per kind, the kinds side by side, the overall as a micro total and as the average across kinds, then the
 look-alike pages with each check's pass or flag. JSON goes to `.logs/extraction-set/<time>.json`. `SCRIPTED=1` scores

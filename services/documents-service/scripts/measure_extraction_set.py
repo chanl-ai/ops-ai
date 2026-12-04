@@ -37,6 +37,7 @@ import argparse
 import importlib.util
 import io
 import json
+import re
 import subprocess
 import sys
 import time
@@ -56,7 +57,8 @@ ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent / "src"))
 
 from ops_documents.document_types import dated, matches  # noqa: E402
-from ops_extract import checks  # noqa: E402
+from ops_extract import checks, shapes  # noqa: E402
+from ops_extract.result import scored, walked  # noqa: E402
 from ops_extract.shapes import FieldDefinition  # noqa: E402
 
 
@@ -536,8 +538,31 @@ def upload(files: httpx.Client, name: str, body: bytes, fmt: str) -> str:
     return str(loan._data(files.post(f"/v1/files/uploads/{ticket['fileId']}/complete"))["file"]["id"])
 
 
+def ensure_types(documents: httpx.Client, kinds: Json) -> dict[str, str]:
+    """A document type per kind with a shape (fields, instructions, and no checks, so the readers are measured
+    alone), made or given a new version; its id is `measure-<kind>`."""
+    made: dict[str, str] = {}
+    for kind, spec in kinds.items():
+        if "shape" not in spec:
+            continue
+        type_id = f"measure-{kind.replace('_', '-')}"
+        version: Json = {"fields": spec["shape"], "instructions": spec.get("instructions"), "checks": []}
+        r = documents.post("/v1/document-types", json={"id": type_id, "name": f"Measure {kind}", **version})
+        if r.status_code == 409:
+            r = documents.post(f"/v1/document-types/{type_id}/versions", json=version)
+        r.raise_for_status()
+        made[kind] = type_id
+    return made
+
+
 def _read_one(
-    clients: tuple[httpx.Client, httpx.Client], truth: Json, data: bytes, defs: list[Json], timeout: float
+    clients: tuple[httpx.Client, httpx.Client],
+    truth: Json,
+    data: bytes,
+    defs: list[Json],
+    timeout: float,
+    *,
+    type_id: str | None = None,
 ) -> tuple[Json, Json]:
     files, documents = clients
     wait: Callable[..., Json] = loan._wait
@@ -546,7 +571,9 @@ def _read_one(
     data_of(documents.post("/v1/documents/readings", json={"fileId": file_id, "ocr": "auto"}))
     reading = wait(lambda: data_of(documents.get(f"/v1/documents/readings/{file_id}")), ("done", "failed"), timeout,
                    f"{truth['id']} reading")  # fmt: skip
-    body = {"fileId": file_id, "ocr": True, "fields": defs, "pageImages": True}
+    # A kind with a shape reads through its document type, the only carrier of instructions; it has no templates.
+    asked: Json = {"documentTypeId": type_id} if type_id else {"fields": defs}
+    body = {"fileId": file_id, "ocr": True, **asked, "pageImages": True}
     r = documents.post("/v1/documents/extractions", json=body)
     if r.status_code >= 300:
         return reading, {"status": "failed", "error": {"code": str(r.status_code), "message": r.text[:300]}}
@@ -568,12 +595,21 @@ def main(argv: list[str]) -> int:
     p.add_argument("--timeout", type=float, default=900)
     p.add_argument("--out", type=Path)
     p.add_argument("--set", dest="set_dir", type=Path, help="a generated set (set.json, <id>.truth.json, the files)")
+    p.add_argument("--record", type=Path, help="with --set on a real model: write each reader reply for --replay")
+    p.add_argument("--replay", type=Path, help="with --set: score recorded replies with no model call and no key")
     a = p.parse_args(argv)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
 
     if a.scripted and a.set_dir:
-        print("docs-baseline: SET runs only on a real model")
+        print("docs-baseline: SET runs only on a real model, or on recorded replies (REPLAY=<file>)")
         return 2
+    if a.replay:
+        if not a.set_dir:
+            print("docs-baseline: REPLAY scores a set's recorded replies; give SET=<dir> too")
+            return 2
+        replay = replay_run(a.set_dir, a.replay)
+        print("\n".join(structured_report(replay["structured"])))
+        return 0
     if a.scripted:
         result = scripted_run()
     else:
@@ -619,11 +655,13 @@ def load_set(folder: Path) -> tuple[list[tuple[Json, bytes]], dict[str, list[Jso
     for kind, spec in index["kinds"].items():
         for ident in spec["documents"]:
             meta = index["documents"][ident]
-            fields = json.loads((folder / f"{ident}.truth.json").read_text())["fields"]
-            truth = {"id": ident, "type": kind, "format": meta["format"], "file": meta["file"], "pages": 10_000,
-                     "fields": fields}  # fmt: skip
+            held = cast(Json, json.loads((folder / f"{ident}.truth.json").read_text()))
+            truth: Json = {"id": ident, "type": kind, "format": meta["format"], "file": meta["file"], "pages": 10_000,
+                           "fields": held.get("fields") or []}  # fmt: skip
+            if "values" in held:
+                truth["values"] = held["values"]
             docs.append((truth, (folder / meta["file"]).read_bytes()))
-    return docs, {k: spec["fields"] for k, spec in index["kinds"].items()}
+    return docs, {k: spec.get("fields") or spec["shape"] for k, spec in index["kinds"].items()}
 
 
 def score_generated(truths: list[Json], definitions: dict[str, list[Json]], extractions: dict[str, Json]) -> Json:
@@ -651,6 +689,225 @@ def score_generated(truths: list[Json], definitions: dict[str, list[Json]], extr
     by = {k: tally([r for r in rows if r["kind"] == k]) for k in dict.fromkeys(t["type"] for t in truths)}
     formats = {f: tally([r for r in rows if r["format"] == f]) for f in dict.fromkeys(t["format"] for t in truths)}
     return {"total": tally(rows), "byKind": by, "byFormat": formats, "fields": rows}
+
+
+# ── a set with groups and lists (round 3's shapes): header leaves, rows and cells, under both comparisons ──
+
+
+def loose(text: Any) -> str:
+    """Text once case, edge punctuation and spaces around - or / are ignored: layout noise, not a wrong read. The
+    looser comparison lives here, in the scorer only; the service's checks never use it."""
+    folded = " ".join(str(text).lower().split())
+    return re.sub(r"\s*([-/])\s*", r"\1", folded).strip(" ,.;:")
+
+
+def compare(strict: bool) -> Callable[[Json, Any, Json], bool]:
+    """`strict`: the value as the service normalised it matches the truth (`document_types.matches`). Loose also
+    accepts the printed value or the value equal to the truth once `loose` folds both."""
+
+    def same(definition: Json, want: Any, got: Json) -> bool:
+        value = got.get("value")
+        if want is None or value is None:
+            return want is None and value in (None, "")
+        if matches(cast(FieldDefinition, definition), want, value):
+            return True
+        if strict:
+            return False
+        return loose(want) in (loose(value), loose(got.get("extractedValue") or ""))
+
+    return same
+
+
+def _at(values: Any, path: str) -> Any:
+    for part in path.split("."):
+        values = cast(Json, values).get(part) if isinstance(values, dict) else None
+    return values
+
+
+def align(
+    want: list[Json], got: list[Json], cols: list[Json], same: Callable[[Json, Any, Json], bool]
+) -> dict[int, int | None]:
+    """Truth row i to a read row: by order when at least half the cells match, else the best unused row matching at
+    least half (round 3's `align`), else none."""
+    need = (len(cols) + 1) // 2
+
+    def score(t: Json, g: Json) -> int:
+        return sum(same(c, t.get(c["key"]), g.get(c["key"]) or {}) for c in cols)
+
+    pair: dict[int, int | None] = {}
+    used: set[int] = set()
+    for i in range(min(len(want), len(got))):
+        if score(want[i], got[i]) >= need:
+            pair[i] = i
+            used.add(i)
+    for i, t in enumerate(want):
+        if i in pair:
+            continue
+        best, top = None, need - 1
+        for j, g in enumerate(got):
+            if j not in used and (s := score(t, g)) > top:
+                best, top = j, s
+        pair[i] = best
+        if best is not None:
+            used.add(best)
+    return pair
+
+
+def score_list(want: list[Json], got: list[Json], cols: list[Json], same: Callable[[Json, Any, Json], bool]) -> Json:
+    """Cells right after alignment; a missing row counts all its cells wrong, an extra one fails the row count."""
+    pair = align(want, got, cols, same)
+    ok, misses = 0, cast(list[Json], [])
+    for i, t in enumerate(want):
+        g = got[j] if (j := pair[i]) is not None else None
+        for c in cols:
+            cell = cast(Json, (g or {}).get(c["key"]) or {})
+            if g is not None and same(c, t.get(c["key"]), cell):
+                ok += 1
+            else:
+                misses.append({"row": i, "column": c["key"], "want": t.get(c["key"]),
+                               "got": cell.get("extractedValue") if g is not None else "<row missing>"})  # fmt: skip
+    return {"cells": len(want) * len(cols), "ok": ok, "rows": len(want), "read": len(got), "misses": misses}
+
+
+def score_structured(truth: Json, shape: list[Json], extraction: Json, *, strict: bool) -> Json:
+    """One document of a set with `values` truth: every header leaf (plain fields and group leaves), every cell and
+    every list's row count. Exact means all three are right. Scored from the stored answer, before any correction."""
+    same = compare(strict)
+    done = extraction.get("status") == "done"
+    fields = cast(Json, extraction.get("fields") or {}) if done else {}
+    got_leaves = dict(walked(fields))
+    want = cast(Json, truth["values"])
+    header: list[Json] = [
+        {
+            "field": path,
+            "want": _at(want, path),
+            "got": got_leaves.get(path, {}).get("extractedValue"),
+            "ok": done and same(cast(Json, f), _at(want, path), got_leaves.get(path, {})),
+        }
+        for path, f in shapes.leaves(cast(list[FieldDefinition], shape))
+        if "[" not in path
+    ]
+    lists: Json = {}
+    for f in shape:
+        if f.get("type") != "list":
+            continue
+        cols = [c for c in f["fields"] if c.get("type") not in ("group", "list")]
+        rows = cast(list[Json], cast(Json, fields.get(f["key"]) or {}).get("rows") or [])
+        got = [cast(Json, r.get("cells") or {}) for r in rows]
+        lists[f["key"]] = score_list(cast(list[Json], want.get(f["key"]) or []), got, cols, same)
+    exact = all(h["ok"] for h in header) and all(
+        x["ok"] == x["cells"] and x["read"] == x["rows"] for x in lists.values()
+    )
+    return {"document": truth["id"], "kind": truth["type"], "header": header, "lists": lists, "exact": exact}
+
+
+def structured_totals(docs: list[Json]) -> Json:
+    head = [h for d in docs for h in d["header"]]
+    lists = [x for d in docs for x in d["lists"].values()]
+    cells = sum(x["cells"] for x in lists)
+
+    def share(n: int, of: int) -> float:
+        return round(n / of, 4) if of else 0.0
+
+    return {
+        "header": share(sum(h["ok"] for h in head), len(head)),
+        "cells": share(sum(x["ok"] for x in lists), cells),
+        "rowCounts": share(sum(x["read"] == x["rows"] for x in lists), len(lists)),
+        "wholeDocuments": share(sum(d["exact"] for d in docs), len(docs)),
+        "exact": sum(d["exact"] for d in docs),
+        "documents": len(docs),
+    }
+
+
+def score_structured_set(truths: list[Json], kinds: Json, extractions: dict[str, Json]) -> Json:
+    """Every document under both comparisons, each reported (the bar is read on strict)."""
+    out: Json = {}
+    for name, strict in (("strict", True), ("loose", False)):
+        docs = [
+            score_structured(
+                t, kinds[t["type"]]["shape"], extractions.get(t["id"]) or {"status": "not run"}, strict=strict
+            )
+            for t in truths
+        ]
+        out[name] = {"total": structured_totals(docs), "documents": docs}
+    return out
+
+
+def structured_report(scored: Json) -> list[str]:
+    lines = ["comparison  header  cells  row counts  whole documents"]
+    for name in ("strict", "loose"):
+        t = scored[name]["total"]
+        lines.append(f"{name:<11} {t['header']:>6.1%} {t['cells']:>6.1%} {t['rowCounts']:>11.1%} "
+                     f"{t['exact']}/{t['documents']} ({t['wholeDocuments']:.1%})")  # fmt: skip
+    for d in scored["strict"]["documents"]:
+        if d["exact"]:
+            continue
+        lines += [
+            f"  {d['document']} {h['field']}: want {h['want']!r} got {h['got']!r}" for h in d["header"] if not h["ok"]
+        ]
+        for name, x in d["lists"].items():
+            if x["read"] != x["rows"]:
+                lines.append(f"  {d['document']} {name}: {x['read']} rows, want {x['rows']}")
+            lines += [f"  {d['document']} {name}[{m['row']}].{m['column']}: want {m['want']!r} got {m['got']!r}"
+                      for m in x["misses"][:10]]  # fmt: skip
+    return lines
+
+
+def kinds_of(folder: Path) -> Json:
+    """Each kind's spec in a set: `shape`, `instructions` and `checks` for a kind measured with groups and lists."""
+    return cast(Json, json.loads((folder / "set.json").read_text())["kinds"])
+
+
+def _leaf_reply(r: Json) -> Json:
+    citation = cast(Json, r.get("citation") or {})
+    return {"value": r.get("extractedValue"), "quote": citation.get("quote"), "page": citation.get("page")}
+
+
+def reply_of(shape: list[Json], fields: Json) -> Json:
+    """The reader's reply a stored answer came from, rebuilt from what it keeps (each leaf's and cell's value as
+    printed, its quote and page): what `--record` writes and `--replay` scores again with no model call."""
+    out: Json = {}
+    for f in shape:
+        r = cast(Json, fields.get(f["key"]) or {})
+        if f.get("type") == "group":
+            out[f["key"]] = reply_of(f["fields"], cast(Json, r.get("fields") or {}))
+        elif f.get("type") == "list":
+            rows: list[Json] = []
+            for row in cast(list[Json], r.get("rows") or []):
+                cells = cast(Json, row.get("cells") or {})
+                rows.append({"quote": row.get("quote"), "page": row.get("page"),
+                             "cells": {k: cast(Json, c).get("extractedValue") for k, c in cells.items()}})  # fmt: skip
+            out[f["key"]] = {"rows": rows}
+        else:
+            out[f["key"]] = _leaf_reply(r)
+    return out
+
+
+def replayed(shape: list[Json], reply: Json, texts: dict[int, str]) -> Json:
+    """A recorded reply scored by the service's own scorer (`ops_extract.result.scored`), as a read with no second
+    reader scores it: keyless, so a change to the scoring or the shapes is measured without a model call."""
+    status, out = scored(cast(list[FieldDefinition], shape), reply, texts, set(), file_id="replayed", many=False,
+                         review_below=None, floor=0.6)  # fmt: skip
+    return {"status": "done", "outcome": status, **out}
+
+
+def replay_run(folder: Path, recording: Path) -> Json:
+    """Every document of a set scored from its recorded reply, with no network."""
+    docs, _ = load_set(folder)
+    kinds = kinds_of(folder)
+    replies = cast(Json, json.loads(recording.read_text())["replies"])
+    extractions: dict[str, Json] = {}
+    for truth, data in docs:
+        if truth["id"] in replies and "shape" in kinds[truth["type"]]:
+            paged = truth["format"] in ("pdf", "docx")
+            texts = _texts(data, truth["format"], truth["id"]) if paged else {1: data.decode("utf-8", "ignore")}
+            extractions[truth["id"]] = replayed(kinds[truth["type"]]["shape"], replies[truth["id"]], texts)
+    truths = [t for t, _ in docs if t["id"] in extractions]
+    return {
+        "set": str(folder),
+        "replay": str(recording),
+        "structured": score_structured_set(truths, kinds, extractions),
+    }
 
 
 def set_report(result: Json) -> str:
@@ -719,10 +976,12 @@ def _real_run(a: argparse.Namespace) -> Json | int:
         httpx.Client(base_url=urls["documents"], headers=headers, auth=auth, timeout=600) as documents,
         httpx.Client(base_url=urls["models"], headers=model_headers, auth=model_auth, timeout=30) as models,
     ):
+        typed = ensure_types(documents, kinds_of(a.set_dir)) if a.set_dir else {}
 
         def one(truth: Json, data: bytes) -> tuple[Json, Json]:
             started = time.monotonic()
-            got = _read_one((files, documents), truth, data, definitions[truth["type"]], a.timeout)
+            asked = definitions[truth["type"]]
+            got = _read_one((files, documents), truth, data, asked, a.timeout, type_id=typed.get(truth["type"]))
             seconds[truth["id"]] = round(time.monotonic() - started, 1)
             e = got[1]
             error = f", {e['error']}" if e.get("error") else ""
@@ -770,7 +1029,20 @@ def _real_run(a: argparse.Namespace) -> Json | int:
     truths = [t for t, _ in docs]
     aliases = {n: {k: before[n].get(k) for k in ("name", "modelId", "version", "images")} for n in ALIASES}
     if a.set_dir:
-        scored = score_generated(truths, definitions, extractions)
+        kinds = kinds_of(a.set_dir)
+        shaped = [t for t in truths if "values" in t and "shape" in kinds[t["type"]]]
+        scored = score_generated([t for t in truths if t not in shaped], definitions, extractions)
+        if shaped:
+            scored["structured"] = score_structured_set(shaped, kinds, extractions)
+            print("\n".join(structured_report(scored["structured"])))
+        if a.record:
+            replies = {
+                t["id"]: reply_of(kinds[t["type"]]["shape"], cast(Json, extractions[t["id"]].get("fields") or {}))
+                for t in shaped
+                if extractions.get(t["id"], {}).get("status") == "done"
+            }
+            a.record.write_text(json.dumps({"set": str(a.set_dir), "replies": replies}, indent=2) + "\n")
+            print(f"recorded {len(replies)} replies: {a.record}")
         commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"], capture_output=True,
                                 text=True, check=False)  # fmt: skip
         return scored | {"commit": commit.stdout.strip(), "set": str(a.set_dir),

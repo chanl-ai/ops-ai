@@ -355,3 +355,47 @@ def test_court_order_struck_text_is_never_current() -> None:
     # Decided target: a handwritten value is always reviewed. Today's pipeline does not, so it is an expected fail.
     review = next(c for c in look.check(p.truth, unchecked) if c["check"] == "handwritten value is marked for review")
     assert review["expectedFail"] is True
+
+
+def test_a_shaped_set_scores_rows_and_cells_under_both_comparisons_from_recorded_replies(tmp_path: Path) -> None:
+    """A list scored only as a whole hides a dropped row or a wrong cell, and a looser comparison reported alone hides
+    a strict miss; a reply recorded once and replayed must score as the read it came from, with no model or key."""
+    import json  # noqa: PLC0415
+
+    shape = [
+        {"key": "invoice_number", "type": "text"},
+        {"key": "bill_to", "type": "group", "fields": [{"key": "name", "type": "text"}]},
+        {
+            "key": "lines",
+            "type": "list",
+            "fields": [{"key": "item", "type": "text"}, {"key": "amount", "type": "money"}],
+        },
+    ]
+    text = "INV-7\nBill to: Acme Ltd\nBolt 3.00\nNut 4.50\nWasher 1.25\n"
+    (tmp_path / "d1.txt").write_text(text)
+    rows = [{"item": "Bolt", "amount": 3.0}, {"item": "Nut", "amount": 4.5}, {"item": "Washer", "amount": 1.25}]
+    values = {"invoice_number": "INV-7", "bill_to": {"name": "Acme Ltd"}, "lines": rows}
+    (tmp_path / "d1.truth.json").write_text(json.dumps({"values": values}))
+    kinds = {"invoice": {"shape": shape, "documents": ["d1"]}}
+    (tmp_path / "set.json").write_text(
+        json.dumps({"kinds": kinds, "documents": {"d1": {"format": "txt", "file": "d1.txt"}}})
+    )
+    reply = {
+        "invoice_number": {"value": "INV-7", "quote": "INV-7", "page": 1},
+        "bill_to": {"name": {"value": "Acme Ltd.", "quote": "Acme Ltd", "page": 1}},
+        "lines": {"rows": [{"quote": "Bolt 3.00", "page": 1, "cells": {"item": "Bolt", "amount": "3.00"}},
+                           {"quote": "Nut 4.50", "page": 1, "cells": {"item": "Nut", "amount": "5.40"}}]},
+    }  # fmt: skip
+    read = measure.replayed(shape, reply, {1: text})
+    assert measure.reply_of(shape, read["fields"]) == reply, "a recorded reply replays as the read it came from"
+    (tmp_path / "replies.json").write_text(json.dumps({"replies": {"d1": reply}}))
+    scored = measure.replay_run(tmp_path, tmp_path / "replies.json")["structured"]
+    strict, loose = scored["strict"], scored["loose"]
+    lines = strict["documents"][0]["lists"]["lines"]
+    assert (lines["rows"], lines["read"], lines["cells"], lines["ok"]) == (3, 2, 6, 3), lines
+    assert [(m["row"], m["column"]) for m in lines["misses"]] == [(1, "amount"), (2, "item"), (2, "amount")]
+    assert [h["ok"] for h in strict["documents"][0]["header"]] == [True, False], (
+        "bill_to.name differs only by a full stop"
+    )
+    assert [h["ok"] for h in loose["documents"][0]["header"]] == [True, True]
+    assert strict["total"]["wholeDocuments"] == loose["total"]["wholeDocuments"] == 0.0
