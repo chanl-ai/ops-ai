@@ -13,7 +13,6 @@ deltas, in OpenAI's chunk shape.
 from __future__ import annotations
 
 import json
-import logging
 import re
 from collections.abc import AsyncIterator, Iterator, Mapping
 from dataclasses import dataclass, field
@@ -27,6 +26,7 @@ import httpx
 from pydantic import TypeAdapter
 
 from ops_service_kit.http import Json, JsonList, JsonValue
+from ops_service_kit.logging import quiet_request_logs
 from ops_service_kit.names import slugify
 from ops_service_kit.narrow import Malformed, a_list, an_object, json_list, json_object
 from ops_service_kit.scripted_vectors import SCRIPTED_WIDTH, scripted_vector
@@ -549,8 +549,7 @@ def litellm_module() -> ModuleType:
             held.append(Attempt(code, took, retry_after))
 
     # Its router logs the provider's error text at INFO, and a provider's 401 or 403 body can echo the key.
-    for name in ("LiteLLM", "LiteLLM Router", "LiteLLM Proxy"):
-        logging.getLogger(name).setLevel(logging.WARNING)
+    quiet_request_logs()
     litellm.turn_off_message_logging = True
     litellm.suppress_debug_info = True
     litellm.success_callback, litellm.failure_callback = [], []
@@ -616,7 +615,8 @@ class LiteLLMProvider(OpenAICompatibleProvider):
     def _openai(self) -> Any:
         import openai  # noqa: PLC0415
 
-        # A key is always given, so the OpenAI client never reads OPENAI_API_KEY from the environment.
+        # A key is always given, so the OpenAI client never reads OPENAI_API_KEY from the environment. The client
+        # refuses an empty key; a keyless connection's placeholder is never sent (`_keyless`).
         # openai 3 types its client as httpx2's; the app's httpx client is given as it is and sends every request.
         client: Any = self.client
         return openai.AsyncOpenAI(
@@ -627,6 +627,16 @@ class LiteLLMProvider(OpenAICompatibleProvider):
             timeout=self.timeout,
         )
 
+    def _keyless(self) -> dict[str, Any]:
+        """A keyless connection (a local server) sends no Authorization header, as a request with its placeholder
+        bearer is refused. The OpenAI client counts the header as omitted only when the request omits it, not the
+        client's defaults."""
+        if self.api_key:
+            return {}
+        import openai  # noqa: PLC0415
+
+        return {"extra_headers": {"Authorization": openai.omit}}
+
     async def _through(self, send: str, model_id: str, **request: Any) -> JsonValue:
         """The provider's answer to one call, sent through the router's `send`, as JSON; its failed attempts in
         `attempts`, the last one left out when the call failed, as the call's own row records it."""
@@ -635,7 +645,7 @@ class LiteLLMProvider(OpenAICompatibleProvider):
         router = self._router(model_id)
         try:
             r = await getattr(router, send)(
-                model=_SERVING, client=self._openai(), metadata={"ops_call": self.call}, **request
+                model=_SERVING, client=self._openai(), metadata={"ops_call": self.call}, **self._keyless(), **request
             )
         except Exception as e:
             self.attempts = failed[:-1]
