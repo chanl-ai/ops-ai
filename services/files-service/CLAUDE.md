@@ -71,6 +71,7 @@ console's `FileUpload` component rather than `make api`. Reference: [make/CLAUDE
 - A watch statement written in a helper => name the team where the isolation scans look (`team_visible` in the statement), or the scans go red
 - A size or version skip => key it on size and version tag together; an edit at the same size is otherwise neither fetched nor reported
 - A test that reads or writes `file_watches` => use a tenant connection; a bare connection sees nothing under row security
+- A route that returns a file's bytes, name or details to a person => declare `READS` (or `service_scope("view")`), so a person without `files.view` is refused it
 - A new `GET` route => add its row to `budgets.toml`, and open no second transaction in its session check; `tests/test_statement_budget.py` fails any route without a row
 - A store change (tables, repositories, migrations, queries) pushed after `make ci-local` alone => ci-local lists `store-mssql` as skipped, so run `deploy/database/mssql_remote.sh test services/files-service -q <tests>` before the push
 

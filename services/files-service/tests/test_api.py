@@ -437,16 +437,14 @@ async def test_a_retried_upload_with_one_idempotency_key_is_one_file(client: Cli
 
 
 async def test_the_detail_says_who_may_delete_and_a_chat_only_member_cannot(client: Client) -> None:
-    """A chat-only member reads a team file but neither sees Delete nor deletes it; a builder does both."""
+    """A builder sees Delete and deletes; a chat-only member, who does not read team files, does not delete one."""
     async with client() as builder:
         ticket = await _upload(builder)
         f = _data(await builder.post(f"/v1/files/uploads/{ticket['fileId']}/complete", headers=OPS))["file"]
         mine = _data(await builder.get(f"/v1/files/{f['id']}", headers=OPS))
     assert (mine["canEdit"], mine["canDelete"], mine["canPublish"]) == (False, True, False)
     async with client(role="chat_user") as chatter:
-        seen = _data(await chatter.get(f"/v1/files/{f['id']}", headers=OPS))
         refused = await chatter.delete(f"/v1/files/{f['id']}", headers=OPS)
-    assert seen["canDelete"] is False
     assert (refused.status_code, refused.json()["error"]["code"]) == (403, "role_required"), refused.text
 
 

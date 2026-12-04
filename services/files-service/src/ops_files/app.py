@@ -189,8 +189,20 @@ def service_scope(action: str, *, services_only: bool = False) -> Any:
     def mark(request: Request) -> None:
         request.state.files_service_action = action
         request.state.files_services_only = services_only
+        if action == "view":
+            request.state.files_reads = True
 
     return Depends(mark)
+
+
+def _reads(request: Request) -> None:
+    request.state.files_reads = True
+
+
+# A route that returns a file's bytes, name or details to a person asks files.view in the team they act in, so one
+# who holds a file id without it (a chat user given a citation) reads nothing of the file. `service_scope("view")`
+# sets it too; a person-only read route declares this.
+READS = Depends(_reads)
 
 
 async def who(p: CurrentCaller, request: Request) -> Who:
@@ -213,6 +225,8 @@ async def who(p: CurrentCaller, request: Request) -> Who:
         raise Forbidden("Only a service records this.", code="scope_required")
     if not p.team_id:
         raise Forbidden("Choose a team to work with files in.", code="team_required")
+    if getattr(request.state, "files_reads", False):
+        can(p, "files", "view", team=p.team_id, what="files")
     # files.manage (legal holds, the storage location) is an admin's in the grid; `can()` decides it.
     try:
         can(p, "files", "manage", team=p.team_id, what="files")
@@ -413,7 +427,7 @@ def create_files_app(
         found = await files.request_read(who, file_id, body, key=idempotency_key)
         return ok(found.model_dump(mode="json", by_alias=True), status=202)
 
-    @public.get("/{file_id}/read-requests/{key}", response_model=Envelope[ReadRequest])
+    @public.get("/{file_id}/read-requests/{key}", response_model=Envelope[ReadRequest], dependencies=[READS])
     async def get_read_request(file_id: str, key: str, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """A read request and, once its event was delivered, the run it started."""
         return ok((await files.read_request(who, file_id, key)).model_dump(mode="json", by_alias=True))
@@ -428,7 +442,7 @@ def create_files_app(
         stored = await files.set_data(who, file_id, body)
         return ok(stored.model_dump(mode="json", by_alias=True))
 
-    @public.get("/options", name="options", response_model=Envelope[OptionsPage])
+    @public.get("/options", name="options", response_model=Envelope[OptionsPage], dependencies=[READS])
     async def file_options(  # pyright: ignore[reportUnusedFunction]
         who: Caller,
         _: Tx,
@@ -472,7 +486,7 @@ def create_files_app(
         }
         return ok(detail.model_copy(update=flags).model_dump(mode="json", by_alias=True))
 
-    @public.post("/{file_id}/download-url", response_model=Envelope[DownloadLink])
+    @public.post("/{file_id}/download-url", response_model=Envelope[DownloadLink], dependencies=[READS])
     async def download_url(  # pyright: ignore[reportUnusedFunction]
         file_id: str, request: Request, who: Caller, body: Annotated[DownloadIn, Body()] = _NO_TTL
     ) -> JSONResponse:

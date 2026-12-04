@@ -67,6 +67,18 @@ def main() -> None:
         check("a service acting for another tenant gets 404", other.status_code == 404, other.text)
         still = f.get(f"/v1/files/{file_id}", headers=priya)
         check("the owner still reads it", still.status_code == 200, still.text)
+        lena = person(public, "l.brandt@harborpine.example", "team_ops")
+        chat_only = [
+            f.post(f"/v1/files/{file_id}/download-url", headers=lena),
+            f.get(f"/v1/files/{file_id}/content", headers=lena),
+            f.get(f"/v1/files/{file_id}", headers=lena),
+        ]
+        check(
+            "a chat-only member of the owning team with the file id gets 403 on the link, the bytes and the file",
+            [r.status_code for r in chat_only] == [403] * 3
+            and {r.json()["error"]["code"] for r in chat_only} == {"role_required"},
+            [r.text[:120] for r in chat_only],
+        )
     finish()
 
 
