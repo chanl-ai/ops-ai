@@ -233,3 +233,4 @@ target docs/usecases/tools-service/scripts/test-uc-754-api.py: not on the runner
 target docs/usecases/tools-service/scripts/test-uc-755-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/tools-service/scripts/test-uc-790-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/tools-service/scripts/test-uc-954-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
+check docs/usecases/agents-service/scripts/test-uc-085-ui.mjs: quarantined; its isVisible-to-waitFor change lands with the quarantine lift
