@@ -10,6 +10,7 @@ written."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import subprocess
@@ -28,6 +29,7 @@ import sqlalchemy as sa
 
 from ops_identity.fastapi import current_principal, current_tenant_caller
 from ops_models.app import create_models_app
+from ops_models.store.calls import CallLog
 from ops_service_kit.contract import response_checker
 
 from .conftest import ADMIN, PRICE, Models, accounts, admin_as, admins, past_the_call_log_policy, save_key, service_as
@@ -56,7 +58,7 @@ class Upstream:
     headers: dict[str, str] = field(default_factory=lambda: {})
     body: dict[str, Any] = field(default_factory=lambda: {"error": {"message": "refused"}})
 
-    def handle(self, request: httpx.Request) -> httpx.Response:
+    async def handle(self, request: httpx.Request) -> httpx.Response:
         sent = json.loads(request.content)
         model = str(sent.get("model"))
         planned = self.steps.get(model) or []
@@ -65,6 +67,8 @@ class Upstream:
         self.keys.append(request.headers.get("Authorization"))
         if step == "timeout":
             raise httpx.ReadTimeout("timed out", request=request)
+        if step == "hang":
+            await asyncio.sleep(60)
         if step == "reset":
             raise httpx.RemoteProtocolError("peer closed connection", request=request)
         if step.startswith("chunk-then-reset:"):
@@ -425,3 +429,43 @@ async def test_a_retry_after_past_the_deadline_ends_the_call(models: Models, mon
         assert took < 5, f"the call took {took:.1f}s past its 5s deadline"
         assert len(rig.upstream.hits) == 1, "a Retry-After longer than the time left is not waited out by retrying"
         assert await rig.models.spent(rig.key_id) == 0
+
+
+async def test_an_attempt_still_running_at_the_deadline_ends_the_call_with_every_attempt_logged(
+    models: Models, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPS_MODELS_CALL_DEADLINE_S", "2")
+    async with rigged(models) as rig:
+        rig.upstream.steps["gpt-up"] = ["500", "hang"]
+        r = await rig.complete()
+        assert (r.status_code, r.json()["error"]["code"], len(rig.upstream.hits)) == (504, "provider_timeout", 2)
+        found = await rows(rig.models, rig.key_id)
+        assert len(found) == len(rig.upstream.hits), found
+        call = next(c for c in found if c["attempt_of"] is None)
+        assert (call["outcome"], call["reason"]) == ("error", "provider_timeout"), found
+        assert [(c["outcome"], c["reason"], c["attempt_of"]) for c in found if c is not call] == [
+            ("retried", "provider_error", call["id"])
+        ], found
+        assert await rig.models.spent(rig.key_id) == 0
+
+
+async def test_a_retried_call_whose_attempt_rows_fail_to_write_keeps_its_charge(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record = CallLog.record
+
+    async def failing(self: CallLog, row: Any, **kw: Any) -> bool:
+        # The database refusing the attempt's row, after the provider answered and was paid.
+        if row["outcome"] == "retried":
+            raise sa.exc.OperationalError("INSERT model_call_log", {}, Exception("connection lost"))
+        return await record(self, row, **kw)
+
+    monkeypatch.setattr(CallLog, "record", failing)
+    rig.upstream.steps["gpt-up"] = ["500"]
+    with contextlib.suppress(sa.exc.OperationalError):
+        await rig.complete()
+    assert len(rig.upstream.hits) == 2
+    found = await rows(rig.models, rig.key_id)
+    call = [c for c in found if c["attempt_of"] is None]
+    assert len(call) == 1 and Decimal(str(call[0]["cost"])) > 0, found
+    assert await rig.models.spent(rig.key_id) == Decimal(str(call[0]["cost"])), "the answered call lost its charge"
