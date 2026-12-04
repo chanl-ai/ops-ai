@@ -53,6 +53,7 @@ class Models:
         self.steps = steps
         self.calls: list[dict[str, Any]] = []
         self.fail_once: set[int] = set()
+        self.refuse: set[int] = set()
 
     async def structured(
         self, system: str, user: str, schema: dict[str, Any], *, run: str, step: str, tenant: str, usage: Any = None,
@@ -64,6 +65,8 @@ class Models:
             if page in self.fail_once:
                 self.fail_once.discard(page)
                 raise ModelCallError("provider error", code="provider_error", status=502)
+            if page in self.refuse:
+                raise ModelCallError("refused key", code="provider_auth_failed", status=502)
             return {"markdown": self.markdown.get(page, f"page {page}")}
         answer = self.steps.get(step.replace(":", "_"))
         if answer is None:
@@ -221,3 +224,20 @@ async def test_a_provider_error_on_one_page_is_retried_and_the_page_is_kept(make
     assert sorted(asked) == [1, 2, 2], asked
     [first] = models.seen("extract")
     assert "Closing balance 1,204.55" in first["user"], first["user"]
+
+
+async def test_a_page_the_vision_model_never_read_is_read_again_on_the_next_extraction(make: Make) -> None:
+    # The first read's text layer stands in for page 2; keeping it would serve that stand-in to every later read.
+    need("tesseract")
+    models = Models({1: "Statement page one", 2: "Closing balance 1,204.55"})
+    models.refuse = {2}
+    s = service(make, models)
+    fid = await s.stored(scan_pdf(pages=2), name="statement.pdf", mime=PDF)
+    body = {"fileId": fid, "fields": RATE, "pageImages": True}
+    async with s.client as c:
+        assert (await c.post("/v1/documents/extractions", json=body, headers=OPS)).status_code == 200
+        models.refuse.clear()
+        assert (await c.post("/v1/documents/extractions", json=body, headers=OPS)).status_code == 200
+    asked = [c["images"][0].page for c in models.seen("read:markdown")]
+    assert asked.count(2) == 2, asked
+    assert "Closing balance 1,204.55" in models.seen("extract")[-1]["user"]

@@ -1088,8 +1088,10 @@ class Extractor:
             key = ""
         kept = await self.readings.markdown_kept(who, file, key) if self.readings is not None and key else None
         if kept is None:
-            kept = await self._converted(row, file, pages, pictures if seen else None, usage, limited=limited)
-            if self.readings is not None and key:
+            kept, whole = await self._converted(row, file, pages, pictures if seen else None, usage, limited=limited)
+            # A page the vision model failed on holds its text layer only for this read; kept, it would stand in
+            # for that page on every later read of the file.
+            if self.readings is not None and key and whole:
                 await self.readings.keep_markdown(who, file, key, kept)
         texts = {n: t for n, t in kept.items() if t.strip()}
         return replace(pages, texts=texts, ocr=set(), confidence={})
@@ -1097,7 +1099,8 @@ class Extractor:
     async def _converted(
         self, row: ExtractionRow, file: FileInfo, pages: Pages, pictures: Pictures | None, usage: Usage, *,
         limited: bool,
-    ) -> dict[int, str]:  # fmt: skip
+    ) -> tuple[dict[int, str], bool]:  # fmt: skip
+        """The pages' Markdown, and whether every page the vision model was asked for came back."""
         if not markdown.paged(file.mime):
             data = await self.files.read(Who(tenant_id=row.tenant_id, team=row.team, actor=row.asked_by), file)
             try:
@@ -1105,11 +1108,11 @@ class Extractor:
             except Exception as e:
                 log.warning("native conversion failed", extra={"extraction": row.id, "error": type(e).__name__})
                 units = None
-            return units if units is not None else dict(pages.texts)
+            return (units if units is not None else dict(pages.texts)), True
         numbers = sorted(pages.texts) if limited else list(range(1, max(pages.count, 1) + 1))
         numbers = numbers[:MARKDOWN_PAGES]
         if pictures is None or self.models is None:
-            return {n: f"{markdown.TEXT_LAYER}\n{pages.texts[n]}" for n in numbers if n in pages.texts}
+            return {n: f"{markdown.TEXT_LAYER}\n{pages.texts[n]}" for n in numbers if n in pages.texts}, True
         models = self.models
         slots = asyncio.Semaphore(MARKDOWN_SLOTS)
 
@@ -1117,7 +1120,7 @@ class Extractor:
             async with slots:
                 image = await pictures.upright(n)
                 if image is None:
-                    return n, None
+                    return n, ""
 
                 async def ask() -> JsonValue:
                     return await models.structured(
@@ -1128,12 +1131,15 @@ class Extractor:
                 return n, await markdown.vision_page(ask, n)
 
         out: dict[int, str] = {}
+        whole = True
         for n, text in await asyncio.gather(*(one(n) for n in numbers)):
-            if text is not None:
+            # "" is a page with no picture to send; None is one the vision model never answered.
+            whole = whole and text is not None
+            if text:
                 out[n] = text
             elif n in pages.texts:
                 out[n] = f"{markdown.TEXT_LAYER}\n{pages.texts[n]}"
-        return out
+        return out, whole
 
     async def _second_opinion(
         self, row: ExtractionRow, file: FileInfo, fields: list[FieldDefinition], first: Json, pages: Pages, *,
