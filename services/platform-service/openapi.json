@@ -2788,7 +2788,8 @@
               "plugin_updates",
               "area_tabs",
               "agents_v2",
-              "risk_area"
+              "risk_area",
+              "sample_settings"
             ],
             "title": "Name",
             "type": "string"

@@ -1,5 +1,7 @@
 'use client';
 
+import { FlagGate } from '@/components/shared/flag-gate';
+import { SAMPLE_SETTINGS } from '@/lib/settings-tree';
 import * as React from 'react';
 import { Copy, LogOut, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
@@ -29,7 +31,7 @@ const MIN = 12;
 const ALL = { page: 1, pageSize: 50 };
 
 /** Account → Security: password (password accounts only), two-step methods and recovery codes, and where you are signed in. */
-export default function AccountSecurityPage() {
+function AccountSecurityPage() {
   const profile = useAccountProfile();
   const devices = useMfaDevices();
   const sessions = useAccountSessions(ALL);
@@ -240,5 +242,14 @@ export default function AccountSecurityPage() {
         <span />
       </DialogShell>
     </PageLayout>
+  );
+}
+
+// Still drawn from sample data, so offered only while the install turns the sample_settings flag on.
+export default function AccountSecurityPageRoute() {
+  return (
+    <FlagGate flag={SAMPLE_SETTINGS}>
+      <AccountSecurityPage />
+    </FlagGate>
   );
 }
