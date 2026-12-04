@@ -14,13 +14,13 @@ A Security admin connects the endpoint, and the workspace owner decides which mo
 1. Open **Settings › Workspace › Models › Connections** and connect a provider. Pick it from the list, then give its endpoint and key. After you save, the key is never shown again and no team can read it.
 2. Open **Settings › Workspace › Models › Aliases**. As the workspace owner, point an alias such as `default` at one of the provider's models, and record the highest data level that model may receive: public, internal, confidential or restricted.
 3. Open an agent and press **Test**. The answer comes from your endpoint.
-4. Open **Settings › Workspace › Usage and cost** to see the tokens and cost. The models service keeps a call log with one row per call: the key, the model, tokens, cost, time taken and outcome. It holds no prompt or answer text.
+4. Ask your operator for the tokens and cost from the call log. The models service keeps one row per call, with the key, the model, tokens, cost, time taken and outcome, and no prompt or answer text. The **Usage and cost** page under **Settings › Workspace** shows sample data for now, so it stays hidden unless your operator turns on `sample_settings`.
 
 Any endpoint that speaks the OpenAI chat completions API can serve: OpenAI, Anthropic and Google Gemini through their OpenAI-compatible APIs, Azure OpenAI, Amazon Bedrock, a private deployment, or your bank's own gateway.
 
 ## A test through your endpoint
 
-A test turn answers from the endpoint you chose, and the usage page shows its cost. A call that the gateway refuses is logged the same way, with the reason, so you can see why a call stopped, for example because the key had spent its budget or the model was not cleared for the data.
+A test turn answers from the endpoint you chose, and the call log records its cost. A call that the gateway refuses is logged the same way, with the reason, so you can see why a call stopped, for example because the key had spent its budget or the model was not cleared for the data.
 
 ## Direct model calls
 

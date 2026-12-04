@@ -14,7 +14,7 @@ code. Read the area your use case touches, then start with the [Quickstart](quic
 |---|---|
 | Chat with an agent: streamed answers, citations, tables and charts in the conversation | Built |
 | Tool calls from chat, with a person approving each write and a fresh sign-in for payments | Built |
-| Knowledge bases with answers cited by page and section | Built: search by meaning and keywords together, each result saying which ran and where its passage sits (page and section), on PostgreSQL with pgvector only; not built on SQL Server |
+| Knowledge bases with answers cited by page and section | Built: search by meaning and keywords together, each result saying which kind of search found it and where its passage sits (page and section), on PostgreSQL with pgvector only; not built on SQL Server. A citation in chat opens the document at the cited piece, and an uploaded file with no title of its own is cited by its file name |
 | A base's own written answer in the Test sheet and on the query route | Built for bases on the Balanced or Precise preset. When no model can write the answer, the passages come back with the reason |
 | Deleting one document from a knowledge source | Built. A builder or admin of the team can do it, and the document leaves search in every base the source feeds |
 | Skills: versioned instructions an agent loads when they match, published through review | Built |
@@ -115,6 +115,7 @@ code. Read the area your use case touches, then start with the [Quickstart](quic
 | A publish review for every definition, with a team policy for which publishes need one | Built |
 | The audit log and the security audits | Built |
 | A tamper-evident audit chain, retention settings and export to WORM storage | Planned |
+| Settings pages for usage and cost, notifications, webhooks, gate policies and a person's own security | Partial: the pages show sample data, so they are hidden unless an install turns on the `sample_settings` feature flag |
 | An AI Risk area: a portfolio of risk projects, each project's hub and an assessment draft | Partial: an install turns it on with the `risk_area` feature flag, and it shows fictional sample data marked as such until a stored source replaces it; any member of the team can read it |
 
 ## Deployment and operations
