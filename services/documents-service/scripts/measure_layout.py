@@ -286,8 +286,8 @@ def report(current: Json, layout: Json, seen: Json, current_seconds: float) -> s
 STEPS = ("layout-map", "layout-look")
 # Refusals that come from how the stack is set up, not from a document: every later call would meet the same one, so
 # the run stops at the first rather than spending the set's reads on calls that cannot answer.
-SET_UP = ("provider_key_missing", "model_unavailable", "shared_model_unavailable", "images_not_cleared",
-          "alias_not_found", "price_required", "sensitivity_not_cleared")  # fmt: skip
+SET_UP = ("provider_key_missing", "provider_auth_failed", "model_unavailable", "shared_model_unavailable",
+          "images_not_cleared", "alias_not_found", "price_required", "sensitivity_not_cleared")  # fmt: skip
 
 
 def _set_up_fault(error: Any) -> str | None:

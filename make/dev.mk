@@ -169,11 +169,11 @@ docs-layout-env: ## Build .venv-layout: the workspace lock plus the layout pipel
 		| uv pip install --quiet --python $(LAYOUT_VENV)/bin/python --no-deps -r -
 	@uv pip install --quiet --python $(LAYOUT_VENV)/bin/python --torch-backend cpu --exclude-newer 2026-11-01T00:00:00Z --no-deps -r $(LAYOUT_REQS).txt
 
-docs-baseline: ## Measure extraction on the 20-document short set and 4 look-alike pages, per kind and field; refuses without BUDGET (USD, at most 10); SCRIPTED=1 scores a scripted model with no network; PIPELINE=layout puts the layout-first pipeline beside it (in .venv-layout, about 1.6 GB, built by docs-layout-env)
+docs-baseline: ## Measure extraction on the 20-document short set and 4 look-alike pages, per kind and field; refuses without BUDGET (USD, at most 10); SCRIPTED=1 scores a scripted model with no network; PIPELINE=layout puts the layout-first pipeline beside it (in .venv-layout, about 1.6 GB, built by docs-layout-env); MODEL_AS=platform reads a shared-connection model as the install's Owner
 	@$(if $(filter layout,$(PIPELINE)),$(MAKE) --no-print-directory docs-layout-env && $(LAYOUT_VENV)/bin/python,uv run --quiet python) \
 		$(ROOT)/services/documents-service/scripts/measure_extraction_set.py --as $(AS) \
 		$(if $(SCRIPTED),--scripted,$(if $(BUDGET),--budget-usd $(BUDGET))) $(if $(ALLOW_FAKE),--allow-fake) \
-		$(if $(PIPELINE),--pipeline $(PIPELINE)) $(if $(OUT),--out $(OUT))
+		$(if $(PIPELINE),--pipeline $(PIPELINE)) $(if $(OUT),--out $(OUT)) $(if $(MODEL_AS),--model-as $(MODEL_AS))
 
 ports: ## Print the ports this stack uses
 	@printf '  offset %s, compose project %s, state in %s\n' "$(OPS_PORT_OFFSET)" "$(OPS_COMPOSE_PROJECT)" "$(OPS_RUN_DIR)"
