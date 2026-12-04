@@ -12,8 +12,8 @@ import { join } from 'node:path';
 import { check, chromium, consoleSignIn, evidenceDir, expectSampleDataOn, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 
 // No service answers the header search's recent and query reads or the wiki's pages yet (api/index.ts serves neither), so the
-// console's mock answers them on these pages only, as it does Gate policies (step 15's crumbs); this use case walks the sidebar, not that data.
-expectSampleDataOn('/chat', '/data/wiki', '/settings/policies/gates');
+// console's mock answers them on these two pages only; this use case walks the sidebar and search's page list, not that data.
+expectSampleDataOn('/chat', '/data/wiki');
 const PASSWORD = 'northfield-demo';
 const PRIYA = 'p.shah@harborpine.example';
 const JAMES = 'j.richardson@harborpine.example';
@@ -339,7 +339,7 @@ async function walk(consoleUrl, browser, errors, mode) {
     await priya.setViewportSize({ width: 1440, height: 1000 });
     const seen = {};
     // The settings trails are the longest (four crumbs), then a Governance child page.
-    for (const route of ['/policies', '/settings/policies/gates', '/settings/security/egress', '/settings/workspace/model-providers', '/tools/calls', '/logs/background']) {
+    for (const route of ['/policies', '/settings/policies/publish-reviews', '/settings/security/egress', '/settings/workspace/model-providers', '/tools/calls', '/logs/background']) {
       await open(priya, route);
       seen[route] = await priya.evaluate(() => {
         const nav = document.querySelector('header nav[aria-label=Breadcrumb]');
