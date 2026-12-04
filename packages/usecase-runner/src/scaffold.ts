@@ -1,7 +1,7 @@
 // `new <service> "<title>"`: the next id, a doc from the template, a registry row, and an api script that fails until
 // it is written, so a new use case cannot pass before it tests anything.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { UseCase } from './registry.ts';
 import { USECASE_DIR } from './resolve.ts';
@@ -40,10 +40,20 @@ const ID = /uc-\d{3}\b/g;
 export function takenIds(root: string): Set<string> {
   const taken = new Set<string>();
   const walk = (dir: string): void => {
-    for (const name of readdirSync(dir)) {
-      const p = join(dir, name);
-      if (statSync(p).isDirectory()) walk(p);
-      else if (name.endsWith('.md')) for (const m of readFileSync(p, 'utf8').matchAll(ID)) taken.add(m[0]);
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, entry.name);
+      if (entry.isDirectory()) walk(p);
+      else if (entry.name.endsWith('.md')) {
+        let text: string;
+        try {
+          text = readFileSync(p, 'utf8');
+        } catch (e) {
+          // a page removed while the walk runs holds no id
+          if ((e as NodeJS.ErrnoException).code === 'ENOENT') continue;
+          throw e;
+        }
+        for (const m of text.matchAll(ID)) taken.add(m[0]);
+      }
     }
   };
   if (existsSync(join(root, USECASE_DIR))) walk(join(root, USECASE_DIR));
