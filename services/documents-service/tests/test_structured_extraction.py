@@ -284,6 +284,30 @@ async def test_7_a_failed_check_is_judged_or_sent_to_review_by_its_action(make: 
     assert len(models.seen("extract:judge")) == 1, "onFail review sends nothing to the judge"
 
 
+async def test_7b_a_check_set_to_reject_fails_the_extraction_naming_it_with_no_judge_or_review(make: Make) -> None:
+    balance = {"id": "runs", "kind": "running_balance", "rows": "lines[*]", "opening": "opening", "amount": "amount",
+               "balance": "balance", "onFail": "reject"}  # fmt: skip
+    broken = statement("58.00")
+    models = Models(extract=broken, extract_second=broken, extract_judge=statement("85.00"))
+    s = service(make, models)
+    fid = await s.stored(STATEMENT_TEXT.encode(), name="statement.txt")
+    async with s.client as c:
+        r = await c.post(
+            "/v1/documents/extractions",
+            json={"fileId": fid, "documentTypeId": await typed(c, STATEMENT, checks=[balance])},
+            headers={**OPS, "Idempotency-Key": "statement-1"},
+        )
+        again = await c.post(
+            "/v1/documents/extractions",
+            json={"fileId": fid, "documentTypeId": "invoice"},
+            headers={**OPS, "Idempotency-Key": "statement-1"},
+        )
+    body = r.json()["data"]
+    assert (body["status"], body["error"]["code"], body["error"]["details"]) == ("failed", "check_rejected", ["runs"])
+    assert again.json()["data"]["id"] == body["id"] and again.json()["data"]["status"] == "failed", again.text
+    assert models.seen("extract:judge") == [] and len(models.seen("extract")) == 1, "nothing judged or read again"
+
+
 async def test_8_a_wrong_date_cell_with_intact_arithmetic_is_judged_and_kept_as_printed(make: Make) -> None:
     first = statement("85.00")
     second = statement("85.00")
