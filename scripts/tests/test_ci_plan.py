@@ -442,7 +442,9 @@ def _gate_repos(tmp_path: Path, weaken: str) -> tuple[Path, str, dict[str, str]]
     step = next(s for s in _ci_ok()[0]["steps"] if s.get("name") == "The base revision's copy of the gate")
     subprocess.run(["bash", "-c", step["run"]], cwd=work, env=env, check=True, capture_output=True)
     if Path(env["GITHUB_ENV"]).exists():
-        env.update(line.split("=", 1) for line in Path(env["GITHUB_ENV"]).read_text().splitlines())
+        for line in Path(env["GITHUB_ENV"]).read_text().splitlines():
+            key, _, value = line.partition("=")
+            env[key] = value
     return work, base, env
 
 
