@@ -454,12 +454,16 @@ async def _stored_from(rt: Runtime, me: Principal, spec: doc.AgentSpec, raw: Jso
         check_limits(limits_of(stored), stored)
     _check_widget_tools(stored)
     check_pins_hold(cast(StoredSpec, stored))
+    own = str(stored.get("model") or "") or rt.settings.model_alias
     settings = dict(cast(dict[str, float | int | str], stored.get("modelSettings") or {}))
-    # A temperature range callers may pick from is a temperature every such call carries: held to the same knobs.
-    if "limits" in stored and (t := limits_of(stored).temperature) is not None:
-        settings.setdefault("temperature", t.default)
     if settings:
-        await _checked_model_settings(rt, str(stored.get("model") or "") or rt.settings.model_alias, settings)
+        await _checked_model_settings(rt, own, settings)
+    # A temperature range callers may pick from is a temperature every turn carries, on whichever allowed model the
+    # turn switches to (activities/overrides.py), so each allowed model must take one.
+    if "limits" in stored and (t := limits_of(stored).temperature) is not None:
+        allowed = [m or rt.settings.model_alias for m in limits_of(stored).allowed_models]
+        for alias in dict.fromkeys([own, *allowed]):
+            await _checked_model_settings(rt, alias, {"temperature": t.default})
     return stored
 
 
