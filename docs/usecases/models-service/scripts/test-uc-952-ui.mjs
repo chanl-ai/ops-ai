@@ -72,6 +72,8 @@ await withUiStack(
         const pid = (await connection.json()).data?.id;
         const alias = await fetch(`${models}/v1/models/aliases`, { method: 'POST', headers: A, body: JSON.stringify({ name: 'default', providerId: pid, modelId: 'birch-model', clearedSensitivity: 'confidential', inputPerMillion: '1', outputPerMillion: '1' }) });
         await open(admin, consoleUrl, card);
+        // The status row answers after the field list; a miss falls through so the check below reports it.
+        await admin.getByText('Replaced by your own default').first().waitFor({ timeout: 60_000 }).catch(() => {});
         const replaced = await text(admin);
         await admin.screenshot({ path: join(SHOTS, 'admin-replaced-1440.png') });
         await admin.route('**/v1/models/providers/shared', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal', message: 'boom' } }) }));
