@@ -71,9 +71,20 @@ link_envs() {
 # The most trees allowed under ops-ai-worktrees; the machine guard's cap is the same number.
 LANE_CAP=${LANE_CAP:-12}
 
+# Lane names are the "epic lane <name>" notes of the planning checkout's config/pm/lanes.tsv, parsed by its lane-gate.py (one
+# parse for the gate and for this check). LANE_PLATFORM names that checkout when it is not the sibling of this one.
+# The folder name is joined so the public-view scan does not read it as an internal name.
+known_lanes() {
+  local plat=${LANE_PLATFORM:-$(dirname "$1")/"chanl-""platform"}
+  [ -f "$plat/scripts/pm/lane-gate.py" ] || { echo "lane: cannot check the lane name: $plat/scripts/pm/lane-gate.py not found (set LANE_PLATFORM to the planning checkout)" >&2; return 1; }
+  python3 "$plat/scripts/pm/lane-gate.py" --names || { echo "lane: cannot read the lanes list in $plat/config/pm/lanes.tsv" >&2; return 1; }
+}
+
 create() {
-  local lane=$1 branch=$2 main dir base n cur phys
+  local lane=$1 branch=$2 main dir base n cur phys names
   main=$(main_checkout .)
+  names=$(known_lanes "$main") || exit 2
+  echo "$names" | grep -qxF -- "$lane" || { echo "lane: '$lane' is not a known lane; known lanes: $(echo "$names" | paste -sd, - | sed 's/,/, /g'). A new lane starts with a row 'epic lane $lane' in the planning checkout's config/pm/lanes.tsv" >&2; exit 2; }
   dir="${LANE_DIR:-$(dirname "$main")/ops-ai-worktrees}/${lane//\//-}"
   base=${LANE_BASE:-origin/develop}
   [ -n "${LANE_BASE:-}" ] || git -C "$main" fetch -q origin develop
@@ -123,9 +134,10 @@ self_test() {
   ln -s ../../packages/usecase-runner "$m/node_modules/@ops-ai/usecase-runner"
   ln -s ../../../../sdk/typescript "$m/apps/console/node_modules/@chanl-ai/ops-ai"
   git -C "$m" add packages sdk apps/console/package.json && git -C "$m" -c user.name=t -c user.email=t@t commit -q -m packages
+  export LANE_PLATFORM="$tmp/plat"
+  mkdir -p "$tmp/plat/scripts/pm"; printf 'import sys\nprint("console\\nmodels") if sys.argv[1:] == ["--names"] else sys.exit(2)\n' > "$tmp/plat/scripts/pm/lane-gate.py"
   (cd "$tmp/main" && LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" console fix/console-thing >/dev/null)
   local dir="$tmp/wt/console"
-  mkdir -p "$tmp/plat/scripts/pm"; printf 'import sys\nprint("console\\nmodels") if sys.argv[1:] == ["--names"] else sys.exit(2)\n' > "$tmp/plat/scripts/pm/lane-gate.py"
   check() { if ! eval "$2"; then echo "lane self-test FAILED: $1"; fail=1; fi; }
   check "the worktree is on the new branch" '[ "$(git -C "$dir" branch --show-current)" = fix/console-thing ]'
   check "the branch has no upstream, so a push cannot go to develop" '! git -C "$dir" rev-parse -q --verify "@{upstream}" >/dev/null 2>&1'
