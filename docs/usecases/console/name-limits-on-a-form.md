@@ -27,7 +27,7 @@ saves. The New guardrail dialog stands for every form that takes its name throug
 
 | Layer | Script | State |
 |---|---|---|
-| ui | none | removed 2026-12-04: the per-screen part runs on every walk screen as the shared `form-enter` check (`scripts/agents/ui_walk.mjs`); not carried over: the 200- and 201-letter name steps |
+| ui | `scripts/test-uc-768-ui.mjs` | draft |
 
 ## Non-vacuous check
 

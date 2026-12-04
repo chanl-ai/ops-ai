@@ -152,7 +152,9 @@ export function sharedChecks(opts) {
   if (pager && !/Page \d+ of \d+/.test(pager.textContent ?? '')) add('pager', 'uc-098', 'a pager with no "Page n of m"');
   // Layout: a text field sits in a form so Enter saves it (uc-097); search and filter boxes, pickers and the composer are exempt.
   if (!shell) {
-    const loose = [...document.querySelectorAll('main input[type=text], main input:not([type]), main input[type=email], main input[type=password], main textarea')].filter(visible).filter((el) => {
+    // A dialog portals to the body, outside main, so both roots are searched.
+    const fields = ['input[type=text]', 'input:not([type])', 'input[type=email]', 'input[type=password]', 'textarea'];
+    const loose = [...document.querySelectorAll(['main', '[role=dialog]'].flatMap((root) => fields.map((f) => `${root} ${f}`)).join(', '))].filter(visible).filter((el) => {
       const named = `${el.getAttribute('aria-label') ?? ''} ${el.getAttribute('placeholder') ?? ''} ${el.getAttribute('type') ?? ''}`;
       return !el.closest('form') && !el.readOnly && !el.disabled && !/search|filter|find/i.test(named) && !el.closest('[role=combobox], [role=listbox], [cmdk-root], [data-slot=select-content]') && !el.hasAttribute('role');
     });
@@ -377,7 +379,14 @@ async function selfTest() {
   <div data-slot="tabs-list" style="width:120px;overflow:visible"><span data-slot="tabs-trigger" style="display:inline-block;width:40px;overflow:hidden;white-space:nowrap">Long tab label here</span></div>
   <fieldset data-testid="sample-data-gate"><button>Save</button></fieldset></main></body></html>`;
   const clean = '<!doctype html><title>clean</title><nav data-sidebar="sidebar"><a href="/clean" data-active="true">Clean</a></nav><main><div data-testid="page-header"><h1>Clean</h1></div><button>Details</button></main>';
+  // A dialog portals outside main: its loose text field is the only breach on this page.
+  const dialog = '<!doctype html><title>dialog</title><nav data-sidebar="sidebar"><a href="/dialog" data-active="true">Dialog</a></nav><main><div data-testid="page-header"><h1>Dialog</h1></div></main><div role="dialog" aria-label="New agent"><input type="text" aria-label="Name"><button>Create agent</button></div>';
   const server = createServer((req, res) => {
+    if (req.url === '/dialog') {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end(dialog);
+      return;
+    }
     if (req.url === '/broken') {
       res.writeHead(200, { 'content-type': 'text/html' });
       res.end(broken);
@@ -400,6 +409,7 @@ async function selfTest() {
   const good = await inspect(page, `${origin}/clean`, { settleMs: 100 });
   const ruled = await inspect(page, `${origin}/broken`, { settleMs: 100, member: true, narrow: true });
   const tidy = await inspect(page, `${origin}/clean`, { settleMs: 100, member: true, narrow: true });
+  const dialogRuled = await inspect(page, `${origin}/dialog`, { settleMs: 100, member: true, narrow: true });
   await browser.close();
   server.close();
   const hit = (check) => (ruled.shared ?? []).some((f) => f.check === check);
@@ -410,6 +420,7 @@ async function selfTest() {
     ['a control with no accessible name is counted', bad.unnamedControls === 1],
     ['a clean page is OK with nothing listed', good.ok && !good.errors.length && !good.failed.length && !good.scrollsSideways],
     ...['header', 'cell-overflow', 'number-align', 'field-contrast', 'row-tab-stops', 'pager', 'form-enter', 'sample-data', 'stuck-loading', 'sidebar-lit', 'member-write', 'phone-tabs', 'phone-list'].map((c) => [`the shared ${c} check names a page that breaks it`, hit(c)]),
+    ['form-enter names a text field that sits in a dialog outside main', (dialogRuled.shared ?? []).some((f) => f.check === 'form-enter')],
     ['a page that follows every shared rule has no shared finding at the member and phone passes', tidy.ok && (tidy.shared ?? []).length === 0],
     ['the origin follows the stack offset on localhost', originOf(undefined, { OPS_PORT_OFFSET: '100' }, 'http://localhost:3016') === 'http://localhost:3116'],
     ['a local 127.0.0.1 origin is walked as localhost', originOf('http://127.0.0.1:3216', {}, 'x') === 'http://localhost:3216'],

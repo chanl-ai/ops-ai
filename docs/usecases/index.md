@@ -67,7 +67,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-093 | files-service | A member stores a file once and it is downloaded, held and deleted under its rules | api | `files-service/file-lifecycle.md` |
 | uc-094 | files-service | Another team's file is missing on every files-service route | api | `files-service/file-team-boundary.md` |
 | uc-096 | console | Make, fill, ask and retire a knowledge base | ui | `knowledge/knowledge-base-end-to-end.md` |
-| uc-097 | console | A builder saves create dialogs and account settings with Enter, and Cancel never saves | none | `console/forms-save-on-enter.md` |
+| uc-097 | console | A builder saves create dialogs and account settings with Enter, and Cancel never saves | ui | `console/forms-save-on-enter.md` |
 | uc-098 | console | A builder pages and searches a growing list on the server | none | `console/lists-page-on-the-server.md` |
 | uc-099 | console | A viewer sees the team's records read-only | api | `console/viewer-sees-read-only-pages.md` |
 | uc-100 | console | The console matches the page plan: Overview, no Templates, All chats under Chat, reviewer | none | `console/console-matches-page-plan.md` |
@@ -274,7 +274,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-707 | agents-service | An account a workflow or agent names is not deleted until nothing names it | api, ui | `agents-service/an-account-in-use-is-not-deleted.md` |
 | uc-708 | agents-service | An expired sign-in on an account a step, agent or chat names waits for a new sign-in and never uses another account | api | `agents-service/an-expired-named-account-waits-for-sign-in.md` |
 | uc-709 | tools-service | Changing who signs in to each person makes calls act as the person, and schedules keep the shared login | api | `tools-service/changing-who-signs-in-to-each-person.md` |
-| uc-710 | console | A new row shows right after it is added, whatever page or search the list is on | none | `console/new-row-shows-after-add.md` |
+| uc-710 | console | A new row shows right after it is added, whatever page or search the list is on | ui | `console/new-row-shows-after-add.md` |
 | uc-720 | models-service | A refused model call in chat says what went wrong with the provider and what to do, worded for an admin or a member | ui | `models-service/a-refused-model-call-says-what-to-do.md` |
 | uc-721 | tools-service | A connected app writes at once: every tool on and writes run without asking until a team admin turns asking on, per team or per app; a turned-off tool says how to turn it on | api, sdk, ui | `tools-service/a-connected-app-writes-at-once.md` |
 | uc-730 | console | A team admin decides whether agents ask before changing an app with one switch on Approvals, who answers once it is on, and a test-account checkbox under Advanced | ui | `console/an-admin-decides-approvals-with-one-switch.md` |
@@ -312,7 +312,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-765 | console | A builder asks two versions of an agent one question and reads the replies side by side | ui | `console/agent-versions-side-by-side.md` |
 | uc-766 | console | A role given to a group, and the approvals cell on the role's page | ui | `console/role-for-a-group-and-approvals.md` |
 | uc-767 | console | A person who only chats sees My apps in the sidebar and can chat | ui | `console/chat-only-person-my-apps.md` |
-| uc-768 | console | One create form holds a name to the same rule the server keeps | none | `console/name-limits-on-a-form.md` |
+| uc-768 | console | One create form holds a name to the same rule the server keeps | ui | `console/name-limits-on-a-form.md` |
 | uc-769 | console | My apps is a page of its own, the same for an admin and a member | ui | `console/my-apps-page.md` |
 | uc-770 | tools-service | Admins see people's app sign-ins and end one | ui | `tools-service/admins-see-people-s-app-sign.md` |
 | uc-771 | agents-service | A builder takes a new skill to its first publish in under ten minutes | ui | `agents-service/a-builder-takes-a-new-skill.md` |

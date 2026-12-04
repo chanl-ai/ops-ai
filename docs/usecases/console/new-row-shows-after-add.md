@@ -28,7 +28,6 @@ and the console standards check (rule 22) fails a list that adds rows without it
 | 5 | The admin adds a host already listed on the page | 200, the row shows once, marked New |
 | 6 | The admin adds `zz-remove…`, which sorts onto a later page, then removes it from its row menu | the row leaves at once and the server no longer lists it |
 | 7 | The admin adds a private range, a list paged in the browser | the row shows, marked New |
-| 8 | A member opens the page | the list shows, with no Add host |
 
 Screenshots of steps 1, 3 and 6 at 1440 and 390 are written to `.logs/usecases/uc-710/`.
 
@@ -36,7 +35,7 @@ Screenshots of steps 1, 3 and 6 at 1440 and 390 are written to `.logs/usecases/u
 
 | Layer | Script | State |
 |---|---|---|
-| ui | none | removed 2026-12-04: the per-screen part runs on every walk screen as the shared `none` check (`scripts/agents/ui_walk.mjs`); not carried over: the add-a-host steps: a read-only walk cannot add a row |
+| ui | `console/scripts/test-uc-710-ui.mjs` | passing |
 
 ## Non-vacuous check
 

@@ -29,7 +29,7 @@ The script starts the stack with the console's mock sign-in (James).
 
 | Layer | Script | State |
 |---|---|---|
-| ui | none | removed 2026-12-04: checked the old page plan on the mock-backed console; uc-723 and uc-552 own the sidebar and Overview now |
+| ui | none | removed 2026-12-04: the Overview and the chats column are steps of the uc-552 ui script, and a lit sidebar row on every screen is the shared `sidebar-lit` check; nothing checks the missing Templates tab or the Reviewer label now |
 
 ## Non-vacuous check
 

@@ -48,6 +48,8 @@
     "apps/console/src/components/*.tsx"
    ],
    "usecases": [
+    "uc-097",
+    "uc-710",
     "uc-404"
    ]
   },
@@ -361,7 +363,8 @@
    ],
    "usecases": [
     "uc-085",
-    "uc-104"
+    "uc-104",
+    "uc-097"
    ]
   },
   {
@@ -771,7 +774,8 @@
     "apps/console/src/app/settings/egress/**"
    ],
    "usecases": [
-    "uc-012"
+    "uc-012",
+    "uc-710"
    ]
   },
   {
@@ -780,7 +784,9 @@
     "apps/console/src/app/settings/account/page.tsx",
     "apps/console/src/app/account/**"
    ],
-   "usecases": []
+   "usecases": [
+    "uc-097"
+   ]
   },
   {
    "row": "page: My security",

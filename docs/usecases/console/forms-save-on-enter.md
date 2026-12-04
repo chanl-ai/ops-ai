@@ -29,4 +29,4 @@ only way to create a version, and [uc-106](lists-preview-and-versioned-saves.md)
 
 | Layer | Script |
 |---|---|
-| ui | none | removed 2026-12-04: the per-screen part runs on every walk screen as the shared `form-enter` check (`scripts/agents/ui_walk.mjs`); not carried over: the Enter-in-a-dialog steps |
+| ui | `docs/usecases/console/scripts/test-uc-097-ui.mjs` |
