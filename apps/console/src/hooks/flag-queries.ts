@@ -13,10 +13,17 @@ export type FlagState = 'loading' | 'on' | 'off';
  * so every flag is off; a failed read is off too, the safe side for a feature not yet released.
  */
 export function useFlagState(name: FlagName): FlagState {
+  return useFlagStates()(name);
+}
+
+/** useFlagState as a function, for a list whose flags are known only as data (the sidebar's rows). */
+export function useFlagStates(): (name: FlagName) => FlagState {
   const me = useMe();
-  if (!me.isEnabled || me.isError) return 'off';
-  if (me.isPending) return 'loading';
-  return me.data.flags?.find((f) => f.name === name)?.on ? 'on' : 'off';
+  return (name) => {
+    if (!me.isEnabled || me.isError) return 'off';
+    if (me.isPending) return 'loading';
+    return me.data.flags?.find((f) => f.name === name)?.on ? 'on' : 'off';
+  };
 }
 
 /** On only once the answer says so, so a flagged entry never shows while the answer loads. */

@@ -37,7 +37,7 @@ from .pdfs import RATES, scanned_pdf
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 from .test_retrieval import ask
-from .test_sync import file_source, upload
+from .test_sync import file_source, shown_reason, upload
 
 requires_tesseract = pytest.mark.skipif(shutil.which("tesseract") is None, reason="tesseract binary not on PATH")
 
@@ -148,7 +148,7 @@ async def waiting_scan(client: httpx.AsyncClient, readings: LocalReadings) -> tu
 
 def failed_for_want_of_ocr(item: dict[str, Any]) -> bool:
     error = str(item.get("error") or "")
-    return item["status"] == "failed" and error.startswith("no_text_layer") and "OCR is not installed" in error
+    return item["status"] == "failed" and shown_reason(error, str(item.get("path") or "scan.pdf"))
 
 
 async def test_a_failed_reading_event_fails_its_item_with_the_reason_and_asks_nothing_again(

@@ -115,6 +115,7 @@ that has not changed still gets the same answer.
 | `GET /v1/settings/members` | reply fields `needsInvite` and `linksOwnSession` | absent | `needsInvite`: an active member who cannot sign in until invited again; `linksOwnSession`: such a member who manages access, who links from their own session instead | Nothing; the members table shows a Reinvite action from them | Yes |
 | `POST /v1/settings/members/reinvite` | new route | an SSO-only member who could no longer sign in had no way back | a link invite for each member who `needsInvite` (all of them when `ids` is left out), audited `member.reinvite`; skipped `not_affected`, admins `links_own_session` | Nothing; the members table sends it | Yes |
 | `POST /v1/settings/members/unlink` | new route | an admin could not remove a member's provider links | removes each member's links and ends their sessions, audited `signin.unlink`; skipped `not_linked` | Nothing; the members table sends it | Yes |
+| `GET /v1/risk/portfolio`, `GET /v1/risk/projects/{project_id}/hub`, `GET /v1/risk/assessments/{assessment_id}/draft` | new routes | absent | the Risk area's portfolio, one project's hub and one assessment's draft for the acting team, read from the sample source (`ops_platform.risk`, every reply `source: sample`); 404 while the `risk_area` flag is off, 403 `team_forbidden` outside the caller's teams | Nothing; new. Follow (done): the console's Risk pages; no hand-written SDK noun or CLI verb reads them | Yes |
 
 ## kb-service
 

@@ -1,0 +1,121 @@
+{
+  "fax": false,
+  "fields": [
+    {
+      "field": "revenue_fresh_fruit_2026",
+      "page": 1,
+      "value": "8,987"
+    },
+    {
+      "field": "revenue_fresh_fruit_2025",
+      "page": 1,
+      "value": "3,210"
+    },
+    {
+      "field": "revenue_cider_and_juice_2026",
+      "page": 1,
+      "value": "3,049"
+    },
+    {
+      "field": "revenue_cider_and_juice_2025",
+      "page": 1,
+      "value": "8,662"
+    },
+    {
+      "field": "revenue_orchard_tours_2026",
+      "page": 1,
+      "value": "2,018"
+    },
+    {
+      "field": "revenue_orchard_tours_2025",
+      "page": 1,
+      "value": "2,490"
+    },
+    {
+      "field": "revenue_nursery_stock_2026",
+      "page": 1,
+      "value": "5,226"
+    },
+    {
+      "field": "revenue_nursery_stock_2025",
+      "page": 1,
+      "value": "4,247"
+    },
+    {
+      "field": "revenue_total_2026",
+      "page": 1,
+      "value": "19,280"
+    },
+    {
+      "field": "revenue_total_2025",
+      "page": 1,
+      "value": "18,609"
+    },
+    {
+      "field": "expenses_labour_2026",
+      "page": 1,
+      "value": "8,469"
+    },
+    {
+      "field": "expenses_labour_2025",
+      "page": 1,
+      "value": "7,648"
+    },
+    {
+      "field": "expenses_packaging_2026",
+      "page": 1,
+      "value": "975"
+    },
+    {
+      "field": "expenses_packaging_2025",
+      "page": 1,
+      "value": "5,247"
+    },
+    {
+      "field": "expenses_transport_2026",
+      "page": 1,
+      "value": "7,022"
+    },
+    {
+      "field": "expenses_transport_2025",
+      "page": 1,
+      "value": "1,748"
+    },
+    {
+      "field": "expenses_equipment_lease_2026",
+      "page": 1,
+      "value": "8,390"
+    },
+    {
+      "field": "expenses_equipment_lease_2025",
+      "page": 1,
+      "value": "480"
+    },
+    {
+      "field": "expenses_utilities_2026",
+      "page": 1,
+      "value": "7,591"
+    },
+    {
+      "field": "expenses_utilities_2025",
+      "page": 1,
+      "value": "888"
+    },
+    {
+      "field": "expenses_total_2026",
+      "page": 1,
+      "value": "32,447"
+    },
+    {
+      "field": "expenses_total_2025",
+      "page": 1,
+      "value": "16,011"
+    }
+  ],
+  "format": "pdf",
+  "id": "annual_report",
+  "pages": 1,
+  "scan": false,
+  "seed": 20261204,
+  "type": "annual_report"
+}

@@ -66,6 +66,9 @@
       {"step": "Wait for the push run of this commit and read its release-proof and staging deploy", "no_local_twin": "Reads the push run of an rc or hotfix branch and the candidate's staging deploy on GitHub; `make release-doctor LIVE=1` reports the release-proof verdict."}
     ],
     "ci-ok": [
+      {"step": "The base revision's copy of the gate", "no_local_twin": "Unpacks the base branch's scripts for the other ci-ok steps, which read GitHub; scripts/tests/test_ci_plan.py runs it against a weakened head."},
+      {"step": "No new high or critical CodeQL alert in shipped code", "no_local_twin": "Reads CodeQL's check runs and alerts on GitHub; `python3 scripts/ci_ok.py --self-test` proves the verdict against a fake gh."},
+      {"step": "A red job fails this check even where needs says success", "no_local_twin": "Reads the live run's job list from GitHub, which no local run has; `python3 scripts/ci_ok.py --self-test` proves the rule on recorded results."},
       {"step": "if grep -qE '\"result\": \"(failure|cancelled)\"' <<<\"$NEEDS\"; then echo \"$NEEDS\"; exit 1; fi", "no_local_twin": "Reads the other jobs' results on GitHub."}
     ]
   }

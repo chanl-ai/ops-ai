@@ -56,7 +56,7 @@ jobs:
           mkdir -p sbom
           trivy rootfs --quiet --format cyclonedx --output "sbom/ops-ai-python-$VERSION.cdx.json" /tmp/smoke
           jq -r '.components[] | "\(.name) \(.version)"' "sbom/ops-ai-python-$VERSION.cdx.json" | sort | tr '\n' ';'
-      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Sign and verify
         run: |
           for f in dist/*; do
@@ -128,7 +128,7 @@ jobs:
           mkdir -p sbom
           trivy rootfs --quiet --format cyclonedx --output "sbom/ops-ai-typescript-$VERSION.cdx.json" /tmp/npm-smoke
           jq -r '.components[] | "\(.name) \(.version)"' "sbom/ops-ai-typescript-$VERSION.cdx.json" | sort | tr '\n' ';'
-      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Sign and verify
         run: |
           for f in dist/*.tgz; do

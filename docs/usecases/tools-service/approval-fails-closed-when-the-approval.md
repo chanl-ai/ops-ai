@@ -1,6 +1,6 @@
 # Approval fails closed: when the approval rules cannot be read, a write that needs approval is refused and never runs
 
-Status: draft. Id: `uc-754`. Service: `tools-service`. Layers: api.
+Status: current on develop. Id: `uc-754`. Service: `tools-service`. Layers: api.
 
 Short title: Approval fails closed: when the approval rules cannot be read, a write that needs approval is refused and never runs
 
@@ -47,11 +47,13 @@ tools-service starts with no platform client, so the team approval rules cannot 
 
 | Layer | Script | State |
 |---|---|---|
-| api | `tools-service/scripts/test-uc-754-api.py` | red on this base (step 3: the write ran, hold placed); expected green after f2c59b2b |
+| api | `tools-service/scripts/test-uc-754-api.py` | green on develop (7 of 7 checks): step 3 is refused with 503 `approval_rules_unavailable` |
 
 ## Open
 
-On this base the write runs with the rules unreadable. After the fail-closed change the write answers 503 `approval_rules_unavailable`; step 3 then needs to accept that refusal (it already accepts a refused status or a card).
+The write is refused rather than held on a card: with the rules unreadable nobody can say who approves it, so the
+gateway answers 503 `approval_rules_unavailable` (`services/tools-service/src/ops_tools/gateway_calls.py`, the
+`levels[0] is None` branch). Holding it on a reviewer's card instead would be a change to that answer.
 
 ## Non-vacuous check
 
