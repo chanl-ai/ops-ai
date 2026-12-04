@@ -425,15 +425,15 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
                   data-testid="test-agent-button"
                   aria-label="Test"
                 >
-                  {/* At phone width the icon alone keeps the five actions on one row. */}
+                  {/* At phone width Test and Publish show their icons alone, which keeps the actions on one row. */}
                   <FlaskConical className="size-4" /> <span className="max-sm:sr-only">Test</span>
                 </Button>
               }
               primary={
                 <>
                   {newest?.state === 'draft' && agent.canPublish !== false && (
-                    <Button onClick={() => (purposeMissing ? goTo('brief.purpose') : setPublishOpen(true))} disabled={dirty && !purposeMissing} title={dirty && !purposeMissing ? 'Saving your changes first' : preview.data?.reviewRequired ? 'Goes to a reviewer first' : undefined} data-testid="request-agent-publish">
-                      <Rocket className="size-4" /> Publish
+                    <Button onClick={() => (purposeMissing ? goTo('brief.purpose') : setPublishOpen(true))} disabled={dirty && !purposeMissing} title={dirty && !purposeMissing ? 'Saving your changes first' : preview.data?.reviewRequired ? 'Goes to a reviewer first' : undefined} data-testid="request-agent-publish" aria-label="Publish">
+                      <Rocket className="size-4" /> <span className="max-sm:sr-only">Publish</span>
                     </Button>
                   )}
                   {newest?.state === 'in_review' && newest.reviewId && (
