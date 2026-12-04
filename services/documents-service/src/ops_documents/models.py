@@ -481,6 +481,8 @@ class LayoutPage(Out):
     width: float | None
     height: float | None
     source: Literal["text", "ocr", "mixed", "model", "none"]
+    # The clockwise turn, in degrees, that shows the page upright as drawn; null when OCR did not read the whole page.
+    turn: int | None = None
 
 
 class LayoutCell(Out):
@@ -676,6 +678,8 @@ class ReadingPage(Out):
     words: list[ReadingWord] = Field(default_factory=list[ReadingWord])
     form_fields: list[ReadingFormField] = Field(default_factory=list[ReadingFormField])
     ocr: ReadingOcrQuality | None = None
+    # The clockwise turn, in degrees, that shows the page upright as drawn; null when OCR did not read the whole page.
+    turn: int | None = None
     unread_reason: str | None = None
     warnings: list[str] = Field(default_factory=list[str])
     duration_ms: int = 0

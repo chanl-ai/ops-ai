@@ -2972,6 +2972,17 @@
             "title": "Source",
             "type": "string"
           },
+          "turn": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turn"
+          },
           "width": {
             "anyOf": [
               {
@@ -3611,6 +3622,17 @@
             "default": "",
             "title": "Text",
             "type": "string"
+          },
+          "turn": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turn"
           },
           "unreadReason": {
             "anyOf": [

@@ -219,6 +219,7 @@ class LayoutPage(TypedDict, closed=True):
     height: float | None
     number: int
     source: Literal["text", "ocr", "mixed", "model", "none"]
+    turn: NotRequired[int | None]
     width: float | None
 
 
@@ -649,6 +650,7 @@ class ReadingPage(TypedDict, closed=True):
     ocr: NotRequired[ReadingOcrQuality | None]
     source: Literal["text", "ocr", "mixed", "model", "none"]
     text: NotRequired[str]
+    turn: NotRequired[int | None]
     unreadReason: NotRequired[str | None]
     warnings: NotRequired[list[str]]
     width: NotRequired[float | None]

@@ -1706,6 +1706,8 @@ export interface components {
              * @enum {string}
              */
             source: "text" | "ocr" | "mixed" | "model" | "none";
+            /** Turn */
+            turn?: number | null;
             /** Width */
             width: number | null;
         };
@@ -1952,6 +1954,8 @@ export interface components {
              * @default
              */
             text: string;
+            /** Turn */
+            turn?: number | null;
             /** Unreadreason */
             unreadReason?: string | null;
             /** Warnings */

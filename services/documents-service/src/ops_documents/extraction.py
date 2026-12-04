@@ -313,6 +313,8 @@ class Pictures:
     load: Callable[[], Awaitable[bytes]]
     mime: str
     allow: Callable[[], Awaitable[bool]]
+    # Each page's clockwise turn to upright, as its reading recorded it; a page not listed is checked once when drawn.
+    turns: dict[int, int] = field(default_factory=dict[int, int])
     _allowed: bool | None = None
     _data: bytes | None = None
     _drawn: dict[int, Any] = field(default_factory=dict[int, Any])
@@ -339,7 +341,7 @@ class Pictures:
         out: list[page_images.PageImage] = []
         for n in list(pages)[: page_images.MAX_PAGES]:
             if (image := await self._page(n)) is not None:
-                out.append(page_images.whole(n, image))
+                out.append(page_images.whole(n, page_images.turned(image, await self._turn(n, image))))
         return out
 
     async def upright(self, n: int) -> page_images.PageImage | None:
@@ -349,7 +351,14 @@ class Pictures:
         image = await self._page(n)
         if image is None:
             return None
-        return page_images.whole(n, await asyncio.to_thread(page_images.upright, image))
+        return page_images.whole(n, page_images.turned(image, await self._turn(n, image)))
+
+    async def _turn(self, n: int, image: Any) -> int:
+        """Page `n`'s turn to upright: the reading's, else one orientation check kept for the rest of the read, so the
+        vision reader, the second reader, the judge and every crop see the page the same way up."""
+        if n not in self.turns:
+            self.turns[n] = await asyncio.to_thread(page_images.turn_of, image)
+        return self.turns[n]
 
     async def crops(self, boxed: dict[str, list[Box]]) -> dict[str, page_images.PageImage]:
         """Per field, the part of its page around its boxes, or none when the policy says no."""
@@ -359,7 +368,8 @@ class Pictures:
         for key, found in boxed.items():
             page = found[0]["page"]
             if (image := await self._page(page)) is not None:
-                out[key] = page_images.crop(page, image, [b for b in found if b["page"] == page])
+                turn = await self._turn(page, image)
+                out[key] = page_images.crop(page, image, [b for b in found if b["page"] == page], turn)
         return out
 
 
@@ -967,7 +977,7 @@ class Extractor:
         read = str(request.get("read") or "fields")
         pages, limited = _limited(pages, request)
         many = bool(request["many"])
-        pictures = self._pictures(row, file)
+        pictures = self._pictures(row, file, pages.layout)
         layouts = entries(request.get("templates"))
         miss: Json | None = None
         if layouts and not many and pages.layout is not None and pages.texts:
@@ -1273,9 +1283,10 @@ class Extractor:
                 boxed[k] = found["boxes"]
         return await pictures.crops(boxed)
 
-    def _pictures(self, row: ExtractionRow, file: FileInfo) -> Pictures | None:
+    def _pictures(self, row: ExtractionRow, file: FileInfo, layout: Layout | None) -> Pictures | None:
         """The read's page images when its document type version allows them, still under the team's policy,
-        read on first use, and the alias, which models-service checks."""
+        read on first use, and the alias, which models-service checks. Each page is turned by the turn its reading
+        recorded (`layout`)."""
         if not row.request.get("pageImages") or self.page_image_policy is None:
             return None
         policy = self.page_image_policy
@@ -1287,7 +1298,8 @@ class Extractor:
         async def allow() -> bool:
             return await policy.allowed(row.tenant_id, row.team)
 
-        return Pictures(load, file.mime, allow)
+        turns = {p["number"]: p["turn"] for p in (layout or {"pages": []})["pages"] if "turn" in p}
+        return Pictures(load, file.mime, allow, turns=turns)
 
     async def layout_of(self, who: Who, row: ExtractionRow) -> Layout:
         """The layout an extraction read: from the stored reading of its file's bytes, else read again from the file."""

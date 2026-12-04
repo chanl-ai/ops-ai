@@ -23,6 +23,8 @@ class LayoutPage(TypedDict):
     width: float | None
     height: float | None
     source: str
+    # The clockwise turn that shows the page upright as drawn, when OCR read the whole page and recorded it.
+    turn: NotRequired[int]
 
 
 class LayoutCell(TypedDict):

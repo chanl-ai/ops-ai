@@ -85,14 +85,15 @@ def whole(page: int, image: Image.Image) -> PageImage:
     return PageImage(page, _png(image))
 
 
-def crop(page: int, image: Image.Image, boxes: list[Box]) -> PageImage:
-    """The part of the page around a field's boxes (`{x, y, w, h}` fractions of the page), with a margin."""
+def crop(page: int, image: Image.Image, boxes: list[Box], turn: int = 0) -> PageImage:
+    """The part of the page around a field's boxes (`{x, y, w, h}` fractions of the page as drawn), with a margin,
+    turned `turn` degrees clockwise so it reads upright."""
     x0 = max(0.0, min(float(b["x"]) for b in boxes) - CROP_X)
     y0 = max(0.0, min(float(b["y"]) for b in boxes) - CROP_Y)
     x1 = min(1.0, max(float(b["x"]) + float(b["w"]) for b in boxes) + CROP_X)
     y1 = min(1.0, max(float(b["y"]) + float(b["h"]) for b in boxes) + CROP_Y)
     w, h = image.size
-    return PageImage(page, _png(image.crop((round(x0 * w), round(y0 * h), round(x1 * w), round(y1 * h)))))
+    return PageImage(page, _png(turned(image.crop((round(x0 * w), round(y0 * h), round(x1 * w), round(y1 * h))), turn)))
 
 
 def _png(image: Image.Image) -> bytes:
@@ -104,13 +105,23 @@ def _png(image: Image.Image) -> bytes:
     return buf.getvalue()
 
 
-def upright(image: Image.Image) -> Image.Image:
-    """The page turned the right way up by Tesseract's orientation check (`--psm 0`, which needs osd.traineddata). A
-    page scanned on its side otherwise comes back empty from a vision model. Without Tesseract, or on an answer below
-    UPRIGHT_CONFIDENCE, the page is returned as it is."""
+def turned(image: Image.Image, turn: int) -> Image.Image:
+    """The image turned `turn` degrees clockwise (PIL turns counter-clockwise)."""
+    return image.rotate(-turn, expand=True) if turn % 360 else image
+
+
+def upright(image: Image.Image, turn: int | None = None) -> Image.Image:
+    """The page turned the right way up: by `turn`, the clockwise turn its reading recorded, else by `turn_of`. A page
+    scanned on its side otherwise comes back empty from a vision model."""
+    return turned(image, turn_of(image) if turn is None else turn)
+
+
+def turn_of(image: Image.Image) -> int:
+    """The clockwise turn that shows the page upright, by Tesseract's orientation check (`--psm 0`, which needs
+    osd.traineddata); 0 without Tesseract or on an answer below UPRIGHT_CONFIDENCE."""
     tesseract = shutil.which("tesseract")
     if tesseract is None:
-        return image
+        return 0
     small = image.convert("L")
     small.thumbnail((UPRIGHT_SIDE, UPRIGHT_SIDE))
     with tempfile.NamedTemporaryFile(suffix=".png") as f:
@@ -124,9 +135,9 @@ def upright(image: Image.Image) -> Image.Image:
                 check=False,
             ).stdout
         except subprocess.TimeoutExpired:
-            return image
+            return 0
     turn = re.search(r"Rotate: (\d+)", out)
     sure = re.search(r"Orientation confidence: ([\d.]+)", out)
-    if turn and sure and int(turn.group(1)) and float(sure.group(1)) >= UPRIGHT_CONFIDENCE:
-        return image.rotate(-int(turn.group(1)), expand=True)
-    return image
+    if turn and sure and float(sure.group(1)) >= UPRIGHT_CONFIDENCE:
+        return int(turn.group(1))
+    return 0
