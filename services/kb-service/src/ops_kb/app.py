@@ -166,6 +166,9 @@ async def knowledge_reader(p: CurrentTenantCaller) -> Who:
 
 
 KnowledgeReader = Annotated[Who, Depends(knowledge_reader)]
+# Routes that return a base's content (text, pieces, passages, quotes) answer whom search answers: a person refused
+# search is refused these, with the same check. The route keeps `Caller` for the credentials it forwards.
+SEARCHERS = [Depends(knowledge_reader)]
 Page = Annotated[int, Query(ge=1)]
 PageSize = Annotated[int, Query(alias="pageSize", ge=1, le=100)]
 
@@ -496,7 +499,7 @@ def create_kb_app(
         """Files already in Files, added to the base's documents source (made the first time) and synced at once."""
         return ok(await service.add_documents(who, kb_id, body.file_ids))
 
-    @kbs.post("/{kb_id}/query", name="query", response_model=Envelope[PlaygroundAnswer])
+    @kbs.post("/{kb_id}/query", name="query", response_model=Envelope[PlaygroundAnswer], dependencies=SEARCHERS)
     async def query_knowledge_base(kb_id: str, body: QueryIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.query(who, kb_id, body.question, collection=body.collection))
 
@@ -639,12 +642,14 @@ def create_kb_app(
     async def set_item_owner(item_id: str, body: OwnerIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.set_item_owner(who, item_id, body.owner))
 
-    @items.get("/{item_id}/chunks", name="list_chunks", response_model=Envelope[ListResult[ItemChunk]])
+    @items.get(
+        "/{item_id}/chunks", name="list_chunks", response_model=Envelope[ListResult[ItemChunk]], dependencies=SEARCHERS
+    )
     async def list_item_chunks(item_id: str, who: Caller, q: ListQuery) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """A page of the document's pieces in reading order; `search` matches a piece's text and section."""
         return ok(await service.item_chunks(who, item_id, q))
 
-    @items.get("/{item_id}/text", name="get_text", response_model=Envelope[ItemText])
+    @items.get("/{item_id}/text", name="get_text", response_model=Envelope[ItemText], dependencies=SEARCHERS)
     async def get_item_text(  # pyright: ignore[reportUnusedFunction]
         item_id: str, who: Caller, page: int | None = Query(None, ge=1)
     ) -> JSONResponse:
@@ -653,13 +658,13 @@ def create_kb_app(
         and why any page was not read: the text beside the original in the document view."""
         return ok(await service.item_text(who, item_id, page=page))
 
-    @items.get("/{item_id}", name="get", response_model=Envelope[ItemWithDetail])
+    @items.get("/{item_id}", name="get", response_model=Envelope[ItemWithDetail], dependencies=SEARCHERS)
     async def get_item(item_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.item(who, item_id))
 
     changes = APIRouter(prefix="/v1/knowledge-changes", tags=["changes"], responses=errors)
 
-    @changes.get("", name="list", response_model=Envelope[ChangeList])
+    @changes.get("", name="list", response_model=Envelope[ChangeList], dependencies=SEARCHERS)
     async def list_changes(  # pyright: ignore[reportUnusedFunction]
         who: Person,
         _: Tx,
@@ -689,7 +694,7 @@ def create_kb_app(
         [edited] = await service.decide_drafts(who, [change_id], decision="edit", edit=body.model_dump())
         return ok(edited)
 
-    @changes.get("/{change_id}", name="get", response_model=Envelope[KnowledgeChange])
+    @changes.get("/{change_id}", name="get", response_model=Envelope[KnowledgeChange], dependencies=SEARCHERS)
     async def get_change(change_id: str, who: Person, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.get_change(who, change_id))
 

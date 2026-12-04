@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-04",
+  "title": "Knowledge text follows search access",
+  "description": "A person who may not search a knowledge base can no longer read its documents' text, pieces, cited document, Playground answers or FAQ drafts.",
+  "tag": "fix"
+}

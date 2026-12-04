@@ -72,6 +72,7 @@ To check a cited answer end to end, attach a base to a chat turn: `make chat AS=
 - A reply that gains a field => run once with `KB_REPIN=1`, read the fixture diff, commit it
 - A list route that accepts `search` => pass the search columns to `list_page`
 - A startup probe of files-service => give it a short per-try timeout so a slow neighbour does not hold the start
+- A route that returns a base's content (text, pieces, passages, quotes) => add `dependencies=SEARCHERS`, so a person refused search is refused it too
 - A new `GET` route => add its row to `budgets.toml`, and open no second transaction in its session check; `tests/test_statement_budget.py` fails any route without a row
 - A store change (tables, repositories, migrations, queries) pushed after `make ci-local` alone => ci-local lists `store-mssql` as skipped, so run `deploy/database/mssql_remote.sh test services/kb-service -q <tests>` before the push
 
