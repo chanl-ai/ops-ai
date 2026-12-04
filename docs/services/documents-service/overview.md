@@ -300,7 +300,7 @@ Field misses by kind: application_form signed_date 1/4, the weakest field.
 gpt-5 models refuse `max_tokens`, and models-service sends it on an OpenAI-compatible connection (its type has no
 catalog), so they run only on an OpenAI-type connection; gpt-4.1-nano is retired at OpenAI.
 
-### Layout-first pipeline (standalone, scripted only)
+### Layout-first pipeline (standalone, not on any route)
 
 `ops_documents/layout/` is a second way to read a document. It is not on any route.
 
@@ -311,7 +311,7 @@ catalog), so they run only on an OpenAI-type connection; gpt-4.1-nano is retired
 | Map | `layout/mapping.py` | A language model answers word ids per field, and the value is built from those words. A value naming an unknown id or a struck word is refused |
 | Check | `layout/tables.py`, `layout/checks.py` | Stacked statements split apart, column sums against the Total row, real dates, and the unit printed on a datasheet row |
 
-To run it: `make docs-baseline PIPELINE=layout SCRIPTED=1`. It prints both pipelines side by side under WIRING CHECK, using the same scripted model and planted mistakes. It builds its own `.venv-layout` (`make docs-layout-env`: the workspace lock, then `services/documents-service/layout/requirements.txt` on top, about 1.1 GB plus about 500 MB of models on first use). Docling stays out of `uv.lock`: as a workspace extra it moved pillow from 13.0.0 (a security pin) to 12.3.0 and antlr4 from 4.13.2 to 4.9.3 for every service. Its requirements are compiled against the workspace lock (`make docs-layout-lock`), so the layout env shares every pin with the services. A real-model comparison is a separate run and needs its own approval.
+To run it: `make docs-baseline PIPELINE=layout SCRIPTED=1`. It prints both pipelines side by side under WIRING CHECK, using the same scripted model and planted mistakes. It builds its own `.venv-layout` (`make docs-layout-env`: the workspace lock, then `services/documents-service/layout/requirements.txt` on top, about 1.1 GB plus about 500 MB of models on first use). Docling stays out of `uv.lock`: as a workspace extra it moved pillow from 13.0.0 (a security pin) to 12.3.0 and antlr4 from 4.13.2 to 4.9.3 for every service. Its requirements are compiled against the workspace lock (`make docs-layout-lock`), so the layout env shares every pin with the services. `make docs-baseline PIPELINE=layout BUDGET=10` runs both pipelines on a real model under one budget stop. It stops at the first set-up refusal (no key, alias not cleared for images) and exits 6 when no call was answered.
 
 | Measured 2026-12-03, scripted, on a Mac CPU | Current | Layout |
 |---|---|---|
@@ -320,6 +320,35 @@ To run it: `make docs-baseline PIPELINE=layout SCRIPTED=1`. It prints both pipel
 | Seconds per page, mean (Docling 2.145) | 0.04 (text layer only) | 0.41 (slowest 1.5) |
 
 These counts show the guards, not accuracy: the court order's planted struck case number is refused as struck rather than returned. Docling takes about 38 s to load its models cold, and about 2 s once they are cached. The application forms' signature pages raise a handwriting region, which is a vision call in a real run.
+
+#### Real model, both pipelines (measured 2026-12-04)
+
+gpt-5-nano on api.openai.com, one run on a lane box, a $10 stop over both pipelines. Docling read the 24 files in 255 s (included in layout's seconds per page). Cells are fields matched of fields asked, then wrong (w), missing (m), rejected by a check (r) and unread (u).
+
+| Kind | Current | Calls | Cost | s/page | Layout | Calls | Cost | s/page |
+|---|---|---|---|---|---|---|---|---|
+| invoice | 28/28 | 4 | $0.0034 | 3.3 | 23/28 (w3 r2) | 4 | $0.0074 | 7.2 |
+| bank_statement | 24/24 | 4 | $0.0044 | 2.8 | 23/24 (w1) | 4 | $0.0090 | 11.7 |
+| pay_slip | 28/32 (w1 m1 r2) | 5 | $0.0051 | 4.6 | 30/32 (r2) | 4 | $0.0077 | 7.1 |
+| id_document | 18/24 (w4 r2) | 5 | $0.0056 | 4.4 | 18/24 (w3 r3) | 4 | $0.0089 | 5.8 |
+| application_form | 24/28 (w2 r2) | 6 | $0.0063 | 5.3 | 23/28 (w3 r2) | 6 | $0.0082 | 7.2 |
+| annual_report | 22/22 | 1 | $0.0022 | 18.5 | 22/22 | 1 | $0.0015 | 16.3 |
+| research_chart | 4/12 (w8) | 1 | $0.0009 | 9.2 | 0/12 (r12) | 2 | $0.0023 | 20.5 |
+| datasheet | 12/17 (w4 m1) | 1 | $0.0016 | 16.4 | 0/17 (u17) | 1 | $0.0034 | 30.6 |
+| court_order | 0/5 (w4 m1) | 1 | $0.0009 | 7.7 | 2/5 (w2 r1) | 4 | $0.0033 | 29.0 |
+| Set | 122/136 | 28 | $0.0305 | | 117/136 | 30 | $0.0514 | |
+
+Provenance: every call in the call log went to gpt-5-nano with outcome ok; layout sent 30 calls and the call log holds 30; the alias did not change during the run. Against the scripted run, 40 current outcomes and 62 layout outcomes differ. The pipelines disagree on 60 fields.
+
+| Finding | Where | What happened |
+|---|---|---|
+| Label read into the value | layout: invoice-3, id_document-3, pay_slip-3, application_form-3 | Docling joins a label and its value into one word (`DOB:11/24/1990`, `tax:$1,916.76`), so the mapped value carries the label and the date and money checks refuse it |
+| Spaces lost between words | layout: invoice-3, bank_statement-3, id_document-3 | `MargueriteVantreight`, `FacilitiesLtd`: the words Docling returns have no space where the page has one |
+| Scanned dates and ids | current: pay_slip-4, id_document-4, application_form-1 and -3 | The text layer misreads scans (`49 SEP 203%`, `22-E-7858`); layout's words and the handwriting look read them right |
+| Chart series | research_chart | Current swaps the walk-or-cycle and car series in every year (w8). Layout keeps `%` on every value and swaps two 2024 values, so all 12 are refused |
+| Output cap | layout: datasheet | The map call stopped at the 8,000-token cap (`reply_cut_off`), so all 17 fields are unread. Current read 12 and returned four wrong values (60 µA for 27 µA) |
+| Struck text | court_order | Current returns the struck word inside the title (`DENYING GRANTING`); layout refuses the title and finds the struck `DENYING` but not the struck case number |
+| Provider timeouts | both | None in this run. No call reached the 60-second provider wait; the slowest layout document, bank_statement-3, took 106 s including its Docling read |
 
 Docling reads the annual report's two statements as one 15-row table. The pipeline splits it at the section-title rows and records a `tables_merged` problem. A label-only row counts as a section title only when it opens the table or the next row repeats the header row (`tables.split`). Docling keeps no drawn lines, so strike lines and legend swatch colours come from pdfplumber. A scanned page's strikes are not flagged, and its legend has no colours to check a series against. A table row that has lost all its values stays in its statement and fails the column sums. The side-by-side plants one (the annual report's first revenue row emptied after reading) and prints whether a sum failed naming it: `caught (sum:p1t0.0:2026, sum:p1t0.0:2025)`.
 
