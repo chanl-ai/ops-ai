@@ -299,10 +299,16 @@ async function walk(consoleUrl, browser, errors, mode) {
     await retry.waitFor({ timeout: 12_000 });
     const failed = { retry: await retry.count(), sections: (await sectionsOf(page)).length, trigger: await page.locator('[data-slot=sidebar-trigger]').count() };
     await page.screenshot({ path: join(SHOTS, 'cells-error-1440.png') });
+    // A section address has no sidebar row to retry from: it says the pages did not load and offers Try again itself.
+    await page.goto(`${consoleUrl}/work`, { waitUntil: 'domcontentloaded' });
+    const rootFailed = page.getByTestId('section-root-failed');
+    await rootFailed.waitFor({ timeout: 20_000 }).catch(() => undefined);
+    const root = { failed: await rootFailed.count(), title: await page.getByText('Couldn’t load pages').count(), retry: await rootFailed.getByRole('button', { name: 'Try again', exact: true }).count(), skeleton: await page.getByTestId('section-root-loading').count() };
+    await page.screenshot({ path: join(SHOTS, 'cells-error-section-root-1440.png') });
     mode = 'pass';
     await retry.click();
     await page.locator('[data-sidebar=content] [data-nav-group="Governance"]').waitFor({ timeout: 30_000 });
-    check('12 while cells load there are skeleton rows and no sections; when they fail there is one way to try again', slow.skeletons > 0 && slow.sections === 0 && new Set(counts).size === 1 && counts[0] >= SECTIONS.length && failed.retry >= 1 && failed.sections === 0 && failed.trigger >= 1, { slow, counts, failed });
+    check('12 while cells load there are skeleton rows and no sections; when they fail there is one way to try again', slow.skeletons > 0 && slow.sections === 0 && new Set(counts).size === 1 && counts[0] >= SECTIONS.length && failed.retry >= 1 && failed.sections === 0 && failed.trigger >= 1 && root.failed === 1 && root.title >= 1 && root.retry === 1 && root.skeleton === 0, { slow, counts, failed, root });
     await context.close();
   });
 
