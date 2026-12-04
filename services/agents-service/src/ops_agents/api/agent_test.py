@@ -148,6 +148,7 @@ async def defined_turn(
                 "kbId": c.passage.kb_id,
                 "kbName": kb_names.get(c.passage.kb_id, c.passage.kb_id),
                 "page": c.passage.page,
+                "pieceNumber": c.passage.piece_number,
                 "quote": c.passage.text[:QUOTE_CHARS],
             }
             for c in result.citations

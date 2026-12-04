@@ -243,7 +243,7 @@ try {
           await page.getByTestId(`connect-${sf.id}`).click({ timeout: 90_000 });
           const win = page.getByTestId('connect-window');
           await win.waitFor({ timeout: 30_000 });
-          const asked = await win.getByTestId(`connect-window-place-${sf.place}`).isVisible({ timeout: 30_000 }).catch(() => false);
+          const asked = await win.getByTestId(`connect-window-place-${sf.place}`).waitFor({ state: 'visible', timeout: 30_000 }).then(() => true, () => false);
           await page.screenshot({ path: join(SHOTS, 'salesforce-connect-unsigned.png') });
           check("54 Salesforce turned on with no sign-in yet: Connect on Ops AI's app asks where to sign in", on.status === 200 && asked, { on: on.status, asked });
           await page.getByTestId('connect-window-cancel').click().catch(() => {});

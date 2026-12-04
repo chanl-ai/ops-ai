@@ -27,14 +27,14 @@ OWNER = "maya@harborpine.example"
 QUESTION = "How many mortgage payments can a borrower who lost their job defer?"
 
 
-def pdf(title: str, sections: list[tuple[str, str]]) -> bytes:
+def pdf(title: str, sections: list[tuple[str, str]], metadata_title: str | None = None) -> bytes:
     styles = getSampleStyleSheet()
     out = io.BytesIO()
     story: list[Flowable] = [Paragraph(title, styles["Title"])]
     for n, (heading, body) in enumerate(sections):
         story += [PageBreak()] if n else []
         story += [Paragraph(heading, styles["Heading1"]), Paragraph(body, styles["BodyText"])]
-    SimpleDocTemplate(out, pagesize=A4, title=title).build(story)
+    SimpleDocTemplate(out, pagesize=A4, title=metadata_title or title).build(story)
     return out.getvalue()
 
 
@@ -61,6 +61,8 @@ HARDSHIP = pdf(
         ("1 Eligibility", "A borrower who lost their job may defer up to three mortgage payments in a year."),
         ("2 Interest", "Deferred interest is capitalised into the loan balance at the end of the deferral."),
     ],
+    # Many PDF tools write this as the metadata title; a citation names the file instead.
+    metadata_title="(anonymous)",
 )
 RATES = pdf(
     "Rate Sheet", [("1 Fixed rates", "The five-year fixed mortgage rate is 4.89 percent for insured borrowers.")]
@@ -178,8 +180,8 @@ def main() -> None:
         answer = ask(k, kb_id, QUESTION)
         top = answer["citations"][0] if answer["citations"] else {}
         check(
-            "a question cites the hardship policy by page and section",
-            top.get("title") == "Mortgage Hardship Policy"
+            "a question cites the hardship policy by its file name, page and section",
+            top.get("title") == "hardship.pdf"
             and top.get("page") == 1
             and "Eligibility" in top.get("section", ""),
             top,
