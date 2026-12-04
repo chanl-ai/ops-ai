@@ -637,6 +637,8 @@ class ItemUnit(Out):
 
 class ItemChunk(Out):
     index: int
+    # The number the pieces tab shows and a citation names: the index counted from 1.
+    piece_number: int
     tokens: int
     location: str
     page: int | None = None
@@ -831,6 +833,8 @@ class PassageOut(Out):
     # reading order, which opens the document at that paragraph.
     location: str = ""
     chunk_index: int | None = None
+    # The same piece counted from 1, as the pieces tab numbers it and a citation names it.
+    piece_number: int | None = None
     snippet: str
     text: str
     score: float
@@ -901,6 +905,8 @@ class PlaygroundCitation(Out):
     title: str
     section: str
     page: int | None = None
+    # The piece's number as the document's pieces tab shows it, when the passage has a position.
+    piece_number: int | None = None
     version: str
     snippet: str
 

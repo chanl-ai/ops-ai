@@ -388,6 +388,7 @@ async def _kernel_turn(node: str, req: TurnRequest, ports: KernelPorts) -> TurnR
                             "section": r.passage.section,
                             "version": r.passage.version,
                             **({"page": r.passage.page} if r.passage.page else {}),
+                            **({"pieceNumber": r.passage.piece_number} if r.passage.piece_number else {}),
                             # An attached file opens in Files; every other passage is a knowledge item.
                             **({"fileId": r.passage.document_id} if r.passage.kb_id == ATTACHMENT_KB else {}),
                             "snippet": r.passage.text[:280],

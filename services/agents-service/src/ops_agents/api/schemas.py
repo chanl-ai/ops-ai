@@ -318,6 +318,7 @@ class CitationView(Out):
     kb_id: str | None = None
     kb_name: str | None = None
     page: int | None = None
+    piece_number: int | None = None
     quote: str | None = None
 
 
