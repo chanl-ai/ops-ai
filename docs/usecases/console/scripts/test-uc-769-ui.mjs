@@ -40,6 +40,8 @@ await withUiStack(
 
         await step(label(2, 'Work runs Overview, New chat, then the rest, with My apps last'), async () => {
           await page.setViewportSize({ width: 1440, height: 1000 });
+          // The sidebar's rows render after the page body; read them only once My apps is drawn.
+          await page.locator('[data-sidebar=content] a[href="/work/apps"]').first().waitFor({ timeout: 30_000 });
           const hrefs = await page.locator('[data-sidebar=header] a, [data-sidebar=content] a').evaluateAll((as) => as.map((a) => new URL(a.href).pathname));
           const at = hrefs.indexOf('/work/apps');
           const work = hrefs.filter((h) => h === '/work/apps' || h.startsWith('/work/') || h === '/overview' || h === '/chat');
@@ -49,7 +51,7 @@ await withUiStack(
           // At 390 the sidebar is a sheet; open it so the picture shows the Work rows.
           await shootBothWidths(page, 'console', `uc-769-${who.toLowerCase()}-work-sidebar`, async () => {
             if ((page.viewportSize()?.width ?? 1440) < 768) await page.locator('[data-sidebar=trigger]').first().click();
-            await page.waitForTimeout(400);
+            await page.locator('[data-testid=sidebar-new-chat]:visible').first().waitFor({ timeout: 30_000 });
           });
           await page.keyboard.press('Escape');
           await page.setViewportSize({ width: 1440, height: 1000 });
