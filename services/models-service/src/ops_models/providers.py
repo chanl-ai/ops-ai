@@ -694,8 +694,11 @@ class LiteLLMProvider(OpenAICompatibleProvider):
         extra = {k: v for k, v in knobs.items() if k not in own}
         sent = {k: v for k, v in knobs.items() if k in own}
         if extra:
-            own_extra = sent.get("extra_body")
-            sent["extra_body"] = {**(own_extra if isinstance(own_extra, dict) else {}), **extra}
+            own_extra = sent.get("extra_body") or {}
+            # Dropping a caller's malformed `extra_body` would send the call without what it asked for.
+            if not isinstance(own_extra, dict):
+                raise ProviderError("provider_bad_request", why="extra_body must be a JSON object")
+            sent["extra_body"] = {**cast(dict[str, Any], own_extra), **extra}
         answer = await self._through("acompletion", model_id, allowed_openai_params=list(knobs), **sent)
         try:
             return _completion(answer)

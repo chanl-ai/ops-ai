@@ -195,6 +195,15 @@ async def test_a_request_refused_as_sent_is_not_retried(
     never_leaks(r, found, capfd, caplog.text)
 
 
+async def test_an_extra_body_that_is_not_an_object_is_refused_not_dropped(rig: Rig) -> None:
+    body = {"model": rig.alias, "messages": [{"role": "user", "content": "Is case DSP-2210 open?"}]}
+    sent = {"Authorization": f"Bearer {rig.secret}", "X-Tenant-Id": "local"}
+    r = await rig.models.client.post(
+        "/v1/models/chat/completions", json={**body, "extra_body": "top_k=5", "top_k": 5}, headers=sent
+    )
+    assert (r.status_code, r.json()["error"]["code"], len(rig.upstream.hits)) == (502, "provider_bad_request", 0)
+
+
 async def test_a_refused_key_is_not_retried_and_its_echo_never_leaves(
     rig: Rig, capfd: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
 ) -> None:
