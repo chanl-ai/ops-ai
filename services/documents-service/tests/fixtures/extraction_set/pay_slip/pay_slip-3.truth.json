@@ -1,0 +1,52 @@
+{
+  "fax": true,
+  "fields": [
+    {
+      "field": "employer",
+      "page": 1,
+      "value": "Quayline Catering Group"
+    },
+    {
+      "field": "employee_name",
+      "page": 1,
+      "value": "Oluwaseun Oyelaran-Pike"
+    },
+    {
+      "field": "employee_id",
+      "page": 1,
+      "value": "ZZ-E-2680"
+    },
+    {
+      "field": "pay_period_end",
+      "page": 1,
+      "value": "07/03/2026"
+    },
+    {
+      "field": "pay_date",
+      "page": 1,
+      "value": "07/08/2026"
+    },
+    {
+      "field": "gross_pay",
+      "page": 2,
+      "value": "$2,545.44"
+    },
+    {
+      "field": "net_pay",
+      "page": 2,
+      "value": "$1,943.44"
+    },
+    {
+      "field": "ytd_gross",
+      "page": 2,
+      "value": "$27,999.84"
+    }
+  ],
+  "format": "pdf",
+  "id": "pay_slip-3",
+  "layout": "lines",
+  "pages": 2,
+  "scan": true,
+  "seed": 2026120323,
+  "type": "pay_slip"
+}

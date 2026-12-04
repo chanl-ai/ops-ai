@@ -210,6 +210,23 @@ failed is unread, never correct. The script first checks the model behind the `e
 it is shown to call a real provider, it prints "fake model" and exits 3 before any read; `ALLOW_FAKE=1` runs the
 pipeline anyway. With a real model it makes one model call per type (8), plus one re-read for a type whose answer breaks a field rule.
 
+### Short-document test set
+
+`scripts/make_extraction_set.py` draws 20 short documents, 4 per kind (invoice, bank statement, pay slip, ID
+document, application form), with the loan packet's `Writer`, so each field's page is recorded as it is drawn. The
+committed truth lives in `tests/fixtures/extraction_set/` (`<kind>/<id>.truth.json` and `set.json` with each kind's
+field definitions, sent inline as `fields`); the files rebuild byte for byte into `.logs/extraction-set/`.
+`tests/test_extraction_set.py` fails when the truth drifts from the generator, a rebuild changes a file, or a page
+lacks the synthetic banner or holds a name, ID number (`ZZ` prefix) or phone number (555-01xx) outside the invented
+lists. The scorer that measures a model on the set is not built yet.
+
+| n | Layout | File |
+|---|---|---|
+| 1 | label and value down the page | text PDF, 2 to 5 pages |
+| 2 | labels above values in a two-column grid | text PDF with a fax header |
+| 3 | label and value down the page | image-only faxed scan: grayscale, turned a little, speckled |
+| 4 | two-column grid | one-page phone photo (PNG) for statements, pay slips and ID documents; a Word file for invoices and application forms, which the reader keeps as one page |
+
 ## Sample documents as requirements
 
 The restraining-notice samples (transcribed from photographs of synthetic test documents, which stay out of this repo)

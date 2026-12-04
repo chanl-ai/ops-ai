@@ -1,0 +1,42 @@
+{
+  "fax": true,
+  "fields": [
+    {
+      "field": "account_holder",
+      "page": 1,
+      "value": "Ilse Brannock"
+    },
+    {
+      "field": "account_last4",
+      "page": 1,
+      "value": "2060"
+    },
+    {
+      "field": "period_start",
+      "page": 1,
+      "value": "10/01/2026"
+    },
+    {
+      "field": "period_end",
+      "page": 1,
+      "value": "10/31/2026"
+    },
+    {
+      "field": "opening_balance",
+      "page": 1,
+      "value": "$9,707.08"
+    },
+    {
+      "field": "closing_balance",
+      "page": 5,
+      "value": "$22,747.96"
+    }
+  ],
+  "format": "pdf",
+  "id": "bank_statement-2",
+  "layout": "cells",
+  "pages": 5,
+  "scan": false,
+  "seed": 2026120312,
+  "type": "bank_statement"
+}
