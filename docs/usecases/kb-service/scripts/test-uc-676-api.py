@@ -6,10 +6,20 @@ items.md. The knowledge service on the target; no model is called. A source that
 from __future__ import annotations
 
 import base64
+import secrets
+import tempfile
 from pathlib import Path
 from typing import Any
 
-from usecase_harness import check, client, data, finish, person, scratch
+from usecase_harness import PLATFORM_INTERNAL_PORT, PLATFORM_PORT, as_role, check, data, finish, kb, person, platform
+
+# The run starts its own platform-service and kb-service, as the other layers do, so CI needs no stack of its own.
+AUTH = {
+    "OPS_AUTH_MODE": "platform",
+    "OPS_PLATFORM_URL": f"http://127.0.0.1:{PLATFORM_PORT}",
+    "OPS_PLATFORM_INTERNAL_PORT": str(PLATFORM_INTERNAL_PORT),
+}
+TAG = secrets.token_hex(3)
 
 ESCROW = {
     "name": "escrow-analysis",
@@ -25,7 +35,12 @@ def search(k: Any, kb_id: str, question: str) -> list[dict[str, Any]]:
 
 
 def main() -> None:
-    with scratch() as run, client("kb", "builder", run) as k:
+    with (
+        tempfile.TemporaryDirectory(prefix="uc-676-") as tmp,
+        platform() as (identity, _internal),
+        kb(Path(tmp) / "files", env=AUTH) as k,
+    ):
+        k.headers.update(as_role(identity, "builder"))
         kinds = data(k.get("/v1/knowledge/source-kinds")) or []
         check(
             "1 Add source lists typed text and push beside files, each starting with a manual schedule",
@@ -33,7 +48,7 @@ def main() -> None:
             == [("file", "manual"), ("text", "manual"), ("push", "manual")],
             kinds,
         )
-        base = data(k.post("/v1/knowledge-bases", json={"name": run.name("mortgage-servicing"), "owner": person("builder")}))
+        base = data(k.post("/v1/knowledge-bases", json={"name": f"mortgage-servicing-{TAG}", "owner": person("builder")}))
         text = data(k.post("/v1/sources", json={"type": "text", "name": "Servicing notes", "kbIds": [base["id"]]}))
         page = data(k.post(f"/v1/sources/{text['id']}/items", json=ESCROW))
         check(
