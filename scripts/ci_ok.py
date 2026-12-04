@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -27,8 +28,13 @@ RED = {"failure", "cancelled", "timed_out"}
 SELF = "ci-ok"
 
 
-def problems(needs: dict[str, Any], jobs: list[dict[str, Any]]) -> list[str]:
+def problems(needs: dict[str, Any], jobs: list[dict[str, Any]], *, plan_may_skip: bool = False) -> list[str]:
+    """`plan_may_skip`: a draft, or the rc or hotfix pull request into main, which plan nothing by design."""
     out = [f"needs {k}: {v.get('result')}" for k, v in sorted(needs.items()) if v.get("result") in RED]
+    plan = needs.get("plan", {}).get("result")
+    if plan != "success" and not plan_may_skip and "plan" in needs:
+        # With the plan skipped every job it gates skips too, which would read as green.
+        out.append(f"needs plan: {plan}, so no check ran")
     out += [
         f"job {j['name']}: {j.get('conclusion')}" for j in jobs if j.get("name") != SELF and j.get("conclusion") in RED
     ]
@@ -86,6 +92,12 @@ def self_test() -> int:
             False,
         ),
         ("a failed needs result", problems({"checks": {"result": "failure"}}, green), True),
+        ("plan skipped, every job skipped", problems({"plan": {"result": "skipped"}}, [], plan_may_skip=False), True),
+        (
+            "plan skipped on a draft or rc pull request",
+            problems({"plan": {"result": "skipped"}}, [], plan_may_skip=True),
+            False,
+        ),
     ]
     bad = [
         f"{n}: {'red' if got else 'green'}, expected {'red' if want else 'green'}"
@@ -111,7 +123,9 @@ def main(argv: list[str]) -> int:
         needs = json.load(f)
     with open(argv[1]) as f:
         jobs = json.load(f).get("jobs", [])
-    found = problems(needs, jobs)
+    found = problems(
+        needs, jobs, plan_may_skip=os.environ.get("DRAFT") == "true" or os.environ.get("PLAN_MAY_SKIP") == "true"
+    )
     for line in found:
         print(f"ci-ok: {line}")
     return 1 if found else 0
