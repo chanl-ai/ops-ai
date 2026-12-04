@@ -22,6 +22,7 @@ from reportlab.pdfgen.canvas import Canvas
 
 from .conftest import OPS, Make
 from .test_extraction_set import page as look_alike
+from .test_templates import scan
 from .test_vision_reader import PDF, Allow, Models, extract, need, scan_pdf, service, size
 
 ITEMS: dict[str, Any] = {
@@ -431,7 +432,8 @@ async def test_13_a_scan_read_with_defaults_gets_word_boxes_and_one_with_no_word
     models = Models({1: quote}, extract={"rate": leaf("quarterly", quote)})
     s = make(models, None)
     s.extractor.page_image_policy = Allow()
-    fid = await s.stored(scan_pdf(), name="scan.pdf", mime=PDF)
+    # Rasterised: scan_pdf alone keeps a text layer, so the read with OCR off would still have words.
+    fid = await s.stored(scan(scan_pdf()), name="scan.pdf", mime=PDF)
     async with s.client as c:
         rate = [{"key": "rate", "type": "text"}]
         boxed = (await c.post("/v1/documents/extractions", json={"fileId": fid, "fields": rate}, headers=OPS)).json()

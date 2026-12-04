@@ -39,6 +39,7 @@
             },
             "confidence": 0.9,
             "extractedValue": "1,250.00 CAD",
+            "located": "page",
             "needsReview": false,
             "value": 1250.0
           },
@@ -50,6 +51,7 @@
             },
             "confidence": 1.0,
             "extractedValue": "INV-2207",
+            "located": "page",
             "needsReview": false,
             "value": "INV-2207"
           }
@@ -70,6 +72,7 @@
             },
             "confidence": 0.9,
             "extractedValue": "1,250.00 CAD",
+            "located": "page",
             "needsReview": false,
             "value": 1250.0
           },
@@ -82,6 +85,7 @@
             "confidence": 1.0,
             "corrected": true,
             "extractedValue": "INV-2207",
+            "located": "page",
             "needsReview": false,
             "value": "2208"
           }

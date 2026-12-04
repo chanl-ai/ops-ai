@@ -61,6 +61,7 @@
         },
         "confidence": 0.9,
         "extractedValue": "1,250.00 CAD",
+        "located": "page",
         "needsReview": false,
         "status": "found",
         "value": 1250.0
@@ -73,6 +74,7 @@
         },
         "confidence": 1.0,
         "extractedValue": "INV-2207",
+        "located": "page",
         "needsReview": false,
         "status": "found",
         "value": "INV-2207"
