@@ -156,7 +156,7 @@ def test_box_runs_stop_when_another_owner_holds_the_box(tmp_path: Path) -> None:
     )
     exe.chmod(0o755)
     env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "SPRITE_ORG": "chanl", "OWNER": "qa-b"}
-    for args in (["usecases", "ops-ai-box-1", "develop"], ["branch", "ops-ai-box-1", "feat/x"]):
+    for args in (["usecases", "ops-ai-box-1", "develop"], ["branch", "ops-ai-box-1", "develop"]):
         out = subprocess.run(
             ["bash", str(SCRIPT), *args], cwd=ROOT, env=env, capture_output=True, text=True, check=False
         )
@@ -197,7 +197,7 @@ def test_the_base_checkpoint_holds_no_lock_and_a_restore_puts_the_holders_back(t
     saved = next(i for i, c in enumerate(calls) if c.startswith("checkpoint create"))
     assert any("VERB=release" in c for c in calls[:saved]), calls
     (tmp_path / "log").unlink()
-    _, _, log = box_run(tmp_path, "branch", "ops-ai-box-1", "feat/x", BASE_LISTED="1")
+    _, _, log = box_run(tmp_path, "branch", "ops-ai-box-1", "develop", BASE_LISTED="1")
     calls = log.splitlines()
     restored = next((i for i, c in enumerate(calls) if c.startswith("restore")), None)
     assert restored is not None and any("VERB=put" in c for c in calls[restored:]), calls

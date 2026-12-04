@@ -85,3 +85,11 @@ def test_a_fresh_run_lock_is_refused_even_to_the_same_owner_but_a_hold_is_kept(t
     lock(tmp_path, "take", "dev@ops-ai", KIND="hold")
     run = lock(tmp_path, "take", "dev@ops-ai", NOW + 60)
     assert "kept" in run.stdout and (tmp_path / "lock").read_text().split()[2] == "hold", run.stdout
+
+
+def test_a_third_counted_run_is_refused_until_the_limit_is_raised(tmp_path: Path) -> None:
+    runs = {"BRANCH": "feat/x-thing", "SHA": "abc1234", "RUNS_DIR": str(tmp_path / "runs")}
+    assert [lock(tmp_path, "runs", "a", **runs).returncode for _ in range(2)] == [0, 0]
+    third = lock(tmp_path, "runs", "a", **runs)
+    assert third.returncode == 1 and "used 2 of 2" in third.stderr, third.stderr
+    assert lock(tmp_path, "runs", "a", LIMIT="3", **runs).returncode == 0

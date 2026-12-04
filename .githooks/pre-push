@@ -14,7 +14,7 @@ refs=$(cat)
 d=$(git rev-parse --git-common-dir) || exit 1
 if [ -x "$d/hooks/pre-push.local" ]; then printf '%s\n' "$refs" | "$d/hooks/pre-push.local" "$@" || exit $?; fi
 zero=0000000000000000000000000000000000000000
-printf '%s\n' "$refs" | while read -r _local_ref local_sha remote_ref remote_sha; do
+printf '%s\n' "$refs" | while read -r local_ref local_sha remote_ref remote_sha; do
   [ -n "$local_sha" ] || continue
   [ "$local_sha" = "$zero" ] && continue  # a delete sends no commits
   # A remote branch name says what changed, as <type>/<scope>-<what>: local lane branches may be named anything, and
@@ -29,6 +29,8 @@ printf '%s\n' "$refs" | while read -r _local_ref local_sha remote_ref remote_sha
           echo "pre-push: remote branch '$branch' must be <type>/<scope>-<what-changed>: type one of feat fix chore docs refactor perf test ci, lowercase words joined by '-', naming the change (not wip, tmp, new, v2, fixes, updates, changes, cleanup, feedback, lane). Push under another name: git push origin HEAD:<type>/<scope>-<what>"
           exit 1
         fi
+        # The card behind the branch must have an approved plan and an architecture review (scripts/push_gate.py reads cl).
+        python3 "$root/scripts/push_gate.py" "$branch" "${local_ref#refs/heads/}" || exit 1
         ;;
     esac
   fi
