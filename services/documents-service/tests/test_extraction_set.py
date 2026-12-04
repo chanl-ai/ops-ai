@@ -224,6 +224,14 @@ def test_a_real_run_needs_a_budget_within_the_cap(monkeypatch: pytest.MonkeyPatc
     assert worst > 0
     assert measure.within_budget(worst, worst) and not measure.within_budget(worst, worst * 0.99)
     assert not measure.within_budget(None, 10.0), "an unknown price is never within budget"
+    # With page images on, a one-page image adds its vision transcription, the second reader asked twice on the image
+    # and the judge on the image and the page: 3000 prompt and 2000 image tokens each, the judge 2000 more.
+    image = [d for d in BUILT.documents if d.truth["format"] == "png"][:1]
+    alone = measure.worst_case_usd(image, [], price=(1.25, 10.0))
+    read = measure.worst_case_usd(image, [], price=(1.25, 10.0), vision=(1.0, 5.0), judge=(3.0, 15.0), reading=True)
+    extra = 3 * (5000 * 1.0 + 8000 * 5.0) / 1e6 + (7000 * 3.0 + 8000 * 15.0) / 1e6
+    assert alone is not None and read == round(alone + extra, 4), (alone, read, extra)
+    assert measure.worst_case_usd(BUILT.documents[:1], [], price=(1.25, 10.0), vision=None, reading=True) is None
 
 
 def test_a_real_run_stops_before_the_document_that_could_cross_the_budget() -> None:
@@ -244,6 +252,24 @@ def test_a_real_run_stops_before_the_document_that_could_cross_the_budget() -> N
     # After three reads $9 is spent; the fourth could reach $11, so it is never sent.
     assert read == ["d0", "d1", "d2"] and list(done) == ["d0", "d1", "d2"]
     assert stopped is not None and stopped.startswith("stopped before d3: $9.00 spent"), stopped
+
+
+def test_a_real_run_stops_at_the_first_set_up_refusal() -> None:
+    """A refused key fails every later call the same way, so the run stops at the first document that met it."""
+    read: list[str] = []
+
+    def one(truth: dict[str, Any], _data: bytes) -> tuple[dict[str, Any], dict[str, Any]]:
+        read.append(truth["id"])
+        return {}, {"status": "failed", "error": {"code": "model_unreachable", "message": "provider_auth_failed"}}
+
+    docs: list[tuple[dict[str, Any], bytes]] = [({"id": f"d{i}"}, b"") for i in range(3)]
+    zero = {"calls": 0, "costUsd": 0.0}
+
+    def worst_of(_truth: dict[str, Any], _data: bytes) -> float:
+        return 0.1
+
+    _done, stopped = measure.read_within_budget(docs, one, lambda: zero, worst_of, 10.0)
+    assert read == ["d0"] and stopped is not None and "provider_auth_failed" in stopped, stopped
 
 
 # ── the look-alike pages' own checks: each is passed a right answer and a hand-made wrong one ──
