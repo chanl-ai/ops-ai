@@ -17,7 +17,8 @@
 #   scripts/sprite-lane.sh base <name>          build develop on the box once and save it as the box's base checkpoint
 #   scripts/sprite-lane.sh branch <name> <branch>  restore the base checkpoint, then bring the branch up on it
 #   scripts/sprite-lane.sh usecases <name> [branch] [uc] [layer]  run the use cases on the branch, logs to .logs/usecases/
-#   scripts/sprite-lane.sh lock|unlock <name>   take or give back the box for OWNER (up, reset, base, branch and
+#   scripts/sprite-lane.sh walk <name> <routes> [as] [widths]  walk console routes in the box, evidence to .logs/agents/
+#   scripts/sprite-lane.sh lock|unlock <name>  take or give back the box for OWNER (up, reset, base, branch and
 #                                               usecases take it for their own run; a lock over 45 minutes old is stale)
 # Checkpoints are copy-on-write and belong to one sprite (`sprite checkpoint` has no clone across sprites), so each box
 # in the pool (ops-ai-box-1, ops-ai-try) keeps its own base. No box is created for a branch: the pool is reused.
@@ -200,6 +201,28 @@ case "${1:-}" in
     "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c \
       'cd ~/uc && tar -cz .logs/usecases 2>/dev/null' | tar -xz -C "$out" 2>/dev/null || true
     echo "logs: $out"
+    exit "$rc"
+    ;;
+  walk)
+    sprite=$(sprite_name "${2:?usage: sprite-lane.sh walk <name> <routes> [as] [widths]}")
+    routes=${3:?usage: sprite-lane.sh walk <name> <routes> [as] [widths]} as=${4:-admin,member} widths=${5:-1440,390}
+    exists "$sprite" || die "no box named $sprite"
+    hold_box "$sprite"
+    # The walk runs inside the box against the box's own console on localhost, where dev sign-in works; through the
+    # public address the console shows the demo picker, and the Mac may not run a console. The console's API calls
+    # go to the public address behind the box gate, so the browser carries the gate's cookie for it.
+    out=".logs/agents/box-walk-$sprite-$(date +%Y%m%d-%H%M%S)"
+    mkdir -p "$out"
+    rc=0
+    "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- env "ROUTES=$routes" "AS=$as" "WIDTHS=$widths" bash -c \
+      'cd ~/ops-ai && export PATH="$HOME/box/bin:$PATH" && rm -rf .logs/agents/box-walk &&
+       origin=$(sed -n "s/^OPS_PUBLIC_ORIGIN=//p" .env | tail -1) &&
+       OPS_WALK_COOKIE="ops_box=$(cat ~/box/key)" OPS_WALK_COOKIE_URL="$origin" node scripts/agents/ui_walk.mjs \
+         --routes $ROUTES --as "$AS" --widths "$WIDTHS" --origin http://localhost:3016 --out .logs/agents/box-walk' \
+      2>&1 | tee "$out/run.log" || rc=$?
+    "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c \
+      'cd ~/ops-ai && tar -cz .logs/agents/box-walk 2>/dev/null' | tar -xz -C "$out" --strip-components 3 2>/dev/null || true
+    echo "evidence: $out"
     exit "$rc"
     ;;
   lock | unlock)
