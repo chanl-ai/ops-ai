@@ -66,6 +66,10 @@ class Upstream:
             raise httpx.RemoteProtocolError("peer closed connection", request=request)
         if step != "ok":
             return httpx.Response(int(step), json=self.body, headers=self.headers)
+        if request.url.path.endswith("/embeddings"):
+            vector = {"object": "embedding", "index": 0, "embedding": [0.1, 0.2]}
+            used = {"prompt_tokens": 2, "total_tokens": 2}
+            return httpx.Response(200, json={"object": "list", "model": model, "data": [vector], "usage": used})
         return httpx.Response(200, json={**ANSWER, "model": model})
 
 
@@ -214,17 +218,27 @@ async def test_a_forbidden_answer_is_not_retried(
     never_leaks(r, found, capfd, caplog.text)
 
 
-async def test_a_keyless_connection_sends_no_authorization(rig: Rig) -> None:
+async def keyless_alias(rig: Rig, kind: str) -> str:
+    """An alias of `kind` on an openai-compatible connection that holds no key, such as a local server."""
     conn = {"name": f"local-{uuid4().hex[:8]}", "type": "openai-compatible", "baseUrl": "http://up/v1"}
     made = await rig.models.client.post("/v1/models/providers", json=conn, headers=ADMIN)
     assert made.status_code == 201, made.text
     alias = f"bank-local-{uuid4().hex[:8]}"
-    version = {"name": alias, "providerId": made.json()["data"]["id"], "modelId": "gpt-local"}
+    version = {"name": alias, "kind": kind, "providerId": made.json()["data"]["id"], "modelId": "gpt-local"}
     body = {**version, "clearedSensitivity": "internal", **PRICE}
     r = await rig.models.client.post("/v1/models/aliases", json=body, headers=ADMIN)
     assert r.status_code == 201, r.text
-    r = await rig.complete(alias=alias)
+    return alias
+
+
+async def test_a_keyless_connection_sends_no_authorization(rig: Rig) -> None:
+    r = await rig.complete(alias=await keyless_alias(rig, "chat"))
     assert (r.status_code, rig.upstream.keys) == (200, [None]), r.text
+    alias = await keyless_alias(rig, "embedding")
+    body = {"model": alias, "input": ["Is case DSP-2210 open?"]}
+    sent = {"Authorization": f"Bearer {rig.secret}", "X-Tenant-Id": "local"}
+    r = await rig.models.client.post("/v1/models/embeddings", json=body, headers=sent)
+    assert (r.status_code, rig.upstream.keys) == (200, [None, None]), r.text
 
 
 async def test_many_calls_leave_litellms_callbacks_as_they_were(rig: Rig) -> None:
