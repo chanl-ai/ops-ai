@@ -155,3 +155,53 @@ def test_box_runs_stop_when_another_owner_holds_the_box(tmp_path: Path) -> None:
         assert out.returncode != 0 and "held by builder-a" in out.stderr, (args, out.stderr)
         assert "checkout" not in (log.read_text() if log.exists() else ""), args
         assert "restore" not in (log.read_text() if log.exists() else ""), args
+
+
+def box_run(tmp_path: Path, *args: str, owner: str | None = "builder-a", **extra: str) -> tuple[int, str, str]:
+    """sprite-lane against a sprite CLI that knows ops-ai-box-1 (cold), logs each call, answers a lock take, and
+    sleeps SLOW seconds on the use-case run."""
+    bin_dir, log = tmp_path / "bin", tmp_path / "log"
+    bin_dir.mkdir(exist_ok=True)
+    (bin_dir / "sprite").write_text(
+        "#!/bin/sh\n"
+        f'printf "%s\\n" "$*" >> "{log}"\n'
+        'case "$1" in\n'
+        '  list) printf "ops-ai-box-1   \\n" ;;\n'
+        '  checkpoint) [ "$2" = list ] && [ -n "$BASE_LISTED" ] && printf "v1  box-base old\\n" ;;\n'
+        '  api) printf \'{"url":"https://b-x.sprites.app/","status":"cold"}\' ;;\n'
+        '  exec) case "$*" in *VERB=take*) echo "box locked by x" ;; *usecase-test*) sleep "${SLOW:-0}" ;; esac ;;\n'
+        "esac\n"
+    )
+    (bin_dir / "sprite").chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "SPRITE_ORG": "chanl", **extra}
+    env.pop("OWNER", None)
+    if owner:
+        env["OWNER"] = owner
+    env.update({"BOX_SLEEP_WAIT": "1", "BOX_SLEEP_POLL": "1"})
+    out = subprocess.run(["bash", str(SCRIPT), *args], cwd=ROOT, env=env, capture_output=True, text=True, check=False)
+    return out.returncode, out.stdout + out.stderr, log.read_text() if log.exists() else ""
+
+
+def test_the_base_checkpoint_holds_no_lock_and_a_restore_puts_the_holders_back(tmp_path: Path) -> None:
+    """The base was saved with its builder's lock inside, so box-branch's restore brought that lock back."""
+    _, _, log = box_run(tmp_path, "base", "ops-ai-box-1")
+    calls = log.splitlines()
+    saved = next(i for i, c in enumerate(calls) if c.startswith("checkpoint create"))
+    assert any("VERB=release" in c for c in calls[:saved]), calls
+    (tmp_path / "log").unlink()
+    _, _, log = box_run(tmp_path, "branch", "ops-ai-box-1", "feat/x", BASE_LISTED="1")
+    calls = log.splitlines()
+    restored = next((i for i, c in enumerate(calls) if c.startswith("restore")), None)
+    assert restored is not None and any("VERB=put" in c for c in calls[restored:]), calls
+
+
+def test_a_long_run_renews_its_lock(tmp_path: Path) -> None:
+    _, _, log = box_run(tmp_path, "usecases", "ops-ai-box-1", "develop", SLOW="3", BOX_LOCK_RENEW="1")
+    assert log.count("VERB=renew") >= 1, log
+
+
+def test_sleep_and_stop_take_the_lock_and_no_owner_defaults_to_user_and_folder(tmp_path: Path) -> None:
+    for verb in ("sleep", "stop"):
+        _, out, log = box_run(tmp_path, verb, "ops-ai-box-1", owner=None, USER="dev")
+        assert "VERB=take OWNER=dev@" in log, (verb, log)
+        assert "OWNER unset; driving ops-ai-box-1 as dev@" in out, out

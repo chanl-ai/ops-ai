@@ -1,48 +1,69 @@
 #!/usr/bin/env bash
 # Runs inside a box (piped by scripts/sprite-lane.sh): one owner drives the box at a time. The lock file holds
-# "<owner> <epoch seconds>" by the box's clock. A second owner is refused; a lock older than BOX_LOCK_STALE seconds
-# (45 minutes) is taken over with a line saying so; the owner retaking refreshes the time; only the owner releases.
-#   VERB=take|release|show OWNER=<name> [LOCK_FILE=~/box/lock] [NOW=<epoch>] bash -s <scripts/box-lock.sh
+# "<owner> <epoch seconds> <kind>" by the box's clock; kind is `run` (taken for one command, given back when it ends)
+# or `hold` (make box-lock, kept until make box-unlock). Every read-decide-write happens under a mutex directory, so two
+# takers of a stale lock cannot both win.
+#   VERB=take|renew|put|release|show OWNER=<name> [KIND=run|hold] [LOCK_FILE=~/box/lock] [NOW=<epoch>] bash -s <box-lock.sh
+# take: free, stale (older than BOX_LOCK_STALE, 45 minutes) or this owner's `run` lock (a run killed before its
+# release) is taken and prints "box locked"; this owner's `hold` prints "kept" and stays a hold; another owner's fresh
+# lock is refused. renew: only the owner's, its kind kept. put: written whatever is there (after a checkpoint restore,
+# which brings back the lock the checkpoint was saved with). release: only by the owner.
 set -uo pipefail
 file=${LOCK_FILE:-$HOME/box/lock}
 now=${NOW:-$(date +%s)}
 stale=${BOX_LOCK_STALE:-2700}
 owner=${OWNER:-}
-held_by() { read -r who since <"$file" 2>/dev/null; }
+kind=${KIND:-run}
+held_by() { read -r who since was <"$file" 2>/dev/null && was=${was:-run}; }
+write() { printf '%s %s %s\n' "$owner" "$now" "$1" >"$file.tmp" && mv -f "$file.tmp" "$file"; }
 case "${VERB:-}" in
   show)
-    if held_by; then echo "box held by $who for $(((now - since) / 60)) min"; else echo "box free"; fi
+    if held_by; then echo "box held by $who ($was) for $(((now - since) / 60)) min"; else echo "box free"; fi
     exit 0
     ;;
-  take | release) ;;
-  *) echo "box-lock: VERB=take|release|show" >&2; exit 2 ;;
+  take | renew | put | release) ;;
+  *) echo "box-lock: VERB=take|renew|put|release|show" >&2; exit 2 ;;
 esac
 [[ "$owner" =~ ^[A-Za-z0-9._@-]+$ ]] || { echo "box-lock: name the owner, e.g. OWNER=builder-roles" >&2; exit 2; }
 mkdir -p "$(dirname "$file")"
-if [[ "$VERB" == release ]]; then
-  held_by || exit 0
-  [[ "$who" == "$owner" ]] || { echo "box-lock: held by $who, not $owner; not released" >&2; exit 1; }
-  rm -f "$file"
-  echo "box released by $owner"
-  exit 0
-fi
-# noclobber makes the create atomic: of two takers at once, one write fails.
-if (set -o noclobber; echo "$owner $now" >"$file") 2>/dev/null; then echo "box locked by $owner"; exit 0; fi
-held_by || { echo "box-lock: $file exists but cannot be read" >&2; exit 1; }
+# The mutex: mkdir is atomic. One left by a killed taker is removed after a minute.
+mutex="$file.mutex"
+got=
+for _ in $(seq 300); do
+  mkdir "$mutex" 2>/dev/null && { got=1; break; }
+  if [[ -n "$(find "$mutex" -maxdepth 0 -mmin +1 2>/dev/null)" ]]; then rmdir "$mutex" 2>/dev/null; fi
+  sleep 0.1
+done
+[[ -n "$got" ]] || { echo "box-lock: could not get $mutex" >&2; exit 1; }
+trap 'rmdir "$mutex" 2>/dev/null' EXIT
+
+case "$VERB" in
+  release)
+    held_by || exit 0
+    [[ "$who" == "$owner" ]] || { echo "box-lock: held by $who, not $owner; not released" >&2; exit 1; }
+    rm -f "$file"
+    echo "box released by $owner"
+    exit 0
+    ;;
+  put) write "$kind"; echo "box lock put back for $owner ($kind)"; exit 0 ;;
+  renew)
+    held_by && [[ "$who" == "$owner" ]] || { echo "box-lock: $owner no longer holds the box" >&2; exit 1; }
+    write "$was"
+    exit 0
+    ;;
+esac
+if ! held_by; then write "$kind"; echo "box locked by $owner"; exit 0; fi
 age=$((now - since))
 if [[ "$who" == "$owner" ]]; then
-  echo "$owner $now" >"$file"
-  echo "box lock refreshed for $owner"
+  if [[ "$was" == hold && "$kind" == run ]]; then write hold; echo "box held by $owner; kept"; exit 0; fi
+  write "$kind"
+  echo "box locked by $owner"
   exit 0
 fi
 if ((age <= stale)); then
   echo "box held by $who for $((age / 60)) min; wait, or take it over after $((stale / 60)) min" >&2
   exit 1
 fi
-rm -f "$file"
-if (set -o noclobber; echo "$owner $now" >"$file") 2>/dev/null; then
-  echo "stale lock of $who ($((age / 60)) min) taken by $owner"
-  exit 0
-fi
-echo "box-lock: another owner took the stale lock first" >&2
-exit 1
+sleep "${BOX_LOCK_PAUSE:-0}"
+write "$kind"
+echo "stale lock of $who ($((age / 60)) min) taken by $owner"

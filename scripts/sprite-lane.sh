@@ -61,18 +61,39 @@ base_id() {
 }
 
 # One owner drives a box at a time (scripts/box-lock.sh runs inside it, on the box's clock). The verbs that move the
-# box's checkout or stack take the lock under OWNER first and give it back when they end, unless the owner already
-# held it (make box-lock), in which case it stays theirs.
+# box's checkout or stack take the lock under OWNER (default <user>@<checkout folder>) first, renew it while they run,
+# and give it back when they end; a `make box-lock` hold of the same owner stays theirs. Nested calls ($0 reset, $0 up,
+# $0 stop) run under the caller's lock (BOX_LOCK_HELD).
 box_lock() {
-  "$(sprite_bin)" exec -o "$org" -s "$1" --no-port-forward -- env "VERB=$2" "OWNER=${OWNER:-}" bash -s \
-    <"$(dirname "$0")/box-lock.sh"
+  "$(sprite_bin)" exec -o "$org" -s "$1" --no-port-forward -- env "VERB=$2" "OWNER=${OWNER:-}" "KIND=${3:-run}" \
+    bash -s <"$(dirname "$0")/box-lock.sh"
+}
+default_owner() {
+  [ -n "${OWNER:-}" ] && return 0
+  OWNER=$(printf '%s@%s' "${USER:-someone}" "$(basename "$PWD")" | tr -c 'A-Za-z0-9._@-' '-')
+  export OWNER
+  echo "sprite-lane: OWNER unset; driving $1 as $OWNER"
 }
 hold_box() {
-  local out
-  [ -n "${OWNER:-}" ] || die "name who drives the box, e.g. OWNER=builder-roles (make box-lock takes it for longer)"
+  local out parent=$$
+  [ "${BOX_LOCK_HELD:-}" = "$1" ] && return 0
+  default_owner "$1"
   out=$(box_lock "$1" take) || exit 1
   echo "$out"
-  case "$out" in *refreshed*) ;; *) trap 'box_lock "'"$1"'" release >/dev/null || true' EXIT ;; esac
+  # Whether this run took the lock (and gives it back) or found the owner's hold, from what box-lock.sh answered.
+  case "$out" in *kept*) BOX_LOCK_KIND=hold ;; *) BOX_LOCK_KIND=run ;; esac
+  export BOX_LOCK_HELD=$1 BOX_LOCK_KIND
+  # Renewed while this process lives, so a run past 45 minutes is not taken over; a killed run stops renewing.
+  (while sleep "${BOX_LOCK_RENEW:-300}" && kill -0 "$parent" 2>/dev/null; do box_lock "$1" renew || exit 0; done) \
+    >/dev/null 2>&1 &
+  BOX_LOCK_RENEWER=$!
+  trap 'release_box "'"$1"'"' EXIT
+}
+release_box() {
+  [ -n "${BOX_LOCK_RENEWER:-}" ] || return 0
+  kill "$BOX_LOCK_RENEWER" 2>/dev/null
+  BOX_LOCK_RENEWER=
+  [ "$BOX_LOCK_KIND" = hold ] || box_lock "$1" release >/dev/null || true
 }
 
 case "${1:-}" in
@@ -123,7 +144,10 @@ case "${1:-}" in
     "$0" reset "$sprite" develop
     # A stopped stack leaves the database files closed, so the checkpoint holds a clean data directory.
     "$0" stop "$sprite" >/dev/null
+    # The checkpoint must not carry this lock: a restore would bring it back to whoever restores the base.
+    box_lock "$sprite" release >/dev/null
     "$(sprite_bin)" checkpoint create -o "$org" -s "$sprite" --comment "$BASE_TAG $hash"
+    box_lock "$sprite" put "$BOX_LOCK_KIND" >/dev/null
     echo "$sprite: base built in $((SECONDS - start))s ($hash)"
     ;;
   branch)
@@ -144,6 +168,8 @@ case "${1:-}" in
       "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- true >/dev/null 2>&1 && break
       sleep 2
     done
+    # The restore put back whatever lock the checkpoint holds (an older base may hold its builder's); this run holds it.
+    box_lock "$sprite" put "$BOX_LOCK_KIND" >/dev/null
     echo "$sprite: restored $id in $((SECONDS - start))s"
     "$0" up "$sprite" "$branch"
     echo "$sprite: $branch up in $((SECONDS - start))s from the base"
@@ -177,8 +203,8 @@ case "${1:-}" in
   lock | unlock)
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh lock|unlock <name>, with OWNER set}")
     exists "$sprite" || die "no box named $sprite"
-    verb=take; [ "$1" = unlock ] && verb=release
-    box_lock "$sprite" "$verb"
+    default_owner "$sprite"
+    if [ "$1" = lock ]; then box_lock "$sprite" take hold; else box_lock "$sprite" release; fi
     ;;
   lock-status)
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh lock-status <name>}")
@@ -217,12 +243,15 @@ case "${1:-}" in
     verb=$1
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh $verb <name>}")
     exists "$sprite" || die "no box named $sprite"
+    hold_box "$sprite"
     # stop also stops the app and the box's services. sleep leaves them running: a box with nothing connected is
     # suspended by Fly with its processes intact (same pids, connections still open), so the next wake is instant.
     if [ "$verb" = stop ]; then
       "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c \
         'cd ~/ops-ai 2>/dev/null && OPS_INFRA=external make -s down KEEP_DB=1 >/dev/null 2>&1; for s in $(sprite-env services list 2>/dev/null | grep -o "\"name\": *\"[^\"]*\"" | cut -d\" -f4); do sprite-env services stop "$s" >/dev/null 2>&1; done; true'
     fi
+    # Given back before the wait: the renewal's sessions would keep the box from going cold.
+    release_box "$sprite"
     # The exec above has ended, so no session is open. Fly suspends the box a few minutes later.
     start=$SECONDS
     while [ $((SECONDS - start)) -lt "${BOX_SLEEP_WAIT:-420}" ]; do

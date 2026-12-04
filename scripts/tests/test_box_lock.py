@@ -12,8 +12,8 @@ SCRIPT = ROOT / "scripts" / "box-lock.sh"
 NOW = 1_800_000_000
 
 
-def lock(tmp_path: Path, verb: str, owner: str, now: int = NOW) -> subprocess.CompletedProcess[str]:
-    env = {**os.environ, "VERB": verb, "OWNER": owner, "LOCK_FILE": str(tmp_path / "lock"), "NOW": str(now)}
+def lock(tmp_path: Path, verb: str, owner: str, now: int = NOW, **extra: str) -> subprocess.CompletedProcess[str]:
+    env = {**os.environ, "VERB": verb, "OWNER": owner, "LOCK_FILE": str(tmp_path / "lock"), "NOW": str(now), **extra}
     # Piped the way sprite-lane.sh sends it into the box.
     return subprocess.run(
         ["bash", "-s"], input=SCRIPT.read_text(), env=env, capture_output=True, text=True, check=False
@@ -24,7 +24,7 @@ def test_a_second_owner_is_refused_while_the_lock_is_fresh(tmp_path: Path) -> No
     assert lock(tmp_path, "take", "builder-a").returncode == 0
     out = lock(tmp_path, "take", "qa-b", NOW + 44 * 60)
     assert out.returncode == 1 and "held by builder-a for 44 min" in out.stderr, out.stderr
-    assert (tmp_path / "lock").read_text().split() == ["builder-a", str(NOW)]
+    assert (tmp_path / "lock").read_text().split()[:2] == ["builder-a", str(NOW)]
 
 
 def test_a_lock_older_than_45_minutes_is_taken_with_a_line_saying_so(tmp_path: Path) -> None:
@@ -37,7 +37,7 @@ def test_a_lock_older_than_45_minutes_is_taken_with_a_line_saying_so(tmp_path: P
 def test_the_owner_retakes_to_refresh_and_only_the_owner_releases(tmp_path: Path) -> None:
     lock(tmp_path, "take", "builder-a")
     assert lock(tmp_path, "take", "builder-a", NOW + 600).returncode == 0
-    assert (tmp_path / "lock").read_text().split() == ["builder-a", str(NOW + 600)]
+    assert (tmp_path / "lock").read_text().split()[:2] == ["builder-a", str(NOW + 600)]
     assert lock(tmp_path, "release", "qa-b").returncode == 1
     assert (tmp_path / "lock").exists()
     assert lock(tmp_path, "release", "builder-a").returncode == 0
@@ -48,3 +48,38 @@ def test_a_taker_must_name_itself(tmp_path: Path) -> None:
     out = lock(tmp_path, "take", "")
     assert out.returncode == 2 and "OWNER" in out.stderr, out.stderr
     assert not (tmp_path / "lock").exists()
+
+
+def test_two_takers_of_a_stale_lock_cannot_both_win(tmp_path: Path) -> None:
+    """Both read the stale lock, the second deleted the first one's fresh lock, and both printed taken."""
+    lock(tmp_path, "take", "old")
+    env = {**os.environ, "VERB": "take", "LOCK_FILE": str(tmp_path / "lock"), "NOW": str(NOW + 3600)}
+    env["BOX_LOCK_PAUSE"] = "0.6"
+    takers = [
+        subprocess.Popen(
+            ["bash", "-s"],
+            stdin=subprocess.PIPE,
+            env={**env, "OWNER": who},
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        for who in ("qa-a", "qa-b")
+    ]
+    for t in takers:
+        assert t.stdin is not None
+        t.stdin.write(SCRIPT.read_text())
+        t.stdin.close()
+    codes = sorted(t.wait() for t in takers)
+    assert codes == [0, 1], codes
+
+
+def test_a_killed_runs_lock_is_taken_back_by_the_same_owner_but_a_hold_is_kept(tmp_path: Path) -> None:
+    """A run killed before its release left its lock; the owner's next run saw "refreshed" and never released it."""
+    lock(tmp_path, "take", "builder-a")
+    again = lock(tmp_path, "take", "builder-a", NOW + 60)
+    assert "box locked by builder-a" in again.stdout, again.stdout
+    lock(tmp_path, "release", "builder-a")
+    lock(tmp_path, "take", "builder-a", KIND="hold")
+    run = lock(tmp_path, "take", "builder-a", NOW + 60)
+    assert "kept" in run.stdout and (tmp_path / "lock").read_text().split()[2] == "hold", run.stdout

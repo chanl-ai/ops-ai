@@ -2,7 +2,7 @@
 # scripts/sprite-lane.sh does the work; scripts/box-setup.sh runs inside the box. Design: docs/architecture/cloud-boxes.md.
 .PHONY: box-up box-url box-status box-check box-sleep box-stop box-reset box-base box-branch box-usecases box-lock box-unlock box-lock-status
 
-##@ Cloud boxes (NAME=ops-ai-box-1; the verbs that drive a box take its lock for OWNER=<your name>)
+##@ Cloud boxes (NAME=ops-ai-box-1; the verbs that drive a box take its lock for OWNER=, default <user>@<checkout folder>)
 
 box-up: ## Create the box if it is missing, else wake it, and set the stack up in it (BRANCH=main)
 	@[ -n "$(NAME)" ] || { echo "make box-up: name the box, e.g. NAME=ops-ai-box-1"; exit 2; }
@@ -45,11 +45,11 @@ box-usecases: ## Run use cases in the box on BRANCH (default develop), UC= and L
 	@OWNER="$(OWNER)" bash $(ROOT)/scripts/sprite-lane.sh usecases $(NAME) $(or $(BRANCH),develop) "$(UC)" "$(LAYER)"
 
 box-lock: ## Hold the box for OWNER= across several runs; refused while another owner holds it (a lock over 45 minutes old is taken over)
-	@[ -n "$(NAME)" ] && [ -n "$(OWNER)" ] || { echo "make box-lock: name the box and yourself, e.g. NAME=ops-ai-box-1 OWNER=builder-roles"; exit 2; }
+	@[ -n "$(NAME)" ] || { echo "make box-lock: name the box, e.g. NAME=ops-ai-box-1 [OWNER=builder-roles]"; exit 2; }
 	@OWNER="$(OWNER)" bash $(ROOT)/scripts/sprite-lane.sh lock $(NAME)
 
 box-unlock: ## Give the box back; only the OWNER= that holds it can
-	@[ -n "$(NAME)" ] && [ -n "$(OWNER)" ] || { echo "make box-unlock: name the box and yourself, e.g. NAME=ops-ai-box-1 OWNER=builder-roles"; exit 2; }
+	@[ -n "$(NAME)" ] || { echo "make box-unlock: name the box, e.g. NAME=ops-ai-box-1 [OWNER=builder-roles]"; exit 2; }
 	@OWNER="$(OWNER)" bash $(ROOT)/scripts/sprite-lane.sh unlock $(NAME)
 
 box-lock-status: ## Who holds the box and for how long, or free

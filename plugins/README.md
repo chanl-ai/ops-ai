@@ -18,7 +18,7 @@ source lives in its own repository or under `examples/plugins/`.
 | Put one in, or take it out | `uv run opsai plugin install <folder>`, `uv run opsai plugin remove <id>` |
 | Load the change on the stack | `make restart SVC=tools`, then `make logs SVC=tools FOLLOW=0` for any `plugin_failed` line |
 | Plugins baked into the images | `deploy/plugins.json` (`deploy/images/bake_plugins.py`) |
-| Get exactly those on the laptop | `make plugins-sync` (hand copies move to `plugins.bak-<date>/`); `make box-up` runs it in a box |
+| Get exactly those on the laptop | `make plugins-sync` (hand copies move to `plugins.bak-<date>/`); `make box-up NAME= [OWNER=]` runs it in a box (it takes the box's lock, `docs/architecture/cloud-boxes.md`) |
 | Move the pins to the plugins repository's main | `make plugins-bump` (or `REF=<sha>`); prints old and new commit per plugin |
 | Develop a plugin from a working copy | `make plugins-sync PLUGINS_DEV=../ops-ai-plugins` links its plugin folders; run it without `PLUGINS_DEV` to go back to the pinned ones |
 
