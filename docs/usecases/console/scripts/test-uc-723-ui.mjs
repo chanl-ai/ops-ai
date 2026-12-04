@@ -2,7 +2,7 @@
 // layer: docs/usecases/console/console-areas.md. Headless Chromium on the demo stack, signed in through platform-service as
 // the seeded people (services/platform-service/seed/people.json) and the fixtures added for this card: Lena (chat only)
 // and Tomas (a builder in Operations, a chat user in Platform). Nothing names a role: what a person is offered is what
-// their cells open. Steps 1 to 15 run on an install with no flags; step 16 runs a second stack with OPS_FLAGS=area_tabs.
+// their cells open. Steps 1 to 15 and 17 run on an install with no flags; step 16 runs a second stack with OPS_FLAGS=area_tabs.
 // Screenshots go to evidenceDir('723', 'uc').
 //
 // UC723_STEPS=1,4 runs only those steps.
@@ -376,6 +376,19 @@ async function walk(consoleUrl, browser, errors, mode) {
       await page.screenshot({ path: join(SHOTS, `section-roots-${email[0]}-1440.png`) });
       await page.context().close();
     }
+    // Lena has Chat only: /work opens it, and a section with no page for her is the normal not-found, not a spinner.
+    const lena = await signedIn(LENA);
+    await lena.setViewportSize({ width: 1440, height: 1000 });
+    await settle(lena);
+    await lena.goto(`${consoleUrl}/work`, { waitUntil: 'domcontentloaded' });
+    await lena.waitForURL((u) => u.pathname === '/chat', { timeout: 20_000 }).catch(() => undefined);
+    const lenaWork = path(lena);
+    await lena.goto(`${consoleUrl}/build`, { waitUntil: 'domcontentloaded' });
+    await lena.waitForTimeout(3000);
+    seen['lena'] = { work: lenaWork, build: path(lena), notFound: await lena.getByText(/could not be found|not found/i).count() };
+    await lena.screenshot({ path: join(SHOTS, 'section-roots-lena-1440.png') });
+    ok = ok && seen['lena'].work === '/chat' && seen['lena'].build === '/build' && seen['lena'].notFound > 0;
+    await lena.context().close();
     check('17 a section address (/work, /build, /data, /govern) opens the first page of it the person may open, for an admin and a member', ok, seen);
   });
 
