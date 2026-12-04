@@ -235,6 +235,12 @@ def main() -> None:
             lanes.get("ran") == ["keyword", "meaning"] and lanes.get("skipped") == [],
             lanes,
         )
+        by_meaning = [p for p in six.get("passages") or [] if "meaning" in (p.get("lanes") or {})]
+        check(
+            "8b the meaning lane finds the page that answers, on the scripted embedding model",
+            by_meaning != [],
+            {"passages": [p.get("lanes") for p in six.get("passages") or []], "answerSkipped": six.get("answerSkipped")},
+        )
         with agents(kb_url=f"http://127.0.0.1:{KB_PORT}") as api:
             granted = agent(api, "Help desk", [base["id"]])
             other = agent(api, "Card desk", [])

@@ -431,6 +431,10 @@ async def _turns(
             return
         if result is not None and result.stop_reason in ("content_filtered", "guardrail_intervened"):
             raise ReplyEnded("content_filter")
+        if check is not None and not text.strip():
+            # A declined reply carries its words in `refusal`, which the loop library drops: asking again for JSON
+            # pays for the same refusal, and "not JSON" would misname it.
+            raise ReplyEnded("empty")
         problem = check(text) if check is not None else None
         if problem is None:
             usage = cast(dict[str, int], result.metrics.accumulated_usage if result is not None else {})

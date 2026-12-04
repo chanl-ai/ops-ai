@@ -294,6 +294,7 @@ def test_the_doctor_finds_a_stale_mention_a_differing_version_and_a_page_that_na
         "docs/a.md": "Open release/current and run release-intake.\nPlain line.\nThe merge-back/release-1.2.1 branch.",
         "make/x.mk": "Run `make verify` before every commit.",
         ".github/workflows/y.yml": "# BASE=origin/main",
+        ".githooks/pre-push": "rc/[0-9]*.[0-9]*.[0-9]* | release/[0-9]*.[0-9]*.[0-9]*) ;; # X.Y.Z",
     }
     assert [h.split(" says ")[0] for h in release_doctor.banned_hits(texts)] == [
         ".github/workflows/y.yml:1",

@@ -58,7 +58,8 @@ managed cloud cluster.
    The agents pod is not ready yet, but `kubectl exec` works on a running pod. Save the provider's key in the console, under Settings › Workspace › Models › Connections, with the name you gave `--key-ref`.
 
 5. **Route traffic** from your ingress or load balancer, with TLS, to the Service `proxy` on port 8080. Sign in as the
-   first admin.
+   first admin. If the ingress's pod or node addresses are outside the base's `OPS_FORMS_TRUSTED_PROXIES`, set it in
+   the overlay (see the table below), or every caller counts as the ingress at sign-in.
 
 ## What success looks like
 
@@ -85,7 +86,7 @@ unready, because its health check fails until a model is connected.
 | Origin | The overlay | The address people open |
 | Database address | `postgres-endpoint.yaml` | A Kubernetes object that points the in-cluster name `postgres` at your database's IP address. For a host name instead, change the Service `postgres` to type `ExternalName` with that host name, and delete the file |
 | Volume size | The overlay | Raise the files and knowledge volumes above 1 GiB for real use |
-| `OPS_FORMS_TRUSTED_PROXIES` | The overlay | Which pod networks may set the client address for hosted forms. The base trusts the private ranges `10.0.0.0/8` and `172.16.0.0/12`, so narrow it if the cluster runs workloads you do not trust |
+| `OPS_FORMS_TRUSTED_PROXIES` | The overlay | Which addresses may set the client address for sign-in limits and hosted forms. The base trusts `10.0.0.0/8`, `172.16.0.0/12` and loopback. A cluster whose ingress sits in another range (`192.168.0.0/16`, `100.64.0.0/10`) adds it; the address of that terminator or load balancer, as the services see it, must be in `OPS_FORMS_TRUSTED_PROXIES`. Sign-in counts wrong passwords per caller address and reads that address through the trusted proxies only; with the terminator missing from the list, every caller counts as the terminator, and 50 wrong passwords from anyone lock password sign-in for everyone for the lockout time. List only the terminator's own range: a caller inside a trusted range can name the address it is counted as. A terminator that forwards TCP without adding `X-Forwarded-For` cannot pass the address on; there, set `OPS_SIGNIN_ADDRESS_MAX_FAILURES=0` to count per email and per person only |
 | Plugins | The overlay | Mount a volume holding the plugins folder at `/plugins` in the tools and knowledge pods. The base mounts none |
 | Feature flags | `OPS_FLAGS` in the overlay | The features turned on ([Feature flags](install.md#turn-on-a-feature-flag)) |
 

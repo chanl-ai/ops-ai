@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
@@ -18,6 +19,7 @@ from ops_agents.api.routers.engine import cancel_engine_run, get_engine_run, lis
 from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.tenancy import tenant_scope
 from ops_engine.definition import parse
+from ops_engine.ports import AgentResult, PromptRequest
 from ops_engine.store import DefinitionStore, RunStore
 from ops_service_kit.ids import new_id
 from ops_service_kit.listing import ListParams
@@ -53,7 +55,7 @@ async def engine(database_url: str) -> AsyncIterator[AsyncEngine]:
     await e.dispose()
 
 
-async def _ran(engine: AsyncEngine, flow: Any = FLOW, by: str = "a@x") -> tuple[str, str]:
+async def _ran(engine: AsyncEngine, flow: Any = FLOW, by: str = "a@x", prompts: Any = None) -> tuple[str, str]:
     tenant, tx = f"t-{uuid4().hex[:8]}", EngineTransactions(engine)
     with tenant_scope(tenant):
         version, _ = await DefinitionStore(tx).publish(
@@ -62,7 +64,10 @@ async def _ran(engine: AsyncEngine, flow: Any = FLOW, by: str = "a@x") -> tuple[
         run_id = new_id("wfrun")
         run = {"id": run_id, "team_id": "team_a", "workflow_id": flow.id, "version": version, "digest": flow.digest()}
         await write_run(tx, run | {"run_key": run_id, "mode": "live", "input": GIVEN, "created_by": by})
-    await drain(worker(engine, CountingTools(), InMemorySaver()))
+    w = worker(engine, CountingTools(), InMemorySaver())
+    if prompts is not None:
+        w.host.ports = replace(w.host.ports, prompts=prompts)
+    await drain(w)
     return tenant, run_id
 
 
@@ -119,3 +124,44 @@ async def test_every_read_of_a_waiting_run_masks_what_it_shows(engine: AsyncEngi
     for shown in (listed, cancelled, detail):
         assert "ann.lee@example.com" not in json.dumps(shown), json.dumps(shown)[:400]
     assert "[email]" in json.dumps(detail["waiting"] or cancelled), detail["waiting"]
+
+
+class Prose:
+    """A model that answers in prose quoting the customer, so the step's schema failure quotes it too."""
+
+    async def prompt(self, request: PromptRequest) -> AgentResult:
+        said = "The answer did not match the step's output schema: The reply began: Ann at ann.lee@example.com asks"
+        return AgentResult(False, error=said, code="schema_error", model={"alias": "default", "model": "default"})
+
+
+async def test_a_failed_ai_steps_quoted_reply_is_masked_wherever_the_run_shows_it(engine: AsyncEngine) -> None:
+    """A schema failure keeps how the reply began; the run's failure repeats the step's error outside the masked
+    values, so a customer's email in the reply showed with masking on."""
+    flow = parse(
+        {
+            "schemaVersion": 2,
+            "id": "summarise_note",
+            "nodes": [
+                {"id": "start", "type": "ops.trigger.request", "typeVersion": 1, "parameters": {}},
+                {"id": "sum", "type": "ops.ai.summarise", "typeVersion": 1, "parameters": {"text": "$.input.note"}},
+                {"id": "ok", "type": "ops.flow.end", "typeVersion": 1, "parameters": {"outcome": "done"}},
+                {
+                    "id": "bad",
+                    "type": "ops.flow.end",
+                    "typeVersion": 1,
+                    "parameters": {"outcome": "no", "result": "failed"},
+                },
+            ],
+            "connections": [
+                {"from": {"node": "start", "port": "payload"}, "to": {"node": "sum", "port": "in"}},
+                {"from": {"node": "sum", "port": "ok"}, "to": {"node": "ok", "port": "in"}},
+                {"from": {"node": "sum", "port": "error"}, "to": {"node": "bad", "port": "in"}},
+            ],
+        }
+    )
+    tenant, run_id = await _ran(engine, flow, prompts=Prose())
+    shown = await _read(engine, tenant, run_id, {})
+    assert shown["status"] == "failed" and shown["failure"], shown
+    assert "ann.lee@example.com" not in json.dumps(shown), json.dumps(shown["failure"])
+    # The failure names the model that wrote the reply, so a fake or fallback model is told apart from a broken one.
+    assert shown["failure"]["model"] == {"alias": "default", "model": "default"}, shown["failure"]

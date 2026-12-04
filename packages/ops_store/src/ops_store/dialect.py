@@ -4,6 +4,7 @@ for postgresql, mssql and sqlite (the unit tests' database); any other dialect i
 
   q = locked(sa.select(t).where(t.c.id == i), t)                 # a row lock held to the end of the transaction
   q = claim(sa.select(t).where(due).order_by(t.c.due).limit(1), t)   # a queue claim: skips rows another holds
+  await conn.execute(delete_unheld(conn, t, t.c.at < cutoff))   # a sweep: deletes only rows no one else holds
   await conn.execute(upsert(conn, t, row, keys=["id"]))           # insert, or update the row with the same key
   await conn.execute(insert_ignore(conn, t, row, keys=["id"]))    # insert unless a row with the same key exists
   await lock_key(conn, f"thread:{thread_id}")                     # one writer per key until the transaction ends
@@ -65,6 +66,24 @@ def claim[S: sa.Select[Any]](query: S, table: sa.FromClause) -> S:
     LOCKED, READPAST). `query` orders and limits its rows itself, so the oldest due row is taken first everywhere.
     Only `table`'s rows are locked, so `query` may join a grouped subquery (PostgreSQL refuses FOR UPDATE on one)."""
     return query.with_for_update(skip_locked=True, of=table).with_hint(table, _CLAIM_LOCK, "mssql")
+
+
+def delete_unheld(bind: Bind, table: sa.Table, *where: ColumnElement[bool]) -> sa.Delete:
+    """Deletes the rows matching `where` that no other transaction holds, skipping held ones instead of waiting. A
+    sweep run inside a transaction that already holds a row must use it: two such sweeps each wait on the row the
+    other holds and deadlock, and on SQL Server a scanning delete locks every row it reads, matching or not.
+    PostgreSQL deletes by the row ids a SKIP LOCKED select returns; SQL Server reads past held rows (READPAST)."""
+    match dialect_of(bind):
+        case "postgresql":
+            ctid: sa.ColumnClause[Any] = sa.literal_column("ctid")
+            free: sa.Select[tuple[Any]] = (
+                sa.select(ctid).select_from(table).where(*where).with_for_update(skip_locked=True)
+            )
+            return table.delete().where(ctid.in_(free))
+        case "mssql":
+            return table.delete().where(*where).with_hint(_CLAIM_LOCK, dialect_name="mssql")
+        case _:
+            return table.delete().where(*where)
 
 
 _PG_KEY_LOCK = sa.select(

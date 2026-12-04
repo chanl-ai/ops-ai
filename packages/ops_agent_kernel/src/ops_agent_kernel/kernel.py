@@ -20,7 +20,7 @@ from ops_contracts.knowledge_answer import cited_numbers
 from ops_contracts.skill_run import SkillRunState, grant_token
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.ids import action_id, input_hash
-from ops_service_kit.model_calls import CUT_OFF, FILTERED
+from ops_service_kit.model_calls import CUT_OFF, EMPTY, FILTERED
 from ops_service_kit.narrow import json_object
 
 from . import (
@@ -125,6 +125,8 @@ class _TurnState:
     granted_calls: int = 0
     # The last way the answer failed its output schema, for the error when the retries run out.
     schema_problem: str = ""
+    # The start of the reply the schema check failed, for the failure people read; never sent back to the model.
+    schema_reply: str = ""
     # Skills in this turn, always-on first, and what each was loaded for (spec 11 5.3).
     loaded: list[Skill] = field(default_factory=list[Skill])
     # What a guardrail kept from the person, for the audit record (TurnResult.withheld).
@@ -497,6 +499,10 @@ def _response_format(schema: Json | None) -> Json | None:
     }
 
 
+# How much of a reply that is not the asked-for JSON a schema failure keeps.
+REPLY_SHOWN = 200
+
+
 def _schema_check(state: _TurnState, schema: Json | None) -> Callable[[str], str | None] | None:
     """What is wrong with a final answer against the turn's schema, or None when it matches."""
     if schema is None:
@@ -504,6 +510,7 @@ def _schema_check(state: _TurnState, schema: Json | None) -> Callable[[str], str
     validator = Draft202012Validator(schema)
 
     def check(text: str) -> str | None:
+        state.schema_reply = text[:REPLY_SHOWN]
         try:
             value = json.loads(text)
         except ValueError:
@@ -911,6 +918,14 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
             said = kept.for_model if kept.for_model is not None else _numbered(state, kept.output)
             note = await state.step_result(ctx.run_step, at, kept.output, True)
             return _noted({"note": tool_cache.EARLIER, "result": said}, note)
+        rec = state.record(tool_call_id, grant.name, arguments)
+        if grant.access != "read" and (sent := _already_sent(state.req.ran_calls, rec)) is not None:
+            # Sent by an earlier pass of this turn before it paused: answered from that record, never sent twice. Like
+            # a kept read it reaches no system and spends no budget, and a skill step it targets still moves on.
+            rec.status, rec.output = "ok", sent.output
+            note = await state.step_result(ctx.run_step, at, sent.output, True)
+            said = _numbered(state, sent.output)
+            return said if note is None else _noted({"result": said}, note)
         # The agent's tool-call budget counts the calls that reach a system; the built-in present tool reaches none
         # and is bounded by the step limit instead, so an agent with no tool calls can still answer with a widget.
         cap = state.req.settings.max_tool_calls
@@ -925,10 +940,6 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
                 return {"error": TOOL_BUDGET_SPENT.format(cap=cap)}
             raise ToolLimitExceeded(f"The agent may make {cap} tool calls a reply.")
         rec = state.record(tool_call_id, grant.name, arguments)
-        if grant.access != "read" and (sent := _already_sent(state.req.ran_calls, rec)) is not None:
-            # Sent by an earlier pass of this turn before it paused: answered from that record, never sent twice.
-            rec.status, rec.output = "ok", sent.output
-            return _numbered(state, sent.output)
         state.granted_calls += 1
         done = state.inflight[(grant.name, asked)] = asyncio.Event()
         try:
@@ -1243,7 +1254,12 @@ CUT_SHORT_STEPS = "\n\n(Reply cut short: the agent reached its step limit for on
 # never as a complete answer and never with the model library's own wording.
 REPLY_CUT_OFF = "The reply was cut off at the model's length limit. Ask again for a shorter answer."
 REPLY_FILTERED = "The model provider's content filter stopped this reply. Rephrase the question and ask again."
-ENDED = {"length": (CUT_OFF, REPLY_CUT_OFF), "content_filter": (FILTERED, REPLY_FILTERED)}
+REPLY_EMPTY = "The model sent no answer: it declined, or replied with nothing. Ask again or try another model."
+ENDED = {
+    "length": (CUT_OFF, REPLY_CUT_OFF),
+    "content_filter": (FILTERED, REPLY_FILTERED),
+    "empty": (EMPTY, REPLY_EMPTY),
+}
 BUDGET_REACHED = "This conversation reached its budget before I could answer."
 BAR_RETRY = "Your answer does not meet the bar it is checked against: {reason} Answer again, using only what you found."
 
@@ -1834,7 +1850,8 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
         yield finish(
             "failed",
             "schema_error",
-            error=f"The answer did not match the step's output schema: {state.schema_problem or e}",
+            error=f"The answer did not match the step's output schema: {state.schema_problem or e}. "
+            f"The reply began: {state.schema_reply}",
             error_code="schema_error",
         )
         return

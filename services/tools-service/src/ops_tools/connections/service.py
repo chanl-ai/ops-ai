@@ -45,6 +45,7 @@ from ..auth.tokens import SIGNED_IN_AS, ClientProof, Tokens, account_of, person_
 from ..egress import EgressDenied, EgressPolicy, for_tenant
 from ..environments import TEST
 from ..executor import transport_failure
+from ..held_hosts import HostGate
 from ..modules.directory import Directory
 from ..modules.service import Caller
 from ..secrets import SecretResolver
@@ -491,6 +492,9 @@ class ConnectionService:
         # The team's workflows and agents that name an account of an app (ToolUsers.accounts, agents-service); a
         # delete is refused while any do. Set with the app routes (Apps).
         self.account_users: Callable[[str, str, str, str], Awaitable[Json]] | None = None
+        # Decides an MCP server's host before it is reached (ModuleService.hold_unless_listed): an unlisted host asks
+        # Security (202 with the task) instead of ending at the egress refusal. Without it the refusal stands.
+        self.hosts: HostGate | None = None
         # Tests that run after a sign-in, held so the event loop keeps them until they finish.
 
     # ── Who may ───────────────────────────────────────────────────────────
@@ -961,18 +965,20 @@ class ConnectionService:
         server as `resource`. The bank's registered client when given; else one registered
         with the server when its metadata offers registration; else refused naming what is missing."""
         self._can(who, "manage")
-        if self.discovery is None:
-            raise ServiceUnavailable("This service has no egress policy, so it reaches no MCP server.")
         url = str(i["server_url"]).strip()
         if urlsplit(url).scheme != "https":
             raise ValidationFailed("Enter the MCP server's https address.")
+        host = urlsplit(url).hostname or url
+        if self.hosts is not None:
+            await self.hosts.hold_unless_listed(who, host, i.get("name") or host)
+        if self.discovery is None:
+            raise ServiceUnavailable("This service has no egress policy, so it reaches no MCP server.")
         try:
             found = await self.discovery.find(who.tenant_id, url)
         except AuthFailed as e:
             raise ValidationFailed(
                 str(e), code="egress_denied" if e.code == "EGRESS_DENIED" else "sign_in_not_found"
             ) from e
-        host = urlsplit(url).hostname or url
         if found is None:
             raise ValidationFailed(f"{host} answers without sign-in; add it with no connection.", code="no_sign_in")
         client_id, secret = i.get("client_id"), i.get("client_secret")

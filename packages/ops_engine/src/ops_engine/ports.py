@@ -178,6 +178,9 @@ class AgentResult:
     call: Json | None = None
     # Set with plan_review or write_review: the writes this turn already sent ({key, tool, inputHash, output}).
     ran: tuple[Json, ...] = ()
+    # The model alias the call asked for and the model that answered ({alias, model}), on any answer an AI step got
+    # from a model, so the step's record says which model wrote it.
+    model: Json | None = None
 
 
 class AgentPort(Protocol):
