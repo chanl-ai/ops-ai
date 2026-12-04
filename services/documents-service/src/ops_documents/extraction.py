@@ -100,6 +100,15 @@ REFUSALS = {
         "read it.",
     ),
     "reply_empty": ("reply_empty", "The model's reply held no answer. Try again, or read fewer fields."),
+    # The connection's key, refused or never saved: an admin fixes it, so the read does not say to try again.
+    "provider_auth_failed": (
+        "provider_auth_failed",
+        "The model provider refused the connection's key. An admin checks it on Settings > Model providers.",
+    ),
+    "provider_key_missing": (
+        "provider_key_missing",
+        "The model connection has no saved key. An admin adds it on Settings > Model providers.",
+    ),
     "models_timeout": ("model_late", LATE),
     "provider_timeout": ("model_late", LATE),
 }

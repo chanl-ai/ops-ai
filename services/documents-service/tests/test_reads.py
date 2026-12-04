@@ -127,7 +127,10 @@ def _refusing(status: int, code: str) -> ModelsService:
 
 async def test_a_spent_budget_and_a_busy_model_are_told_apart_from_a_model_that_is_down(make: Make) -> None:
     said: dict[str, Any] = {}
-    for status, code in ((429, "key_budget_exhausted"), (429, "tenant_budget_exhausted"), (429, "rate_limited")):
+    refusals = [(429, "key_budget_exhausted"), (429, "tenant_budget_exhausted"), (429, "rate_limited")]
+    # A key the provider refuses, or one never saved, is the admin's to fix; trying again would only fail again.
+    refusals += [(502, "provider_auth_failed"), (503, "provider_key_missing")]
+    for status, code in refusals:
         s = make(_refusing(status, code), Floor())
         async with s.client as c:
             body = (await read(c, await s.stored(NOTICE), fields=[{"key": "invoice", "type": "text"}])).json()["data"]
@@ -137,6 +140,8 @@ async def test_a_spent_budget_and_a_busy_model_are_told_apart_from_a_model_that_
         "key_budget_exhausted": ("failed", "budget_exhausted"),
         "tenant_budget_exhausted": ("failed", "budget_exhausted"),
         "rate_limited": ("failed", "model_rate_limited"),
+        "provider_auth_failed": ("failed", "provider_auth_failed"),
+        "provider_key_missing": ("failed", "provider_key_missing"),
     }, said
 
 
