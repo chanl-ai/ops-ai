@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-02",
+  "title": "Settings pages on sample data are hidden",
+  "description": "Usage and cost, Notifications, Webhooks, Gate policies and account Security stay hidden unless the install turns on the sample_settings flag.",
+  "tag": "fix"
+}
