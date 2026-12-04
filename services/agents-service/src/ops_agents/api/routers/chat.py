@@ -768,22 +768,22 @@ async def chat_turn(
     return await _reply(rt, me, row, agent, prepared, run_id=run_id, logged=logged)
 
 
-async def require_reply_use(rt: Runtime, me: Principal, row: StoredThread) -> None:
-    """chat.run in the conversation's agent's team, checked wherever a reply starts (a message, a regenerate, a retry,
-    an answer to the agent's question), as starting the conversation checks it: reading it is chat.view alone. A test
-    conversation is the builder's own check of an agent and skips it, as at its start."""
-    meta = _meta(row)
+async def require_reply_use(rt: Runtime, me: Principal, meta: Json, team_id: str | None) -> None:
+    """chat.run in the conversation's agent's team (`meta`, else the thread's `team_id`), checked wherever a reply
+    starts (a message, a regenerate, a retry) or is stopped, as starting the conversation checks it: reading it is
+    chat.view alone. A test conversation is the builder's own check of an agent and skips it, as at its start. A budget
+    continue and an approval keep their own rules (owner or chat.manage; the review policy)."""
     if meta.get("test"):
         return
     agent_id = str(meta.get("agentId") or "")
-    require_chat_use(me, team_id=(await agent_team(rt, agent_id) if agent_id else None) or row.team_id or None)
+    require_chat_use(me, team_id=(await agent_team(rt, agent_id) if agent_id else None) or team_id or None)
 
 
 async def _turn_agent(rt: Runtime, me: Principal, row: StoredThread) -> AgentDefinition:
     """The agent a new reply in the conversation runs on, refused when no model is configured or the agent is no
     longer live."""
     meta = _meta(row)
-    await require_reply_use(rt, me, row)
+    await require_reply_use(rt, me, meta, row.team_id)
     if rt.ports is None:
         raise ServiceUnavailable(rt.model_error or "No model is configured.")
     # A widget conversation serves the version its deployment pins; every other one the live version.
