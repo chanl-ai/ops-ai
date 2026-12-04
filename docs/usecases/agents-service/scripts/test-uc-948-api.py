@@ -5,18 +5,9 @@ mentioned workflow lacks. A publish waits for a review."""
 
 from __future__ import annotations
 
-import secrets
 from typing import Any
 
-from usecase_harness import PLATFORM_INTERNAL_PORT, PLATFORM_PORT, agents, as_role, check, data, finish, new_agent, platform, save_agent
-
-# The run starts its own platform-service and agents-service, as the other layers do, so CI needs no stack of its own.
-AUTH = {
-    "OPS_AUTH_MODE": "platform",
-    "OPS_PLATFORM_URL": f"http://127.0.0.1:{PLATFORM_PORT}",
-    "OPS_PLATFORM_INTERNAL_PORT": str(PLATFORM_INTERNAL_PORT),
-}
-TAG = secrets.token_hex(3)
+from usecase_harness import check, client, data, finish, new_agent, save_agent, scratch
 
 BRIEF: dict[str, Any] = {
     "purpose": "Answers cardholders about disputes.",
@@ -35,9 +26,8 @@ def made(res: Any) -> dict[str, Any]:
     return data(res)
 
 
-with platform() as (identity, _internal), agents(env=AUTH) as api:
-    api.headers.update(as_role(identity, "builder"))
-    agent = made(api.post("/v1/agents", json=new_agent(f"dispute-desk-{TAG}", "Answers disputes")))
+with scratch() as run, client("agents", "builder", run) as api:
+    agent = made(api.post("/v1/agents", json=new_agent(run.name("dispute-desk"), "Answers disputes")))
     aid = str(agent["id"])
     saved = made(save_agent(api, aid, {"brief": BRIEF}))
     read = made(api.get(f"/v1/agents/{aid}"))
@@ -76,7 +66,7 @@ with platform() as (identity, _internal), agents(env=AUTH) as api:
         (asked["status"], edited.status_code, after_view.get("version"), waiting.get("state"), waiting_before.get("state"), waiting.get("reviewId"), withdrawn.status_code, again.status_code, again.text[:200]),
     )
 
-    mentions = made(api.post("/v1/agents", json=new_agent(f"workflow-desk-{TAG}", "Starts a workflow")))
+    mentions = made(api.post("/v1/agents", json=new_agent(run.name("workflow-desk"), "Starts a workflow")))
     made(save_agent(api, mentions["id"], {"brief": {**BRIEF, "howToAnswer": "Start the dispute with @workflow:ghost_dispute."}}))
     got = made(api.get(f"/v1/agents/{mentions['id']}/publish-check", params={"version": 1}))
     blockers = got.get("blockers") or []
