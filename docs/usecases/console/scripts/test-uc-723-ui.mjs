@@ -352,6 +352,31 @@ async function walk(consoleUrl, browser, errors, mode) {
     check('15 no crumb is cut at 1440, and Policies reads as a trail ending in Policies', Object.values(seen).every((v) => v.cut.length === 0) && seen['/policies'].text.at(-1) === 'Policies', seen);
   });
 
+  await step('17 a section address (/work, /build, /data, /govern) opens the first page of it the person may open, for an admin and a member', async () => {
+    const seen = {};
+    let ok = true;
+    for (const email of [PRIYA, JAMES]) {
+      const page = await signedIn(email);
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      await settle(page);
+      // The first row the sidebar draws in each section; Chat is its own hidden entry, not a row of Work.
+      const first = await page.evaluate(() =>
+        Object.fromEntries(
+          [...document.querySelectorAll('[data-sidebar=content] [data-nav-group]')].map((g) => [g.getAttribute('data-nav-group'), [...g.querySelectorAll('a')].map((a) => a.getAttribute('href')).find((h) => h && !h.startsWith('/chat'))]),
+        ),
+      );
+      for (const [root, label] of [['/work', 'Work'], ['/build', 'Agent Builder'], ['/data', 'Data Gateway'], ['/govern', 'Governance']]) {
+        await page.goto(`${consoleUrl}${root}`, { waitUntil: 'domcontentloaded' });
+        await page.waitForURL((u) => u.pathname !== root, { timeout: 20_000 }).catch(() => undefined);
+        seen[`${email} ${root}`] = { landed: path(page), want: first[label] };
+        ok = ok && !!first[label] && path(page) === first[label];
+      }
+      await page.screenshot({ path: join(SHOTS, `section-roots-${email[0]}-1440.png`) });
+      await page.context().close();
+    }
+    check('17 a section address (/work, /build, /data, /govern) opens the first page of it the person may open, for an admin and a member', ok, seen);
+  });
+
   await priya.context().close();
 }
 
