@@ -254,7 +254,7 @@ class ChatCompletionRequest(Passthrough):
     tools: list[dict[str, Any]] | None = None
     # Settings the provider takes beyond OpenAI's, merged with the other unread fields before sending. Typed here so a
     # body that is not an object is the caller's 400, not a provider failure, and is never sent or dropped.
-    extra_body: dict[str, Any] | None = Field(default=None, alias="extra_body")
+    extra_body: Json | None = Field(default=None, alias="extra_body")
 
 
 class ToolFunction(ExternalOut):

@@ -19,6 +19,7 @@ import time
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 from uuid import uuid4
@@ -26,10 +27,11 @@ from uuid import uuid4
 import httpx
 import pytest
 import sqlalchemy as sa
+from sqlalchemy.exc import OperationalError
 
 from ops_identity.fastapi import current_principal, current_tenant_caller
 from ops_models.app import create_models_app
-from ops_models.store.calls import CallLog
+from ops_models.store.calls import CallLog, CallLogRow
 from ops_service_kit.contract import response_checker
 
 from .conftest import ADMIN, PRICE, Models, accounts, admin_as, admins, past_the_call_log_policy, save_key, service_as
@@ -454,15 +456,15 @@ async def test_a_retried_call_whose_attempt_rows_fail_to_write_keeps_its_charge(
 ) -> None:
     record = CallLog.record
 
-    async def failing(self: CallLog, row: Any, **kw: Any) -> bool:
+    async def failing(self: CallLog, row: CallLogRow, *, at: datetime | None = None, once: bool = False) -> bool:
         # The database refusing the attempt's row, after the provider answered and was paid.
         if row["outcome"] == "retried":
-            raise sa.exc.OperationalError("INSERT model_call_log", {}, Exception("connection lost"))
-        return await record(self, row, **kw)
+            raise OperationalError("INSERT model_call_log", {}, Exception("connection lost"))
+        return await record(self, row, at=at, once=once)
 
     monkeypatch.setattr(CallLog, "record", failing)
     rig.upstream.steps["gpt-up"] = ["500"]
-    with contextlib.suppress(sa.exc.OperationalError):
+    with contextlib.suppress(OperationalError):
         await rig.complete()
     assert len(rig.upstream.hits) == 2
     found = await rows(rig.models, rig.key_id)

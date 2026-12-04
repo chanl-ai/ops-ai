@@ -728,7 +728,7 @@ class LiteLLMProvider(OpenAICompatibleProvider):
         return r
 
     @staticmethod
-    def _sent(body: Json) -> tuple[dict[str, Any], list[str]]:
+    def _sent(body: Json) -> tuple[Json, list[str]]:
         """The request's settings as the OpenAI client takes them, and their names for LiteLLM to pass through."""
         knobs = {k: v for k, v in body.items() if k not in ("model", "stream", "stream_options")}
         # The body is already fitted to the model (model_knobs), so every setting is passed through as sent:
@@ -739,7 +739,7 @@ class LiteLLMProvider(OpenAICompatibleProvider):
         sent = {k: v for k, v in knobs.items() if k in own}
         if extra:
             # `extra_body` is an object or absent: the request model refuses any other value as the caller's 400.
-            own_extra: dict[str, Any] = sent.get("extra_body") or {}
+            own_extra = cast(Json, sent.get("extra_body") or {})
             sent["extra_body"] = {**own_extra, **extra}
         return sent, list(knobs)
 
