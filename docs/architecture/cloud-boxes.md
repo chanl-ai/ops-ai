@@ -50,7 +50,7 @@ Measured on `ops-ai-box-1` (8 cores), 2026-11-28:
 
 The base saves the install and the downloads; the console's production build for a commit that is not the base's is now the largest step (about 250 s) and the base does not shorten it. A restored box also reads its disk slowly the first time. A second box needs its own `make box-base`; there is no shared store for the toolchain yet.
 
-Known: on develop's tip, `make up` in a box ends with `make health` failing on the relay loops (`DBAPIError`, role not found) although every service answers and the use cases pass. `box-setup.sh` waits 30 s, re-reads health, and carries on when every service row is ok.
+Known: on develop's tip, `make up` in a box ends with `make health` failing on the relay loops (`DBAPIError`, role not found) although every service answers and the use cases pass. `scripts/box-stack.sh`, the one stack start that setup and `box-usecases` both use, waits 30 s, re-reads health, and carries on when every service row is ok; `box-usecases` starts the stack only when it is not up by that same rule. It warns about the loops only when `make health` still fails after the 30 s. Before `make up` it starts every side service the box stopped (`box-stop` stops them all) and waits for the box's PostgreSQL, since `make up` with `OPS_INFRA=external` never starts them.
 
 ## How it is wired
 
