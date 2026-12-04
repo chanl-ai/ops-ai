@@ -76,3 +76,32 @@ async def test_a_person_refused_search_cannot_read_the_base_another_way(
     async with _signed_in(engine, tenant, "ravi@harborpine.example", TEAM, {TEAM: "viewer"}) as ravi:
         ok = await _call(ravi, route, ids)
         assert ok.status_code == (404 if route == "draft" else 200), (route, ok.text)
+
+
+WRITES: dict[str, tuple[str, str, str]] = {
+    "base edit": ("PATCH", "/v1/knowledge-bases/{kb}", "kb_missing0"),
+    "document delete": ("DELETE", "/v1/items/{item}", "item_missing0"),
+    "source sync": ("POST", "/v1/sources/{source}/sync", "src_missing0"),
+}
+
+
+@pytest.mark.parametrize("route", list(WRITES))
+async def test_a_refused_write_answers_as_a_made_up_id_does(
+    engine: AsyncEngine, tenant: str, client: httpx.AsyncClient, route: str
+) -> None:
+    """A person refused search learns nothing from a write either: a real id answers exactly as a made-up one, so
+    the refusal never names the base, document or source."""
+    ids = await _base_with_a_page(client)
+    method, path, missing = WRITES[route]
+    key = path.split("{")[1].split("}")[0]
+    async with _signed_in(engine, tenant, "lena@harborpine.example", TEAM, {TEAM: "chat_user"}) as lena:
+        body = {"name": "Renamed"} if method == "PATCH" else ({} if method == "POST" else None)
+        real = await lena.request(method, path.format(**ids), json=body)
+        made_up = await lena.request(method, path.format(**{**ids, key: missing}), json=body)
+
+    def seen(r: httpx.Response) -> tuple[int, str, str]:
+        error = r.json()["error"]
+        return r.status_code, error["code"], error["message"]
+
+    assert seen(real) == seen(made_up), (real.text, made_up.text)
+    assert "Travel" not in real.text, real.text
