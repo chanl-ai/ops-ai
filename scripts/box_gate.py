@@ -86,7 +86,10 @@ def main(argv: list[str]) -> int:
         print(push_gate.EXIT_NO_CARD.format(b=branch), file=sys.stderr)
         return 1
     try:
-        print(limit_from(push_gate.cl_story(card), orchestrators()))
+        story = push_gate.cl_story(card)
+        # The board (large) is read only when a `box-runs:` comment exists to check the author of.
+        asked = any(re.match(r"\s*box-runs:", e.get("note") or "") for e in story.get("events") or [])
+        print(limit_from(story, orchestrators() if asked else set()))
     except RuntimeError as e:
         print(f"box_gate: refused, {e}; the run limit comes from the card", file=sys.stderr)
         return 1

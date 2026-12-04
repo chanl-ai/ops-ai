@@ -11,8 +11,8 @@ no card id appears in a branch name, a pull request or a commit. cl's own state 
   owner: cl's own claim rule;
 - architecture review: the card's last review event is `review-approve` (`cl review <id> approve`), not `review-
   changes`.
-A branch whose own commits (not on origin/develop, merges aside) change only documents, or that only merges
-origin/develop, needs no card; the agent guides and every CLAUDE.md keep the gate.
+A branch whose own commits (against the merge base with origin/develop) change only documents, or that only merges
+origin/develop, needs no card; agent guides, skills, workflow prompts, use-case pages and CLAUDE.md keep the gate.
 cl unreachable or unreadable refuses the push: the gate never guesses. OPS_CL names another cl program (tests).
 """
 
@@ -38,7 +38,11 @@ def cl_story(card: str) -> dict[str, Any]:
     cl = os.environ.get("OPS_CL", "cl")
     try:
         done = subprocess.run(
-            [cl, "--project", PROJECT, "story", "read", card], capture_output=True, text=True, timeout=60, check=False
+            [cl, "--project", PROJECT, "story", "read", card, "--json"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as e:
         raise RuntimeError(f"cannot run cl ({e})") from e
@@ -100,7 +104,7 @@ def log_decision(branch: str, card: str, outcome: str) -> None:
 
 
 DOC_FILE = re.compile(r"(^docs/.*|.*\.md)$")
-GUARDED = re.compile(r"(^\.claude/agents/|(^|/)CLAUDE\.md$)")
+GUARDED = re.compile(r"(^[.]claude/(agents|skills)/|^\.github/prompts/|^docs/usecases/|(^|/)CLAUDE\.md$)")
 
 
 def docs_only(files: list[str]) -> bool:
@@ -109,14 +113,14 @@ def docs_only(files: list[str]) -> bool:
 
 
 def own_changes(head: str) -> list[str] | None:
-    """Files changed by the commits that are on `head` and not on origin/develop, merges left out: a merge of
-    origin/develop brings no change of its own. None when origin/develop is unknown (the gate then applies)."""
-    if subprocess.run(
-        ["git", "rev-parse", "-q", "--verify", "origin/develop"], capture_output=True, check=False
-    ).returncode:
+    """Files the pushed head changes against its merge base with origin/develop, a rename listed as a delete and an
+    add: a merge of develop adds nothing of its own, and a rename of code to a document still shows the code path.
+    None when origin/develop or the head is unknown (the gate then applies)."""
+    base = subprocess.run(["git", "merge-base", head, "origin/develop"], capture_output=True, text=True, check=False)
+    if base.returncode or not base.stdout.strip():
         return None
     done = subprocess.run(
-        ["git", "log", "--no-merges", "--name-only", "--format=", head, "--not", "origin/develop"],
+        ["git", "diff", "--name-only", "--no-renames", base.stdout.strip(), head],
         capture_output=True,
         text=True,
         check=False,

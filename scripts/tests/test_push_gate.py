@@ -141,3 +141,42 @@ def test_a_branch_that_only_merges_develop_needs_no_card(tmp_path: Path) -> None
     git_in(repo, "add", ".")
     git_in(repo, "commit", "-qm", "code")
     assert gate_head(repo, env).returncode == 1
+
+
+def test_a_code_file_renamed_to_a_document_still_counts_as_code(tmp_path: Path) -> None:
+    repo, env = repo_on_develop(tmp_path)
+    (repo / "docs").mkdir()
+    (repo / "docs/page.md").write_text("x")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-qm", "docs")
+    (repo / "svc.py").write_text("print(1)\n" * 20)
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-qm", "code")
+    git_in(repo, "update-ref", "refs/remotes/origin/develop", "HEAD")
+    git_in(repo, "checkout", "-q", "-b", "feat/x-thing2")
+    git_in(repo, "mv", "svc.py", "docs/svc.md")
+    git_in(repo, "commit", "-qm", "rename")
+    head = git_in(repo, "rev-parse", "HEAD")
+    done = subprocess.run(
+        ["python3", "scripts/push_gate.py", "feat/x-thing2", "feat/x-thing2", head],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 1, done.stderr
+
+
+def test_a_merge_commit_that_adds_a_file_is_not_a_plain_develop_merge(tmp_path: Path) -> None:
+    repo, env = repo_on_develop(tmp_path)
+    git_in(repo, "checkout", "-q", "-b", "side")
+    (repo / "side.md").write_text("s")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-qm", "side")
+    git_in(repo, "checkout", "-q", "feat/x-thing")
+    git_in(repo, "merge", "-q", "--no-ff", "--no-commit", "side")
+    (repo / "b.py").write_text("print(1)")
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-qm", "merge that adds code")
+    assert gate_head(repo, env).returncode == 1
