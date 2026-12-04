@@ -35,6 +35,7 @@ Two agents driving one box at once move its checkout and stack under each other.
 | `make box-lock NAME= [OWNER=]` | Holds the box across several runs. Another owner is refused with who holds it and for how long; a lock older than 45 minutes is stale and is taken over with a line saying so. Taking it again refreshes the time. While you hold it, the driving commands keep it yours instead of giving it back |
 | `make box-unlock NAME= [OWNER=]` | Gives it back; only the owner that holds it can |
 | `make box-lock-status NAME=` | Who holds it and for how long, or free |
+| `make box-secrets-token NAME=` | Gives the box its own read-only token for the secrets config (`SECRETS_PROJECT`/`SECRETS_CONFIG`, default `ops-ai/dev`), named after the box, in `~/box/secrets-token` (mode 600, sent on stdin, never printed), and writes `~/box/secrets-run`. Your environment names the manager, as `OPS_SECRETS_CMD` does for `make env-pull`: `OPS_BOX_TOKEN_CMD` mints the token, `OPS_BOX_TOKEN_REVOKE_CMD` revokes every token of that name, `OPS_BOX_SECRETS_RUN` is the runner's body, `OPS_BOX_SECRETS_INSTALL` optionally installs the manager's command line on the box (the templates are in `scripts/box-secrets-token.sh`). Nothing is minted for a box that does not answer; the box's older tokens are revoked before the mint, because a base-checkpoint restore drops the file but not the token; a new token the box could not store is revoked. `box-usecases` with `APPROVED_REAL_CALLS=<n>` then runs `make usecase-test` through `~/box/secrets-run`; any other run, and a box without it, runs as before, without the config in its env. Revoking the token cuts off only that box |
 
 Measured on `ops-ai-box-1` (8 cores), 2026-11-28:
 
@@ -54,7 +55,7 @@ Known: on develop's tip, `make up` in a box ends with `make health` failing on t
 - The address is public because Fly's organization-only setting replaces the app's `Authorization` header on every call, which sent the console into a login loop. A gate Caddy (`~/box/Caddyfile`, written by `scripts/box-setup.sh`, port 8081, set with `--http-port`) admits only requests with the `ops_box` cookie. The key is made once at `box-up`, kept in `~/box/key` (mode 600) and printed only by `make box-url`. The gate forwards to Caddy (`deploy/fly/Caddyfile`, port 8082), which routes `/api/<service>/` to each service and everything else to the console. GreenMail holds the box's default port 8080.
 - The console is started with `OPS_PUBLIC_ORIGIN`, so its calls go to `<address>/api/<service>` (`scripts/stack.sh`, `apps/console/next.config.ts`).
 - `OPS_DATABASE_URL`, when given to `box-setup.sh`, replaces the box's own PostgreSQL; nothing else changes.
-- The box runs on the fake model and holds no provider keys.
+- The box runs on the fake model and holds no provider keys; with `make box-secrets-token` a use-case run reads them through the box's own token, only when `APPROVED_REAL_CALLS` is given.
 
 ## Not done
 
