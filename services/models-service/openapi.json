@@ -1086,6 +1086,18 @@
         "additionalProperties": true,
         "description": "OpenAI's chat completion request. Fields this service does not read (temperature, tool_choice and the rest) are\nkept and forwarded to the provider.",
         "properties": {
+          "extra_body": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extra Body"
+          },
           "messages": {
             "items": {
               "additionalProperties": true,

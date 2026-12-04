@@ -700,7 +700,7 @@ class LiteLLMProvider(OpenAICompatibleProvider):
     async def _through(self, send: str, model_id: str, **request: Any) -> Any:
         """The router's answer to one call, sent through its `send`: a response, or for a stream the stream once its
         first chunk has arrived. Its failed attempts are in `attempts`, the last one left out when the call failed, as
-        the call's own row records it."""
+        the call's own row records it, except at the deadline, where the call's row is the timeout."""
         failed: list[Attempt] = []
         _ATTEMPTS[self.call] = failed
         router = self._router(model_id)
@@ -711,8 +711,11 @@ class LiteLLMProvider(OpenAICompatibleProvider):
                     model=_SERVING, client=self._openai(), metadata={"ops_call": self.call}, **request
                 )
         except Exception as e:
-            self.attempts = failed[:-1]
-            code, retry_after = _failure(e) if not isinstance(e, TimeoutError) else ("provider_timeout", None)
+            # LiteLLM logs no failure for an attempt cancelled at the deadline, so every failure it logged was retried
+            # and the call's own row is the timeout; otherwise the last failure is the call's own row.
+            timed_out = isinstance(e, TimeoutError)
+            self.attempts = failed if timed_out else failed[:-1]
+            code, retry_after = ("provider_timeout", None) if timed_out else _failure(e)
             last = failed[-1].retry_after if failed else None
             why = f"{code}: {type(e).__name__} {_refused_fields(e)}"
             raise ProviderError(code, why=why, retry_after=retry_after or last) from e
@@ -735,11 +738,9 @@ class LiteLLMProvider(OpenAICompatibleProvider):
         extra = {k: v for k, v in knobs.items() if k not in own}
         sent = {k: v for k, v in knobs.items() if k in own}
         if extra:
-            own_extra = sent.get("extra_body") or {}
-            # Dropping a caller's malformed `extra_body` would send the call without what it asked for.
-            if not isinstance(own_extra, dict):
-                raise ProviderError("provider_bad_request", why="extra_body must be a JSON object")
-            sent["extra_body"] = {**cast(dict[str, Any], own_extra), **extra}
+            # `extra_body` is an object or absent: the request model refuses any other value as the caller's 400.
+            own_extra: dict[str, Any] = sent.get("extra_body") or {}
+            sent["extra_body"] = {**own_extra, **extra}
         return sent, list(knobs)
 
     async def complete(self, model_id: str, body: Json) -> Completion:

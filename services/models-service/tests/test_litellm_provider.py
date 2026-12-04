@@ -257,7 +257,7 @@ async def test_an_extra_body_that_is_not_an_object_is_refused_not_dropped(rig: R
     r = await rig.models.client.post(
         "/v1/models/chat/completions", json={**body, "extra_body": "top_k=5", "top_k": 5}, headers=sent
     )
-    assert (r.status_code, r.json()["error"]["code"], len(rig.upstream.hits)) == (502, "provider_bad_request", 0)
+    assert (r.status_code, r.json()["error"]["code"], len(rig.upstream.hits)) == (400, "validation_failed", 0)
 
 
 async def test_a_refused_key_is_not_retried_and_its_echo_never_leaves(

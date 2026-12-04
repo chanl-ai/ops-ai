@@ -1861,7 +1861,6 @@ def create_models_app(
             """Records what the provider charged, in a task of its own: a client gone or a cancel after the answer
             does not roll it back. When neither the write nor its fallback lands, the whole charge is logged at error
             level, for `ops_models.recovery` to replay."""
-            await self.retried()
             spend = cost(Usage(input_tokens=input_tokens, output_tokens=output_tokens), self.price)
             charged = {"input_tokens": input_tokens, "output_tokens": output_tokens, "cost": spend}
             # One id for the call's row whichever attempt or replay writes it, so one after a write that committed
@@ -1888,6 +1887,7 @@ def create_models_app(
                     await self.spent(done.row)
                     await self.observed()
                     await charge(key_store, call_log, done)
+                    await self.retried()
                     await self.record(done.row["id"])
                     await self.release_hold()
             except Exception:
@@ -1904,7 +1904,7 @@ def create_models_app(
                     cost=str(row["cost"]),
                 )
                 # The call keeps its one row, an error with what the provider charged, and every ledger its cost, in a
-                # transaction of its own.
+                # transaction of its own. Its retried rows are left out: their write may be what failed.
                 try:
                     async with isolation.request_transaction():
                         await self.spent(failed.row)
@@ -1916,11 +1916,11 @@ def create_models_app(
 
         async def broke(self, reason: str) -> None:
             """A stream that ended without settling: the provider failed part-way or the client went."""
-            await self.retried()
             async with isolation.request_transaction():
                 await self.release()
                 await self.observed()
                 await self.log("error", reason, id=self.call_id, **self.version)
+                await self.retried()
                 await self.release_hold()
 
         async def observed(self) -> None:
@@ -1938,18 +1938,17 @@ def create_models_app(
             failure = e if isinstance(e, ProviderError) else ProviderError(why="the provider answered an empty stream")
             # The caller gets only the code; the reason (never a 401 or 403 body) is for whoever reads the log.
             log.warning("models.provider_refused", code=failure.code, why=str(failure)[:400])
-            await self.broke(failure.code)
+            # Shielded as on the stream path: a client gone now must not leave the hold or the call's row unwritten.
+            await asyncio.shield(self.broke(failure.code))
             return provider_refused(failure)
 
         async def retried(self) -> None:
             """One `retried` row per provider attempt that failed and was retried, linked to the call's own row, at no
-            cost and outside the key's rate limit: the call is counted once however many attempts it took."""
+            cost and outside the key's rate limit: the call is counted once however many attempts it took. Written in
+            the transaction that writes the call's own row, so neither lands without the other."""
             attempts = self.provider.attempts if isinstance(self.provider, LiteLLMProvider) else []
-            if not attempts:
-                return
-            async with isolation.request_transaction():
-                for a in attempts:
-                    await self.log("retried", a.code, attempt_of=self.call_id, latency_ms=a.latency_ms, **self.version)
+            for a in attempts:
+                await self.log("retried", a.code, attempt_of=self.call_id, latency_ms=a.latency_ms, **self.version)
 
         @property
         def serving(self) -> ServingAlias:

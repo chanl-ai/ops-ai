@@ -1,1 +1,1 @@
-{"date": "2026-12-04", "title": "Model calls retried when the provider is briefly busy", "description": "A rate-limited or failed model call, an agent's reply included until its first words arrive, is sent again up to twice and listed once.", "tag": "new"}
+{"date": "2026-12-04", "title": "Model calls retried when the provider is briefly busy", "description": "A rate-limited or failed model call, an agent reply included until its first words, is sent again up to twice and listed once.", "tag": "new"}
