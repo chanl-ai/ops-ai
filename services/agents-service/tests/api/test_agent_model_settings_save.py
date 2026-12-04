@@ -115,6 +115,16 @@ async def test_a_save_is_held_to_the_alias_knobs(tmp_path: Path) -> None:
                 r.text
             )
 
+        # A turn may switch to any allowed model and still carries the range's default temperature, so every allowed
+        # model is held to it, not only the agent's own.
+        switchable = await save_agent(
+            c,
+            made.json()["data"]["id"],
+            {"limits": {"allowedModels": ["fast-reasoner"], "temperature": {"min": 0, "max": 0.7}}},
+        )
+        assert switchable.status_code == 422, switchable.text
+        assert "gpt-5-mini" in switchable.json()["error"]["message"], switchable.text
+
 
 async def test_the_alias_uses_count_each_agent_naming_an_alias_once(tmp_path: Path) -> None:
     url = f"sqlite+aiosqlite:///{tmp_path / 'db.sqlite'}"
