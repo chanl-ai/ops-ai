@@ -59,6 +59,7 @@ Each page opens with the problem it solves and says what is built. Images sit be
 | `design/agents-v2/sandbox-backend-kubernetes.md` | Agents version 2: running sandboxes as pods with gVisor or small virtual machines in an enterprise's cluster |
 | `design/agents-v2/workflow-teams-and-human-tasks.md` | Agents version 2: teams drawn on the workflow canvas as connected agents and roles, shared notes, human tasks and undo steps |
 | `design/agents-v2/workflow-durability.md` | Agents version 2: rebuilding a run from its journal, run budgets, an agent step that pauses, and the SQL Server statements left to port |
+| `design/agents-v2/chat-retry.md` | Agents version 2: retrying a chat reply from the call that failed under the same turn identity, so answered calls replay and sent writes return their record |
 | `design/agents-v2/evals.md` | Agents version 2: eval checks for the new agent behaviour, the publish gate and team tests |
 | `design/agents-v2/api.md` | Agents version 2: every route the three releases add, change or remove |
 | `design/agents-v2/sdk.md` | Agents version 2: the Python and TypeScript SDK methods and typed errors |
@@ -733,3 +734,4 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/platform-service/a-person-of-another-team-cannot.md` | uc-987: A person of another team cannot read this team's knowledge or tools |
 | `usecases/kb-service/delete-a-knowledge-base-and-free.md` | uc-990: Delete a knowledge base and free its documents |
 | `usecases/platform-service/the-second-line-reads-the-risk.md` | uc-991: The second line reads the risk portfolio, a project hub and a draft |
+| `usecases/agents-service/a-person-retries-a-chat-reply.md` | uc-agents-4: A person retries a chat reply that failed on a busy model |
