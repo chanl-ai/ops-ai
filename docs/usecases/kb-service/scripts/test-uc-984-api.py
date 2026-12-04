@@ -10,7 +10,7 @@ from typing import Any
 
 import httpx
 import real_documents as docs
-from usecase_harness import check, client, data, finish, person, scratch, upload_file
+from usecase_harness import check, client, data, finish, person, put_in_files, scratch
 
 
 def listed(k: httpx.Client, kb: str) -> dict[str, dict[str, Any]]:
@@ -66,7 +66,7 @@ def main() -> None:
                 "salary-bands-locked.pdf": (docs.locked_pdf(), "application/pdf"),
                 "blank-scan.pdf": (docs.blank_scan(), "application/pdf"),
             }
-            ids = [upload_file(fl, run, name, body, mime) for name, (body, mime) in files.items()]
+            ids = [put_in_files(fl, name, body, mime=mime) for name, (body, mime) in files.items()]
             k.post(f"/v1/knowledge-bases/{kb}/documents", json={"fileIds": ids}).raise_for_status()
             rows = settled(k, kb, set(files))
 
