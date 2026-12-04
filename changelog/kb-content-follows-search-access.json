@@ -1,6 +1,6 @@
 {
   "date": "2026-12-04",
-  "title": "Knowledge text follows search access",
-  "description": "A person who may not search a knowledge base can no longer read its documents' text, pieces, cited document, Playground answers or FAQ drafts.",
+  "title": "Knowledge bases follow search access",
+  "description": "A person who may not search knowledge, such as a chat user, can no longer list its bases, sources, documents or runs, or read them.",
   "tag": "fix"
 }
