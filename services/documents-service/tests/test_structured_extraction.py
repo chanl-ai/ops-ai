@@ -444,6 +444,29 @@ async def test_12b_a_call_naming_accurate_where_page_images_are_off_is_refused(m
     assert models.calls == [], models.calls
 
 
+async def test_12c_the_reading_serves_the_kept_markdown_and_its_tier_without_a_model_call(make: Make) -> None:
+    need("tesseract")
+    models = Models({1: "Rate **3.9%**"}, extract={"rate": leaf("3.9%", "Rate 3.9%")})
+    s = make(models, None, second_opinion=False)
+    s.extractor.page_image_policy = Allow()
+    fid = await s.stored(scan_pdf(), name="rate.pdf", mime=PDF)
+    async with s.client as c:
+        before = (await c.get(f"/v1/documents/readings/{fid}", headers=OPS)).json()["data"]
+        r = await c.post(
+            "/v1/documents/extractions",
+            json={"fileId": fid, "fields": [{"key": "rate", "type": "text"}], "readingTier": "accurate"},
+            headers=OPS,
+        )
+        assert r.status_code == 200, r.text
+        calls = len(models.calls)
+        got = (await c.get(f"/v1/documents/readings/{fid}", headers=OPS)).json()["data"]
+    shown: list[dict[str, Any]] = before.get("pages") or []
+    assert "readingTier" not in before and all("markdown" not in p for p in shown), before
+    assert got["readingTier"] == {"used": "accurate", "pages": [{"page": 1, "reader": "model"}]}, got["readingTier"]
+    assert got["pages"][0]["markdown"] == "Rate **3.9%**", got["pages"][0]
+    assert len(models.calls) == calls, models.calls[calls:]
+
+
 async def test_13_a_scan_read_with_defaults_gets_word_boxes_and_one_with_no_words_is_page_only(make: Make) -> None:
     need("tesseract")
     quote = "**1. The quarterly** statement"

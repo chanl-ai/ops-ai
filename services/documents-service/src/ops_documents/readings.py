@@ -174,6 +174,13 @@ def next_reading(queued: Sequence[ReadingRow], running_teams: Sequence[str]) -> 
     return 0
 
 
+def markdown_key(settings: ReadingSettings, *, accurate: bool, alias: str = "") -> str:
+    """Where a file's Markdown is kept beside its reading: OCR settings, Markdown version and tier, plus the vision
+    alias on accurate (fast carries none; an accurate key kept before the alias joined it has none either)."""
+    key = f"{settings.key}:{md.VERSION}:{'v' if accurate else 't'}"
+    return f"{key}:{alias}" if accurate and alias else key
+
+
 def answer_of(row: ReadingRow, file_id: str, pages: Sequence[Page] | None = None) -> Json:
     """What a caller reads: the reading's status and progress, then, once done, the file's facts and its pages."""
     settings = key_parts(row.key)[0]
@@ -317,7 +324,35 @@ class Readings:
         pages = (
             await self.store.pages(who.team, digest, READER_VERSION, key, page=page) if row.status == "done" else None
         )
-        return answer_of(row, file_id, pages)
+        out = answer_of(row, file_id, pages)
+        if pages is not None:
+            await self._with_markdown(who.team, digest, settings, out, pages, page=page)
+        return out
+
+    async def _with_markdown(
+        self, team: str, digest: str, settings: ReadingSettings, out: Json, pages: Sequence[Page], *, page: int | None
+    ) -> None:  # fmt: skip
+        """Adds the Markdown an extraction kept for these bytes (accurate, then fast) to each page and the tier it was
+        made at, with who read each page. Serve-only: this route never transcribes, so it never calls a model; a file no
+        extraction has read has neither."""
+        keys = [
+            markdown_key(settings, accurate=True, alias=md.ALIAS),
+            markdown_key(settings, accurate=True),
+            markdown_key(settings, accurate=False),
+        ]
+        key = await self.store.first_done(team, digest, READER_VERSION, keys)
+        if key is None:
+            return
+        units = {p.number: p.text for p in await self.store.pages(team, digest, READER_VERSION, key, page=page)}
+        accurate = key != keys[2]
+        ocr = {p.number for p in pages if p.source in ("ocr", "mixed")}
+        out["readingTier"] = {
+            "used": "accurate" if accurate else "fast", "pages": md.readers(units, ocr, vision=accurate),
+        }  # fmt: skip
+        shown = out.get("pages")
+        for p in shown if isinstance(shown, list) else []:
+            if isinstance(p, dict) and isinstance(n := p.get("number"), int) and n in units:
+                p["markdown"] = units[n]
 
     async def of(self, who: Who, file: FileInfo, settings: ReadingSettings) -> Reading:
         """The file's reading for a caller inside this service (an extraction already running in the background): the
@@ -360,12 +395,10 @@ class Readings:
         so it is never converted twice. A limited read
         (`limited`, some pages only) converts only its pages and keeps nothing."""
         accurate = tier == "accurate" and md.paged(file.mime) and pictures is not None
-        key = "" if limited else f"{settings.key}:{md.VERSION}:{'v' if accurate else 't'}"
+        key = "" if limited else markdown_key(settings, accurate=accurate, alias=alias)
         # Accurate Markdown is kept per vision alias. One kept before the alias joined the key still stands, so a
         # file is never converted (and paid for) again because the key changed.
-        before = key if key and accurate and alias else ""
-        if before:
-            key = f"{key}:{alias}"
+        before = markdown_key(settings, accurate=True) if key and accurate and alias else ""
         kept = await self.markdown_kept(who, file, key) if key else None
         if kept is None and before:
             kept = await self.markdown_kept(who, file, before)

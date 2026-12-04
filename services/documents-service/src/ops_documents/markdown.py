@@ -40,6 +40,8 @@ VISION_TRIES = 3
 # A failure worth another try; any other refusal (images not cleared, budget spent) keeps the text layer at once.
 PASSING = {"provider_error", "provider_timeout", "models_timeout", "rate_limited", "unreachable", "reply_empty"}
 TEXT_LAYER = "<!-- read: text layer -->"
+# The models-service alias that transcribes page images; part of an accurate Markdown reading's key.
+ALIAS = "extract-vision"
 PANDOC_TIMEOUT_S = 60
 
 VISION = """Transcribe this document page into Markdown, completely and exactly.

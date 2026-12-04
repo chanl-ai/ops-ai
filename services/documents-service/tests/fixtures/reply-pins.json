@@ -800,6 +800,7 @@
         "formFields": [],
         "height": null,
         "imageShare": 0.0,
+        "markdown": "Invoice INV-2207\nAmount due: 1,250.00 CAD\nCustomer: Marcus Bell\n",
         "number": 1,
         "ocr": null,
         "source": "text",
@@ -814,6 +815,15 @@
     "pagesDone": 1,
     "pagesTotal": 1,
     "readerVersion": "reading-6",
+    "readingTier": {
+      "pages": [
+        {
+          "page": 1,
+          "reader": "text"
+        }
+      ],
+      "used": "fast"
+    },
     "renditionId": null,
     "settings": {
       "language": "eng",

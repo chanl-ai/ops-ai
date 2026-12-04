@@ -682,6 +682,8 @@ class ReadingPage(Out):
     ocr: ReadingOcrQuality | None = None
     # The clockwise turn, in degrees, that shows the page upright as drawn; null when OCR did not read the whole page.
     turn: int | None = None
+    # The page as the Markdown an extraction kept for these bytes; absent until an extraction has read the file.
+    markdown: str | None = None
     unread_reason: str | None = None
     warnings: list[str] = Field(default_factory=list[str])
     duration_ms: int = 0
@@ -717,6 +719,9 @@ class FileReading(Out):
     facts: FileFacts | None = None
     duration_ms: int | None = None
     pages: list[ReadingPage] | None = None
+    # The tier the kept Markdown was made at and who read each page (`asked` and `reason` are an extraction's); absent
+    # until an extraction has read the file.
+    reading_tier: ReadingTierUsed | None = None
     # The PDF a Word file or deck was drawn into for the document view (a files-service file of the team); None when
     # it is not drawn: another format, the converter off, or the drawing failed.
     rendition_id: str | None = None

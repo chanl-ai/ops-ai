@@ -65,7 +65,7 @@ log = get_logger("ops_documents.extraction")
 ALIAS = "extract"
 # The alias each step asks; a step not named asks the read's own alias. models-service answers an unbound alias from
 # `default` (ops_service_kit.model_calls), so an install that binds only `extract` and `default` still reads.
-VISION_ALIAS = "extract-vision"
+VISION_ALIAS = markdown.ALIAS
 JUDGE_ALIAS = "extract-judge"
 STEP_ALIASES = {markdown.STEP: VISION_ALIAS, second_read.SECOND: VISION_ALIAS, second_read.JUDGE: JUDGE_ALIAS}
 # Steps whose answer means nothing without the image: refused images fail the call instead of asking with text alone.
