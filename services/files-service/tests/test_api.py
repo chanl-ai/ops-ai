@@ -480,7 +480,6 @@ async def test_a_chat_user_downloads_their_attachment_but_reads_nothing_of_a_kno
         attached = await builder.post(f"/v1/files/{source['id']}/references", json=used, headers=kb_edit)
         assert attached.status_code in (200, 201), attached.text
     async with client(role="chat_user") as chatter:
-        # Other bytes than the knowledge file's: the same bytes in one team are one file (dedupe).
         ticket = await _upload(chatter, PDF + b"%own\n")
         own = _data(await chatter.post(f"/v1/files/uploads/{ticket['fileId']}/complete", headers=OPS))["file"]
         link = await chatter.post(f"/v1/files/{own['id']}/download-url", headers=OPS)

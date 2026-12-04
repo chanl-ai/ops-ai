@@ -183,11 +183,15 @@ def _read_request(row: ReadRequestRow) -> ReadRequest:
 # The purpose of a file a watched folder brought in.
 SOURCE_PURPOSE = "source_file"
 # A knowledge base's file: stored for a source (an upload, a fetched copy, a drawn PDF) or used by one.
-_KNOWLEDGE_PURPOSES = frozenset({"knowledge_source", "knowledge_snapshot", "knowledge_rendition"})
+
+
+def _knowledge_purpose(purpose: str) -> bool:
+    """Every knowledge purpose is named `knowledge_*`, so a new one is guarded without a list to keep."""
+    return purpose.startswith("knowledge_")
 
 
 def _knowledge_file(row: FileRow) -> bool:
-    return row.file.purpose in _KNOWLEDGE_PURPOSES or any(r.ref_type == "source" for r in row.references)
+    return _knowledge_purpose(row.file.purpose) or any(r.ref_type == "source" for r in row.references)
 
 
 def _utcnow() -> datetime:
@@ -614,6 +618,13 @@ class TenantFiles:
             "current": True,
         }
         existing = await self._files.make_available(file_id, values, version)
+        if existing is not None and existing != file_id:
+            held = await self._files.get(existing)
+            assert held is not None
+            if _knowledge_file(held) != _knowledge_purpose(row.file.purpose):
+                # Never one file for a knowledge base and an attachment: the base's file would answer an upload by a
+                # person who may not read knowledge, and an attachment a base reused would close to its sender.
+                existing = await self._files.make_available(file_id, values, version, claim=False)
         if existing == file_id:
             # Another complete of this same ticket won the race and made it available; this one is a repeat, and
             # deleting the object or the row here would delete the file it just completed.
