@@ -1,6 +1,6 @@
 {
   "date": "2026-12-04",
-  "title": "File downloads follow file access",
-  "description": "A chat user, or anyone else who may not view the team's files, can no longer download a file or read its details.",
+  "title": "Knowledge files follow knowledge access",
+  "description": "A chat user downloads the attachment they sent, but cannot open a knowledge base's file from a citation or list the team's files.",
   "tag": "fix"
 }

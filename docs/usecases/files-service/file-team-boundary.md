@@ -30,7 +30,8 @@ Status: passing. Id: `uc-094`. Service: `files-service`. Layers: api, ui.
 | 6 | Sam names `team_ops` in `X-Team-Id` | refused: he is not a member |
 | 7 | A service token for another tenant reads it with `team=team_ops` | 404 |
 | 8 | Priya gets it | 200 |
-| 9 | Lena, chat-only in `team_ops`, asks for a link, downloads and gets the file by its id | 403 `role_required` on each: she does not hold `files.view` |
+| 9 | Lena, chat-only in `team_ops`, uploads a chat attachment, asks for its link and downloads it | 200, her bytes |
+| 10 | Lena asks for a link, downloads and gets a knowledge-source file Priya stored, by its id | 403 `role_required` on each: she does not hold `knowledge.view`, which knowledge search asks |
 
 The answer is 404, never 403, so a caller cannot learn that a file id exists outside its team.
 

@@ -48,6 +48,7 @@ from ops_files.service import (
     FileMissingError,
     FilesError,
     InvalidUploadError,
+    KnowledgeNotReadableError,
     NotDownloadableError,
     RetentionChangeError,
     TypeNotAllowedError,
@@ -165,7 +166,7 @@ def _status(e: FilesError | HoldRefusedError | ObjectLockedError) -> ApiError:
         return Conflict(message, code="locked_in_storage")
     if isinstance(e, FileMissingError):
         return NotFound("File")
-    if isinstance(e, DeleteNotAllowedError | EditNotAllowedError):
+    if isinstance(e, DeleteNotAllowedError | EditNotAllowedError | KnowledgeNotReadableError):
         return Forbidden(message, code="role_required")
     if isinstance(e, UploadTooLargeError):
         return PayloadTooLarge(message)
@@ -182,14 +183,16 @@ def _status(e: FilesError | HoldRefusedError | ObjectLockedError) -> ApiError:
     return ApiError(message)
 
 
-def service_scope(action: str, *, services_only: bool = False) -> Any:
+def service_scope(action: str, *, services_only: bool = False, team_reads: bool = True) -> Any:
     """Opens a route to services holding `files:<action>`; every other files route refuses a service token.
-    `services_only` refuses people. Declared in the route's `dependencies`, which run before `who`."""
+    `services_only` refuses people. Declared in the route's `dependencies`, which run before `who`. A "view" route
+    asks a person for files.view (`READS`) unless `team_reads` is off: one file's detail and bytes are asked by id,
+    so a chat user opens the attachment they sent."""
 
     def mark(request: Request) -> None:
         request.state.files_service_action = action
         request.state.files_services_only = services_only
-        if action == "view":
+        if action == "view" and team_reads:
             request.state.files_reads = True
 
     return Depends(mark)
@@ -199,9 +202,9 @@ def _reads(request: Request) -> None:
     request.state.files_reads = True
 
 
-# A route that returns a file's bytes, name or details to a person asks files.view in the team they act in, so one
-# who holds a file id without it (a chat user given a citation) reads nothing of the file. `service_scope("view")`
-# sets it too; a person-only read route declares this.
+# A route that lists or searches the team's files asks a person for files.view in the team they act in, so a chat user
+# browses none of them. `service_scope("view")` sets it too; a person-only read route declares this. One file asked by
+# id answers by its own rules instead: a knowledge base's file needs knowledge.view (`Who.reads_knowledge`).
 READS = Depends(_reads)
 
 
@@ -245,6 +248,12 @@ async def who(p: CurrentCaller, request: Request) -> Who:
         edits = True
     except Forbidden:
         edits = False
+    try:
+        # The check knowledge search makes (kb-service's knowledge_reader), so a citation opens nothing search refuses.
+        can(p, "knowledge", "view", team=p.team_id, what="knowledge")
+        reads_knowledge = True
+    except Forbidden:
+        reads_knowledge = False
     return Who(
         tenant_id=p.tenant_id,
         team=p.team_id,
@@ -252,6 +261,7 @@ async def who(p: CurrentCaller, request: Request) -> Who:
         admin_teams=admin_teams,
         deletes=deletes,
         edits=edits,
+        reads_knowledge=reads_knowledge,
     )
 
 
@@ -475,7 +485,12 @@ def create_files_app(
         done = await files.set_legal_hold(who, body.ids, hold=body.hold, reason=body.reason)
         return ok(done.model_dump(mode="json", by_alias=True))
 
-    @public.get("/{file_id}", name="get", response_model=Envelope[FileDetail], dependencies=[service_scope("view")])
+    @public.get(
+        "/{file_id}",
+        name="get",
+        response_model=Envelope[FileDetail],
+        dependencies=[service_scope("view", team_reads=False)],
+    )
     async def get_file(file_id: str, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         detail = await files.get(who, file_id)
         # The console shows View only and hides Delete from these instead of guessing from the caller's role.
@@ -486,7 +501,7 @@ def create_files_app(
         }
         return ok(detail.model_copy(update=flags).model_dump(mode="json", by_alias=True))
 
-    @public.post("/{file_id}/download-url", response_model=Envelope[DownloadLink], dependencies=[READS])
+    @public.post("/{file_id}/download-url", response_model=Envelope[DownloadLink])
     async def download_url(  # pyright: ignore[reportUnusedFunction]
         file_id: str, request: Request, who: Caller, body: Annotated[DownloadIn, Body()] = _NO_TTL
     ) -> JSONResponse:
@@ -496,7 +511,9 @@ def create_files_app(
         link = link.model_copy(update={"url": _absolute(request, link.url, config.files_public_url)})
         return ok(link.model_dump(mode="json", by_alias=True))
 
-    @public.get("/{file_id}/content", response_class=StreamingResponse, dependencies=[service_scope("view")])
+    @public.get(
+        "/{file_id}/content", response_class=StreamingResponse, dependencies=[service_scope("view", team_reads=False)]
+    )
     async def get_content(  # pyright: ignore[reportUnusedFunction]
         file_id: str, who: Caller, version: Annotated[int | None, Query(ge=1)] = None
     ) -> StreamingResponse:

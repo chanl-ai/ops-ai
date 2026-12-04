@@ -64,6 +64,7 @@ from ops_files.service import (
     FilesConfig,
     FilesError,
     InvalidUploadError,
+    KnowledgeNotReadableError,
     NotDownloadableError,
     NotScannedError,
     QuarantinedError,
@@ -160,6 +161,8 @@ class Who:
     # Whether the caller may record what was read from a file: files:edit for a service, files.create for a
     # person until the extract workflow's step writes it.
     edits: bool = True
+    # knowledge.view in the team, the check knowledge search makes: without it a person reads no knowledge base's file.
+    reads_knowledge: bool = True
 
 
 def _read_request(row: ReadRequestRow) -> ReadRequest:
@@ -177,6 +180,12 @@ def _read_request(row: ReadRequestRow) -> ReadRequest:
 
 # The purpose of a file a watched folder brought in.
 SOURCE_PURPOSE = "source_file"
+# A knowledge base's file: stored for a source (an upload, a fetched copy, a drawn PDF) or used by one.
+_KNOWLEDGE_PURPOSES = frozenset({"knowledge_source", "knowledge_snapshot", "knowledge_rendition"})
+
+
+def _knowledge_file(row: FileRow) -> bool:
+    return row.file.purpose in _KNOWLEDGE_PURPOSES or any(r.ref_type == "source" for r in row.references)
 
 
 def _utcnow() -> datetime:
@@ -265,6 +274,8 @@ class TenantFiles:
         row = await self._files.get(file_id)
         if row is None or row.file.team != who.team:
             raise FileMissingError(file_id)
+        if not who.reads_knowledge and _knowledge_file(row):
+            raise KnowledgeNotReadableError("your role in this team does not read knowledge bases")
         return row
 
     async def request_read(self, who: Who, file_id: str, body: ReadRequestIn, *, key: str | None) -> ReadRequest:

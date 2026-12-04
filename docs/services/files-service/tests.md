@@ -42,7 +42,7 @@ Without the two containers the LocalStack and Azurite cases skip and say why.
 | D3 | A file that has not been scanned can be downloaded | `test_download.py::test_download_before_scan_refused` |
 | D4 | A team downloads another team's file | `test_download.py::test_cross_team_download_refused` |
 | D5 | A signed GET lives longer than the configured maximum (read from the URL, not the service) | `test_download.py::test_signed_get_lifetime_capped` |
-| D6 | A person without `files.view` (a chat user holding a cited file id) downloads a file or reads its details | `test_api.py::test_a_chat_user_holding_a_file_id_reads_nothing_of_the_file` |
+| D6 | A chat user (no `files.view`, no `knowledge.view`) cannot download the attachment they sent, or reads a knowledge base's file by a cited id | `test_api.py::test_a_chat_user_downloads_their_attachment_but_reads_nothing_of_a_knowledge_file` |
 
 ## Lifecycle
 

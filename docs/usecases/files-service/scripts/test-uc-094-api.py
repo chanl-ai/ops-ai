@@ -19,6 +19,14 @@ def person(public: httpx.Client, email: str, team: str) -> dict[str, str]:
     return bearer({"token": token}, team)
 
 
+def stored(f: httpx.Client, who: dict[str, str], body: bytes, purpose: str) -> str:
+    """A clean file of `purpose` uploaded and completed by `who`; its id."""
+    meta = {"name": f"{purpose}.pdf", "size": len(body), "mime": "application/pdf", "purpose": purpose}
+    ticket = data(f.post("/v1/files/uploads", json=meta, headers=who))
+    f.put(ticket["uploadUrl"], content=body, headers={**who, **ticket["headers"]})
+    return data(f.post(f"/v1/files/uploads/{ticket['fileId']}/complete", headers=who))["file"]["id"]
+
+
 def main() -> None:
     with (
         tempfile.TemporaryDirectory(prefix="uc094-") as tmp,
@@ -68,13 +76,22 @@ def main() -> None:
         still = f.get(f"/v1/files/{file_id}", headers=priya)
         check("the owner still reads it", still.status_code == 200, still.text)
         lena = person(public, "l.brandt@harborpine.example", "team_ops")
+        kb_id = stored(f, priya, PDF + b"%kb\n", "knowledge_source")
+        own_id = stored(f, lena, PDF + b"%lena\n", "chat_attachment")
+        link = f.post(f"/v1/files/{own_id}/download-url", headers=lena)
+        got = f.get(data(link)["url"], headers=lena) if link.status_code == 200 else link
+        check(
+            "a chat-only member downloads the attachment she sent",
+            (link.status_code, got.status_code, got.content) == (200, 200, PDF + b"%lena\n"),
+            [link.text[:120], got.text[:120]],
+        )
         chat_only = [
-            f.post(f"/v1/files/{file_id}/download-url", headers=lena),
-            f.get(f"/v1/files/{file_id}/content", headers=lena),
-            f.get(f"/v1/files/{file_id}", headers=lena),
+            f.post(f"/v1/files/{kb_id}/download-url", headers=lena),
+            f.get(f"/v1/files/{kb_id}/content", headers=lena),
+            f.get(f"/v1/files/{kb_id}", headers=lena),
         ]
         check(
-            "a chat-only member of the owning team with the file id gets 403 on the link, the bytes and the file",
+            "a chat-only member with a knowledge file's id gets 403 on the link, the bytes and the file",
             [r.status_code for r in chat_only] == [403] * 3
             and {r.json()["error"]["code"] for r in chat_only} == {"role_required"},
             [r.text[:120] for r in chat_only],
