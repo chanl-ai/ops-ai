@@ -57,9 +57,10 @@ def main() -> int:
     labels = [label["name"] for label in _gh(f"repos/{repo}/issues/{pr}/labels")]
     allowed, k = decide(runs, labels, current=int(run_id))
     if not allowed:
+        # An ::error annotation on stdout, so the job summary says why ci-ok reports "needs plan: failure".
         print(
-            f"this is CI run {k} on #{pr}; the limit is {LIMIT}. Fix locally, then ask for the {LABEL} label",
-            file=sys.stderr,
+            f"::error title=CI run limit::this is CI run {k} on #{pr}; the limit is {LIMIT}. "
+            f"Fix locally, then ask for the {LABEL} label"
         )
         return 1
     print(f"ci run cap: run {k} on #{pr}")

@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import ci_run_cap
+import pytest
 from ci_run_cap import LABEL, decide
 
 
@@ -40,3 +42,26 @@ def test_the_label_allows_the_fourth_run() -> None:
 def test_draft_skips_and_cancelled_before_start_do_not_count() -> None:
     runs = [ran(1), draft(2), cancelled_before_start(3), ran(4)]
     assert decide(runs, [], current=5) == (True, 3)
+
+
+def test_the_run_being_judged_is_not_counted_against_itself() -> None:
+    assert decide([ran(1), ran(2), ran(3)], [], current=3) == (True, 3)
+
+
+def test_main_refuses_the_fourth_run_with_an_error_annotation(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for key, value in {"GITHUB_REPOSITORY": "o/r", "PR": "7", "BRANCH": "b", "RUN_ID": "4"}.items():
+        monkeypatch.setenv(key, value)
+    plan_ran = [{"name": "plan", "steps": [{"status": "completed", "conclusion": "success"}]}]
+
+    def fake_gh(path: str) -> object:
+        if "/labels" in path:
+            return []
+        if path.endswith("/jobs?per_page=100"):
+            return {"jobs": plan_ran}
+        return {"workflow_runs": [{"id": i, "pull_requests": [{"number": 7}]} for i in (1, 2, 3, 4)]}
+
+    monkeypatch.setattr(ci_run_cap, "_gh", fake_gh)
+    assert ci_run_cap.main() == 1
+    assert capsys.readouterr().out.startswith("::error title=CI run limit::this is CI run 4 on #7; the limit is 3.")
