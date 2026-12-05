@@ -126,7 +126,7 @@ kb-items: ## make kb-items SRC=src_… AS=james: a source's items
 kb-text: ## make kb-text ITEM=itm_… AS=james: what was read from a document's file, by section, with who read each part
 	$(call need,ITEM,ITEM=itm_…)
 	@$(OPS_CLI) kb $(OPS_AS) text $(ITEM)
-kb-proof: ## make kb-proof [OPS_PORT_OFFSET=] [AS=james]: the sample base (49 documents) loaded into a new knowledge base on the running stack, its 40 questions answered by an agent twice and scored; refuses a stack whose models are scripted
+kb-proof: ## make kb-proof [OPS_PORT_OFFSET=] [AS=james]: the sample base (48 documents) loaded into a new knowledge base on the running stack, its 40 questions answered by an agent twice and scored; refuses a stack whose models are scripted
 	@uv run --quiet --directory services/kb-service python experiments/sample_base/make_base.py $(CURDIR)/.run/sample-base
 	@PYTHONPATH=$(CURDIR)/sdk/python/src uv run --quiet --directory services/kb-service python experiments/sample_base/proof.py $(CURDIR)/.run/sample-base --as '$(or $(AS),james)'
 kb-add-file: ## make kb-add-file KB=kb_… FILE=path AS=james: upload a file into a knowledge base and sync it

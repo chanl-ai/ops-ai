@@ -1,4 +1,4 @@
-# Sample project base: 49 documents, 40 questions, today's score
+# Sample project base: 48 documents, 40 questions, today's score
 
 Status: current, 2026-12-05. Scripts in `services/kb-service/experiments/sample_base/`: `make_base.py` (the documents),
 `questions.json` (the fixed questions), `proof.py` (the score). Run with `make kb-proof` on a running stack.
@@ -10,52 +10,54 @@ business lending portal in banking, a clinic scheduling service in healthcare), 
 project. Each project has twelve documents in six formats: a Word decision note written with bold lines instead of
 heading styles, an architecture review PDF whose second page is a diagram with no text layer, a change log, a team
 roster, runbook and onboarding PDF, meeting notes and a risk register (with a table) in Word, release notes and a
-glossary in Markdown, a service levels workbook (xlsx) and a kickoff deck (pptx). The claims project also holds one
-picture whose only text is drawn as pixels.
-
-Forty questions: 30 the base answers (who works on what, how the system fits together, why a choice was made, what
-changed, a figure in a workbook, a date in a deck, a number in a picture) and 10 it does not (a budget, a sponsor, a
-vendor, an interest rate).
+glossary in Markdown, a service levels workbook (xlsx) and a kickoff deck (pptx).
 
 ## How a question is scored
 
-An agent holding only this base answers each question; the answer is written by the answer model from the passages it
-retrieved and cites them (the knowledge base's `query` route returns the top passage as its `answer`, by design: the
-console's Playground shows retrieval, and an answer is an agent turn).
+`make kb-proof` loads the base into a new knowledge base and asks each question on the query route (the Playground's
+route), whose answer is written by the answer model from the passages and cites them. The 40 questions are the product
+seat's checked set (`questions.json`): 10 each of a single fact, a table or list, a fact from two documents and a
+question the base cannot answer.
 
 | Count | Rule |
 |---|---|
-| Correct answer | The written answer holds the expected fact (`answer`, or one of `also`) and cites an expected document, at the page the question names when it names one |
-| Correct citation | An expected document is cited, whatever the answer says |
-| Correct decline | An unanswerable question that got no cited answer |
-| Confident wrong | An unanswerable question that got a cited answer; it scores minus one, below a decline |
+| First piece right | The first piece returned holds the passage that answers |
+| Right document | Every document the answer rests on is cited, at its page when the question names one |
+| Written answer | The answer holds the expected words and none of the words that would show another project's fact |
+| Correct decline | An unanswerable question that got `noAnswer` and no citations |
+| Confident wrong | An unanswerable question that got an answer; it scores minus one, below a decline |
 
 The set runs twice on the same base. Two runs more than 2 points apart are a failed run, reported and not averaged.
-A stack whose answer model is scripted, or whose base has no embedder, records no score and says why (exit 2).
+A stack whose answer model is scripted, or whose base has no embedder, records no score (exit 2); so does a run on which
+the answer step was skipped on any query ("NOT MEASURABLE").
 
-`python experiments/sample_base/proof.py --check [BASE_DIR]` needs no stack. It finds each question's `quote` in the
-text of the document it names (pictures against the facts they are drawn from), the `answer` inside its quote, and each
-unanswerable question's `absent` term in no document, so a wrong expected answer cannot enter the set.
+`python experiments/sample_base/proof.py --check [BASE_DIR]` needs no stack. It finds each question's passage in the text
+of the document it names, the expected words in that passage and each unanswerable question's `absent` term in no
+document of its project, so a wrong expected answer cannot enter the set.
 
 ## Today's score
 
-Taken on a stack with `gpt-4.1-mini` answering and `text-embedding-3-small` embedding, develop at `359f80abe`, base
-`kb_04c1455faeb7`, 49 of 49 documents indexed, `make kb-proof OPS_PORT_OFFSET=11000`:
+Taken on a stack with `gpt-4.1-mini` answering and `text-embedding-3-small` embedding, develop plus the answer-wait and
+citation fixes, `make kb-proof OPS_PORT_OFFSET=11000`, 48 of 48 documents indexed:
 
 | | Run 1 | Run 2 |
 |---|---|---|
-| Points | 32 | 31 |
-| Correct answers | 26 of 30 | 25 of 30 |
-| Correct citations | 26 of 30 | 25 of 30 |
-| Correct declines | 8 of 10 | 8 of 10 |
-| Confident wrong | 2 | 2 |
-| Median / slowest seconds | 1.6 / 2.7 | 1.5 / 3.1 |
+| Points | 37 | 37 |
+| First piece right | 28 of 30 | 28 of 30 |
+| Right document cited | 29 of 30 | 29 of 30 |
+| Written answer right | 30 of 30 | 30 of 30 |
+| Correct declines | 9 of 10 | 9 of 10 |
+| Median / slowest seconds | 1.2 / 1.8 | 1.2 / 2.3 |
+
+Before the fixes the answer step was skipped on 13 of 40 queries at the 4 s search wait and returned passage text as the
+answer; once it ran, `gpt-4.1-mini` answered through a forced tool call without `[n]` markers, so every correct answer
+was withheld as uncited (1 of 30 right).
 
 | Miss | Why |
 |---|---|
-| Four "how does work get from A to C" questions | The written answer names the parts, but the citations do not include page 2 of the architecture review, which holds the diagram |
-| Two "who is the executive sponsor" questions | The agent answers with the project lead and cites the roster; no document names a sponsor |
-| One "why" question in run 2 | Run to run variation of the written answer |
+| q07, q30: first piece wrong | The right piece ranks below another; not yet fixed |
+| q10: right document, wrong page | The diagram on page 2 of the review is cited as page 1 |
+| q39: answered | The answer takes the claims project's rate for the clinic project |
 
 ## Gotchas
 

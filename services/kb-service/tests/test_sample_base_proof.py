@@ -60,7 +60,8 @@ def test_every_expected_answer_is_in_the_text_of_its_document(built: Path) -> No
 
 def test_a_wrong_expected_answer_cannot_enter_the_set(built: Path) -> None:
     asked = json.loads((FOLDER / "questions.json").read_text())["questions"]
-    answerable = next(q for q in asked if q["expect"])
-    bad = {**answerable, "answer": "a name no document holds"}
+    answerable = next(q for q in asked if q["facts"])
+    fact = {**answerable["facts"][0], "answer_has": [["a name no document holds"]]}
+    bad = {**answerable, "facts": [fact]}
     problems = proof.check(built, [bad])
     assert problems and answerable["id"] in problems[0]

@@ -1,4 +1,4 @@
-"""The sample project base: four made-up projects in four industries, twelve documents each (and one picture),
+"""The sample project base: four made-up projects in four industries, twelve documents each,
 written from one table of facts per project so every question in questions.json has one known answer. Each
 project has the three shapes the design started from: a Word note written with bold lines instead of heading
 styles, a review PDF whose diagram page has no text layer (a picture), and a change log. All names,
@@ -42,7 +42,6 @@ PROJECTS: list[dict[str, Any]] = [
         "date": "14 October 2026",
         "metric": "photo upload success rate",
         "threshold": "98 percent",
-        "whiteboard": "On-call phone for the Intake service: 555-0142",
     },
     {
         "slug": "meter-data",
@@ -154,15 +153,6 @@ def _pptx(slides: list[tuple[str, str]]) -> bytes:
     return out.getvalue()
 
 
-def _whiteboard(text: str) -> bytes:
-    """A photo-like picture whose only text is drawn as pixels, so reading it takes a model that sees."""
-    img = Image.new("RGB", (1024, 360), "white")
-    ImageDraw.Draw(img).text((40, 150), text, fill="black", font_size=44)
-    out = io.BytesIO()
-    img.save(out, format="PNG")
-    return out.getvalue()
-
-
 def _docx_bold(title: str, sections: list[tuple[str, list[str]]]) -> bytes:
     """A Word note written the way people write them: bold lines, no heading styles."""
     doc = Document()
@@ -196,9 +186,7 @@ def _docx_styled(title: str, sections: list[tuple[str, list[str]]], table: list[
 def documents(p: dict[str, Any]) -> dict[str, bytes]:
     a, b, c = p["parts"]
     s, n = p["slug"], p["name"]
-    pictures = {f"{s}-whiteboard.png": _whiteboard(p["whiteboard"])} if "whiteboard" in p else {}
     return {
-        **pictures,
         f"{s}-service-levels.xlsx": _xlsx(
             [
                 ["Measure", "Target", "Owner"],
