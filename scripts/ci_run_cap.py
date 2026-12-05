@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """At most 3 CI runs per pull request: the plan job of a pull_request run calls this first.
 
-A run counts when its `plan` job executed a step. A draft pull request's run skips the plan, and a run cancelled by a
-newer push before a runner picked it up executes nothing, so neither counts. The run being judged is not counted
-(`current`). The label `ci-runs-ok` lifts the limit for that pull request.
+A run counts when it was created at or after COUNT_FROM, its `plan` job executed a step, and a job other than `plan`
+and `ci-ok` was not skipped. A draft pull request's run skips the plan, a run cancelled by a newer push before a
+runner picked it up executes nothing, and a run this cap refused skips everything but `plan` (and `ci-ok`, which always
+reports), so none of them counts. The run being judged is not counted (`current`).
+The label `ci-runs-ok` lifts the limit for that pull request.
 
   GITHUB_REPOSITORY=<owner/repo> PR=<number> BRANCH=<head ref> RUN_ID=<this run> python3 scripts/ci_run_cap.py
 
@@ -16,10 +18,13 @@ import json
 import os
 import subprocess
 import sys
+from datetime import datetime
 from typing import Any
 
 LIMIT = 3
 LABEL = "ci-runs-ok"
+# The cap started counting here, so pull requests opened before it are not penalised for runs it never saw.
+COUNT_FROM = datetime.fromisoformat("2026-12-05T21:02:27+00:00")
 
 
 def _executed(job: dict[str, Any]) -> bool:
@@ -30,7 +35,13 @@ def _executed(job: dict[str, Any]) -> bool:
 
 
 def counts(run: dict[str, Any]) -> bool:
-    return any(j.get("name") == "plan" and _executed(j) for j in run.get("jobs") or [])
+    if datetime.fromisoformat(run["created_at"].replace("Z", "+00:00")) < COUNT_FROM:
+        return False
+    jobs = run.get("jobs") or []
+    others = [j for j in jobs if j.get("name") not in ("plan", "ci-ok")]
+    return any(j.get("name") == "plan" and _executed(j) for j in jobs) and any(
+        j.get("conclusion") != "skipped" for j in others
+    )
 
 
 def decide(runs: list[dict[str, Any]], labels: list[str], current: int, limit: int = LIMIT) -> tuple[bool, int]:
@@ -53,7 +64,13 @@ def main() -> int:
     for r in listing["workflow_runs"]:
         if int(pr) not in [p["number"] for p in r.get("pull_requests") or []] or str(r["id"]) == run_id:
             continue
-        runs.append({"id": r["id"], "jobs": _gh(f"repos/{repo}/actions/runs/{r['id']}/jobs?per_page=100")["jobs"]})
+        runs.append(
+            {
+                "id": r["id"],
+                "created_at": r["created_at"],
+                "jobs": _gh(f"repos/{repo}/actions/runs/{r['id']}/jobs?per_page=100")["jobs"],
+            }
+        )
     labels = [label["name"] for label in _gh(f"repos/{repo}/issues/{pr}/labels")]
     allowed, k = decide(runs, labels, current=int(run_id))
     if not allowed:
