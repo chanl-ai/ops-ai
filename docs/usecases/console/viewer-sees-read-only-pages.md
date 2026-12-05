@@ -34,7 +34,7 @@ Each script starts its own stack with platform sign-in; no model key is needed.
 | Layer | Script | State |
 |---|---|---|
 | api | `console/scripts/test-uc-099-api.py` (steps 5-7) | passing |
-| ui | `console/scripts/test-uc-099-ui.mjs` (steps 1-4, 2b) | passing |
+| ui | none | removed 2026-12-04: the per-screen part runs on every walk screen as the shared `member-write` check (`scripts/agents/ui_walk.mjs`); not carried over: the "View only" notice text and the builder control group |
 
 ## Non-vacuous check
 

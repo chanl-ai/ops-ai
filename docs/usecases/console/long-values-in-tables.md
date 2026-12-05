@@ -25,7 +25,7 @@ the row.
 
 | Layer | Script | State |
 |---|---|---|
-| ui | `console/scripts/test-uc-780-ui.mjs` | draft |
+| ui | none | removed 2026-12-04: the per-screen part runs on every walk screen as the shared `cell-overflow` check (`scripts/agents/ui_walk.mjs`); not carried over: the +N more and popover steps |
 
 ## Non-vacuous check
 
