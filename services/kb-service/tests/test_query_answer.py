@@ -5,11 +5,13 @@ the passages back with the reason."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_kb.files import KnowledgeFiles
@@ -29,13 +31,14 @@ class ScriptedChat:
     """models-service's chat route as kb-service's query model calls it: answers from the passages it was sent, citing
     passage 1 unless told not to, or refuses as a down provider does."""
 
-    def __init__(self, *, cite: bool = True, down: bool = False) -> None:
-        self.cite, self.down = cite, down
+    def __init__(self, *, cite: bool = True, down: bool = False, delay_s: float = 0.0) -> None:
+        self.cite, self.down, self.delay_s = cite, down, delay_s
         self.asked: list[dict[str, Any]] = []
 
-    def answer(self, request: httpx.Request) -> httpx.Response:
+    async def answer(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
         self.asked.append(body)
+        await asyncio.sleep(self.delay_s)
         if self.down:
             return httpx.Response(503, json={"error": {"code": "provider_unreachable", "message": "down"}})
         sent = body["messages"][-1]["content"]
@@ -84,3 +87,29 @@ async def test_a_model_that_cannot_answer_gives_the_passages_back_and_says_why(
     got = await ask(engine, tenant, tmp_path, ScriptedChat(down=True))
     assert got["shape"] == "chunks" and got["chunks"] and got["synthesisMs"] == 0, got
     assert got["answerSkipped"] == "model_unavailable: provider_unreachable", got
+
+
+async def test_a_model_slower_than_the_search_wait_still_writes_the_answer(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The search wait keeps retrieval fast for its callers; the written answer has its own, longer wait."""
+    monkeypatch.setenv("OPS_KB_SEARCH_WAIT_S", "0.1")
+    got = await ask(engine, tenant, tmp_path, ScriptedChat(delay_s=0.4))
+    assert got["shape"] == "answer_with_citations" and FACT in got["answer"], got
+    assert "answerSkipped" not in got, got
+
+
+async def test_an_answer_past_its_wait_says_it_is_slow_and_does_not_pass_a_passage_off_as_the_answer(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPS_KB_ANSWER_WAIT_S", "0.1")
+    got = await ask(engine, tenant, tmp_path, ScriptedChat(delay_s=0.6))
+    assert got["answerSkipped"] == "timeout" and got["shape"] == "chunks" and got["chunks"], got
+    assert "taking longer" in got["answer"] and LEAD[:40] not in got["answer"], got["answer"]
+
+
+async def test_a_declined_answer_is_marked_and_cites_no_passage(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    got = await ask(engine, tenant, tmp_path, ScriptedChat(cite=False))
+    assert got["answer"] == NO_ANSWER and got["noAnswer"] is True and got["citations"] == [], got
