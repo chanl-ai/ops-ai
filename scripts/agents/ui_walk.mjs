@@ -120,13 +120,19 @@ export async function inspect(page, url, { settleMs = 800 } = {}) {
   const facts = await page
     .evaluate(() => {
       const root = document.scrollingElement ?? document.documentElement;
+      // Every element past the right edge, each with its own edges and its row (the parent's children), so one failing
+      // run shows the whole problem; a list cut short sent builders back to the box for the rest.
+      const name = (el) => `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}${el.className && typeof el.className === 'string' ? '.' + el.className.split(/\s+/).slice(0, 2).join('.') : ''}`;
+      const edges = (el) => {
+        const b = el.getBoundingClientRect();
+        return `${name(el)}[${Math.round(b.left)}..${Math.round(b.right)} w${Math.round(b.width)}]`;
+      };
       const overflowing = [...document.querySelectorAll('body *')]
         .filter((el) => {
           const r = el.getBoundingClientRect();
           return r.width > 0 && r.right > innerWidth + 1 && getComputedStyle(el).position !== 'fixed';
         })
-        .slice(0, 5)
-        .map((el) => `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}${el.className && typeof el.className === 'string' ? '.' + el.className.split(/\s+/).slice(0, 2).join('.') : ''}`);
+        .map((el) => `${edges(el)} of viewport ${innerWidth} (page ${root.scrollWidth}); row: ${[...(el.parentElement?.children ?? [])].map(edges).join(', ')}`);
       const text = (document.querySelector('main') ?? document.body).innerText.replace(/\s+/g, ' ');
       const errorText = text.match(/(something went wrong|failed to load|could not load|try again|unexpected error|not found)/i)?.[0] ?? '';
       const unnamed = [...document.querySelectorAll('button, a[href], input, select, textarea, [role=button]')].filter((el) => {
@@ -281,6 +287,7 @@ async function walk() {
 async function selfTest() {
   const html = `<!doctype html><html><head><title>probe</title></head><body><main><h1>Probe</h1>
   <div id="wide" style="width:3000px;height:10px;background:#ddd"></div>
+  <div id="row" style="display:flex"><span id="c1" style="width:200px;flex:none">a</span><span id="c2" style="width:200px;flex:none">b</span><span id="c3" style="width:200px;flex:none">c</span></div>
   <button aria-label="Close">x</button><button></button>
   <script>fetch('/missing');setTimeout(()=>{throw new Error('probe error')},10);</script></main></body></html>`;
   const server = createServer((req, res) => {
@@ -305,6 +312,7 @@ async function selfTest() {
     ['a thrown error on the page is reported', bad.errors.some((e) => e.includes('probe error'))],
     ['a request that fails is reported with its status and path', bad.failed.includes('404 /missing')],
     ['an element wider than the viewport is reported as sideways scroll', bad.scrollsSideways && bad.overflowing.some((o) => o.includes('#wide'))],
+    ['every overflowing element of a row is listed with its edges and its whole row', ['#c2', '#c3'].every((id) => bad.overflowing.some((o) => o.startsWith('span' + id + '[') && ['span#c1[', 'span#c2[', 'span#c3['].every((m) => o.split('row:')[1].includes(m)) && /\.\.\d+ w200\]/.test(o)))],
     ['a control with no accessible name is counted', bad.unnamedControls === 1],
     ['a clean page is OK with nothing listed', good.ok && !good.errors.length && !good.failed.length && !good.scrollsSideways],
     ['the origin follows the stack offset on localhost', originOf(undefined, { OPS_PORT_OFFSET: '100' }, 'http://localhost:3016') === 'http://localhost:3116'],

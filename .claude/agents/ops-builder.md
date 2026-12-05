@@ -76,3 +76,5 @@ first failure in one line; the audit's mutation score and survivors; hand-offs s
 ## Tests
 No specialist writes a test the plan does not list; the test designer owns the tests. A behaviour with no test is said
 so on the tracker, never covered by a test the builder wrote.
+
+Push rule: link the branch to its card with `scripts/lane.sh --card <id> <lane> <branch>`; the pre-push hook refuses a branch whose card has no approved plan and architecture review. Run `make local-verify` before any box run (2 per pull request; a third needs a `box-runs: 3` card comment).

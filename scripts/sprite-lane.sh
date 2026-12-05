@@ -78,6 +78,22 @@ box_lock() {
   "$(sprite_bin)" exec -o "$org" -s "$1" --no-port-forward -- env "VERB=$2" "OWNER=${OWNER:-}" "KIND=${3:-run}" \
     bash -s <"$(dirname "$0")/box-lock.sh"
 }
+# The cloud box is scarce: a run starts only for a branch tip with a local green (scripts/local_verify.py), and a pull
+# request gets 2 counted runs, more on the card's `box-runs: N` note. box_gate.py prints the limit; box-lock.sh keeps the
+# count on the box. $1 box, $2 branch, $3 `count` for the verbs that cost a run.
+gate_box() {
+  local limit sha
+  [ "$2" != develop ] && [ "$2" != main ] || return 0
+  limit=$(python3 "$(dirname "$0")/box_gate.py" "$2") || exit 1
+  [ "${3:-}" = count ] || return 0
+  default_owner "$1"
+  sha=$(git rev-parse --verify -q "$2^{commit}" 2>/dev/null || git rev-parse "origin/$2^{commit}")
+  "$(sprite_bin)" exec -o "$org" -s "$1" --no-port-forward -- env VERB=runs "OWNER=$OWNER" "BRANCH=$2" "SHA=$sha" "LIMIT=$limit" \
+    bash -s <"$(dirname "$0")/box-lock.sh" || exit 1
+  # The flow score (the flow-score numbers) count box runs per pull request from this line.
+  mkdir -p "$HOME/.local/state/ops-ai" 2>/dev/null &&
+    printf '%s %s %s %s\n' "$(date +%s)" "$2" "$sha" "$OWNER" >>"$HOME/.local/state/ops-ai/box-runs.log" || true
+}
 default_owner() {
   [ -n "${OWNER:-}" ] && return 0
   OWNER=$(printf '%s@%s' "${USER:-someone}" "$(basename "$PWD")" | tr -c 'A-Za-z0-9._@-' '-')
@@ -165,6 +181,7 @@ case "${1:-}" in
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh branch <name> <branch>}")
     branch=${3:?usage: sprite-lane.sh branch <name> <branch>}
     exists "$sprite" || die "no box named $sprite"
+    gate_box "$sprite" "$branch"
     hold_box "$sprite"
     hash=$(base_hash)
     id=$(base_id "$sprite" "$hash" || true)
@@ -190,6 +207,7 @@ case "${1:-}" in
     branch=${3:-develop} uc=${4:-} layer=${5:-}
     case "$uc" in [0-9]*) uc="uc-$uc" ;; esac
     exists "$sprite" || die "no box named $sprite"
+    gate_box "$sprite" "$branch" count
     hold_box "$sprite"
     # A separate worktree of the branch, ~/uc, beside the box's checkout: ~/ops-ai is never cleaned or force-checked-out.
     # It is made once and moved to the branch's tip on each run. Each use case starts its own stack on its own ports and
