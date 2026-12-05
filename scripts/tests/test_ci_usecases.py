@@ -27,3 +27,31 @@ def test_over_the_cap_the_diffs_own_use_cases_still_run(tmp_path: Path) -> None:
     assert {"uc-950", "uc-951"} <= set(chosen)
     assert "skipped" in why and "uc-9" in why
     assert ci_usecases.cap(known, own)[0] == chosen  # the same sample every run
+
+
+def test_a_diff_touching_only_the_ui_script_still_holds_the_api_layer(monkeypatch, tmp_path: Path) -> None:
+    """A pull request that changes only uc-676's ui script runs its ui layer ungated by develop's quarantine, while
+    the api layer it never touched stays held."""
+    ran: list[str] = []
+
+    def fake_run(item: str, timeout: int) -> tuple[str, int, float, float, Path]:
+        ran.append(item)
+        # The api script fails as it does in CI, where nothing it calls is running; uc-676:ui fails in the second run.
+        failing = {"uc-676", "uc-676:api"} | ({"uc-676:ui"} if ui_red else set())
+        return item, 1 if item in failing else 0, 0.0, 0.0, tmp_path / "log"
+
+    monkeypatch.setattr(ci_usecases.usecase_batch, "run", fake_run)
+    monkeypatch.setattr(ci_usecases.usecase_batch, "LOGS", tmp_path / "batch")
+    monkeypatch.setattr(
+        ci_usecases, "git_changed", lambda base, head: ["docs/usecases/kb-service/scripts/test-uc-676-ui.mjs"]
+    )
+    monkeypatch.setattr(
+        ci_usecases, "quarantine_data", lambda ref: {"entries": [{"id": "uc-676", "expires": "2999-01-01"}]}
+    )
+
+    ui_red = False
+    assert ci_usecases.main(["run", "--base", "b", "uc-676"]) == 0
+    assert "uc-676:ui" in ran
+
+    ui_red = True
+    assert ci_usecases.main(["run", "--base", "b", "uc-676"]) == 1
