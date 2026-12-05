@@ -601,6 +601,7 @@ def to_stored(
     brief editor and the runtime read it; in brief mode the role and the instructions are written from it in
     `headings`' order, as a save from the brief editor writes them."""
     loop = spec.loop if not isinstance(spec.loop, LoopWorkflow) else None
+    labels = {h.id: h.label for h in headings if h.kind == "menu"}
     conversation = spec.limits.conversation_budget if spec.limits is not None else None
     # The fallback and the thinking level are not model knobs: each has its own stored key the runtime reads.
     settings = {k: v for k, v in (spec.model_settings or {}).items() if k not in ("fallback", "thinking")}
@@ -649,7 +650,6 @@ def to_stored(
     }
     if (brief := stored_brief(spec)) is not None:
         # A menu section is stored under the list's label, as the brief editor's save stores it.
-        labels = {h.id: h.label for h in headings if h.kind == "menu"}
         brief = brief.model_copy(
             update={"sections": [s.model_copy(update={"name": labels.get(s.kind, s.name)}) for s in brief.sections]}
         )
@@ -662,7 +662,7 @@ def to_stored(
         out["promptMode"] = spec.prompt_mode
     doc = written(raw)
     out[DOCUMENT_KEY] = {"written": doc, "digests": {}}
-    canon = canonical(out)
+    canon = canonical(out, labels)
     out[DOCUMENT_KEY] = {"written": doc, "digests": {f: _digest(canon.get(f)) for f in FIELDS}}
     return out
 
@@ -774,7 +774,7 @@ def eval_set(stored: Mapping[str, JsonValue]) -> EvalSet | None:
     return EvalSet(cases=cases, pass_rate=float(rate) if isinstance(rate, int | float) else None)
 
 
-def canonical(stored: Mapping[str, JsonValue]) -> Json:
+def canonical(stored: Mapping[str, JsonValue], labels: Mapping[str, str] | None = None) -> Json:
     """Each document field as today's stored keys give it; a field with no stored value is left out."""
     doc, _ = _doc(stored)
     caps = cast(Json, stored.get("guardrails") or {})
@@ -833,22 +833,21 @@ def canonical(stored: Mapping[str, JsonValue]) -> Json:
         out["promptMode"] = stored["promptMode"]
     if stored.get("promptMode") == "brief" and isinstance(stored.get("brief"), dict):
         # In brief mode the prompt is written from the brief, so the document gives the brief and not its text.
-        out["brief"] = spec_brief(cast(Json, stored["brief"]), str(stored.get("role") or ""))
+        out["brief"] = spec_brief(cast(Json, stored["brief"]), str(stored.get("role") or ""), labels)
         out.pop("instructions", None)
     return out
 
 
-# A section saved without a name (older saves, flat briefs) is headed by the default list's label for its kind.
-_MENU_LABELS: Final = {h.id: h.label for h in DEFAULT_HEADINGS if h.kind == "menu"}
 _FIXED_TITLES: Final = {h.id: h.label for h in DEFAULT_HEADINGS if h.kind == "fixed"} | {"success": "Success checks"}
 
 
 _BRIEF_KEYS: Final = {"how_to_answer": "howToAnswer", "hand_off": "handOff"}
 
 
-def spec_brief(stored: Json, role: str) -> Json:
+def spec_brief(stored: Json, role: str, labels: Mapping[str, str] | None = None) -> Json:
     """A stored brief as the document's sections, the inverse of `stored_brief`: each fixed heading that holds text,
-    in the brief's order, then the added sections. The purpose is left out when it is the role."""
+    in the brief's order, then the added sections. The purpose is left out when it is the role. A section stored
+    without a name (older saves) is headed by `labels`, the workspace list's label for its kind, as the SDKs head it."""
     sections: list[JsonValue] = []
     for kind in ("purpose", "goal", "how_to_answer", "hand_off", "examples", "never", "success"):
         # The stored brief is written by alias (howToAnswer, handOff).
@@ -858,7 +857,7 @@ def spec_brief(stored: Json, role: str) -> Json:
             sections.append({"kind": kind, "heading": _FIXED_TITLES[kind], "text": text})
     for added in cast(list[Json], stored.get("sections") or []):
         kind = str(added.get("kind") or "custom")
-        heading = str(added.get("name") or _MENU_LABELS.get(kind) or kind)
+        heading = str(added.get("name") or (labels or {}).get(kind) or kind)
         sections.append({"kind": kind, "heading": heading, "text": str(added.get("text") or "")})
     return {"sections": sections}
 
@@ -906,11 +905,11 @@ def _loop_of(doc: Json, caps: Json, patterns: Json) -> Json | None:
     return loop
 
 
-def exported(stored: Mapping[str, JsonValue], agent_id: str) -> Json:
+def exported(stored: Mapping[str, JsonValue], agent_id: str, labels: Mapping[str, str] | None = None) -> Json:
     """The document for a stored version: each field as written while the stored keys still say what they said at the
-    save, else as the stored keys give it now."""
+    save, else as the stored keys give it now. `labels` is the workspace list's menu labels by section id."""
     doc, digests = _doc(stored)
-    canon = canonical(stored)
+    canon = canonical(stored, labels)
     out: Json = {"apiVersion": API_VERSION, "id": agent_id}
     for field in FIELDS:
         now = canon.get(field)
