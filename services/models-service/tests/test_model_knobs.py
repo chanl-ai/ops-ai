@@ -146,6 +146,37 @@ def test_an_output_limit_reaches_each_provider_in_the_field_it_honours(
     assert limits == {field: 900}, fitted
 
 
+async def test_an_openai_model_that_takes_no_temperature_offers_none(models: Models) -> None:
+    c = models.client
+    tag = await _alias(c, "openai", "gpt-5-mini")
+    knobs = (await c.get(f"/v1/models/aliases/{tag}/knobs", headers=SERVICE)).json()["data"]
+    assert knobs["catalogued"] is True and "temperature" not in knobs["knobs"]["properties"], knobs
+
+
+@pytest.mark.parametrize(("model", "refused"), [("gpt-5-mini", True), ("gpt-4o", False)])
+async def test_a_temperature_on_a_model_that_takes_none_is_refused_before_the_provider(
+    models: Models, model: str, refused: bool
+) -> None:
+    """A temperature is never dropped quietly: a model that takes none answers 400 naming the model and the setting,
+    and nothing reaches the provider (which would answer 400, surfaced as a 502)."""
+    sent: list[dict[str, Any]] = []
+    c, on_app = await _rig(models, sent)
+    async with c:
+        tag = await _alias(c, "openai", model)
+        _, secret = await on_app.key(budget="5")
+        body = {"model": tag, "messages": [{"role": "user", "content": "Sort claim CLM-77"}], "temperature": 0.2}
+        r = await c.post(
+            "/v1/models/chat/completions", json=body, headers={"Authorization": f"Bearer {secret}", **LOCAL}
+        )
+    if refused:
+        assert r.status_code == 400 and r.json()["error"]["code"] == "validation_failed", r.text
+        assert "gpt-5-mini" in r.json()["error"]["message"] and "temperature" in r.json()["error"]["message"], r.text
+        assert sent == [], sent
+    else:
+        assert r.status_code == 200, r.text
+        assert sent[0]["temperature"] == 0.2, sent[0]
+
+
 OPENAI_BASE = "https://api.openai.com/v1"
 
 

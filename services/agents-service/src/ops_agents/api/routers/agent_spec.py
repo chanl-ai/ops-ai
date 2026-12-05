@@ -80,7 +80,7 @@ from ..rights import rights
 from ..skills import check_pins_hold, skills
 from ..skills import pin as pin_skill
 from ..widgets import published as published_widget
-from .agents import changeable
+from .agents import changeable, require_known_alias
 from .tool_catalog import known_tools
 
 router = APIRouter(prefix="/v1/agents", dependencies=[Depends(caller_in("agents"))])
@@ -288,9 +288,30 @@ async def _checked_model_settings(rt: Runtime, alias: str, wanted: dict[str, flo
         raise Unprocessable("Model settings apply to the agent's model alias; pick one first.", code="no_model_alias")
     assert rt.model_aliases is not None
     held = await rt.model_aliases.knobs(alias)
-    if (why := model_setting_problem(wanted, cast(Json, held["knobs"]))) is not None:
+    model = str(held.get("modelId") or alias)
+    if (why := model_setting_problem(wanted, cast(Json, held["knobs"]), model)) is not None:
         raise Unprocessable(why, code="model_setting_invalid", details={"alias": alias})
     return dict(wanted)
+
+
+async def check_temperature_range(rt: Runtime, stored: Json, *, at_publish: bool) -> None:
+    """A temperature range callers may pick from is a temperature every turn carries, on whichever allowed model the
+    turn switches to (activities/overrides.py), so the agent's own model and each allowed one must take it: 422
+    `model_setting_invalid` naming the model and setting. A draft may name an alias models-service does not serve yet,
+    so a save judges only served ones; a publish refuses an unserved alias and judges every one, since the alias may
+    have been created on a model that takes no temperature after the save."""
+    if "limits" not in stored or (t := limits_of(stored).temperature) is None:
+        return
+    own = str(stored.get("model") or "") or rt.settings.model_alias
+    allowed = [m or rt.settings.model_alias for m in limits_of(stored).allowed_models]
+    assert rt.model_aliases is not None
+    served = await chat_aliases(rt.model_aliases)
+    for alias in dict.fromkeys([own, *allowed]):
+        if alias not in served:
+            if not at_publish:
+                continue
+            await require_known_alias(rt, alias)
+        await _checked_model_settings(rt, alias, {"temperature": t.default})
 
 
 def _check_widget_tools(spec: Json) -> None:
@@ -453,8 +474,11 @@ async def _stored_from(rt: Runtime, me: Principal, spec: doc.AgentSpec, raw: Jso
         check_limits(limits_of(stored), stored)
     _check_widget_tools(stored)
     check_pins_hold(cast(StoredSpec, stored))
-    if settings := cast(dict[str, float | int | str], stored.get("modelSettings") or {}):
-        await _checked_model_settings(rt, str(stored.get("model") or "") or rt.settings.model_alias, settings)
+    own = str(stored.get("model") or "") or rt.settings.model_alias
+    settings = dict(cast(dict[str, float | int | str], stored.get("modelSettings") or {}))
+    if settings:
+        await _checked_model_settings(rt, own, settings)
+    await check_temperature_range(rt, stored, at_publish=False)
     return stored
 
 
