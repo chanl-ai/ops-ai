@@ -1,6 +1,6 @@
 # The agent scripts (scripts/agents/): the repeatable part of a review, a test audit, a browser walk and the finder
 # scorecard, run before an agent reads anything. Every path and command they use comes from .claude/project-profile.md.
-.PHONY: agent-affected-usecases agent-review-context agent-test-audit agent-ui-walk agent-canary agent-canary-score agent-scripts-test agent-handback-check
+.PHONY: agent-affected-usecases agent-review-context agent-test-audit agent-ui-walk agent-canary agent-canary-score agent-scripts-test agent-handback-check lane-review lane-review-status
 
 ##@ Agent scripts
 
@@ -29,6 +29,12 @@ agent-canary-score: ## Score a finder's report against a canary key: make agent-
 agent-handback-check: ## A builder's last step, run from the main checkout after git worktree remove: fails while BRANCH's worktree or preview remains or the branch is not pushed: make agent-handback-check BRANCH=feat/x
 	@[ -n "$(BRANCH)" ] || { echo "make agent-handback-check: name the branch, e.g. BRANCH=feat/x" >&2; exit 2; }
 	@python3 scripts/agents/handback_check.py --branch $(BRANCH)
+
+lane-review: ## The one review of a change, before the push: a fresh reviewer (LANE_REVIEW_MODEL, default sonnet) sees only the diff against origin/develop; PASS writes a record for the head sha, CHANGES exits 1, a third run without a PASS exits 2
+	@python3 scripts/lane_review.py review
+
+lane-review-status: ## After the push: write the `review` commit status on the head sha when its lane-review PASS record exists; DRY=1 prints the call
+	@python3 scripts/lane_review.py status $(if $(DRY),--dry)
 
 agent-scripts-test: ## Every agent script's own red and green cases
 	python3 scripts/agents/review_context.py --self-test
