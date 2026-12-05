@@ -322,9 +322,19 @@ def main(argv: list[str]) -> int:
         )
         ops.agents.publish(agent["id"], note="sample base proof", version=version)
         print(f"base {kb['id']}: {len(files)} documents; " + "; ".join(f"{m['role']} {m['modelId']}" for m in models))
-        first = _ask_all(ops, agent["id"], kb["id"], asked, names)
-        second = _ask_all(ops, agent["id"], kb["id"], asked, names)
-        agents_api: Any = ops.raw.agents  # the SDK has no named delete verb for agents yet
+
+    def signed_in() -> OpsAI:
+        # A saved session lasts minutes, and indexing can outlast it: each phase signs in again.
+        who: dict[str, str] = api_as.token("local", a.who, urls)
+        return OpsAI(base_url=urls["platform"], services=urls, access_token=who["token"], team=who["team"])
+
+    runs: list[list[Row]] = []
+    for _ in range(2):
+        with signed_in() as asking:
+            runs.append(_ask_all(asking, agent["id"], kb["id"], asked, names))
+    first, second = runs
+    with signed_in() as tidy:
+        agents_api: Any = tidy.raw.agents  # the SDK has no named delete verb for agents yet
         agents_api.agents_delete_agent(agent["id"])
     _report("run 1", asked, first)
     _report("run 2", asked, second)
