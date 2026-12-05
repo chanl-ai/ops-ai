@@ -387,7 +387,9 @@ def rc(dry: bool) -> int:
     title, text = f"release: {v}", release_body(v, "release", sha, sha, name)
     pr = open_pr(branch, "main")
     if pr:
-        run("gh", "pr", "edit", str(pr["number"]), "--body", text)
+        # REST, not `gh pr edit`: that reads projectCards over GraphQL, which GitHub has retired,
+        # and fails after the tag and the deploy have gone out. `{owner}/{repo}` is filled in by gh from the checkout.
+        run("gh", "api", "-X", "PATCH", f"repos/{{owner}}/{{repo}}/pulls/{pr['number']}", "-f", f"body={text}")
         print(f"release: updated {pr['url']} to {name}")
     else:
         print(run("gh", "pr", "create", "--base", "main", "--head", branch, "--title", title, "--body", text).strip())
