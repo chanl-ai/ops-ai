@@ -565,6 +565,7 @@ owner_of() {
 # A wedged Docker Desktop never returns from `docker run`, so each call is cut off after OPS_DOCKER_TIMEOUT_S (60) with
 # perl's alarm (stock macOS has no timeout); the container carries the harness label with this shell's pid, so a start
 # that hung is removed here and a reaper (ops_service_kit.harness_containers) finds one left by a killed run.
+# The same 60 s is START_TIMEOUT_S in ops_service_kit/harness_containers.py and DOCKER_TIMEOUT_MS in usecase-runner/src/harness.ts.
 docker_bounded() { perl -e 'alarm shift; exec @ARGV' "${OPS_DOCKER_TIMEOUT_S:-60}" docker "$@"; }
 
 docker_disk() {

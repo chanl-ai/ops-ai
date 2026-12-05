@@ -15,6 +15,7 @@ import subprocess
 OWNER = "ops.harness.owner"
 # `docker run -d` returns once the container started. When Docker Desktop's start path is wedged it never returns and
 # leaves the container in Created, so a start that takes longer than this fails with a message naming Docker.
+# The same 60 s is DOCKER_TIMEOUT_MS in usecase-runner/src/harness.ts and OPS_DOCKER_TIMEOUT_S in scripts/stack.sh.
 START_TIMEOUT_S = 60
 
 

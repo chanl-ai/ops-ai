@@ -383,7 +383,18 @@ def test_a_docker_that_never_starts_the_disk_check_container_is_cut_off_and_its_
     """`make up` runs docker_disk; a wedged Docker Desktop never returned from `docker run`."""
     fake = tmp_path / "docker"
     log = tmp_path / "calls.log"
-    fake.write_text('#!/bin/sh\necho "$@" >> "$LOG"\ncase "$1" in run) exec sleep 30;; ps) echo cid-created;; esac\n')
+    fake.write_text(
+        "#!/bin/sh\n"
+        'echo "$@" >> "$LOG"\n'
+        'case "$1" in\n'
+        "  run) exec sleep 30 ;;\n"
+        # Another run's container is listed only when the filter names no pid.
+        '  ps) case "$*" in\n'
+        "    *label=ops.harness.owner=[0-9]*) echo cid-mine ;;\n"
+        "    *) echo cid-mine; echo cid-other ;;\n"
+        "  esac ;;\n"
+        "esac\n"
+    )
     fake.chmod(0o755)
     text = (ROOT / "scripts/stack.sh").read_text()
     body = text[text.index("docker_bounded()") : text.index("# The background processes each service reports")]
@@ -397,4 +408,5 @@ def test_a_docker_that_never_starts_the_disk_check_container_is_cut_off_and_its_
     )
     calls = log.read_text()
     assert "Docker did not start a container within 1 s" in done.stderr
-    assert "--label ops.harness.owner=" in calls and "rm -f cid-created" in calls
+    assert "--label ops.harness.owner=" in calls
+    assert "rm -f cid-mine" in calls and "cid-other" not in calls.split("rm -f", 1)[1]

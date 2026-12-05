@@ -678,18 +678,10 @@ export interface EngineWorker {
   exited: Promise<number | null>;
 }
 
-/** How long a `docker run -d` or `docker ps` may take: a wedged Docker Desktop never answers a container start. */
+/** How long a `docker run -d` or `docker ps` may take: a wedged Docker Desktop never answers a container start.
+ * The same 60 s is START_TIMEOUT_S in ops_service_kit/harness_containers.py and OPS_DOCKER_TIMEOUT_S in scripts/stack.sh. */
 export const DOCKER_TIMEOUT_MS = 60_000;
 const OWNER_LABEL = 'ops.harness.owner';
-
-const alive = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === 'EPERM';
-  }
-};
 
 /** Removes the containers of runs whose process is gone, running or stuck in Created, labelled as
  * ops_service_kit.harness_containers labels them. A Docker that does not answer in time is left for the start to report. */
@@ -704,7 +696,7 @@ export function reapHarnessContainers(timeoutMs = DOCKER_TIMEOUT_MS) {
   const orphans = listed
     .split('\n')
     .map((l) => l.split(' '))
-    .filter(([cid, pid]) => cid && /^\d+$/.test(pid ?? '') && !alive(Number(pid)))
+    .filter(([cid, pid]) => cid && /^\d+$/.test(pid ?? '') && !processAlive(Number(pid)))
     .map(([cid]) => cid!);
   if (orphans.length) execFileSync('docker', ['rm', '-f', ...orphans], { stdio: 'ignore', timeout: timeoutMs });
 }
