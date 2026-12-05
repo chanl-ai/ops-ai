@@ -20,3 +20,5 @@ with scratch() as run:
     check("3 the profile route refuses a call with no credentials (401)", r.status_code == 401, r.status_code)
 
 finish()
+
+# proof run touch
