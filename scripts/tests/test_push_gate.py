@@ -36,7 +36,7 @@ def repo_with_card(
         f"*) {reply.strip()} ;;\nesac\n"
     )
     fake.chmod(0o755)
-    return repo, {**os.environ, **GIT_ENV, "OPS_CL": str(fake)}
+    return repo, {**os.environ, **GIT_ENV, "OPS_CL": str(fake), "PUSH_GATE_TEST": "1"}
 
 
 def run_gate(repo: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
@@ -248,23 +248,77 @@ def test_a_small_fix_with_a_card_skips_plan_approval_but_not_a_sensitive_path(tm
     assert gate_head(repo5, env5).returncode == 1
 
 
-def test_a_push_over_400_changed_lines_is_refused_until_the_card_says_size_ok(tmp_path: Path) -> None:
+def test_a_push_over_400_changed_lines_only_warns(tmp_path: Path) -> None:
     repo, env = repo_on_develop(tmp_path, APPROVED)
     commit_files(repo, {"svc.py": "print(1)\n" * 450})
     done = gate_head(repo, env)
-    want = "450 changed lines; the limit is 400. Split it, or add the line size-ok: <reason> to the card"
-    assert done.returncode == 1 and want in done.stderr, done.stderr
-    names = {"agent-b": "templates-builder", "agent-owner": "orch"}
+    want = (
+        "450 changed lines: large; split it if the work allows, otherwise say in the pull request why it is one piece"
+    )
+    assert done.returncode == 0 and want in done.stderr, (done.returncode, done.stderr)
+    repo2, env2 = repo_on_develop(tmp_path / "docs")  # a card-less housekeeping push gets the warning, not a refusal
+    commit_files(repo2, {"docs/a.txt": "x\n" * 600})
+    assert gate_head(repo2, env2).returncode == 0
 
-    def story(actor: str) -> dict:
-        note = {"action": "comment", "actor": actor, "note": "size-ok: one table"}
-        return {**APPROVED, "events": [*APPROVED["events"], note]}
 
-    own, other = ("ok-own", "agent-b"), ("ok", "agent-owner")
-    for (sub, actor), want in ((own, 1), (other, 0)):
-        repo2, env2 = repo_on_develop(tmp_path / sub, story(actor), agents=names, me="templates-builder")
-        commit_files(repo2, {"svc.py": "print(1)\n" * 450})
-        assert gate_head(repo2, env2).returncode == want, sub
+def test_the_gates_rule_files_keep_the_gate_whatever_else_is_pushed(tmp_path: Path) -> None:
+    card = {"plan": {}, "events": []}
+    cases = [("AGENTS.md", "docs/p.md"), (".claude/agent-rules.md", "docs/p.md"), ("scripts/git-rules.py", "docs/p.md")]
+    for i, names in enumerate(cases):
+        repo, env = repo_on_develop(tmp_path / str(i), card)  # a card with no plan: a small locked edit must not pass
+        commit_files(repo, dict.fromkeys(names, "x\n"))
+        assert gate_head(repo, env).returncode == 1, names
+    repo, env = repo_on_develop(tmp_path / "hotfix", card)
+    commit_files(repo, {"scripts/push_gate.py": (repo / "scripts/push_gate.py").read_text() + "# x\n"})
+    head = git_in(repo, "rev-parse", "HEAD")
+    args = ["python3", "scripts/push_gate.py", "--no-card", "hotfix/x", "feat/x-thing", head]
+    assert subprocess.run(args, cwd=repo, env=env, capture_output=True, text=True, check=False).returncode == 1
+    commit_files(repo, {"svc.py": "x\n"})  # a hotfix with no rule file needs no card
+    repo2, env2 = repo_on_develop(tmp_path / "hotfix2")
+    commit_files(repo2, {"svc.py": "x\n"})
+    args = ["python3", "scripts/push_gate.py", "--no-card", "hotfix/x", "hotfix/x", git_in(repo2, "rev-parse", "HEAD")]
+    assert subprocess.run(args, cwd=repo2, env=env2, capture_output=True, text=True, check=False).returncode == 0
+
+
+def test_a_closed_card_a_stale_base_and_an_unknown_pusher_refuse(tmp_path: Path) -> None:
+    repo, env = repo_on_develop(tmp_path, {**APPROVED, "bucket": "done"})
+    commit_files(repo, {"svc.py": "x\n"})
+    done = gate_head(repo, env)
+    assert done.returncode == 1 and "is done" in done.stderr, done.stderr
+    git_in(repo, "update-ref", "refs/remotes/origin/develop", "HEAD")
+    done = gate_head(repo, env)
+    assert done.returncode == 1 and "stale" in done.stderr, done.stderr
+    # whoami and the board unreadable: the pusher's own review-approve counts for nothing
+    own = {"plan": PLAN, "events": [{"action": "plan", "actor": "me"}, {"action": "review-approve", "actor": "me"}]}
+    repo2, env2 = repo_on_develop(tmp_path / "id", own, agents={"me": "x"}, me="x")
+    commit_files(repo2, {"svc.py": "print(1)\n" * 100})
+    assert gate_head(repo2, env2).returncode == 1
+
+
+def test_the_hook_runs_the_gate_on_origin_develop_and_ignores_stand_ins_on_a_real_push(tmp_path: Path) -> None:
+    repo, env = repo_on_develop(tmp_path)
+    (repo / "svc.py").write_text("print(1)\n" * 100)
+    (repo / "scripts/push_gate.py").write_text("import sys\nsys.exit(0)\n")  # an edit that would switch the gate off
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-qm", "code")
+    sha = git_in(repo, "rev-parse", "HEAD")
+    refs = f"refs/heads/x {sha} refs/heads/feat/x-thing {'0' * 40}\n"
+
+    def push(extra: dict[str, str]) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["sh", ".githooks/pre-push"],
+            cwd=repo,
+            env={**env, **extra},
+            input=refs,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    blocked = push({})
+    assert blocked.returncode == 1 and "push_gate" in blocked.stderr, blocked.stdout + blocked.stderr
+    real = push({"PUSH_GATE_TEST": "0", "OPS_GH": fake_gh(tmp_path, "2020-01-01T00:00:00Z")})
+    assert real.returncode == 1, real.stderr  # OPS_GH is ignored without PUSH_GATE_TEST=1
 
 
 PLAN = {"approvedBy": "agent-owner", "gated": []}

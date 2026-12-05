@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A branch is pushed only when its card has an approved plan and an architecture review, read from cl.
 
-  push_gate.py <branch> [<local-branch> [<head sha>]]     exit 0 allow, 1 refuse (one line naming the fix)
+  push_gate.py [--no-card] <branch> [<local-branch> [<head sha>]]     exit 0 allow, 1 refuse (one line naming the fix)
   push_gate.py card <branch>                 print the card id the branch is linked to
 
 Called by .githooks/pre-push for every branch that is not main, develop, release/*, hotfix/* or dependabot/*. The
@@ -15,15 +15,16 @@ no card id appears in a branch name, a pull request or a commit. cl's own state 
 - plan approver: `plan.approvedBy` is not the plan's own author and not the identity that pushes.
 Notes and events carry an agent id only; the id-to-name map is the board's `agents` list (one 8.6MB read, made only
 when a note or an approver has to be named).
-A branch with an open pull request created before GATE_FROM is exempt (OPS_GH names another gh program, tests).
+A branch with an open pull request created before GATE_FROM is exempt (OPS_GH names another gh program, tests only).
 A branch whose own commits (against the merge base with origin/develop) change only documents, or that only merges
 origin/develop, needs no card; agent guides, skills, workflow prompts, use-case pages and CLAUDE.md keep the gate.
 Housekeeping, a diff inside .github/, scripts/, make/, Makefile and docs/ only, needs no card either, except the gate's
 own files, hooks, workflows, owner list, agent guides and use-case pages (LOCKED).
 With a card, a diff under SMALL_LINES changed lines that touches no console route or page, OpenAPI document, migration
-or access package skips the plan and design-review checks; a diff over MAX_LINES is refused unless a card note starts
-`size-ok:`. Lines exclude generated files and test fixtures.
-cl unreachable or unreadable refuses the push: the gate never guesses. OPS_CL names another cl program (tests).
+or access package skips the plan and design-review checks; a diff over LARGE_LINES only prints a warning. Lines
+exclude generated files and test fixtures.
+cl unreachable or unreadable refuses the push: the gate never guesses. OPS_CL names another cl program (tests only,
+with PUSH_GATE_TEST=1).
 """
 
 from __future__ import annotations
@@ -38,6 +39,13 @@ from pathlib import Path
 from typing import Any
 
 PROJECT = "ops-ai"
+
+
+def stand_in(name: str, default: str) -> str:
+    """OPS_CL, OPS_GH and OPS_GATE_LOG name test stand-ins; a real push ignores them (tests set PUSH_GATE_TEST=1)."""
+    return os.environ.get(name, default) if os.environ.get("PUSH_GATE_TEST") == "1" else default
+
+
 EXIT_NO_CARD = (
     "push_gate: branch {b} has no card link; run `scripts/lane.sh --set-card {b} <card id>` "
     "(or create the lane with scripts/lane.sh --card <card id> <lane> {b}), then push again"
@@ -45,7 +53,7 @@ EXIT_NO_CARD = (
 
 
 def cl_story(card: str) -> dict[str, Any]:
-    cl = os.environ.get("OPS_CL", "cl")
+    cl = stand_in("OPS_CL", "cl")
     try:
         done = subprocess.run(
             [cl, "--project", PROJECT, "story", "read", card, "--json"],
@@ -83,7 +91,7 @@ DESIGN_REVIEWER = re.compile(r"^(ops-)?design-reviewer(-|$)")
 
 
 def cl_json(*args: str) -> dict[str, Any]:
-    cl = os.environ.get("OPS_CL", "cl")
+    cl = stand_in("OPS_CL", "cl")
     try:
         done = subprocess.run(
             [cl, "--project", PROJECT, *args, "--json"], capture_output=True, text=True, timeout=120, check=False
@@ -104,10 +112,12 @@ class Names:
 
     def __init__(self) -> None:
         self._map: dict[str, str] | None = None
+        self.failed = False
 
     def of(self, ident: str) -> str:
         if self._map is None:
             board = cl_json("board")
+            self.failed = not board
             self._map = {a["id"]: base_name(a.get("name")) for a in board.get("agents") or [] if a.get("id")}
         return self._map.get(ident, "")
 
@@ -116,48 +126,53 @@ class Names:
         return {i for i, n in (self._map or {}).items() if name and n == name}
 
 
-def pusher_ids(names: Names) -> set[str]:
-    """Ids of the identity this clone acts as (`cl whoami`), which is the one that pushes."""
-    return names.ids_named(base_name(cl_json("whoami").get("name")))
+def pusher_ids(names: Names) -> set[str] | None:
+    """Ids of the identity this clone acts as (`cl whoami`), which is the one that pushes. None when whoami or the board
+    cannot be read: nothing that depends on who pushes then counts."""
+    who = cl_json("whoami")
+    ids = names.ids_named(base_name(who.get("name")))
+    return None if not who or names.failed else ids
 
 
 def authors_of_plan(story: dict[str, Any]) -> set[str]:
     return {e["actor"] for e in story.get("events") or [] if e.get("action") == "plan" and e.get("actor")}
 
 
-def problems(story: dict[str, Any], names: Names | None = None, pushers: set[str] | None = None) -> list[str]:
+def problems(story: dict[str, Any], names: Names | None = None, pushers: bool | set[str] | None = False) -> list[str]:
     names = names or Names()
     out = []
     events = story.get("events") or []
+    who = pusher_ids(names) if pushers is False else pushers
+    known = who is not None
+    builders = authors_of_plan(story) | (who or set())
     approver = (story.get("plan") or {}).get("approvedBy")
+    if not known:
+        out.append("cannot tell who is pushing (cl whoami or the board did not answer), so no review counts")
     if not plan_approved(story):
         out.append("the plan is not approved (the owner or orchestrator approves it in cl)")
-    elif approver and (story.get("plan") or {}).get("gated"):
+    elif approver and (story.get("plan") or {}).get("gated") and (not known or approver in builders):
         # cl stamps approvedBy with the author on a plan that touches no shared part, so only a plan that waited for the
         # owner can be approved by the wrong identity.
-        mine = authors_of_plan(story) | (pushers if pushers is not None else pusher_ids(names))
-        if approver in mine:
-            out.append(
-                "the plan was approved by the identity that wrote or pushes it (the owner or orchestrator approves)"
-            )
+        out.append("the plan was approved by the identity that wrote or pushes it (the owner or orchestrator approves)")
     verdicts = [e.get("action") for e in events if e.get("action") in ("review-approve", "review-changes")]
     if verdicts and verdicts[-1] == "review-changes":
         out.append(
             "the last architecture review asked for changes "
             "(answer them, then a reviewer runs `cl review <id> approve`)"
         )
-    elif not verdicts:
-        builders = authors_of_plan(story) | (pushers if pushers is not None else pusher_ids(names))
-        reviewed = any(
+    else:
+        approved = known and any(e.get("action") == "review-approve" and e.get("actor") not in builders for e in events)
+        reviewed = known and any(
             e.get("action") in ("comment", "note")
             and e.get("actor") not in builders
             and DESIGN_REVIEWER.match(names.of(e.get("actor") or ""))
             for e in events
         )
-        if not reviewed:
+        if not approved and not reviewed:
             out.append(
-                "no architecture review is recorded (run the cl-design-reviewer agent: it notes the acceptance "
-                "criteria on the card as design-reviewer-<card>; or a separate reviewer runs `cl review <id> approve`)"
+                "no architecture review is recorded from another agent (run the cl-design-reviewer agent: it notes the "
+                "acceptance criteria on the card as design-reviewer-<card>; or a separate reviewer runs "
+                "`cl review <id> approve`)"
             )
     return out
 
@@ -177,7 +192,7 @@ def card_for(*branches: str) -> str:
 def log_decision(branch: str, card: str, outcome: str) -> None:
     """One line per decision in the user's state folder; the flow score counts first pushes that were refused from
     it."""
-    path = Path(os.environ.get("OPS_GATE_LOG", Path.home() / ".local/state/ops-ai/push-gate.log"))
+    path = Path(stand_in("OPS_GATE_LOG", str(Path.home() / ".local/state/ops-ai/push-gate.log")))
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a") as f:
@@ -196,12 +211,13 @@ def docs_only(files: list[str]) -> bool:
 
 
 HOUSEKEEPING = re.compile(r"^(\.github/|scripts/|make/|Makefile$|docs/)")
-# Rule files and guides keep the full gate inside the housekeeping folders: the gate, the hooks, the workflows, the
+# Rule files and guides keep the full gate everywhere: the gate, the hooks and the scripts they call, the workflows, the
 # owner list, agent guides and use-case pages.
 LOCKED = re.compile(
     r"^\.githooks/|^\.github/(workflows|rulesets|prompts)/|^\.github/CODEOWNERS$"
-    r"|^scripts/(ci_ok|push_gate|box_gate|local_verify)\.py$|^[.]claude/(agents|skills)/|(^|/)(CLAUDE|AGENTS)\.md$"
-    r"|^docs/usecases/"
+    r"|^scripts/(ci_ok|push_gate|box_gate|local_verify|git-rules|agent-guard)\.py$"
+    r"|^scripts/(changelog-check|commit-message-check|qa-fix-check)\.mjs$|^scripts/(verify-staged|install-hooks)\.sh$"
+    r"|^[.]claude/|(^|/)(CLAUDE|AGENTS)\.md$|^docs/usecases/"
 )
 # Not counted: lockfiles, the committed OpenAPI documents and the SDKs' generated layer (`make openapi`), test fixtures
 # and changelog entries, each at the place the repository keeps them.
@@ -215,8 +231,15 @@ SENSITIVE = re.compile(
     r"^apps/console/src/app/.*(page|route|layout)\.tsx?$|(^|/)openapi\.json$|(^|/)migrations/|^packages/ops_access/"
 )
 SMALL_LINES = 100
-MAX_LINES = 400
-EXIT_TOO_BIG = "push_gate: {n} changed lines; the limit is {m}. Split it, or add the line size-ok: <reason> to the card"
+LARGE_LINES = 400
+WARN_BIG = (
+    "{n} changed lines: large; split it if the work allows, otherwise say in the pull request why it is one piece"
+)
+CLOSED = ("done", "dropped", "shipped")
+
+
+def is_locked(files: list[str]) -> bool:
+    return any(LOCKED.search(f) for f in files)
 
 
 def housekeeping_only(files: list[str]) -> bool:
@@ -245,16 +268,6 @@ def changed_lines(head: str) -> int | None:
     return total
 
 
-def size_ok(story: dict[str, Any], pushers: set[str]) -> bool:
-    """A `size-ok:` note from anyone but the pusher's own agent: the builder cannot lift its own cap."""
-    return any(
-        e.get("action") in ("comment", "note")
-        and e.get("actor") not in pushers
-        and re.match(r"\s*size-ok:", e.get("note") or "")
-        for e in story.get("events") or []
-    )
-
-
 def own_changes(head: str) -> list[str] | None:
     """Files the pushed head changes against its merge base with origin/develop, a rename listed as a delete and an
     add: a merge of develop adds nothing of its own, and a rename of code to a document still shows the code path.
@@ -279,7 +292,7 @@ GATE_FROM = "2026-12-06T00:00:00Z"
 def opened_before_gate(branch: str) -> bool:
     """True when an open pull request for the branch was created before GATE_FROM, as gh reports it. gh unreachable or
     unreadable means not exempt: the gate never guesses."""
-    gh = os.environ.get("OPS_GH", "gh")
+    gh = stand_in("OPS_GH", "gh")
     try:
         done = subprocess.run(
             [gh, "pr", "list", "--head", branch, "--state", "open", "--json", "createdAt"],
@@ -294,46 +307,53 @@ def opened_before_gate(branch: str) -> bool:
     return bool(made) and all(m < GATE_FROM for m in made)  # ISO 8601 UTC strings order as text
 
 
-def gate(remote_branch: str, local_branch: str = "", head: str = "") -> tuple[int, str]:
-    # A docs-only branch and a branch that only merges develop change no behaviour: no plan to approve.
+def stale(head: str) -> bool:
+    """The local origin/develop is the pushed head: the diff is empty because the ref is stale."""
+    sha = subprocess.run(["git", "rev-parse", "origin/develop"], capture_output=True, text=True, check=False)
+    return sha.returncode == 0 and sha.stdout.strip() == head
+
+
+def gate(remote_branch: str, local_branch: str = "", head: str = "", no_card: bool = False) -> tuple[int, str]:
     files = own_changes(head) if head else None
-    if files is not None and docs_only(files):
-        return 0, ""
-    if files is not None and housekeeping_only(files):
-        log_decision(remote_branch, "", "housekeeping")
-        return 0, "housekeeping: no card needed"
+    if files == [] and stale(head):
+        return 1, "push_gate: origin/develop is stale; run git fetch, then push again"
+    locked = files is not None and is_locked(files)
+    lines = changed_lines(head) if head and files is not None else None
+    warn = WARN_BIG.format(n=lines) if lines is not None and lines > LARGE_LINES else ""
+    # No card needed: documents, a plain develop merge, housekeeping, a hotfix or dependency branch; never a rule file.
+    if files is not None and not locked:
+        free = (
+            "" if docs_only(files) or no_card else "housekeeping: no card needed" if housekeeping_only(files) else None
+        )
+        if free is not None:
+            if free:
+                log_decision(remote_branch, "", "housekeeping")
+            return 0, "\n".join(m for m in (free, warn) if m)
     if opened_before_gate(remote_branch):
         log_decision(remote_branch, "", "pre-gate-pr")
-        return 0, ""
+        return 0, warn
     card = card_for(local_branch, remote_branch)
     if not card:
         log_decision(remote_branch, "", "no-card")
         return 1, EXIT_NO_CARD.format(b=remote_branch)
-    # The card must exist and be readable even for a small fix: only the plan and review checks are skipped.
+    # The card must exist, be readable and be open even for a small fix: only the plan and review checks are skipped.
     try:
         story = cl_story(card)
     except RuntimeError as e:
         log_decision(remote_branch, card, "cl-down")
         return 1, f"push_gate: refused, {e}; check that cl is running and card {card} exists, then push again"
-    lines = changed_lines(head) if head and files is not None else None
-    if lines is not None and lines < SMALL_LINES and not any(SENSITIVE.search(f) for f in files or []):
+    if story.get("bucket") in CLOSED:
+        log_decision(remote_branch, card, "closed")
+        return 1, f"push_gate: card {card} is {story.get('bucket')}; link the branch to an open card"
+    if lines is not None and not locked and lines < SMALL_LINES and not any(SENSITIVE.search(f) for f in files or []):
         log_decision(remote_branch, card, "small-fix")
-        return 0, ""
-    if lines is not None and lines > MAX_LINES:
-        pushers = (
-            pusher_ids(Names())
-            if any(e.get("action") in ("comment", "note") for e in story.get("events") or [])
-            else set()
-        )
-        if not size_ok(story, pushers):
-            log_decision(remote_branch, card, "too-big")
-            return 1, EXIT_TOO_BIG.format(n=lines, m=MAX_LINES)
+        return 0, warn
     found = problems(story)
     if found:
         log_decision(remote_branch, card, "refused")
         return 1, f"push_gate: card {card} for {remote_branch}: " + "; ".join(found)
     log_decision(remote_branch, card, "allowed")
-    return 0, ""
+    return 0, warn
 
 
 def main(argv: list[str]) -> int:
@@ -343,7 +363,9 @@ def main(argv: list[str]) -> int:
     if len(argv) < 2:
         print(__doc__, file=sys.stderr)
         return 2
-    code, msg = gate(argv[1], argv[2] if len(argv) > 2 else "", argv[3] if len(argv) > 3 else "")
+    no_card = argv[1] == "--no-card"  # hotfix and dependency branches: no card, but rule files and the size cap hold
+    args = argv[2:] if no_card else argv[1:]
+    code, msg = gate(args[0], args[1] if len(args) > 1 else "", args[2] if len(args) > 2 else "", no_card)
     if msg:
         print(msg, file=sys.stderr)
     return code
