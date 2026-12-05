@@ -768,22 +768,10 @@ async def chat_turn(
     return await _reply(rt, me, row, agent, prepared, run_id=run_id, logged=logged)
 
 
-async def require_reply_use(rt: Runtime, me: Principal, meta: Json, team_id: str | None) -> None:
-    """chat.run in the conversation's agent's team (`meta`, else the thread's `team_id`), checked wherever a reply
-    starts (a message, a regenerate, a retry) or is stopped, as starting the conversation checks it: reading it is
-    chat.view alone. A test conversation is the builder's own check of an agent and skips it, as at its start. A budget
-    continue and an approval keep their own rules (owner or chat.manage; the review policy)."""
-    if meta.get("test"):
-        return
-    agent_id = str(meta.get("agentId") or "")
-    require_chat_use(me, team_id=(await agent_team(rt, agent_id) if agent_id else None) or team_id or None)
-
-
 async def _turn_agent(rt: Runtime, me: Principal, row: StoredThread) -> AgentDefinition:
     """The agent a new reply in the conversation runs on, refused when no model is configured or the agent is no
     longer live."""
     meta = _meta(row)
-    await require_reply_use(rt, me, meta, row.team_id)
     if rt.ports is None:
         raise ServiceUnavailable(rt.model_error or "No model is configured.")
     # A widget conversation serves the version its deployment pins; every other one the live version.
@@ -1010,6 +998,9 @@ async def chat_retry(
     """A failed reply run again from the call that failed, checked and started before the first frame, its frames
     as thread-stream envelopes. A run id used before replays that run's frames, as a message's does."""
     row = await _thread_row(rt, me, thread_id)
+    # A retry runs the reply again, so it takes chat.run in the agent's team, as sending does; chat.view alone reads.
+    agent_id = str(_meta(row).get("agentId") or "")
+    require_chat_use(me, team_id=(await agent_team(rt, agent_id) if agent_id else None) or row.team_id or None)
     store = graph_store(rt)
     if run_id is not None and (existing := await store.run(run_id)) is not None:
         if existing.thread_id != row.id or existing.status == "running":
