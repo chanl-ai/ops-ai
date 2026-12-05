@@ -64,7 +64,9 @@ async def ask(engine: AsyncEngine, tenant: str, tmp_path: Path, chat: ScriptedCh
             await client.post("/v1/knowledge-bases", json={"name": "Payments", "owner": "james@harborpine.example"}),
             201,
         )
-        data(await client.patch(f"/v1/knowledge-bases/{kb['id']}", json={"answer": {"noAnswerMessage": NO_ANSWER}}))
+        # Rerank is on by default and asks the same scripted chat; these tests count only the written answer's call.
+        patch = {"answer": {"noAnswerMessage": NO_ANSWER}, "retrieval": {"rerank": False}}
+        data(await client.patch(f"/v1/knowledge-bases/{kb['id']}", json=patch))
         page = {"title": "Wire fees", "text": f"## International wires\n\n{LEAD}{FACT}"}
         data(await client.post(f"/v1/knowledge-bases/{kb['id']}/pages", json=page), 201)
         return data(

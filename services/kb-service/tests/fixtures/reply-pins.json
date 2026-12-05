@@ -128,7 +128,7 @@
           "includeUntagged": true,
           "meaningThreshold": 0.38,
           "queryModel": "",
-          "rerank": false,
+          "rerank": true,
           "rewrite": "off",
           "rewriteInstructions": "",
           "scopeCollections": [],
@@ -240,7 +240,7 @@
           "includeUntagged": true,
           "meaningThreshold": 0.38,
           "queryModel": "",
-          "rerank": false,
+          "rerank": true,
           "rewrite": "off",
           "rewriteInstructions": "",
           "scopeCollections": [],
@@ -452,7 +452,7 @@
           "includeUntagged": true,
           "meaningThreshold": 0.38,
           "queryModel": "",
-          "rerank": false,
+          "rerank": true,
           "rewrite": "off",
           "rewriteInstructions": "",
           "scopeCollections": [],
@@ -792,7 +792,7 @@
           "includeUntagged": true,
           "meaningThreshold": 0.38,
           "queryModel": "",
-          "rerank": false,
+          "rerank": true,
           "rewrite": "off",
           "rewriteInstructions": "",
           "scopeCollections": [],
@@ -1363,7 +1363,7 @@
               "includeUntagged": true,
               "meaningThreshold": 0.38,
               "queryModel": "",
-              "rerank": false,
+              "rerank": true,
               "rewrite": "off",
               "rewriteInstructions": "",
               "scopeCollections": [],
@@ -1475,7 +1475,7 @@
               "includeUntagged": true,
               "meaningThreshold": 0.38,
               "queryModel": "",
-              "rerank": false,
+              "rerank": true,
               "rewrite": "off",
               "rewriteInstructions": "",
               "scopeCollections": [],
@@ -1610,7 +1610,7 @@
               "includeUntagged": true,
               "meaningThreshold": 0.38,
               "queryModel": "",
-              "rerank": false,
+              "rerank": true,
               "rewrite": "off",
               "rewriteInstructions": "",
               "scopeCollections": [],
@@ -2036,7 +2036,7 @@
           "includeUntagged": true,
           "meaningThreshold": 0.38,
           "queryModel": "",
-          "rerank": false,
+          "rerank": true,
           "rewrite": "off",
           "rewriteInstructions": "",
           "scopeCollections": [],
@@ -2266,6 +2266,13 @@
           }
         ],
         "question": "How many mortgage payments can a borrower who lost their job defer?",
+        "rerank": {
+          "model": "bank-standard",
+          "ms": 0,
+          "ran": false,
+          "scored": 0,
+          "skipped": "no_query_model"
+        },
         "retrievalMs": "<retrievalMs>",
         "shape": "chunks",
         "synthesisMs": "<synthesisMs>"
@@ -2317,6 +2324,12 @@
         "noAnswer": true,
         "passages": [],
         "question": "Weather in Lisbon tomorrow?",
+        "rerank": {
+          "model": "bank-standard",
+          "ms": 0,
+          "ran": false,
+          "scored": 0
+        },
         "retrievalMs": "<retrievalMs>",
         "shape": "chunks",
         "synthesisMs": "<synthesisMs>"
@@ -2455,7 +2468,14 @@
             "verified": false,
             "version": "v2"
           }
-        ]
+        ],
+        "rerank": {
+          "model": "bank-standard",
+          "ms": 0,
+          "ran": false,
+          "scored": 0,
+          "skipped": "no_query_model"
+        }
       },
       "success": true
     },
@@ -2510,7 +2530,14 @@
             "verified": false,
             "version": "v2"
           }
-        ]
+        ],
+        "rerank": {
+          "model": "bank-standard",
+          "ms": 0,
+          "ran": false,
+          "scored": 0,
+          "skipped": "no_query_model"
+        }
       },
       "success": true
     },

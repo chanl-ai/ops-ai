@@ -830,6 +830,13 @@
       }
     ],
     "question": "How many mortgage payments can a borrower who lost their job defer?",
+    "rerank": {
+      "model": "bank-standard",
+      "ms": 0,
+      "ran": false,
+      "scored": 0,
+      "skipped": "no_query_model"
+    },
     "retrievalMs": "<retrievalMs>",
     "shape": "chunks",
     "synthesisMs": "<synthesisMs>"

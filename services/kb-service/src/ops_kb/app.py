@@ -359,6 +359,7 @@ def create_kb_app(
         query_alias=Settings().kb_query_alias,
         search_wait_s=Settings().kb_search_wait_s,
         answer_wait_s=Settings().kb_answer_wait_s,
+        rerank_wait_s=Settings().kb_rerank_wait_s,
     )
     errors = error_responses()
 

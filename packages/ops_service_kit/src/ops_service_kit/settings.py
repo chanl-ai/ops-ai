@@ -436,6 +436,8 @@ class Settings(BaseSettings):
     # back with the reason. Longer than the search wait because writing takes seconds; only the console's query route
     # (the Playground) waits this long, never the search route that tools-service and agents-service call.
     kb_answer_wait_s: float = Field(default=15.0, gt=0)
+    # The time the reranker has to score the fused pieces; past it the fused order stands and the answer says so.
+    kb_rerank_wait_s: float = Field(default=6.0, gt=0)
     embedding_width: int = 1536
     # The share of saved eval cases a version must pass before a publish check passes (0-1); the check blocks the
     # publish at the risk tiers whose steps are blocking (agents-service domain.evals).

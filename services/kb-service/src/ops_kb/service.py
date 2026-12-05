@@ -228,7 +228,7 @@ SECTIONS_READ = documents.stored(Sections)
 DEFAULT_RETRIEVAL: Retrieval = {
     "searchMode": "hybrid",
     "hybridWeight": 0.6,
-    "rerank": False,
+    "rerank": True,
     "chunkLimit": 8,
     "threshold": 0.5,
     "meaningThreshold": 0.38,
@@ -528,6 +528,7 @@ class KnowledgeService:
         query_alias: str = "default",
         search_wait_s: float | None = None,
         answer_wait_s: float | None = None,
+        rerank_wait_s: float | None = None,
     ) -> None:
         """`tools` reads "tool" sources through tools-service's gateway; without it none can be made. `readings` gives
         each file's reading from documents-service, read with OCR mode `ocr` (settings.kb_ocr); without it a file
@@ -553,6 +554,7 @@ class KnowledgeService:
         # past it is skipped and says so, so a slow model never holds a caller past its own wait for this service.
         self.search_wait_s = Settings().kb_search_wait_s if search_wait_s is None else search_wait_s
         self.answer_wait_s = Settings().kb_answer_wait_s if answer_wait_s is None else answer_wait_s
+        self.rerank_wait_s = Settings().kb_rerank_wait_s if rerank_wait_s is None else rerank_wait_s
         # Rebuilds running in this process, so stopping the service ends them and their runs say why.
         self.rebuilds: set[asyncio.Task[None]] = set()
 
@@ -2497,7 +2499,7 @@ class KnowledgeService:
             try:
                 if self.query_model is None:
                     raise QueryStepFailed("no_query_model")
-                async with asyncio.timeout_at(deadline):
+                async with asyncio.timeout(self.rerank_wait_s):
                     scores = await self.query_model.scores(
                         question, [_judged_text(p) for p in pool], alias=alias, tenant=tenant
                     )
