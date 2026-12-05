@@ -18,6 +18,7 @@ page, acceptance criteria section.
 | S3 | Every section is on screen at once, the page's row is lit in its own section, and search and old links land on the right row | ui | 4, 6, 8 | 4 |
 | S4 | While cells load or fail the sidebar says so; old addresses, the trail and Settings keep working | ui | 12, 13, 14, 15 | 12 |
 | S5 | With `area_tabs` on, the four area tabs return, a chord switches the sidebar to one area, and a phone gets one button | ui | 16 | 16 |
+| S6 | A section address (/work, /build, /data, /govern) opens the first page of it the person may open; a chat-only person gets Chat for /work and not-found for the rest | ui | 17 | 17 |
 
 ## Preconditions
 
@@ -28,7 +29,7 @@ page, acceptance criteria section.
 
 ## Steps and expected results
 
-Steps 1 to 15 run with no flags; step 16 runs with `area_tabs` on. Step numbers are not reused, so some are absent.
+Steps 1 to 15 and 17 run with no flags; step 16 runs with `area_tabs` on. Step numbers are not reused, so some are absent.
 
 | # | Step | Expected |
 |---|---|---|
@@ -43,12 +44,13 @@ Steps 1 to 15 run with no flags; step 16 runs with `area_tabs` on. Step numbers 
 | 14 | Old addresses | /logs/tool-calls, /settings/policies and /account each answer one 307; Policies is at /policies and lit in Governance |
 | 15 | Trails at 1440 on the longest pages | No crumb is cut; the Policies trail ends in Policies |
 | 16 | Second stack with `OPS_FLAGS=area_tabs`: Priya on /work/cases, then at 390 | Four area tabs Work, Agent Builder, Data Gateway, Governance and no section headings; the second chord opens /build/agents with Agent Builder lit and Cases gone from the sidebar; the first chord returns to /work/cases; at 390 one 44 px Area button |
+| 17 | Each section address as Priya and James, then Lena (chat only) | Each opens the first page the sidebar draws in that section; Lena's /work lands on /chat and her /build shows not-found |
 
 ## Acceptance layers
 
 | Layer | Script | State |
 |---|---|---|
-| ui | `console/scripts/test-uc-723-ui.mjs` | passing, `make usecase-test UC=uc-723 LAYER=ui` (2026-11-12, 15 checks) |
+| ui | `console/scripts/test-uc-723-ui.mjs` | passing, `make usecase-test UC=uc-723 LAYER=ui` (2026-12-04) |
 
 ## Non-vacuous check
 
