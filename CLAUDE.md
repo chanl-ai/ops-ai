@@ -136,7 +136,11 @@ only to diagnose. Every target, variable and the test-data rule:
 
 ### Commits
 
-Push rule: the pre-push hook (`scripts/push_gate.py`) refuses a branch whose card has no approved plan and architecture review; link a branch with `scripts/lane.sh --card <id> <lane> <branch>`. `make local-verify` records the local green a cloud-box run needs; a pull request gets 2 box runs, a third needs a `box-runs: 3` card comment.
+Push rule: the pre-push hook (`scripts/push_gate.py`) refuses a branch whose card has no approved plan and architecture review; link a branch with `scripts/lane.sh --card <id> <lane> <branch>`.
+- A push whose whole diff is under `.github/`, `scripts/`, `make/`, `Makefile`, `docs/` or `.githooks/` needs no card (it prints `housekeeping: no card needed`).
+- With a card, a diff under 100 changed lines that touches no console route or page, OpenAPI document, migration or access package skips the plan and design-review checks.
+- A diff over 400 changed lines is refused; a card note starting `size-ok:` lifts it. Generated files and test fixtures are not counted.
+- `make local-verify` records the local green a cloud-box run needs; a pull request gets 2 box runs, a third needs a `box-runs: 3` card comment.
 
 `pnpm install` in the main checkout installs three hooks from `.githooks/` (`scripts/install-hooks.sh`). Never bypass
 them with `--no-verify`. `scripts/git-rules.py`, run as a Claude Code PreToolUse hook on Bash, refuses `git stash`, hard

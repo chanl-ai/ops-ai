@@ -18,6 +18,10 @@ when a note or an approver has to be named).
 A branch with an open pull request created before GATE_FROM is exempt (OPS_GH names another gh program, tests).
 A branch whose own commits (against the merge base with origin/develop) change only documents, or that only merges
 origin/develop, needs no card; agent guides, skills, workflow prompts, use-case pages and CLAUDE.md keep the gate.
+Housekeeping, a diff inside .github/, scripts/, make/, Makefile, docs/ and .githooks/ only, needs no card either.
+With a card, a diff under SMALL_LINES changed lines that touches no console route or page, OpenAPI document, migration
+or access package skips the plan and design-review checks; a diff over MAX_LINES is refused unless a card note starts
+`size-ok:`. Lines exclude generated files and test fixtures.
 cl unreachable or unreadable refuses the push: the gate never guesses. OPS_CL names another cl program (tests).
 """
 
@@ -190,6 +194,52 @@ def docs_only(files: list[str]) -> bool:
     return all(DOC_FILE.match(f) and not GUARDED.search(f) for f in files)
 
 
+HOUSEKEEPING = re.compile(r"^(\.github/|scripts/|make/|Makefile$|docs/|\.githooks/)")
+# Not counted: lockfiles and OpenAPI documents (leak_scan.py SKIP), the SDKs' `_generated` layer (`make openapi`), test
+# fixtures and changelog entries.
+UNCOUNTED = re.compile(r"(^|/)(pnpm-lock\.yaml|uv\.lock|openapi\.json)$|(^|/)_?generated/|(^|/)fixtures/|^changelog/")
+# Paths where a small change still needs a plan: a console route or page, an OpenAPI document, a migration, access.
+SENSITIVE = re.compile(
+    r"^apps/console/src/app/.*(page|route|layout)\.tsx?$|(^|/)openapi\.json$|(^|/)migrations/|^packages/ops_access/"
+)
+SMALL_LINES = 100
+MAX_LINES = 400
+EXIT_TOO_BIG = "push_gate: {n} changed lines; the limit is {m}. Split it, or add the line size-ok: <reason> to the card"
+
+
+def housekeeping_only(files: list[str]) -> bool:
+    return bool(files) and all(HOUSEKEEPING.match(f) for f in files)
+
+
+def changed_lines(head: str) -> int | None:
+    """Added plus deleted lines of the head against its merge base with origin/develop, without the uncounted files;
+    None when the base or the head is unknown (the size rules then do not apply)."""
+    base = subprocess.run(["git", "merge-base", head, "origin/develop"], capture_output=True, text=True, check=False)
+    if base.returncode or not base.stdout.strip():
+        return None
+    done = subprocess.run(
+        ["git", "diff", "--numstat", "--no-renames", base.stdout.strip(), head],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.returncode:
+        return None
+    total = 0
+    for row in done.stdout.splitlines():
+        added, deleted, name = row.split("\t", 2)
+        if not UNCOUNTED.search(name) and added != "-":  # a binary file shows "-"
+            total += int(added) + int(deleted)
+    return total
+
+
+def size_ok(story: dict[str, Any]) -> bool:
+    return any(
+        e.get("action") in ("comment", "note") and re.match(r"\s*size-ok:", e.get("note") or "")
+        for e in story.get("events") or []
+    )
+
+
 def own_changes(head: str) -> list[str] | None:
     """Files the pushed head changes against its merge base with origin/develop, a rename listed as a delete and an
     add: a merge of develop adds nothing of its own, and a rename of code to a document still shows the code path.
@@ -208,7 +258,7 @@ def own_changes(head: str) -> list[str] | None:
 
 # Pull requests opened before this instant were built before the gate existed, so they are exempt; a branch with no
 # pull request yet, or one opened later, is gated. Set to the merge time of the gate.
-GATE_FROM = "2026-12-05T00:00:00Z"
+GATE_FROM = "2026-12-06T00:00:00Z"
 
 
 def opened_before_gate(branch: str) -> bool:
@@ -234,6 +284,9 @@ def gate(remote_branch: str, local_branch: str = "", head: str = "") -> tuple[in
     files = own_changes(head) if head else None
     if files is not None and docs_only(files):
         return 0, ""
+    if files is not None and housekeeping_only(files):
+        log_decision(remote_branch, "", "housekeeping")
+        return 0, "housekeeping: no card needed"
     if opened_before_gate(remote_branch):
         log_decision(remote_branch, "", "pre-gate-pr")
         return 0, ""
@@ -241,11 +294,19 @@ def gate(remote_branch: str, local_branch: str = "", head: str = "") -> tuple[in
     if not card:
         log_decision(remote_branch, "", "no-card")
         return 1, EXIT_NO_CARD.format(b=remote_branch)
+    lines = changed_lines(head) if head and files is not None else None
+    small = lines is not None and lines < SMALL_LINES and not any(SENSITIVE.search(f) for f in files or [])
+    if small:
+        log_decision(remote_branch, card, "small-fix")
+        return 0, ""
     try:
         story = cl_story(card)
     except RuntimeError as e:
         log_decision(remote_branch, card, "cl-down")
         return 1, f"push_gate: refused, {e}; check that cl is running, then push again"
+    if lines is not None and lines > MAX_LINES and not size_ok(story):
+        log_decision(remote_branch, card, "too-big")
+        return 1, EXIT_TOO_BIG.format(n=lines, m=MAX_LINES)
     found = problems(story)
     if found:
         log_decision(remote_branch, card, "refused")

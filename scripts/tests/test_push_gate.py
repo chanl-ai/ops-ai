@@ -104,8 +104,8 @@ def git_in(repo: Path, *args: str) -> str:
     return done.stdout.strip()
 
 
-def repo_on_develop(tmp_path: Path) -> tuple[Path, dict[str, str]]:
-    repo, env = repo_with_card(tmp_path, None)  # cl is down: only an exemption can let a push through
+def repo_on_develop(tmp_path: Path, story: dict | None = None) -> tuple[Path, dict[str, str]]:
+    repo, env = repo_with_card(tmp_path, story)  # cl is down by default: only an exemption can let a push through
     git_in(repo, "checkout", "-q", "-b", "develop")
     (repo / "a.txt").write_text("a")
     git_in(repo, "add", ".")
@@ -134,7 +134,7 @@ def test_a_docs_only_branch_needs_no_card_but_an_agent_guide_does(tmp_path: Path
     git_in(repo, "add", ".")
     git_in(repo, "commit", "-qm", "docs")
     assert gate_head(repo, env).returncode == 0
-    (repo / "CLAUDE.md").write_text("rule")
+    (repo / "CLAUDE.md").write_text("rule\n" * 100)
     git_in(repo, "add", ".")
     git_in(repo, "commit", "-qm", "guide")
     assert gate_head(repo, env).returncode == 1
@@ -150,7 +150,7 @@ def test_a_branch_that_only_merges_develop_needs_no_card(tmp_path: Path) -> None
     git_in(repo, "checkout", "-q", "feat/x-thing")
     git_in(repo, "merge", "-q", "--no-ff", "-m", "merge develop", "origin/develop")
     assert gate_head(repo, env).returncode == 0
-    (repo / "c.py").write_text("print(2)")
+    (repo / "c.py").write_text("print(2)\n" * 100)
     git_in(repo, "add", ".")
     git_in(repo, "commit", "-qm", "code")
     assert gate_head(repo, env).returncode == 1
@@ -189,10 +189,54 @@ def test_a_merge_commit_that_adds_a_file_is_not_a_plain_develop_merge(tmp_path: 
     git_in(repo, "commit", "-qm", "side")
     git_in(repo, "checkout", "-q", "feat/x-thing")
     git_in(repo, "merge", "-q", "--no-ff", "--no-commit", "side")
-    (repo / "b.py").write_text("print(1)")
+    (repo / "b.py").write_text("print(1)\n" * 100)
     git_in(repo, "add", ".")
     git_in(repo, "commit", "-qm", "merge that adds code")
     assert gate_head(repo, env).returncode == 1
+
+
+def commit_files(repo: Path, files: dict[str, str]) -> None:
+    for name, text in files.items():
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text(text)
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-qm", "change")
+
+
+def test_housekeeping_needs_no_card_but_one_code_file_brings_the_gate_back(tmp_path: Path) -> None:
+    repo, env = repo_on_develop(tmp_path)
+    commit_files(repo, {"scripts/x.py": "print(1)\n", ".githooks/y": "x\n", "make/z.mk": "a:\n", "Makefile": "b:\n"})
+    done = gate_head(repo, env)
+    assert done.returncode == 0 and "housekeeping: no card needed" in done.stderr, done.stderr
+    commit_files(repo, {"packages/p.py": "print(2)\n" * 100})
+    assert gate_head(repo, env).returncode == 1
+
+
+def test_a_small_fix_with_a_card_skips_plan_approval_but_not_a_sensitive_path(tmp_path: Path) -> None:
+    repo, env = repo_on_develop(tmp_path)  # cl is down and the card has no plan: only the small-fix rule can allow it
+    commit_files(repo, {"svc.py": "print(1)\n" * 5, "tests/fixtures/big.json": "{}\n" * 500})
+    assert gate_head(repo, env).returncode == 0  # the fixture's 500 lines are not counted
+    commit_files(repo, {"services/a/migrations/001.py": "x = 1\n"})
+    assert gate_head(repo, env).returncode == 1
+    repo2, env2 = repo_on_develop(tmp_path / "big")
+    commit_files(repo2, {"svc.py": "print(1)\n" * 100})
+    assert gate_head(repo2, env2).returncode == 1  # 100 lines is not under 100
+    repo3, env3 = repo_on_develop(tmp_path / "nocard")
+    git_in(repo3, "config", "--unset", "branch.feat/x-thing.card")
+    commit_files(repo3, {"svc.py": "print(1)\n"})
+    assert gate_head(repo3, env3).returncode == 1  # a small fix still needs the card link
+
+
+def test_a_push_over_400_changed_lines_is_refused_until_the_card_says_size_ok(tmp_path: Path) -> None:
+    repo, env = repo_on_develop(tmp_path, APPROVED)
+    commit_files(repo, {"svc.py": "print(1)\n" * 450})
+    done = gate_head(repo, env)
+    want = "450 changed lines; the limit is 400. Split it, or add the line size-ok: <reason> to the card"
+    assert done.returncode == 1 and want in done.stderr, done.stderr
+    note = {"action": "comment", "actor": "agent-b", "note": "size-ok: one generated table"}
+    repo2, env2 = repo_on_develop(tmp_path / "ok", {**APPROVED, "events": [*APPROVED["events"], note]})
+    commit_files(repo2, {"svc.py": "print(1)\n" * 450})
+    assert gate_head(repo2, env2).returncode == 0
 
 
 PLAN = {"approvedBy": "agent-owner", "gated": []}
