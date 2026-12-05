@@ -64,9 +64,8 @@ def runnable(registry: str) -> list[str]:
 
 
 def layers_of(registry: str) -> dict[str, list[str]]:
-    """Each registry row's layers (`api, sdk, cli, ui`), keyed by the normalised id."""
-    rows = (ROW.match(line) for line in registry.splitlines())
-    return {quarantine.norm(m.group(1)): [x.strip() for x in m.group(2).split(",") if x.strip()] for m in rows if m}
+    """Each registry row's layers, keyed by the normalised id (affected_usecases.registry_layers reads the rows)."""
+    return {quarantine.norm(uc): ls for uc, ls in affected_usecases.registry_layers(registry).items()}
 
 
 # Use cases one pull request run may pick: 45 minutes on three slots fits about this many; a wider pick (a diff that
@@ -75,22 +74,51 @@ MAX_PICK = 40
 PAGE_ID = re.compile(r"^\|\s*Id\s*\|\s*`(uc-[a-z0-9]+(?:-[a-z0-9]+)*)`", re.MULTILINE)
 
 
-LAYER_SCRIPT = re.compile(r"^test-(uc-[a-z0-9]+(?:-[a-z0-9]+)*?)-(api|sdk|cli|ui)\.[a-z]+$")
-# The layers a page can change: the runner takes the sdk and cli layers from a page's code tabs
-# (packages/usecase-runner/src/page.ts), while api and ui always run from their own test-<id>-<layer> scripts.
-PAGE_LAYERS = frozenset({"sdk", "cli"})
+LAYER_SCRIPT = re.compile(r"^test-(uc-[a-z0-9]+(?:-[a-z0-9]+)*?)-([a-z]+)\.[a-z]+$")
+PAGE_TS = Path("packages/usecase-runner/src/page.ts")
+
+
+def page_layers(root: Path = ROOT) -> set[str] | None:
+    """The layers the runner takes from a page's code tabs: the keys of LAYER_TABS in page.ts. None when they cannot
+    be read, so a page change then lifts every layer."""
+    try:
+        m = re.search(r"LAYER_TABS[^=]*=\s*\{([^}]*)\}", (root / PAGE_TS).read_text(encoding="utf-8"))
+    except OSError:
+        return None
+    keys = set(re.findall(r"(\w+)\s*:", m.group(1))) if m else set()
+    return keys or None
+
+
+def loaders(script: Path, uc: str) -> set[str] | None:
+    """The layers whose own scripts load `script` (uc-957's ui and cli scripts run its api script), found by its file
+    name in the use case's other layer scripts under docs/usecases. None when the script is gone, so its readers
+    cannot be told and every layer is lifted."""
+    if not script.is_file():
+        return None
+    found: set[str] = set()
+    for other in script.parents[2].glob(f"**/test-{uc}-*.*") if len(script.parents) > 2 else []:
+        m = LAYER_SCRIPT.match(other.name)
+        if (
+            m
+            and m.group(1) == uc
+            and other != script
+            and script.name in other.read_text(encoding="utf-8", errors="replace")
+        ):
+            found.add(m.group(2))
+    return found
 
 
 def own_layers(paths: list[str], known: list[str], root: Path = ROOT) -> dict[str, set[str] | None]:
     """The use cases the diff itself adds or changes, each with the layers it touched: a layer script
-    (test-uc-951-api.py) touches its layer, a page touches the layers it runs (PAGE_LAYERS), and any other file named
-    for an id touches every layer (None)."""
+    (test-uc-951-api.py) touches its layer and every layer whose script loads it, a page touches the layers it runs
+    (page_layers), and any other file named for an id touches every layer (None)."""
     found: dict[str, set[str] | None] = {}
+    page_run = page_layers(root)
 
     def touch(uc: str, layers: set[str] | None) -> None:
         if uc in found and found[uc] is None:
             return
-        found[uc] = None if layers is None else (found.get(uc) or set()) | layers
+        found[uc] = None if layers is None else (found.get(uc) or set()) | set(layers)
 
     for path in paths:
         if not path.startswith("docs/usecases/"):
@@ -99,15 +127,16 @@ def own_layers(paths: list[str], known: list[str], root: Path = ROOT) -> dict[st
         page = path.endswith(".md")
         script = LAYER_SCRIPT.match(name)
         if script and script.group(1) in known:
-            touch(script.group(1), {script.group(2)})
+            readers = loaders(root / path, script.group(1))
+            touch(script.group(1), None if readers is None else {script.group(2)} | readers)
         else:
             # A file named for an id is matched on the id as a whole token.
             for uc in known:
                 if re.search(rf"(?<![a-z0-9]){re.escape(uc)}(?![a-z0-9])", name):
-                    touch(uc, set(PAGE_LAYERS) if page else None)
+                    touch(uc, page_run if page else None)
         if page and (root / path).is_file():
             for uc in PAGE_ID.findall((root / path).read_text(encoding="utf-8")):
-                touch(uc, set(PAGE_LAYERS))
+                touch(uc, page_run)
     return {uc: found[uc] for uc in known if uc in found}
 
 
