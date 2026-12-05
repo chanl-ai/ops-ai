@@ -305,6 +305,9 @@ async function walk(consoleUrl, browser, errors, mode) {
     await rootFailed.waitFor({ timeout: 20_000 }).catch(() => undefined);
     const root = { failed: await rootFailed.count(), title: await page.getByText('Couldn’t load pages').count(), retry: await rootFailed.getByRole('button', { name: 'Try again', exact: true }).count(), skeleton: await page.getByTestId('section-root-loading').count() };
     await page.screenshot({ path: join(SHOTS, 'cells-error-section-root-1440.png') });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: join(SHOTS, 'cells-error-section-root-390.png') });
+    await page.setViewportSize({ width: 1440, height: 1000 });
     mode = 'pass';
     await retry.click();
     await page.locator('[data-sidebar=content] [data-nav-group="Governance"]').waitFor({ timeout: 30_000 });
