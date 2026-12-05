@@ -88,6 +88,7 @@ def review() -> int:
     if verdict != "PASS":
         return 1
     record = {
+        "sha": head,
         "verdict": verdict,
         "model": model,
         "time": datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"),
@@ -104,7 +105,14 @@ def status(dry: bool) -> int:
     if not record.exists():
         print(f"lane-review-status: no PASS record for {head}; run make lane-review first", file=sys.stderr)
         return 1
-    model = json.loads(record.read_text())["model"]
+    try:
+        data = json.loads(record.read_text())
+    except ValueError:
+        data = {}
+    if data.get("verdict") != "PASS" or data.get("sha") != head:
+        print(f"lane-review-status: the record is not a PASS for {head}; run make lane-review again", file=sys.stderr)
+        return 1
+    model = data.get("model", "unknown")
     call = [
         "gh", "api", f"repos/{{owner}}/{{repo}}/statuses/{head}",
         "-f", "state=success", "-f", "context=review", "-f", f"description=lane review PASS {model}",

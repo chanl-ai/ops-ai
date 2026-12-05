@@ -95,7 +95,7 @@ def test_pass_writes_a_record_at_head_and_a_new_commit_makes_status_refuse(tmp_p
     (repo / "a.txt").write_text("a\nc\n", encoding="utf-8")
     git(repo, "commit", "-q", "-am", "later")
     stale = run(repo, "lane-review-status", DRY="1")
-    assert stale.returncode != 0 and "statuses" not in stale.stdout, stale.stdout + stale.stderr
+    assert stale.returncode != 0 and "no PASS record" in stale.stderr and "statuses" not in stale.stdout, stale.stderr
 
 
 def test_the_third_round_without_a_pass_exits_2(tmp_path: Path) -> None:
@@ -117,3 +117,13 @@ def test_dry_status_prints_the_call_with_context_review_and_the_head_sha(tmp_pat
     assert done.returncode == 0 and "context=review" in out and f"statuses/{head}" in out and "state=success" in out, (
         out
     )
+
+
+def test_a_record_that_names_another_sha_is_refused(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path)
+    head = git(repo, "rev-parse", "HEAD")
+    assert run(repo, "lane-review", fake_reviewer(tmp_path / "r.sh", "PASS")).returncode == 0
+    record = Path(git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")) / "lane-review" / head
+    record.write_text(record.read_text(encoding="utf-8").replace(head, "0" * 40), encoding="utf-8")
+    done = run(repo, "lane-review-status", DRY="1")
+    assert done.returncode != 0 and "not a PASS" in done.stderr and "statuses" not in done.stdout, done.stderr
