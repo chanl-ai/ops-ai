@@ -74,6 +74,6 @@ def test_a_layer_script_another_layer_loads_lifts_the_loading_layers(tmp_path: P
     paths = ["docs/usecases/kb-service/scripts/test-uc-957-api.py"]
     layers = {"uc-957": ["api", "sdk", "cli", "ui"]}
 
-    held, _ = ci_usecases.without_own({"uc-957"}, ci_usecases.own_layers(paths, ["uc-957"], tmp_path), layers)
+    held = ci_usecases.without_own({"uc-957"}, ci_usecases.own_layers(paths, ["uc-957"], tmp_path), layers)
 
     assert held == {"uc-957:sdk"}

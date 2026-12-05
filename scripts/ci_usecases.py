@@ -179,37 +179,42 @@ def shard(items: list[str], spec: str) -> list[str]:
 
 
 def without_own(
-    held: set[str], own: dict[str, set[str] | None], layers: dict[str, list[str]]
-) -> tuple[set[str], set[str]]:
-    """The quarantine minus what the diff itself touched, and the own ids that must run layer by layer.
+    held: set[str], own: list[str] | dict[str, set[str] | None], layers: dict[str, list[str]] | None = None
+) -> set[str]:
+    """The quarantine minus what the diff itself touched.
 
     A pull request's own use case gates it even while the nightly's red list holds it, but only on the layers the
-    diff touched: an id it touched as a whole loses every entry, and an id it touched on some layers loses those
-    layers' entries while a bare entry becomes one per untouched layer. CI runs bare ids, and a bare run is covered
-    by any layer entry (quarantine.covers), so the second set names the ids to run as id:layer instead."""
-    mine = {quarantine.norm(uc): lifted for uc, lifted in own.items()}
+    diff touched: an id it touched as a whole (a list names whole ids) loses every entry, and an id it touched on some
+    layers loses those layers' entries while a bare entry becomes one per untouched layer of `layers`."""
+    mine = (
+        {quarantine.norm(uc): None for uc in own}
+        if isinstance(own, list)
+        else {quarantine.norm(uc): lifted for uc, lifted in own.items()}
+    )
     kept: set[str] = set()
-    split: set[str] = set()
     for h in held:
         base, _, layer = quarantine.norm(h).partition(":")
         if base not in mine:
             kept.add(h)
             continue
         lifted = mine[base]
-        if lifted is None:
-            continue
-        rest = [x for x in ([layer] if layer else layers.get(base, [])) if x not in lifted]
-        kept.update(f"{base}:{x}" for x in rest)
-        split.add(base)
-    return kept, split
+        if lifted is not None:
+            kept.update(f"{base}:{x}" for x in ([layer] if layer else (layers or {}).get(base, [])) if x not in lifted)
+    return kept
 
 
-def by_layer(ids: list[str], split: set[str], layers: dict[str, list[str]]) -> list[str]:
-    """`ids` with each id in `split` run as one item per layer, so a held layer and a gating one are told apart."""
+def by_layer(
+    ids: list[str], held: set[str], own: dict[str, set[str] | None], layers: dict[str, list[str]]
+) -> list[str]:
+    """`ids` with each partly lifted own id that is still held on some layer run as one item per layer. CI runs bare
+    ids, and a bare run is covered by any layer entry (quarantine.covers), which would hide its gating layers."""
+    partly = {quarantine.norm(uc) for uc, lifted in own.items() if lifted is not None}
+    still = {quarantine.norm(h).partition(":")[0] for h in held}
     out: list[str] = []
     for uc in ids:
         base = quarantine.norm(uc)
-        out += [f"{uc}:{x}" for x in layers.get(base, [])] if base in split and ":" not in uc else [uc]
+        split = base in partly and base in still and ":" not in uc
+        out += [f"{uc}:{x}" for x in layers.get(base, [])] if split else [uc]
     return out
 
 
@@ -504,8 +509,9 @@ def main(argv: list[str]) -> int:
     held = quarantine.active(quarantine_data(args.quarantine_ref), dt.date.today())
     if args.base:
         layers = layers_of(REGISTRY.read_text(encoding="utf-8"))
-        held, split = without_own(held, own_layers(git_changed(args.base, "HEAD"), known), layers)
-        ids = by_layer(ids, split, layers)
+        own = own_layers(git_changed(args.base, "HEAD"), known)
+        held = without_own(held, own, layers)
+        ids = by_layer(ids, held, own, layers)
     results = run_ids(ids, args.slots, args.timeout, held=held, out=args.out)
     failed = [x for x in results if x["status"] == "failed"]
     print(
