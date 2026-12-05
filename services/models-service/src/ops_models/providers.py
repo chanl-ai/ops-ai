@@ -501,20 +501,26 @@ def _failure(e: BaseException) -> tuple[str, str | None]:
     return answered(status), str(found) if found else None
 
 
+def _this_attempt(e: BaseException) -> Iterator[BaseException]:
+    """The exceptions behind one failed attempt, `e` first. LiteLLM sends a retry inside the `except` block of the
+    attempt before it, so that attempt's exception is chained on as context; the walk stops at it (the next LiteLLM
+    exception after `e`), and only this attempt's own failure is read."""
+    yield e
+    seen = e.__cause__ or e.__context__
+    while seen is not None and type(seen).__module__ != "litellm.exceptions":
+        yield seen
+        seen = seen.__cause__ or seen.__context__
+
+
 def _unread(e: BaseException) -> bool:
     """An answer LiteLLM could not read (content in a shape it does not parse): no provider headers and no failure to
-    reach the provider anywhere in the exception's chain. It is answered `provider_error`, as models-service's own
-    client answers an unreadable reply, and never sent again, since the provider answered and charged for it."""
+    reach the provider in this attempt's chain (`_this_attempt`). It is answered `provider_error`, as models-service's
+    own client answers an unreadable reply, and never sent again, since the provider answered and charged for it."""
     import openai  # noqa: PLC0415
 
     if getattr(e, "litellm_response_headers", None) is not None:
         return False
-    seen: BaseException | None = e
-    while seen is not None:
-        if isinstance(seen, (openai.APIConnectionError, httpx.TransportError)):
-            return False
-        seen = seen.__cause__ or seen.__context__
-    return True
+    return not any(isinstance(seen, (openai.APIConnectionError, httpx.TransportError)) for seen in _this_attempt(e))
 
 
 def _refused_fields(e: BaseException) -> str:
@@ -593,12 +599,9 @@ def _resendable(e: BaseException) -> bool:
     billing still."""
     if getattr(e, "litellm_response_headers", None) is not None:
         return getattr(e, "status_code", None) in _UNPROCESSED
-    seen: BaseException | None = e
-    while seen is not None:
-        if isinstance(seen, (httpx.ConnectError, httpx.ConnectTimeout)):
-            return True
-        seen = seen.__cause__ or seen.__context__
-    return False
+    # The first transport error is this attempt's own: one raised before any byte was sent can be sent again.
+    sent = next((seen for seen in _this_attempt(e) if isinstance(seen, httpx.TransportError)), None)
+    return isinstance(sent, (httpx.ConnectError, httpx.ConnectTimeout))
 
 
 @cache

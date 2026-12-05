@@ -154,8 +154,9 @@ answer, so a stream that keeps sending runs past it:
 | 500, 504, a read timeout, a connection dropped after sending, an unreadable answer | No: the provider had the request and may be generating and billing it still, so a resend could be billed twice |
 | 400, 401, 403, 404 | No |
 
-Only attempts the provider did not process are retried, so a `retried` row's cost of 0 is what the provider billed for
-it (`_resendable` in `providers.py`).
+Only attempts the provider reported it did not process are retried (`_resendable` in `providers.py`, which reads only
+that attempt's own failure, not one before it), so a `retried` row records cost 0. That cost is assumed from what the
+provider reported, not known: a gateway in front of a provider can answer 502 after the provider started work.
 
 A call has `OPS_MODELS_CALL_DEADLINE_S` seconds (default 240, refused at start unless below
 `OPS_MODELS_RESERVATION_SECONDS`) until its answer starts, retries and waits included. A `Retry-After` or backoff longer
