@@ -62,7 +62,9 @@ def alive(tree: Path, pid: int, written_ago: int) -> bool:
     return done.returncode == 0
 
 
-def test_a_worker_that_looks_younger_than_its_pidfile_is_up(tmp_path: Path, procs: list) -> None:
+def test_a_worker_that_looks_younger_than_its_pidfile_is_up(
+    tmp_path: Path, procs: list[subprocess.Popen[bytes]]
+) -> None:
     pid = spawn(procs, tmp_path, WORKER)
     # The pidfile written an hour before the process's elapsed time says it started: a box resumed from suspend.
     assert alive(tmp_path, pid, written_ago=3600), "alive() read the stack's own worker as DOWN"
@@ -71,7 +73,9 @@ def test_a_worker_that_looks_younger_than_its_pidfile_is_up(tmp_path: Path, proc
 @pytest.mark.parametrize(
     "other", ["a reused pid running another command", "the same module from another tree", "agents-service's process"]
 )
-def test_a_pid_that_is_not_this_stacks_worker_is_down(tmp_path: Path, procs: list, other: str) -> None:
+def test_a_pid_that_is_not_this_stacks_worker_is_down(
+    tmp_path: Path, procs: list[subprocess.Popen[bytes]], other: str
+) -> None:
     tree, elsewhere = tmp_path / "stack", tmp_path / "other"
     tree.mkdir()
     elsewhere.mkdir()
