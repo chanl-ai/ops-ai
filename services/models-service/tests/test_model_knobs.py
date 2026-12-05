@@ -153,12 +153,12 @@ async def test_an_openai_model_that_takes_no_temperature_offers_none(models: Mod
     assert knobs["catalogued"] is True and "temperature" not in knobs["knobs"]["properties"], knobs
 
 
-@pytest.mark.parametrize(("model", "refused"), [("gpt-5-mini", True), ("gpt-4o", False)])
-async def test_a_temperature_on_a_model_that_takes_none_is_refused_before_the_provider(
-    models: Models, model: str, refused: bool
+@pytest.mark.parametrize(("model", "kept"), [("gpt-5-mini", False), ("gpt-4o", True)])
+async def test_a_call_with_a_temperature_succeeds_and_a_model_that_takes_none_gets_it_dropped(
+    models: Models, model: str, kept: bool
 ) -> None:
-    """A temperature is never dropped quietly: a model that takes none answers 400 naming the model and the setting,
-    and nothing reaches the provider (which would answer 400, surfaced as a 502)."""
+    """The gateway fits each call (catalog.py): a model that takes no temperature is sent none, and the call
+    succeeds, so an alias that later moves to such a model does not fail the agents already using it."""
     sent: list[dict[str, Any]] = []
     c, on_app = await _rig(models, sent)
     async with c:
@@ -168,13 +168,8 @@ async def test_a_temperature_on_a_model_that_takes_none_is_refused_before_the_pr
         r = await c.post(
             "/v1/models/chat/completions", json=body, headers={"Authorization": f"Bearer {secret}", **LOCAL}
         )
-    if refused:
-        assert r.status_code == 400 and r.json()["error"]["code"] == "validation_failed", r.text
-        assert "gpt-5-mini" in r.json()["error"]["message"] and "temperature" in r.json()["error"]["message"], r.text
-        assert sent == [], sent
-    else:
-        assert r.status_code == 200, r.text
-        assert sent[0]["temperature"] == 0.2, sent[0]
+    assert r.status_code == 200, r.text
+    assert ("temperature" in sent[0]) is kept, sent[0]
 
 
 OPENAI_BASE = "https://api.openai.com/v1"
