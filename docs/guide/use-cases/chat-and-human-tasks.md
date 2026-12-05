@@ -99,6 +99,7 @@ opsai tasks approve wfrun_... --reason "Checked against the handbook."
 
 - The assistant can decide only the tasks you may decide. A task that needs a second approver stays open until that
   second person approves it.
+- If a reply fails on a busy model or an app that could not be reached, press **Retry** on it. See [Chat and channels](../ops-assistant.md#retry-a-failed-reply).
 
 ## Next
 

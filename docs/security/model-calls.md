@@ -22,6 +22,10 @@ Any endpoint that speaks the OpenAI chat completions API can serve: OpenAI, Anth
 
 A test turn answers from the endpoint you chose, and the call log records its cost. A call that the gateway refuses is logged the same way, with the reason, so you can see why a call stopped, for example because the key had spent its budget or the model was not cleared for the data.
 
+## A retried chat reply
+
+When a chat reply fails and a person presses **Retry**, the gateway answers each call the first attempt already made from its record, so only the call that failed is made again. Those repeated calls are not charged again. One exception is a reply whose agent read from an app and read the same thing again within five minutes. The next call after that read is made and charged again.
+
 ## Direct model calls
 
 If each agent held its own provider key, you could not tell which agent spent the money, a leaked key would mean finding every place that held it, and a confidential document could reach a model nobody had cleared for it. Routing every call through one gateway gives you one place to set budgets, rotate keys and read the log.

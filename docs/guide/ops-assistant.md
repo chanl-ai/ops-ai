@@ -68,6 +68,20 @@ your question.
 Before the assistant changes anything in an app, it reads the change back to you, and it makes the change only after you
 choose **Save**. Until you do, nothing in the app has changed.
 
+### Retry a failed reply
+
+If a reply stops on an error that can clear, such as a busy model or an app that could not be reached, the failed reply
+shows a **Retry** button. Press it and the reply runs again from the step that failed. Answers the model already gave
+are reused, and a change already made in an app is not made a second time, so you are not charged for that work again.
+The conversation shows your question once, and the new reply takes the place of the failed one.
+
+Retry shows only on the latest reply, and not when the failure would repeat, for example a refused key. A reply that
+came after you approved a change or continued a spent budget cannot be run again in place. Its **Retry** button asks
+the question again instead, which makes every model call again. If Retry is refused, for example because a later reply
+has gone on from the failed one, a message tells you why and the failed reply stays as it was.
+
+A retry is available in the console. The command line and the SDKs do not have one yet.
+
 ### Follow-up questions
 
 - For 5 minutes, a chat reuses what it has already read from an app with your own sign-in, so follow-up questions are
