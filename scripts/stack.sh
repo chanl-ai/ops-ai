@@ -233,19 +233,25 @@ known() { [[ " ${SERVICES[*]} ${WORKERS[*]} ${FAKES[*]} " == *" ${1:-} "* ]] || 
 pidfile() { echo "$RUN_DIR/$1.pid"; }
 # Running, and the process this script started: a pid file outlives its process when that dies without `stop` (a
 # crash, a killed session), and the system reuses the pid. The pid counts only while it runs the service's command
-# from this checkout, so someone else's process is never taken for the service and never signalled (stop kills the
-# pid's whole group). No clock is read: a suspended cloud box leaves the time it slept out of a process's elapsed time.
+# from the checkout that started it (its .rev stamp; every checkout shares one run folder, so that may be another
+# tree's), so someone else's process is never taken for the service and never signalled (stop kills the pid's whole
+# group). No clock is read: a suspended cloud box leaves the time it slept out of a process's elapsed time.
 alive() {
-  local file pid cmd cwd needle
+  local file pid cmd cwd root needle needles
   file=$(pidfile "$1")
   [[ -f "$file" ]] || return 1
+  needles=$(cmd_needle "$1")
+  [[ -n "$needles" ]] || { echo "stack.sh: no command known for '$1' (cmd_needle); add it" >&2; exit 2; }
   pid=$(cat "$file")
   kill -0 "$pid" 2>/dev/null || return 1
   cmd=$(ps -p "$pid" -o command= 2>/dev/null) || return 1
-  cwd=$(pid_cwd "$pid") || return 1
-  [[ "$cwd" == "$PWD" || "$cwd" == "$PWD"/* ]] || return 1
+  cwd=$(real_dir "$(pid_cwd "$pid")") || return 1
+  root=$PWD
+  read -r root _ <"$(stampfile "$1")" 2>/dev/null || true
+  root=$(real_dir "$root") || return 1
+  [[ "$cwd" == "$root" || "$cwd" == "$root"/* ]] || return 1
   # The name ends at a space or the line's end: agents' `-m ops_agents.api` is a prefix of the worker's module.
-  while read -r needle; do [[ "$cmd " == *"$needle "* ]] && return 0; done < <(cmd_needle "$1")
+  while read -r needle; do [[ "$cmd " == *"$needle "* ]] && return 0; done <<<"$needles"
   return 1
 }
 # What names a service in its pid's command line: its Python module, else the words its start command gives it.
@@ -260,6 +266,8 @@ cmd_needle() {
     embed) echo @ops-ai/embed ;;
   esac
 }
+# A folder with every symlink resolved, so a checkout reached through a link is the same checkout.
+real_dir() { [[ -n "$1" ]] && (cd "$1" 2>/dev/null && pwd -P); }
 # A pid's working folder: Linux /proc, else lsof (macOS). `uv run --directory` runs from a folder under the checkout.
 pid_cwd() {
   local out
@@ -428,15 +436,6 @@ stop() {
 }
 
 # Seconds since a process started, from ps's etime ([[dd-]hh:]mm:ss), which macOS and Linux both print.
-age_of() {
-  local et days=0 h=0 m s
-  et=$(ps -o etime= -p "$1" 2>/dev/null | tr -d ' ') || return 1
-  [[ -n "$et" ]] || return 1
-  if [[ "$et" == *-* ]]; then days=${et%%-*}; et=${et#*-}; fi
-  IFS=: read -r -a parts <<<"$et"
-  if ((${#parts[@]} == 3)); then h=${parts[0]}; m=${parts[1]}; s=${parts[2]}; else m=${parts[0]}; s=${parts[1]}; fi
-  echo $((10#$days * 86400 + 10#$h * 3600 + 10#$m * 60 + 10#$s))
-}
 
 # What a service's process has loaded and does not reload: a Python service's own folder (code and migrations),
 # packages/ and the lock; for the Next apps only their package.json and config and the lock (next dev reloads sources).
@@ -453,7 +452,7 @@ stamp() { printf '%s %s\n' "$PWD" "$(git rev-parse HEAD 2>/dev/null || echo none
 # branch switch either way, a pull), or before the last migration landed, so its code met the tables before they
 # changed (forced RLS on the run tables broke chat this way). Start times alone miss a switch to an older branch.
 stale_why() {
-  local root rev age
+  local root rev
   alive "$1" || return 0
   read -r root rev <"$(stampfile "$1")" 2>/dev/null || { echo "started with no record of its checkout"; return 0; }
   if [[ "$root" != "$PWD" ]]; then echo "runs from $root"; return 0; fi
@@ -464,8 +463,8 @@ stale_why() {
   fi
   case "$1" in fakeai | fakebank | console | embed | apidocs) return 0 ;; esac # these hold no tables
   [[ -f "$RUN_DIR/migrated-at" ]] || return 0
-  age=$(age_of "$(cat "$(pidfile "$1")")") || return 0
-  if (($(date +%s) - age < $(mtime_of "$RUN_DIR/migrated-at"))); then
+  # Compared by the two files' times, both written by this script, not by the process's elapsed time.
+  if (($(mtime_of "$(stampfile "$1")") < $(mtime_of "$RUN_DIR/migrated-at"))); then
     echo "older than the last migration (make migrate, $(date -r "$(mtime_of "$RUN_DIR/migrated-at")" +%H:%M 2>/dev/null || date -d "@$(mtime_of "$RUN_DIR/migrated-at")" +%H:%M))"
   fi
 }

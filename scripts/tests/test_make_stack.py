@@ -150,12 +150,25 @@ def stack_repo(tmp_path: Path):
         (repo / "services/agents-service/app.py").write_text(text)
         git(repo, "add", "-A")
         git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", text.strip())
-    process = subprocess.Popen(["sleep", "60"])
     (repo / ".run").mkdir()
-    (repo / ".run/agents.pid").write_text(f"{process.pid}\n")
+    serve(repo, repo)
     yield repo
-    process.kill()
-    process.wait()
+    for process in SERVED.pop(repo, []):
+        process.kill()
+        process.wait()
+
+
+SERVED: dict[Path, list[subprocess.Popen[bytes]]] = {}
+
+
+def serve(repo: Path, where: Path) -> Path:
+    """Runs a process that reads as agents-service from `where` and records it as the stack's agents, the way `start`
+    does; a pid counts as the service only while it runs that command from the tree its stamp names."""
+    where.mkdir(parents=True, exist_ok=True)
+    process = subprocess.Popen(["bash", "-c", 'exec -a "python -m ops_agents.api" sleep 60'], cwd=where)
+    SERVED.setdefault(repo, []).append(process)
+    (repo / ".run/agents.pid").write_text(f"{process.pid}\n")
+    return where
 
 
 def fresh(repo: Path, root: Path | str, rev: str) -> subprocess.CompletedProcess[str]:
@@ -175,8 +188,9 @@ def test_a_service_still_running_another_commits_code_is_stale(stack_repo: Path)
 
 def test_a_service_started_from_another_checkout_is_stale(stack_repo: Path) -> None:
     head = git(stack_repo, "rev-parse", "HEAD").strip()
-    out = fresh(stack_repo, "/elsewhere/ops-ai", head)
-    assert out.returncode == 1 and "runs from /elsewhere/ops-ai" in out.stderr, out.stderr
+    elsewhere = serve(stack_repo, stack_repo.parent / "elsewhere/ops-ai")
+    out = fresh(stack_repo, elsewhere, head)
+    assert out.returncode == 1 and f"runs from {elsewhere}" in out.stderr, out.stderr
 
 
 def test_health_warns_for_a_service_whose_recorded_commit_is_not_head(stack_repo: Path) -> None:
@@ -336,9 +350,10 @@ def test_a_stack_started_from_another_tree_is_refused_by_default(stack_repo: Pat
     """A lane ran use cases against the stack of the main checkout (offset 0) and the run proved that tree's code, not
     the lane's. The stack answering must be the caller's own, so the refusal needs no OPS_REQUIRE_FRESH."""
     head = git(stack_repo, "rev-parse", "HEAD").strip()
-    out = head_fresh(stack_repo, f"/elsewhere/ops-ai {head}\n")
+    elsewhere = serve(stack_repo, stack_repo.parent / "elsewhere/ops-ai")
+    out = head_fresh(stack_repo, f"{elsewhere} {head}\n")
     assert out.returncode == 1, (out.returncode, out.stdout, out.stderr)
-    assert "agents runs from /elsewhere/ops-ai" in out.stdout
+    assert f"agents runs from {elsewhere}" in out.stdout
     assert "refused" in out.stderr and "OPS_INFRA=shared" in out.stderr and "OPS_PORT_OFFSET" in out.stderr, out.stderr
 
 
@@ -346,9 +361,11 @@ def test_a_box_run_in_its_use_case_tree_accepts_the_one_tree_that_owns_the_stack
     """On a box the use cases run in ~/uc against the stack started from ~/ops-ai, so the stack always looks foreign.
     sprite-lane.sh names that one tree in OPS_STACK_TREE; any other tree, and a Mac run with it unset, stay refused."""
     head = git(stack_repo, "rev-parse", "HEAD").strip()
-    ok = head_fresh(stack_repo, f"/srv/box/ops-ai {head}\n", OPS_STACK_TREE="/srv/box/ops-ai")
+    box = serve(stack_repo, stack_repo.parent / "srv/box/ops-ai")
+    ok = head_fresh(stack_repo, f"{box} {head}\n", OPS_STACK_TREE=str(box))
     assert ok.returncode == 0, (ok.stdout, ok.stderr)
-    other = head_fresh(stack_repo, f"/elsewhere/ops-ai {head}\n", OPS_STACK_TREE="/srv/box/ops-ai")
+    elsewhere = serve(stack_repo, stack_repo.parent / "elsewhere/ops-ai")
+    other = head_fresh(stack_repo, f"{elsewhere} {head}\n", OPS_STACK_TREE=str(box))
     assert other.returncode == 1 and "refused" in other.stderr, other.stderr
 
 
