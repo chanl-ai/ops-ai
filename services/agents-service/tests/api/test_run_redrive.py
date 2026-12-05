@@ -74,6 +74,26 @@ async def test_a_redrive_onto_live_is_refused_when_the_live_version_dropped_the_
     assert (rows[gone], rows[kept]) == (("failed", 1), ("queued", 2)), rows
 
 
+async def test_a_stuck_run_waiting_at_a_removed_step_is_not_moved_onto_live(stack: Stack) -> None:  # noqa: F811
+    # A stuck run records no failed step, only the node it waits at: the removed node still refuses the move.
+    c, engine = stack
+    await unowned_live(engine, "refunds", by="seed")
+    waiting: dict[str, Any] = {"node": "lookup", "iteration": 0, "interruptId": "i1", "payload": {}}
+    run_id = await ended(c, engine, 1, "stuck", "tool_failed", waiting=waiting)
+    store = DefinitionStore(EngineTransactions(engine))
+    with tenant_scope(TENANT):
+        fixed = definition("refunds", outcome="refunded")
+        version, _ = await store.publish("refunds", name="Fixed", definition=fixed, digest="f" * 64, now="n", by="seed")
+        await store.go_live("refunds", version)
+    refused = await c.post(f"/v1/runs/{run_id}/redrive", json={"version": "live"}, headers=BUILDER)
+    assert (refused.status_code, refused.json()["error"]["code"]) == (409, "step_not_in_version"), refused.text
+    async with engine.connect() as conn:
+        row = (
+            await conn.execute(sa.select(engine_runs.c.status, engine_runs.c.version).where(engine_runs.c.id == run_id))
+        ).one()
+    assert (row.status, row.version) == ("stuck", 1), row
+
+
 async def test_a_redrive_onto_live_is_refused_while_the_workflow_has_no_live_version(stack: Stack) -> None:  # noqa: F811
     # Paused, the workflow serves no live version: moving the run onto it is refused and the run stays failed.
     c, engine = stack
