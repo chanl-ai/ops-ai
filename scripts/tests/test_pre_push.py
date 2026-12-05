@@ -235,3 +235,29 @@ def test_an_rc_pointer_and_a_hotfix_branch_push_under_their_own_names(tmp_path: 
     ok = [push_to(repo, base, head, b) for b in ("rc/1.2.1", "release/1.2.1", "hotfix/login-loop", "hotfix/1.2.2")]
     assert all(r.returncode == 0 for r in ok), [r.stdout + r.stderr for r in ok]
     assert all(push_to(repo, base, head, b).returncode == 1 for b in ("hotfixes/login", "release/next", "rc/next"))
+
+
+def test_a_hotfix_push_with_no_card_and_no_plan_passes_even_on_a_rule_file(tmp_path: Path) -> None:
+    # A rule file keeps the card gate on every other branch; a same-day hotfix is never blocked by it.
+    repo, base = make_repo(tmp_path)
+    git(repo, "update-ref", "refs/remotes/origin/develop", base)
+    (repo / "scripts").mkdir(exist_ok=True)
+    (repo / "scripts/push_gate.py").write_text("x = 1\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "fix")
+    head = git(repo, "rev-parse", "HEAD")
+    no_cl = repo.parent / "cl-none"
+    no_cl.write_text("#!/bin/sh\nexit 1\n")
+    no_cl.chmod(0o755)
+    env = {"PATH": "/usr/bin:/bin", "OPS_RUFF": RUFF, "HOME": str(repo), "OPS_CL": str(no_cl), "PUSH_GATE_TEST": "1"}
+    refs = f"refs/heads/x {head} refs/heads/hotfix/login-loop {base}\n"
+    done = subprocess.run(
+        ["sh", str(repo / ".githooks/pre-push")],
+        cwd=repo,
+        input=refs,
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr

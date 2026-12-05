@@ -3,10 +3,9 @@
 
   local_verify.py run [--base origin/develop] [--routes /a /b] [--dry]   run the checks for this branch's diff, record
   the sha
-  local_verify.py check <sha> [--layers]                                  exit 0 when a green is recorded for exactly
+  local_verify.py check <sha>                                             exit 0 when a green is recorded for exactly
   that sha
-  local_verify.py --self-test-note                                        (the cases are
-  scripts/tests/test_local_verify.py)
+(the cases are in scripts/tests/test_local_verify.py)
 
 A green record is a file under <git common dir>/local-green/<sha>, shared by every worktree of the clone and never
 pushed.

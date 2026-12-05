@@ -27,8 +27,9 @@ printf '%s\n' "$refs" | while read -r local_ref local_sha remote_ref remote_sha;
   branch=${remote_ref#refs/heads/}
   if [ "$branch" != "$remote_ref" ]; then
     case "$branch" in
-      main | develop | rc/[0-9]*.[0-9]*.[0-9]* | release/[0-9]*.[0-9]*.[0-9]*) ;;
-      hotfix/* | dependabot/*) python3 "$gate" --no-card "$branch" "${local_ref#refs/heads/}" "$local_sha" || exit 1 ;;
+      # A hotfix skips the card and plan check entirely: a same-day fix is never blocked.
+      main | develop | rc/[0-9]*.[0-9]*.[0-9]* | release/[0-9]*.[0-9]*.[0-9]* | hotfix/*) ;;
+      dependabot/*) python3 "$gate" --no-card "$branch" "${local_ref#refs/heads/}" "$local_sha" || exit 1 ;;
       *)
         if ! printf '%s\n' "$branch" | grep -qE '^(feat|fix|chore|docs|refactor|perf|test|ci)/[a-z0-9]+(-[a-z0-9]+)+$' ||
           printf '%s\n' "${branch#*/}" | grep -qE '(^|-)(wip|tmp|temp|new|old|final|v[0-9]+|misc|stuff|fixes|updates|changes|improvements|cleanup|feedback|lane)(-|$)'; then

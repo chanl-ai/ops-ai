@@ -363,7 +363,7 @@ def test_a_pull_request_opened_before_the_gate_is_exempt_and_a_later_one_is_not(
     repo, env = repo_with_card(tmp_path, {"plan": {}, "events": []})
     env["OPS_GH"] = fake_gh(tmp_path, "2026-12-04T04:40:00Z")
     assert run_gate(repo, env).returncode == 0
-    env["OPS_GH"] = fake_gh(tmp_path, "2026-12-06T09:00:00Z")
+    env["OPS_GH"] = fake_gh(tmp_path, "2026-12-06T13:00:00Z")
     assert run_gate(repo, env).returncode == 1
     env["OPS_GH"] = str(tmp_path / "missing-gh")  # gh unreachable: no exemption
     assert run_gate(repo, env).returncode == 1

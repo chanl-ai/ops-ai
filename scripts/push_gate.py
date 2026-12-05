@@ -4,7 +4,8 @@
   push_gate.py [--no-card] <branch> [<local-branch> [<head sha>]]     exit 0 allow, 1 refuse (one line naming the fix)
   push_gate.py card <branch>                 print the card id the branch is linked to
 
-Called by .githooks/pre-push for every branch that is not main, develop, release/*, hotfix/* or dependabot/*. The
+Called by .githooks/pre-push for every branch that is not main, develop, release/* or hotfix/*
+(dependabot/* passes --no-card). The
 link from branch to card is `git config branch.<branch>.card <id>` in the clone (scripts/lane.sh --card writes it), so
 no card id appears in a branch name, a pull request or a commit. cl's own state decides:
 - plan approved: `plan.approvedBy` is set, or the plan touches no shared part (`gated` empty) and is not waiting for the
@@ -285,8 +286,8 @@ def own_changes(head: str) -> list[str] | None:
 
 
 # Pull requests opened before this instant were built before the gate existed, so they are exempt; a branch with no
-# pull request yet, or one opened later, is gated. Set to the merge time of the gate.
-GATE_FROM = "2026-12-06T00:00:00Z"
+# pull request yet, or one opened later, is gated. Must not be earlier than the merge time of the gate.
+GATE_FROM = "2026-12-06T12:00:00Z"
 
 
 def opened_before_gate(branch: str) -> bool:
@@ -320,7 +321,7 @@ def gate(remote_branch: str, local_branch: str = "", head: str = "", no_card: bo
     locked = files is not None and is_locked(files)
     lines = changed_lines(head) if head and files is not None else None
     warn = WARN_BIG.format(n=lines) if lines is not None and lines > LARGE_LINES else ""
-    # No card needed: documents, a plain develop merge, housekeeping, a hotfix or dependency branch; never a rule file.
+    # No card needed: documents, a plain develop merge, housekeeping, a dependency branch; never a rule file.
     if files is not None and not locked:
         free = (
             "" if docs_only(files) or no_card else "housekeeping: no card needed" if housekeeping_only(files) else None
@@ -363,7 +364,7 @@ def main(argv: list[str]) -> int:
     if len(argv) < 2:
         print(__doc__, file=sys.stderr)
         return 2
-    no_card = argv[1] == "--no-card"  # hotfix and dependency branches: no card, but rule files and the size cap hold
+    no_card = argv[1] == "--no-card"  # dependency branches: no card, but rule files keep the gate
     args = argv[2:] if no_card else argv[1:]
     code, msg = gate(args[0], args[1] if len(args) > 1 else "", args[2] if len(args) > 2 else "", no_card)
     if msg:
