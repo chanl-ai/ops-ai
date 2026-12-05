@@ -97,9 +97,12 @@ class ClaimLostError(RuntimeError):
     pass
 
 
-def pass_wait(attempts: int, retry_after: float | None) -> float:
+def pass_wait(attempts: int, retry_after: float | None, fixed: tuple[float, ...] | None = None) -> float:
     """The wait before a failed pass's next attempt: jittered over its PASS_WAITS span, and never shorter than the
-    error's retry-after."""
+    error's retry-after. `fixed` (the setting engine_pass_waits_s, for a use case that must ride out an outage of known
+    length) replaces the spans and is waited exactly, so the passes cover a fixed time."""
+    if fixed:
+        return max(fixed[min(attempts, len(fixed)) - 1], retry_after or 0.0)
     return jittered(PASS_WAITS[min(attempts, len(PASS_WAITS)) - 1], retry_after)
 
 
@@ -148,6 +151,8 @@ class WorkerHost:
     end_turn: Callable[[Work, str], Awaitable[None]] | None = None
     # A turn's time limit, from when it was queued, whoever runs it (the setting turn_deadline_seconds).
     turn_limit_s: float = 120.0
+    # Exact waits between a run's failed passes, replacing the jittered PASS_WAITS (the setting engine_pass_waits_s).
+    pass_waits: tuple[float, ...] | None = None
     _cache: CompiledCache | None = field(default=None, init=False)
 
     def cache(self) -> CompiledCache:
@@ -373,7 +378,7 @@ class Worker:
                     await self.runs.update(
                         run.id, generation=generation, status="queued", error=message, failure=err.wire()
                     )
-                    await self.queue.release(work, pass_wait(work.attempts, err.retry_after_seconds), error=detail)
+                    await self.queue.release(work, pass_wait(work.attempts, err.retry_after_seconds, self.host.pass_waits), error=detail)
                 else:
                     await self._stuck(run, generation, work, message, detail, err=err)
         finally:

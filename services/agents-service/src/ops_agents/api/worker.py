@@ -202,6 +202,7 @@ async def serve(settings: Settings, stop: asyncio.Event) -> None:
             turn=take_over(rt) if chats else None,
             end_turn=end_late(rt) if chats else None,
             turn_limit_s=settings.turn_deadline_seconds,
+            pass_waits=settings.engine_pass_waits_s,
             resume_link=lambda run, waiting, seconds: resume_link(
                 settings.session_token_key.get_secret_value(),
                 tenant=run.tenant_id,

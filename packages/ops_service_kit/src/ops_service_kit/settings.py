@@ -266,6 +266,9 @@ class Settings(BaseSettings):
     # how many runs one worker process runs at once.
     engine_poll_seconds: float = 0.5
     engine_concurrency: int = 4
+    # Exact waits between a run's failed passes (OPS_ENGINE_PASS_WAITS_S='[25,25,25]'), for a use case that restarts a
+    # service under a run and needs its four passes to span a known time. None: the jittered 5/30/120 s of the worker.
+    engine_pass_waits_s: tuple[float, ...] | None = None
     # How many work rows of one team (or one concurrency key a workflow names) may run at once across every worker; a
     # team at its cap waits while other teams' rows are claimed. Runs waiting for a person or a timer do not count.
     # None: no cap.

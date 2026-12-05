@@ -277,7 +277,8 @@ def main() -> None:
 
         # 12. tools-service stops; a run's read meets the outage, and tools-service starts again within the backoff.
         tools_on.close()
-        with worker("two"):
+        # Exact 25 s waits: the four passes span 75 s, so tools-service starting up in up to a minute is ridden out.
+        with worker("two", {"OPS_ENGINE_PASS_WAITS_S": "[25,25,25]"}):
             outage = start(api, "outage", {"customerId": "CUS-1001"})
             time.sleep(3)
             down = run_of(api, outage).get("status")
