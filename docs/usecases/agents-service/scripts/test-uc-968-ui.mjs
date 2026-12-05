@@ -1,7 +1,7 @@
 // uc-968 a failed run continues on the fixed workflow version, ui layer:
 // docs/usecases/agents-service/a-failed-run-continues-on-the-fixed-version.md.
 // James publishes version 1 (refunds over 100 fail) and a refund of 250 fails. He publishes version 2 (limit 1,000);
-// on the failed run's page Redrive now offers the live version, and choosing it ends the run Approved on version 2.
+// on the failed run's page Retry from the failed step now offers the live version, and choosing it ends the run Approved on version 2.
 // Platform sign-in, no model call.
 import { check, chromium, consoleSignIn, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { JAMES, PASSWORD, as, saveAndPublish, settled, start } from '../../lib/workflow_ui.mjs';
@@ -42,10 +42,15 @@ await withUiStack(
     try {
       const page = await consoleSignIn(browser, consoleUrl, JAMES, PASSWORD, errors);
       await page.goto(`${consoleUrl}/workflows/runs/${runId}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      await page.getByTestId('run-redrive').click({ timeout: 60_000 });
+      const button = page.getByTestId('run-redrive');
+      await button.waitFor({ timeout: 60_000 });
+      const label = (await button.innerText()).trim();
+      const body = await page.locator('body').innerText();
+      check('1a a failed run offers "Retry from the failed step" and no screen text says Redrive', /^Retry from the failed step$/.test(label) && !/redrive|redriv/i.test(body), { label });
+      await button.click({ timeout: 60_000 });
       const live = page.getByTestId('run-redrive-live');
       const offered = await live.waitFor({ timeout: 15_000 }).then(() => true, () => false);
-      check('2 Redrive offers the live version beside the one the run started on', offered && (await page.getByTestId('run-redrive-pinned').count()) === 1, { offered });
+      check('2 Retry from the failed step offers the live version beside the one the run started on', offered && (await page.getByTestId('run-redrive-pinned').count()) === 1, { offered });
       // The run is already Failed before the choice, so wait for the redrive's answer, then for the badge to move on.
       const sent = offered
         ? await Promise.all([page.waitForResponse((r) => r.url().includes(`/runs/${runId}/redrive`), { timeout: 30_000 }), live.click()]).then(([r]) => r.status(), () => 0)
