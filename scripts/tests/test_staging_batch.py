@@ -3,6 +3,7 @@ that starts too early or never starts, and two batches that overlap."""
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -39,3 +40,10 @@ def test_the_status_goes_on_the_deployed_commit_and_nothing_runs_when_none_was_d
     assert batch_sha("aaa", "aaa") == ("aaa", "")
     assert batch_sha("aaa", "bbb") == ("bbb", "deployed commit bbb, not aaa")
     assert batch_sha("aaa", "") == ("", "")
+
+
+def test_the_local_twin_reads_the_deployed_sha_so_it_does_not_always_print_due_false() -> None:
+    root = Path(__file__).resolve().parents[2]
+    steps = json.loads((root / "scripts/ci_steps.json").read_text())["jobs"]["staging-batch"]
+    twin = next(s["twin"] for s in steps if s["step"] == "Is a batch due")
+    assert "DEPLOYED=" in twin and "fly image show" in twin
