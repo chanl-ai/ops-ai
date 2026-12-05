@@ -150,8 +150,12 @@ answer, so a stream that keeps sending runs past it:
 | The provider | Retried |
 |---|---|
 | 429 | Yes, after its `Retry-After` when that is 60 seconds or less, else after LiteLLM's own backoff |
-| 5xx (500, 502, 503, 504), a timeout, a dropped or refused connection | Yes |
-| 400, 401, 403, 404 | No: a 403 is refused before LiteLLM's retry, which would otherwise count it with a 502 |
+| 502, 503, or a connection that failed before the request was sent | Yes |
+| 500, 504, a read timeout, a connection dropped after sending, an unreadable answer | No: the provider had the request and may be generating and billing it still, so a resend could be billed twice |
+| 400, 401, 403, 404 | No |
+
+Only attempts the provider did not process are retried, so a `retried` row's cost of 0 is what the provider billed for
+it (`_resendable` in `providers.py`).
 
 A call has `OPS_MODELS_CALL_DEADLINE_S` seconds (default 240, refused at start unless below
 `OPS_MODELS_RESERVATION_SECONDS`) until its answer starts, retries and waits included. A `Retry-After` or backoff longer

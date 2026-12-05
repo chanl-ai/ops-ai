@@ -27,12 +27,14 @@ from uuid import uuid4
 import httpx
 import pytest
 import sqlalchemy as sa
+from pydantic import ValidationError
 from sqlalchemy.exc import OperationalError
 
 from ops_identity.fastapi import current_principal, current_tenant_caller
 from ops_models.app import create_models_app
 from ops_models.store.calls import CallLog, CallLogRow
 from ops_service_kit.contract import response_checker
+from ops_service_kit.settings import Settings
 
 from .conftest import ADMIN, PRICE, Models, accounts, admin_as, admins, past_the_call_log_policy, save_key, service_as
 
@@ -493,3 +495,13 @@ async def test_a_retried_call_whose_attempt_rows_fail_to_write_keeps_its_charge(
     call = [c for c in found if c["attempt_of"] is None]
     assert len(call) == 1 and Decimal(str(call[0]["cost"])) > 0, found
     assert await rig.models.spent(rig.key_id) == Decimal(str(call[0]["cost"])), "the answered call lost its charge"
+
+
+def test_a_deadline_at_or_past_the_reservation_stops_the_service_at_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A reservation that lapses mid-call frees budget the call then spends; the deadline must end the call first.
+    monkeypatch.setenv("OPS_MODELS_RESERVATION_SECONDS", "300")
+    monkeypatch.setenv("OPS_MODELS_CALL_DEADLINE_S", "299")
+    assert Settings().models_call_deadline_s == 299
+    monkeypatch.setenv("OPS_MODELS_CALL_DEADLINE_S", "300")
+    with pytest.raises(ValidationError, match="models_call_deadline_s"):
+        Settings()

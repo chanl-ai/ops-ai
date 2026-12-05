@@ -582,25 +582,40 @@ def _retry_after_s(e: BaseException) -> float | None:
         return None
 
 
+# The provider's answers that say it did not process the request, so sending it again cannot bill it twice.
+_UNPROCESSED = frozenset({429, 502, 503})
+
+
+def _resendable(e: BaseException) -> bool:
+    """Whether a failed attempt can be sent again without being billed twice: the provider answered that it did not
+    process it (429, 502, 503), or the connection failed before the request was sent. A read timeout, a 500, a 504, a
+    dropped connection or an unreadable answer came after the provider had the request, which it may be generating and
+    billing still."""
+    if getattr(e, "litellm_response_headers", None) is not None:
+        return getattr(e, "status_code", None) in _UNPROCESSED
+    seen: BaseException | None = e
+    while seen is not None:
+        if isinstance(seen, (httpx.ConnectError, httpx.ConnectTimeout)):
+            return True
+        seen = seen.__cause__ or seen.__context__
+    return False
+
+
 @cache
 def _router_class() -> Any:
-    """LiteLLM's Router, refusing to retry a 403, or to wait past the call's `deadline` (a time on the event loop's
-    clock): a Retry-After or backoff longer than the time left raises the attempt's own failure instead of sleeping.
-    LiteLLM reads a Retry-After past a minute as no wait at all, so the provider's own wait is compared here. With no
-    retry policy, LiteLLM's own rules decide the rest: a 400,
-    401 or 404 is answered after one attempt, a 429, 5xx, timeout or dropped connection is sent again. For the openai
-    provider LiteLLM maps a 403 to none of its named errors: it raises its base `APIError` with status 403, which is
-    not an `openai.PermissionDeniedError`, so its own rules retry it, and a retry policy would give it DefaultRetries,
-    the count a 502 (`BadGatewayError`, also unnamed in the policy) gets. The 403 is refused here, before the retry,
-    as a 401 is. No openai-compatible provider served here is known to answer a rate limit with 403; one that does
-    gets its own exception here, named."""
+    """LiteLLM's Router, retrying only an attempt the provider did not process (`_resendable`), and never waiting past
+    the call's `deadline` (a time on the event loop's clock): a Retry-After or backoff longer than the time left raises
+    the attempt's own failure instead of sleeping. LiteLLM reads a Retry-After past a minute as no wait at all, so the
+    provider's own wait is compared here. LiteLLM's own rules would also resend a 500, 504, read timeout or dropped
+    connection, which the provider received and may bill, and a 403, which it raises as its base `APIError`; each is
+    refused here before the retry, and the call keeps one attempt and one charge."""
     litellm = litellm_module()
 
     class _Router(litellm.Router):
         deadline: float = float("inf")
 
         def should_retry_this_error(self, error: Exception, *args: Any, **kwargs: Any) -> Any:
-            if getattr(error, "status_code", None) == 403 or _unread(error):
+            if not _resendable(error):
                 raise error
             parent: Any = super()
             return parent.should_retry_this_error(error, *args, **kwargs)
