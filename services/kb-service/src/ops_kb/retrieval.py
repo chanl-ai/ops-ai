@@ -173,7 +173,9 @@ def fuse(lanes: Mapping[str, Sequence[KeywordHit] | Sequence[MeaningHit]], how: 
             # The unit named is the best one of the lane that ranked the piece highest.
             if piece not in best or rank < best[piece][0]:
                 best[piece] = (rank, r)
-    order = sorted(scores, key=lambda k: scores[k], reverse=True)
+    # Reciprocal ranks differ in the fourth decimal when the lanes merely swap two pieces, so the order follows what
+    # each lane scored the pieces when the fused scores agree to three decimals.
+    order = sorted(scores, key=lambda k: (round(scores[k], 3), sum(lane_scores[k].values())), reverse=True)
     per_item: dict[str, int] = {}
     out: list[Passage] = []
     for piece in order:

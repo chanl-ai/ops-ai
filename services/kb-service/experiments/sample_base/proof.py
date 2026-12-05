@@ -307,9 +307,8 @@ def main(argv: list[str]) -> int:
         return 2
     with OpsAI(base_url=urls["platform"], services=urls, access_token=session["token"], team=session["team"]) as ops:
         kb = ops.knowledge.add_base(f"Sample project base {time.strftime('%Y-%m-%d %H:%M:%S')}", owner=session["email"])
-        # Reranking is off in a new base; the proof asks for it, since the model's read of which piece answers is what
-        # puts the right piece first among pieces the two search lanes score alike.
-        ops.raw.kb.knowledge_bases_update(kb["id"], {"retrieval": {"rerank": True}})
+        if a.rerank:
+            ops.raw.kb.knowledge_bases_update(kb["id"], {"retrieval": {"rerank": True}})
         ids = [
             str(
                 (
