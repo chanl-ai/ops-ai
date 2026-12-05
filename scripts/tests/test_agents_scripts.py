@@ -87,3 +87,18 @@ def test_the_walk_s_own_cases_pass() -> None:
     if "Executable doesn't exist" in done.stderr or "browserType.launch" in done.stderr:
         pytest.skip("no Chromium for Playwright here: run npx playwright install chromium")
     assert done.returncode == 0 and "FAIL" not in done.stdout, done.stdout + done.stderr
+
+
+def _walk_recipe(*args: str) -> str:
+    done = subprocess.run(
+        ["make", "-n", "agent-ui-walk", "ROUTES=/", *args], cwd=ROOT, capture_output=True, text=True, check=False
+    )
+    assert done.returncode == 0, done.stderr
+    return done.stdout
+
+
+def test_the_walk_target_walks_any_console_and_skips_the_local_stack_check() -> None:
+    walk = _walk_recipe("ORIGIN=http://localhost:3016", "ROLES_ENV=/tmp/roles.env", "VERBOSE=1")
+    assert "--origin http://localhost:3016" in walk and "--roles-env /tmp/roles.env" in walk and "--verbose" in walk
+    assert "head-fresh" not in walk, "head-fresh checks the stack this checkout started, not the origin asked for"
+    assert "head-fresh" in _walk_recipe(), "a walk of this checkout's own stack still checks it is fresh"
