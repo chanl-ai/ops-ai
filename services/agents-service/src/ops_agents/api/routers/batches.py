@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse, Response
 from pydantic import Field
 
+from ops_access import can
 from ops_agent_kernel.pii import masked
 from ops_engine import default_registry
 from ops_engine.node_types import start_form
@@ -29,7 +30,7 @@ from ops_store import isolation
 from ...store.batches import MAX_ROWS, Batches, BatchOut, BatchRowOut
 from ...store.tenancy import current_tenant
 from .. import ai_steps_gate
-from ..auth import Principal, principal, reader_of, require_builder, started_by
+from ..auth import Principal, caller_of, principal, reader_of, require_builder, started_by
 from ..deps import Runtime, runtime
 from ..engine_runs import checked_input
 from ..envelope import ok
@@ -133,6 +134,8 @@ async def start_batch(rt: Rt, me: Me, workflow_id: str, body: BatchIn) -> JSONRe
     tenant = current_tenant()
     try:
         info = await files.get(tenant, me.team_id, body.file_id)
+        if info.knowledge:  # read with this service's token, so the person's own right is asked here
+            can(caller_of(me), "knowledge", "view", team=me.team_id, what="knowledge")
         data = await files.read(tenant, me.team_id, body.file_id)
     except FileNotFound:
         raise NotFound(f"File {body.file_id}") from None
