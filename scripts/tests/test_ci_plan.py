@@ -394,7 +394,7 @@ def test_the_release_pull_request_runs_release_gate_alone_and_a_frozen_staging_i
     # A label restarts the run and cancels the one in progress, leaving its ci-ok failed on the same commit.
     assert "labeled" not in trigger["types"], trigger
     staging = yaml.safe_load((ROOT / ".github/workflows/deploy-staging.yml").read_text())["jobs"]
-    held = next(s for j in staging.values() for s in j["steps"] if "freeze or hold" in s.get("name", ""))
+    held = next(s for j in staging.values() for s in j["steps"] if "hold that skipped the deploy" in s.get("name", ""))
     assert "::notice" in held["run"] and "exit 1" not in held["run"], held
 
 
