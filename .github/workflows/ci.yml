@@ -844,6 +844,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     environment: staging
+    # One batch at a time, never cancelled: two batches on one staging app would write to each other's data, and a
+    # cancelled one would leave its `batch` status pending. (The deploy has its own group, staging-deploy.)
+    concurrency:
+      group: staging-batch
+      cancel-in-progress: false
     permissions:
       contents: read
       statuses: write
@@ -863,9 +868,13 @@ jobs:
         run: python3 scripts/staging_batch.py | tee -a "$GITHUB_OUTPUT"
         env:
           SHA: ${{ github.sha }}
+          DEPLOYED: ${{ needs.staging.outputs.sha }}
       - if: steps.batch.outputs.due == 'true'
         name: Mark the batch running
-        run: gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=pending -f context=batch -f description="staging use cases running" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+        env:
+          TARGET: ${{ steps.batch.outputs.sha }}
+          NOTE: ${{ steps.batch.outputs.note }}
+        run: gh api "repos/$GITHUB_REPOSITORY/statuses/$TARGET" -f state=pending -f context=batch -f description="staging use cases running${NOTE:+ ($NOTE)}" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
       - if: steps.batch.outputs.due == 'true'
         uses: ./.github/actions/setup
         with:
@@ -898,11 +907,13 @@ jobs:
         env:
           FAILED: ${{ steps.run.outputs.failed }}
           CODE: ${{ steps.run.outputs.code }}
+          TARGET: ${{ steps.batch.outputs.sha }}
+          NOTE: ${{ steps.batch.outputs.note }}
         run: |
           if [ "$CODE" = 0 ]; then state=success; text="staging use cases: 0 failed"
           elif [ -n "$CODE" ] && [ "${FAILED:-0}" != 0 ]; then state=failure; text="staging use cases: $FAILED failed"
           else state=failure; text="staging use cases did not finish"; fi
-          gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state="$state" -f context=batch -f description="$text" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$TARGET" -f state="$state" -f context=batch -f description="$text${NOTE:+ ($NOTE)}" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
   staging-scan:
     # An rc or hotfix branch's web scan: an OWASP ZAP baseline of staging after the candidate's deploy, so it reads the

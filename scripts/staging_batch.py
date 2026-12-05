@@ -7,8 +7,8 @@ BATCH_COMMITS commits (default 10) landed since the newest commit carrying that 
 passed and at least one commit landed. A pending status younger than 90 minutes means a batch is running, so none is
 due; an older pending status belongs to a run that died and is ignored.
 
-  GITHUB_REPOSITORY=<owner/repo> SHA=<develop head> python3 scripts/staging_batch.py
-      prints due=true|false and since=<sha>
+  GITHUB_REPOSITORY=<owner/repo> SHA=<develop head> DEPLOYED=<deployed commit> python3 scripts/staging_batch.py
+      prints due=true|false, since=<sha>, sha=<commit that gets the status> and note=
 
 `since` is the commit that carries the newest batch status, empty when there is none within the last 30 commits.
 Tests: scripts/tests/test_staging_batch.py.
@@ -34,6 +34,14 @@ def due(commits: int, hours: float, state: str, batch_commits: int = 10, batch_h
     return commits >= batch_commits or (hours >= batch_hours and commits >= 1)
 
 
+def batch_sha(head: str, deployed: str) -> tuple[str, str]:
+    """(commit that gets the status, note for its description). Empty commit: nothing was deployed (a freeze skipped the
+    deploy), so staging runs an older release and no batch runs."""
+    if not deployed:
+        return "", ""
+    return deployed, "" if deployed == head else f"deployed commit {deployed}, not {head}"
+
+
 def _gh(path: str) -> object:
     done = subprocess.run(["gh", "api", path], capture_output=True, text=True, check=True)
     return json.loads(done.stdout)
@@ -55,7 +63,14 @@ def facts(repo: str, head: str) -> tuple[int, float, str, str]:
 
 
 def main() -> int:
-    repo, head = os.environ["GITHUB_REPOSITORY"], os.environ["SHA"]
+    repo = os.environ["GITHUB_REPOSITORY"]
+    head, note = batch_sha(os.environ["SHA"], os.environ.get("DEPLOYED", ""))
+    print(f"sha={head}")
+    print(f"note={note}")
+    if not head:
+        print("due=false")
+        print("batch: no commit was deployed, so staging holds an older release", file=sys.stderr)
+        return 0
     commits, hours, state, since = facts(repo, head)
     go = due(
         commits,

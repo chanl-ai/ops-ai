@@ -7,7 +7,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from staging_batch import due
+import yaml
+from staging_batch import batch_sha, due
 
 
 def test_nine_commits_in_an_hour_is_not_due() -> None:
@@ -26,3 +27,15 @@ def test_a_running_batch_blocks_until_it_is_ninety_minutes_old() -> None:
 
 def test_no_commit_since_the_last_batch_is_never_due() -> None:
     assert not due(commits=0, hours=48, state="success")
+
+
+def test_the_batch_job_has_a_concurrency_group_of_its_own_that_never_cancels() -> None:
+    root = Path(__file__).resolve().parents[2]
+    job = yaml.safe_load((root / ".github/workflows/ci.yml").read_text())["jobs"]["staging-batch"]
+    assert job["concurrency"] == {"group": "staging-batch", "cancel-in-progress": False}
+
+
+def test_the_status_goes_on_the_deployed_commit_and_nothing_runs_when_none_was_deployed() -> None:
+    assert batch_sha("aaa", "aaa") == ("aaa", "")
+    assert batch_sha("aaa", "bbb") == ("bbb", "deployed commit bbb, not aaa")
+    assert batch_sha("aaa", "") == ("", "")
