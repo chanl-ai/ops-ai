@@ -9,7 +9,7 @@
 //        [--states] [--origin http://localhost:3016] [--out .logs/agents/ui-walk] [--roles-env FILE] [--no-seed]
 // A deployed origin has none of the profile's dev people (they exist only in dev mode), so there the roles come from
 // --roles-env, default ~/.config/ops-ai/staging-roles.env (deploy/fly/role_accounts.py): admin, builder, approver,
-// viewer (also named member) and chat_user.
+// viewer (also named member) and chat_user. On a box, set BOX_KEY (the box's ~/box/key) and pass its public address.
 //   node scripts/agents/ui_walk.mjs --self-test     a local page with a known error, a failed request and overflow
 //
 // Output: <out>/<route>-<role>-<width>[-<state>].png and <out>/report.md (plus report.json); one line per page on
@@ -219,6 +219,9 @@ async function walk() {
     for (const role of s.roles) {
       for (const width of s.widths) {
         const ctx = await browser.newContext({ viewport: { width, height: 1000 }, reducedMotion: 'reduce', deviceScaleFactor: 1 });
+        // A box's public address admits only a browser holding its gate cookie (scripts/box-setup.sh), and its console
+        // calls the API on that address, so a walk on the box goes through the gate rather than localhost.
+        if (process.env.BOX_KEY) await ctx.request.get(`${s.origin}/__box?key=${process.env.BOX_KEY}`, { maxRedirects: 0 });
         await routeApi(ctx, process.env, s.origin);
         const page = await ctx.newPage();
         // A sign-in that never leaves the login page says only "timeout"; the calls that failed say why.
