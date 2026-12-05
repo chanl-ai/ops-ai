@@ -192,21 +192,6 @@ class Catalog:
             "x-catalogued": found is not None,
         }
 
-    def refused_setting(self, body: Json, catalog_id: str | None, model_id: str) -> str | None:
-        """A sentence naming the model and the sampling setting in `body` it takes none of, else None. A catalogued
-        model whose facts say it takes no temperature (reasoning models) refuses every sampling knob its
-        provider otherwise takes, so the call is refused here instead of the provider answering 400. Other knobs a
-        model does not take are still left out by `fit`."""
-        found = self.model(catalog_id, model_id)
-        table = self.providers.get(catalog_id or "")
-        if found is None or table is None or found.temperature:
-            return None
-        for name in (n for n in self.table.sampling if n in table.takes):
-            knob = self.knobs[name]
-            if any(_read(body, path) is not None for path in dict.fromkeys([name, knob.wire, *knob.also_wire])):
-                return f"{model_id} does not take a {name} setting; remove {name} from the call or the agent."
-        return None
-
     def fit(self, body: Json, catalog_id: str | None, model_id: str) -> Json:
         """`body` as the provider receives it under the knob rule in this module's docstring."""
         found = self.model(catalog_id, model_id)
