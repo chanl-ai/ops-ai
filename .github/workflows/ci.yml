@@ -58,6 +58,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     outputs:
       full: ${{ steps.plan.outputs.full }}
       release: ${{ steps.plan.outputs.release }}
@@ -79,6 +80,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      - if: ${{ github.event_name == 'pull_request' }}
+        name: At most 3 CI runs per pull request
+        # A fourth run on one pull request is refused unless it carries the label ci-runs-ok (scripts/ci_run_cap.py).
+        # Never on merge_group or push. It runs before the toolchain setup, so a refused run costs seconds.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          BRANCH: ${{ github.head_ref }}
+          RUN_ID: ${{ github.run_id }}
+        run: python3 scripts/ci_run_cap.py
       - uses: ./.github/actions/setup
       - id: plan
         name: Plan the jobs
