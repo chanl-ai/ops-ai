@@ -13,11 +13,16 @@ import { PageLayout } from '@/components/page-layout';
 import { PageSkeleton } from '@/components/shared/page-skeleton';
 import { QueryError } from '@/components/shared/query-states';
 import { SplitView } from '@/components/shared/setting/split-view';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useWide } from '@/hooks/use-wide';
+import { ApiError } from '@/lib/api/contract';
+import { documentCore } from '@/components/knowledge/document-core';
+import { DocumentBadges, DocumentNotices } from '@/components/knowledge/document-notices';
 import { FileDownloadButton } from '@/components/files/file-actions';
 import { FileViewer } from '@/components/files/file-viewer';
 import { READ_BY } from '@/components/knowledge/document-sheet';
 import { blockById, DocumentText, textBoxes } from '@/components/knowledge/document-text';
-import { FreshnessBadge, MimeIcon } from '@/components/knowledge/knowledge-meta';
+import { MimeIcon } from '@/components/knowledge/knowledge-meta';
 import { useFile } from '@/hooks/file-queries';
 import { useItem, useItemText, useVerifyItem } from '@/hooks/knowledge-queries';
 import { useCan } from '@/hooks/me-queries';
@@ -67,6 +72,8 @@ export default function KnowledgeDocumentPage() {
   const verify = useVerifyItem();
   const canVerify = useCan('knowledge', 'edit') === true;
   const [selected, setSelected] = React.useState<string | null>(null);
+  const wide = useWide();
+  const [view, setView] = React.useState('text');
   React.useEffect(() => {
     setPage(asked);
   }, [asked, itemId]);
@@ -77,6 +84,14 @@ export default function KnowledgeDocumentPage() {
   }, [answered, page, text.isPlaceholderData]);
 
   if (item.isPending) return <PageLayout title="Document" backHref="/data/knowledge"><PageSkeleton tableRows={6} showToolbar={false} /></PageLayout>;
+  if (item.isError && item.error instanceof ApiError && (item.error.status === 403 || item.error.status === 404))
+    return (
+      <PageLayout title="Document" backHref="/data/knowledge">
+        <p className="rounded-lg border p-6 text-sm" data-testid="document-refused" role="alert">
+          {documentCore.refusal(item.error.status, item.error.message)}
+        </p>
+      </PageLayout>
+    );
   if (item.isError)
     return (
       <PageLayout title="Document" backHref="/data/knowledge">
@@ -96,6 +111,21 @@ export default function KnowledgeDocumentPage() {
   };
   const facts = [mimeLabel(it.mimeType), it.pageCount ? plural(it.pageCount, 'page') : null, it.version ? `version ${it.version}` : null, it.modifiedAt ? `changed ${shortDate(it.modifiedAt)}` : null].filter(Boolean).join(' · ');
 
+  const originalPane = it.fileId ? <Original fileId={t?.renditionId ?? it.fileId} text={t} page={page} onPage={setPage} selected={selected} onSelect={fromBox} /> : <p className="rounded-lg border p-6 text-sm text-muted-foreground">This document has no original file; its text is on the right.</p>;
+  const textPane = (
+          text.isError ? (
+            <QueryError what="the text read from this document" onRetry={() => text.refetch()} retrying={text.isFetching} error={text.error} />
+          ) : !t ? (
+            <div className="flex flex-col gap-3" data-testid="document-text-loading">
+              <Skeleton className="h-5 w-40" />
+              <Skeleton className="h-20" />
+              <Skeleton className="h-20" />
+            </div>
+          ) : (
+            <DocumentText text={t} selected={selected} onSelect={choose} />
+          )
+  );
+
   return (
     <PageLayout
       icon={<MimeIcon mime={it.mimeType} />}
@@ -105,7 +135,7 @@ export default function KnowledgeDocumentPage() {
       description={
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span>{facts}</span>
-          <FreshnessBadge reviewBy={it.reviewBy} freshness={it.freshness} />
+          <DocumentBadges item={it} />
           <Link href={`/data/sources/${it.sourceId}`} className="inline-flex items-center gap-1 rounded-md hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
             <Folder className="size-3.5" /> {it.sourceName}
           </Link>
@@ -139,27 +169,27 @@ export default function KnowledgeDocumentPage() {
         </div>
       }
     >
-      <SplitView
-        id="knowledge-document"
-        bare
-        defaultLeft={45}
-        leftMin="30"
-        rightMin="35"
-        left={it.fileId ? <Original fileId={t?.renditionId ?? it.fileId} text={t} page={page} onPage={setPage} selected={selected} onSelect={fromBox} /> : <p className="rounded-lg border p-6 text-sm text-muted-foreground">This document has no original file; its text is on the right.</p>}
-        right={
-          text.isError ? (
-            <QueryError what="the text read from this document" onRetry={() => text.refetch()} retrying={text.isFetching} error={text.error} />
-          ) : !t ? (
-            <div className="flex flex-col gap-3" data-testid="document-text-loading">
-              <Skeleton className="h-5 w-40" />
-              <Skeleton className="h-20" />
-              <Skeleton className="h-20" />
-            </div>
-          ) : (
-            <DocumentText text={t} selected={selected} onSelect={choose} />
-          )
-        }
-      />
+      <DocumentNotices item={it} />
+      {wide ? (
+        <SplitView id="knowledge-document" bare defaultLeft={45} leftMin="30" rightMin="35" left={originalPane} right={textPane} />
+      ) : (
+        <Tabs value={view} onValueChange={setView} data-testid="document-switch">
+          <TabsList className="w-full">
+            <TabsTrigger value="text" className="flex-1">
+              Text
+            </TabsTrigger>
+            <TabsTrigger value="original" className="flex-1">
+              Original
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value="text" className="pt-3">
+            {textPane}
+          </TabsContent>
+          <TabsContent value="original" className="pt-3">
+            {originalPane}
+          </TabsContent>
+        </Tabs>
+      )}
     </PageLayout>
   );
 }

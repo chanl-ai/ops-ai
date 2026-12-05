@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { AlertTriangle, BadgeCheck, BookOpen, Copy, ExternalLink, History, MinusCircle, PauseCircle, Search, Trash2, UserRound } from 'lucide-react';
+import { BadgeCheck, BookOpen, ExternalLink, Search, Trash2, UserRound } from 'lucide-react';
 
 import { FileDownloadButton } from '@/components/files/file-actions';
 import { DetailSheet, type DetailSheetNavigation } from '@/components/shared/detail-sheet';
@@ -13,7 +13,6 @@ import { FormField } from '@/components/shared/form-field';
 import { LoadingButton } from '@/components/shared/loading-button';
 import { QueryError } from '@/components/shared/query-states';
 import { useItemPieces } from '@/hooks/knowledge-queries';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -27,7 +26,8 @@ import { cn } from '@/lib/utils';
 
 import { PRESET_LABEL, STRATEGY_LABEL } from '@/components/sources/ingest-meta';
 
-import { ERROR_CLASS_LABEL, FreshnessBadge, ItemStatusBadge, MimeIcon, SensitivityBadge } from './knowledge-meta';
+import { DocumentNotices } from './document-notices';
+import { FreshnessBadge, ItemStatusBadge, MimeIcon, SensitivityBadge } from './knowledge-meta';
 
 export const READ_BY: Record<string, string> = { text: 'Text', ocr: 'OCR', mixed: 'Mixed: text and OCR', model: 'Read by a model' };
 /** The document view of an item, opened at `page` when a citation names one. */
@@ -179,56 +179,7 @@ export function DocumentSheet({
           </div>
         ) : (
           <div className="flex flex-col gap-4">
-            {item.status === 'failed' && (
-              <Alert variant="destructive">
-                <AlertTriangle className="size-4" />
-                <AlertTitle>{item.error}</AlertTitle>
-                <AlertDescription>
-                  {item.errorClass ? `${ERROR_CLASS_LABEL[item.errorClass]} error. ` : ''}Fix the file at the source or upload an unlocked copy, then sync the source.
-                </AlertDescription>
-              </Alert>
-            )}
-            {item.status === 'held' && item.held && (
-              <Alert>
-                <PauseCircle className="size-4" />
-                <AlertTitle>Held: missing {item.held.missing.join(', ')}</AlertTitle>
-                <AlertDescription>
-                  {item.held.kbNames.join(', ')} {item.held.kbNames.length === 1 ? 'requires' : 'require'} these fields, so this document is stored but not indexed or searched.
-                </AlertDescription>
-              </Alert>
-            )}
-            {item.status === 'excluded' && (
-              <Alert>
-                <MinusCircle className="size-4" />
-                <AlertTitle>{item.excludedBy ?? 'Excluded'}</AlertTitle>
-                <AlertDescription>Change the source’s rules to bring it back; the next sync then indexes it.</AlertDescription>
-              </Alert>
-            )}
-            {item.duplicateOf && (
-              <Alert>
-                <Copy className="size-4" />
-                <AlertTitle>Indexed once, as {item.duplicateCopy?.title ?? 'another document'}</AlertTitle>
-                <AlertDescription className="flex flex-col items-start gap-2">
-                  <p>
-                    {item.duplicateCopy
-                      ? `The content is identical to the copy in ${item.duplicateCopy.sourceName}, so search returns that one.`
-                      : "The content is identical to another document's, so search returns that one."}
-                  </p>
-                  {onOpenItem && (
-                    <Button size="sm" variant="outline" onClick={() => onOpenItem(item.duplicateOf!)}>
-                      Open the indexed copy
-                    </Button>
-                  )}
-                </AlertDescription>
-              </Alert>
-            )}
-            {item.versionStatus === 'superseded' && (
-              <Alert>
-                <History className="size-4" />
-                <AlertTitle>Superseded by {item.supersededBy}</AlertTitle>
-                <AlertDescription>Kept and searchable only for questions asked as of a date when this version was in force.</AlertDescription>
-              </Alert>
-            )}
+            <DocumentNotices item={item} onOpenItem={onOpenItem} />
             {item.url && (
               <Button asChild size="sm" variant="outline" className="w-fit">
                 <a href={item.url} target="_blank" rel="noreferrer">
