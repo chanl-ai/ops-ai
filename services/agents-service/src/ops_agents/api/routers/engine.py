@@ -2092,7 +2092,7 @@ async def redrive_engine_run(rt: Rt, me: Me, run_id: str, body: RedriveRequest =
     onto = await _repin_to_live(rt, run) if body.version == "live" else None
     redriven, changed = await runs(rt).redrive(run_id, onto=onto)
     if not changed or redriven is None:
-        raise Conflict("Only a failed or stuck run can be redriven.", code="run_not_redrivable")
+        raise Conflict("Only a failed or stuck run can be retried from its failed step.", code="run_not_redrivable")
     await EventLog(rt.db).append(
         thread_id=run_id, team_id=run.team_id, run_id=run_id, type_="redriven", node=None, data={"by": me.actor}
     )

@@ -45,12 +45,13 @@ await withUiStack(
       const button = page.getByTestId('run-redrive');
       await button.waitFor({ timeout: 60_000 });
       const label = (await button.innerText()).trim();
+      const title = await button.getAttribute('title');
       const body = await page.locator('body').innerText();
-      check('1a a failed run offers "Retry from the failed step" and no screen text says Redrive', /^Retry from the failed step$/.test(label) && !/redrive|redriv/i.test(body), { label });
+      check('1a a failed run offers Retry, titled "Retry from the failed step", and no screen text says Redrive', /^Retry$/.test(label) && title === 'Retry from the failed step' && !/redrive|redriv/i.test(body), { label, title });
       await button.click({ timeout: 60_000 });
       const live = page.getByTestId('run-redrive-live');
       const offered = await live.waitFor({ timeout: 15_000 }).then(() => true, () => false);
-      check('2 Retry from the failed step offers the live version beside the one the run started on', offered && (await page.getByTestId('run-redrive-pinned').count()) === 1, { offered });
+      check('2 Retry offers the live version beside the one the run started on', offered && (await page.getByTestId('run-redrive-pinned').count()) === 1, { offered });
       // The run is already Failed before the choice, so wait for the redrive's answer, then for the badge to move on.
       const sent = offered
         ? await Promise.all([page.waitForResponse((r) => r.url().includes(`/runs/${runId}/redrive`), { timeout: 30_000 }), live.click()]).then(([r]) => r.status(), () => 0)

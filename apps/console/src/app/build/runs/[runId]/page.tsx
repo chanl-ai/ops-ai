@@ -90,7 +90,7 @@ export default function EngineRunPage() {
     try {
       await redrive.mutateAsync({ runId: run.id, version });
     } catch (e) {
-      setRetryError(e instanceof Error ? e.message : 'The run was not redriven');
+      setRetryError(e instanceof Error ? e.message : 'The run was not retried');
     }
   };
   const step = open === null ? null : (run.steps[open] ?? null);
@@ -133,8 +133,8 @@ export default function EngineRunPage() {
           {run.status === 'failed' && run.canRedrive && (newer ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <LoadingButton isLoading={redrive.isPending} loadingText="Redriving…" data-testid="run-redrive">
-                  <RotateCcw /> Redrive <ChevronDown />
+                <LoadingButton isLoading={redrive.isPending} loadingText="Retrying…" data-testid="run-redrive" title="Retry from the failed step">
+                  <RotateCcw /> Retry <ChevronDown />
                 </LoadingButton>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
@@ -157,12 +157,12 @@ export default function EngineRunPage() {
           ) : (
             <LoadingButton
               isLoading={redrive.isPending}
-              loadingText="Redriving…"
+              loadingText="Retrying…"
               data-testid="run-redrive"
-              title="Go on from the failed step"
+              title="Retry from the failed step"
               onClick={() => redriveOn('pinned')}
             >
-              <RotateCcw /> Redrive
+              <RotateCcw /> Retry
             </LoadingButton>
           ))}
         </>
@@ -202,7 +202,7 @@ export default function EngineRunPage() {
             {/* A refused Retry refetches the run; once it has moved on, the page shows where it is and the error goes. */}
             {retryError && (run.status === 'stuck' || run.status === 'failed') && (
               <Alert variant="destructive" data-testid="run-retry-error">
-                <AlertTitle>{run.status === 'failed' ? 'Could not redrive' : 'Could not retry'}</AlertTitle>
+                <AlertTitle>{run.status === 'failed' ? 'Could not retry from the failed step' : 'Could not retry'}</AlertTitle>
                 <AlertDescription>{retryError}</AlertDescription>
               </Alert>
             )}

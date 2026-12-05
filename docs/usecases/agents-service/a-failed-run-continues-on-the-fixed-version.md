@@ -28,7 +28,7 @@ runs against the stack `make up` started, with its own data deleted at the end. 
 |---|---|---|---|---|
 | S1 | A run that failed on a fixed version continues on the live version | api | 1, 2, 3 | 3 |
 | S2 | Steps the fix did not change do not run again | api | 4 | 4 |
-| S3 | On the failed run's page, Redrive offers the live version and choosing it ends the run Approved | ui | 1, 2, 3 | 3 |
+| S3 | On the failed run's page, Retry offers the live version and choosing it ends the run Approved | ui | 1, 2, 3 | 3 |
 
 ## Preconditions
 
@@ -42,7 +42,7 @@ runs against the stack `make up` started, with its own data deleted at the end. 
 |---|---|---|
 | 1 | Publish version 1 and start a refund of 250 | The run fails on version 1 |
 | 2 | Publish version 2 with the limit raised to 1,000 | Version 2 is live |
-| 3 | Redrive the run onto the live version (`POST /v1/runs/{id}/redrive` with `{"version": "live"}`) | 200; the run ends Approved on version 2 |
+| 3 | Retry the run from its failed step onto the live version (`POST /v1/runs/{id}/redrive` with `{"version": "live"}`) | 200; the run ends Approved on version 2 |
 | 4 | Read the run's steps | The data step ran once; the changed rule ran twice, once on each version |
 
 ## Acceptance layers
