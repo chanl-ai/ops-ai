@@ -540,3 +540,60 @@ def test_a_queue_group_that_moves_code_into_docs_still_runs_the_use_case_shards(
         check=True,
     )
     assert "usecases=true" in out.stdout.splitlines(), out.stdout
+
+
+def _pull_request_test_merge(tmp_path: Path, pr_file: str) -> tuple[Path, str]:
+    """A repo shaped like a pull request's checkout: develop gained a Makefile change after the PR's base (A), and HEAD
+    is the test merge of the PR's commit into develop's tip, first parent the tip. Returns (repo, A)."""
+    repo = tmp_path / "repo"
+    for name in ("ci-plan.sh", "verify-changed.sh"):
+        (repo / "scripts").mkdir(parents=True, exist_ok=True)
+        (repo / "scripts" / name).write_text((ROOT / "scripts" / name).read_text())
+    (repo / "scripts" / "verify-changed.sh").chmod(0o755)
+    (repo / "make").mkdir()
+    (repo / "make" / "python.mk").write_text("VERIFY_POOL = pool-a\n")
+    (repo / "services" / "a-service").mkdir(parents=True)
+    (repo / "services" / "a-service" / "Makefile").write_text("verify:\n\t@true\n")
+    (repo / "Makefile").write_text("# v1\n")
+    git = ["git", "-c", "user.email=t@t", "-c", "user.name=t"]
+
+    def run(*args: str) -> str:
+        return subprocess.run([*git, *args], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+
+    run("init", "-q", "-b", "develop")
+    run("add", "-A")
+    run("commit", "-qm", "base")
+    base = run("rev-parse", "HEAD")
+    run("switch", "-qc", "pr")
+    (repo / pr_file).parent.mkdir(parents=True, exist_ok=True)
+    (repo / pr_file).write_text("# the pull request's change\n")
+    run("add", "-A")
+    run("commit", "-qm", "pr")
+    run("switch", "-q", "develop")
+    (repo / "Makefile").write_text("# v2\n")
+    run("commit", "-qam", "develop gains a Makefile change")
+    run("switch", "-qc", "merge")
+    run("merge", "-q", "--no-ff", "-m", "test merge", "pr")
+    return repo, base
+
+
+def _plan_of_pull_request(repo: Path, base: str) -> list[str]:
+    done = subprocess.run(
+        ["bash", "scripts/ci-plan.sh", base],
+        cwd=repo,
+        env={**CLEAN_MAKE_ENV, "GITHUB_EVENT_NAME": "pull_request"},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return done.stdout.splitlines()
+
+
+def test_a_pull_request_is_planned_from_the_base_tip_not_from_the_lagging_base_sha(tmp_path: Path) -> None:
+    repo, base = _pull_request_test_merge(tmp_path, "services/a-service/a.py")
+    assert "full=false" in _plan_of_pull_request(repo, base)
+
+
+def test_a_pull_request_that_changes_the_makefile_is_still_a_full_plan(tmp_path: Path) -> None:
+    repo, base = _pull_request_test_merge(tmp_path, "make/x.mk")
+    assert "full=true" in _plan_of_pull_request(repo, base)
