@@ -503,13 +503,21 @@ def _failure(e: BaseException) -> tuple[str, str | None]:
 
 def _this_attempt(e: BaseException) -> Iterator[BaseException]:
     """The exceptions behind one failed attempt, `e` first. LiteLLM sends a retry inside the `except` block of the
-    attempt before it, so that attempt's exception is chained on as context; the walk stops at it (the next LiteLLM
-    exception after `e`), and only this attempt's own failure is read."""
-    yield e
-    seen = e.__cause__ or e.__context__
-    while seen is not None and type(seen).__module__ != "litellm.exceptions":
+    attempt before it, so that attempt's exception is chained on as context; the walk stops at it, the first LiteLLM
+    exception after this attempt's own causes, and only this attempt's failure is read. When the retries run out the
+    router raises its own LiteLLM exception over the last attempt's, so the LiteLLM exceptions at the head are all read.
+    """
+    seen: BaseException | None = e
+    while seen is not None and _litellm_raised(seen):
         yield seen
         seen = seen.__cause__ or seen.__context__
+    while seen is not None and not _litellm_raised(seen):
+        yield seen
+        seen = seen.__cause__ or seen.__context__
+
+
+def _litellm_raised(e: BaseException) -> bool:
+    return type(e).__module__ == "litellm.exceptions"
 
 
 def _unread(e: BaseException) -> bool:
