@@ -965,6 +965,130 @@
      "within": "meter-data"
     }
    ]
+  },
+  {
+   "id": "q41",
+   "kind": "fact",
+   "project": "claims-intake",
+   "question": "Who owns the time to recover the Intake service for the claims intake redesign?",
+   "expected_answer": "Omar Haddad",
+   "facts": [
+    {
+     "docs": [
+      "claims-intake-service-levels.xlsx"
+     ],
+     "piece_has": "Time to recover the Intake service | fifteen minutes | Omar Haddad",
+     "answer_has": [
+      [
+       "Omar Haddad"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "q42",
+   "kind": "fact",
+   "project": "meter-data",
+   "question": "Who owns the reads received on time target of the meter data platform, and what is the target?",
+   "expected_answer": "Tomas Varga owns it; the target is 99.5 percent.",
+   "facts": [
+    {
+     "docs": [
+      "meter-data-service-levels.xlsx"
+     ],
+     "piece_has": "reads received on time | 99.5 percent | Tomas Varga",
+     "answer_has": [
+      [
+       "Tomas Varga"
+      ],
+      [
+       "99.5"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "q43",
+   "kind": "fact",
+   "project": "sb-lending",
+   "question": "What share of small business lending applications must be decided within two days?",
+   "expected_answer": "80 percent",
+   "facts": [
+    {
+     "docs": [
+      "sb-lending-service-levels.xlsx"
+     ],
+     "piece_has": "applications decided within two days | 80 percent | Yuki Tanaka",
+     "answer_has": [
+      [
+       "80 percent",
+       "80%"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "q44",
+   "kind": "fact",
+   "project": "claims-intake",
+   "question": "What problem did the claims intake redesign kickoff say it was solving?",
+   "expected_answer": "Photo uploads arrive in bursts after storms and the adjusters' system could not keep up.",
+   "facts": [
+    {
+     "docs": [
+      "claims-intake-kickoff-deck.pptx"
+     ],
+     "piece_has": "bursts after storms",
+     "answer_has": [
+      [
+       "burst",
+       "storm"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "q45",
+   "kind": "fact",
+   "project": "clinic-scheduling",
+   "question": "Who led the clinic scheduling service kickoff?",
+   "expected_answer": "Hannah Brooks",
+   "facts": [
+    {
+     "docs": [
+      "clinic-scheduling-kickoff-deck.pptx"
+     ],
+     "piece_has": "Led by Hannah Brooks",
+     "answer_has": [
+      [
+       "Hannah Brooks"
+      ]
+     ],
+     "also_in_other_projects": []
+    }
+   ]
+  },
+  {
+   "id": "q46",
+   "kind": "unanswerable",
+   "project": "clinic-scheduling",
+   "question": "What is the reminder text delivery target for the clinic scheduling service?",
+   "expected_answer": null,
+   "facts": [],
+   "absent": [
+    {
+     "term": "reminder",
+     "within": "clinic-scheduling"
+    }
+   ]
   }
  ]
 }

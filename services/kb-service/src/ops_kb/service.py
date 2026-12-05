@@ -2498,7 +2498,9 @@ class KnowledgeService:
                 if self.query_model is None:
                     raise QueryStepFailed("no_query_model")
                 async with asyncio.timeout_at(deadline):
-                    scores = await self.query_model.scores(question, [p.text for p in pool], alias=alias, tenant=tenant)
+                    scores = await self.query_model.scores(
+                        question, [_judged_text(p) for p in pool], alias=alias, tenant=tenant
+                    )
                 ranked = sorted(
                     zip(pool, scores, strict=True), key=lambda ps: ps[1], reverse=True
                 )  # sorted is stable, so equal scores keep the fused order
@@ -3770,6 +3772,13 @@ _COMMON = frozenset((
     "to", "was", "we", "what", "when", "where", "which", "who", "will", "with", "you", "your", "yes", "no", "not",
     "any", "all", "may",
 ))  # fmt: skip
+
+
+def _judged_text(p: Passage) -> str:
+    """A piece as the reranker reads it: under its document and heading, since a piece such as "Led by Dana" says
+    nothing about what it belongs to."""
+    where = f"{p.title} — {p.section}" if p.section and p.section != p.title else p.title
+    return f"{where}\n{p.text}"
 
 
 def adds_words(answer: str, passage: str) -> list[str]:

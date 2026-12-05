@@ -34,6 +34,7 @@ class FakeQuery:
     def __init__(self, scores: dict[str, float] | None = None, rewritten: str = "", fail: bool = False) -> None:
         self.by_word, self.rewritten, self.fail = scores or {}, rewritten, fail
         self.asked: list[tuple[str, Any]] = []
+        self.pieces: list[str] = []
 
     async def rewrite(self, question: str, instruction: str, *, alias: str, tenant: str) -> str:
         self.asked.append(("rewrite", (question, instruction, alias)))
@@ -43,6 +44,7 @@ class FakeQuery:
 
     async def scores(self, question: str, pieces: list[str], *, alias: str, tenant: str) -> list[float]:
         self.asked.append(("rerank", (question, len(pieces), alias)))
+        self.pieces = pieces
         if self.fail:
             raise QueryStepFailed("model_unavailable: provider_down")
         return [next((v for w, v in self.by_word.items() if w in p), 0.0) for p in pieces]
@@ -166,3 +168,14 @@ def test_the_search_wait_ends_before_any_caller_of_the_search_stops_waiting() ->
     tools_wait_s = 5.0
     default = Settings.model_fields["kb_search_wait_s"].default
     assert default < min(tools_wait_s, Endpoint.model_fields["timeout_s"].default), default
+
+
+async def test_the_reranker_reads_each_piece_under_its_document_and_heading(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    """A piece such as "Led by Dana" says nothing about what it belongs to; its document title and heading do."""
+    fake = FakeQuery({"25 dollars": 9})
+    async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=fake) as client:
+        await search(client, await base_with_pages(client, {"rerank": True}), "domestic wire")
+    fees = next(p for p in fake.pieces if "25 dollars" in p)
+    assert fees.startswith("Wire fees") and "Fees" in fees.split("25 dollars")[0], fees

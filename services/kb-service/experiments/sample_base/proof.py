@@ -111,8 +111,9 @@ def _text_of(path: Path) -> str:
         return "\n".join([p.text for p in doc.paragraphs] + cells)
     if suffix == ".xlsx":
         book = load_workbook(path)
+        # A sheet is one piece with a row to a line and cells joined by " | ", which is how a question quotes it.
         return "\n".join(
-            str(c.value) for sheet in book for row in sheet.iter_rows() for c in row if c.value is not None
+            " | ".join(str(c.value) for c in row if c.value is not None) for sheet in book for row in sheet.iter_rows()
         )
     if suffix == ".pptx":
         deck = Presentation(str(path))
@@ -299,6 +300,9 @@ def main(argv: list[str]) -> int:
         return 2
     with OpsAI(base_url=urls["platform"], services=urls, access_token=session["token"], team=session["team"]) as ops:
         kb = ops.knowledge.add_base(f"Sample project base {time.strftime('%Y-%m-%d %H:%M:%S')}", owner=session["email"])
+        # Reranking is off in a new base; the proof asks for it, since the model's read of which piece answers is what
+        # puts the right piece first among pieces the two search lanes score alike.
+        ops.raw.kb.knowledge_bases_update(kb["id"], {"retrieval": {"rerank": True}})
         ids = [
             str(
                 (
