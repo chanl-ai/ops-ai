@@ -1,6 +1,6 @@
 {
   "date": "2026-12-04",
   "title": "Knowledge files follow knowledge access",
-  "description": "A chat user downloads the attachment they sent, but cannot open a knowledge base's file from a citation or list the team's files.",
+  "description": "A chat user opens their own attachment but cannot list the team's files, or open or attach a knowledge base's file.",
   "tag": "fix"
 }

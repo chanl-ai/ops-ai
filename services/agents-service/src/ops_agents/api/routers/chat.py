@@ -885,7 +885,7 @@ async def chat_turn(
         reader = cast(ChatAttachmentReader | None, rt.chat_attachments)
         if reader is None:
             raise Unavailable("Attached files are read through Files, which this installation does not run.")
-        read = await reader.read(current_tenant(), str(row.team_id), asked=asked, earlier=earlier)
+        read = await reader.read(current_tenant(), str(row.team_id), asked=asked, earlier=earlier, person=caller_of(me))
         notes = read.notes
         graph_input["attached_files"] = [
             {"fileId": f.file_id, "name": f.name, **({"unread": f.unread} if f.unread else {})} for f in read.files

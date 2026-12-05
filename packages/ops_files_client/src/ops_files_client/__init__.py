@@ -13,7 +13,7 @@ from collections.abc import AsyncIterator
 from typing import Any, Literal, cast
 
 import httpx
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 from ops_identity import ServiceCallError, ServiceClient, segment
@@ -24,6 +24,7 @@ __all__ = [
     "FileInfo",
     "FileNotFound",
     "FileNotReady",
+    "FileRef",
     "FileScan",
     "FilesClient",
     "FilesRefused",
@@ -59,6 +60,13 @@ class FileScan(_In):
     detail: str | None = None
 
 
+class FileRef(_In):
+    """What uses a file: a `source` is a knowledge base's source."""
+
+    type: str
+    id: str
+
+
 class FileInfo(_In):
     id: str
     name: str
@@ -72,6 +80,14 @@ class FileInfo(_In):
     reference_count: int = 0
     # public, internal, confidential or restricted (files-service's label); internal when an older service sends none.
     sensitivity: str = "internal"
+    # Sent on one file's detail (`get`); a list or a write answers none.
+    references: list[FileRef] = Field(default_factory=list[FileRef])
+
+    @property
+    def knowledge(self) -> bool:
+        """A knowledge base's file, read only by whoever may read knowledge: a `knowledge_*` purpose, or any file a
+        source uses (files-service's rule, tenant_files._knowledge_file)."""
+        return self.purpose.startswith("knowledge_") or any(r.type == "source" for r in self.references)
 
 
 class StoredFile(_In):

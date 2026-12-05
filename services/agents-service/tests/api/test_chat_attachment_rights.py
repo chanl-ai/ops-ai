@@ -14,7 +14,7 @@ NO_SEARCH = person("lena", "team_ops", "builder", unticked=(("knowledge", "view"
 
 async def test_a_person_refused_knowledge_search_reads_no_knowledge_file_by_attaching_it(stack: Stack) -> None:  # noqa: F811
     """One file stored for a base, one a base's source uses (a `source` reference): each refused before its text is
-    read; the person's own attachment is still read."""
+    read; the person's own attachment is still read, and told as unread once a base uses it."""
     c, rt = stack
     rig = Rig(rt)
     made = await c.post("/chat/threads", json={"agentId": "ag_fraud", "kbIds": ["kb_people"]}, headers=NO_SEARCH)
@@ -29,10 +29,19 @@ async def test_a_person_refused_knowledge_search_reads_no_knowledge_file_by_atta
             f"/chat/threads/{tid}/messages", json={"content": ASK, "attachments": [kb_file]}, headers=NO_SEARCH
         )
         assert res.status_code == 403, (kb_file["name"], res.status_code, res.text[:200])
-    assert rig.documents.reads == 0
+    assert not rig.documents.readings, rig.documents.readings
     res = await c.post(
         f"/chat/threads/{tid}/messages",
         json={"content": ASK, "attachments": [own]},
         headers={**NO_SEARCH, "Accept": "text/event-stream"},
     )
-    assert res.status_code == 200 and rig.documents.reads == 1, res.text[:200]
+    assert res.status_code == 200 and set(rig.documents.readings) == {(own["fileId"], "auto")}, res.text[:200]
+    # Their attachment joins a knowledge base later: the next turn says so and the conversation goes on.
+    rig.files.references[own["fileId"]] = {("source", "src_2")}
+    res = await c.post(
+        f"/chat/threads/{tid}/messages",
+        json={"content": "What did I attach?"},
+        headers={**NO_SEARCH, "Accept": "text/event-stream"},
+    )
+    assert res.status_code == 200, res.text[:200]
+    assert "fees.pdf" in res.text and "which you may not read" in res.text, res.text[-400:]

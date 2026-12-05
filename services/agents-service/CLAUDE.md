@@ -84,6 +84,7 @@ stack's chat alias points at one. Reference: [make/CLAUDE.md](../../make/CLAUDE.
 
 ## Known traps
 
+- A route reads another service with the service token on a person's behalf (chat attachments) => that service's person checks are skipped; ask `can()` for the person before using what it returns (`ChatAttachmentReader._file`)
 - A migration that creates a tenant or team table => create its SQL Server security policy after the table (`mssql_predicates_ddl`, then `isolation_ddl`) and drop it before the table (`isolation_drop_ddl`); SQL Server refuses to drop a table a policy is bound to (error 3729), and only the store-mssql CI job runs that path
 - A store helper that takes a team list => an empty list reads every team; pass the caller's teams and test the empty case
 - A new team-owned table such as an outbox or schedule table => add it to the team-boundary list and regenerate the store inventory
