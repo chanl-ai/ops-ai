@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """One review per change, in the builder's lane, before the push.
 
-`review` hands a fresh reviewer only the diff against origin/develop and records a PASS under the git common
-directory, so every worktree of the clone shares it. `status` turns a PASS for the current head into a GitHub commit
-status after the push. A branch gets two review rounds; the third run without a PASS exits 2.
+`review` hands a fresh reviewer the diff against origin/develop (it may also read the checkout and run the touched
+tests) and records a PASS under the git common directory, so every worktree of the clone shares it. `status` turns a
+PASS for the current head into a GitHub commit status after the push. A branch gets two review rounds; the third run
+without a PASS exits 2.
 
   lane_review.py review     exit 0 PASS, 1 CHANGES or a refusal, 2 rounds used up
   lane_review.py status     exit 0 status written (or printed with --dry), 1 no record for the head sha
@@ -26,7 +27,8 @@ from pathlib import Path
 BASE_REF = "origin/develop"
 MAX_ROUNDS = 2
 PROMPT = (
-    "You have only this diff, no card and no plan. Review it for defects. List each defect as "
+    "You have this diff and the whole checkout: read any file and run the tests the change touches. You have no "
+    "card, no plan and no builder notes. Review the change for defects. List each defect as "
     "`file:line problem (blocker|should|nit)`, one per line. End with a last line that is exactly PASS "
     "(no blocker) or CHANGES (at least one blocker or should)."
 )
