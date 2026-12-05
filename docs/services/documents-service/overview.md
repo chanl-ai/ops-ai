@@ -142,15 +142,32 @@ layout per offered group; a read saved before that gets its fingerprint on the f
 A document type version sets `dateOrder`, how a numeric date reads: `MDY` (03/04/2026 is March 4, the default, for US
 documents) or `DMY`.
 
-A version may carry checks across its fields, from two kinds: `sum` (`fields` must add up to `equals`
-within `tolerance`, 0.01 by default) and `before` (the `earlier` date must not come after the `later`). A check runs
-only when every field it names has a value. After scoring, every field a rule rejected (its type, now named
-`rejected: "type"`, its pattern, emptyWhen, or a check) is asked again in one model call naming only those fields and
-why each failed; a re-read value that passes every rule replaces the first (`reread: true`), and one that fails again
-goes to review with `rejected` naming the rule (`check:<id>` for a check) and the first value kept as
-`extractedValue`. A template read does the same and stays on the template path; a required zone that reads nothing
-still sends the file to the model. A new version that does not name `checks` carries the latest forward, dropping one
-naming a field it lacks.
+A version may carry checks across its fields. Each names leaves by path (`total`, `bill_to.name`, and a list's
+column for every row as `line_items[*].amount`; `ops_extract/rules.py` holds the shapes):
+
+| Kind | Fails when |
+|---|---|
+| `sum` | `fields` do not add up to `equals` within `tolerance` (0.01 by default) |
+| `before` | an `earlier` date comes after a `later` one; either side may be a column (a statement period over every row) |
+| `rows_sum` | a column (`rows`, or `fields` mixing columns and leaves) does not add up to `equals`; a list with no rows sums to 0, so an empty table fails its total |
+| `running_balance` | a row's `balance` is not the one before it (`opening` for the first row) plus its `amount` (or `credit` less `debit`), or the last is not `closing` |
+| `format` | a leaf or any cell of a column does not match `pattern` |
+| `required_if` | `field` is empty while `when` has a value |
+| `ordered` | a column is not in ascending order |
+
+Apart from `rows_sum` on an empty list and `required_if`, a check runs only when the values it compares are there.
+`onFail` says what a failing check does: `judge` (the default for every kind but `sum` and `before`) sends the lists and
+fields it names to the second read's judge with the page images, replaces them with the judge's answer (each leaf and
+cell then reads `judged`), and runs the checks again; `review` (the default for `sum` and `before`) sends the leaves it
+names to a person. A check still failing after the judge goes to review, and `summary.checksFailed` names it. The judge
+runs only when the second reader is on; with it off a judge check goes to review.
+
+After scoring, every field a rule rejected (its type, now named `rejected: "type"`, its pattern, emptyWhen, or a `sum`
+or `before` check) is asked again in one model call naming only those fields and why each failed; a re-read value
+that passes every rule replaces the first (`reread: true`), and one that fails again goes to review with `rejected`
+naming the rule (`check:<id>` for a check) and the first value kept as `extractedValue`. A template read does the same
+and stays on the template path; a required zone that reads nothing still sends the file to the model. A new version
+that does not name `checks` carries the latest forward, dropping one naming a field it lacks.
 
 A version may let reads show the model the page image (`pageImages`, off by default). The image carries
 everything printed on the page to the model provider, so three settings must all allow it: the version (turning it on
@@ -262,6 +279,15 @@ after the run, since an answer does not name its model.
 | missing | no value, though the page was read |
 | rejected | the service refused the value under the field's rules (no value, `rejected` names the rule) |
 | unread | the page never reached the model, or the extraction failed |
+
+`SET=<dir>` measures a generated set instead. A kind in its `set.json` with a `shape` (groups and lists) reads through a
+document type `measure_<kind>` made or versioned from that shape and its instructions, with no checks, and its
+documents carry `values` truth. Those are scored per header leaf, per cell (truth rows aligned to read rows in order,
+else by best match on half the cells) and per list row count, and a document is exact when all three are right. Every
+number is printed twice: strict (`document_types.matches`, what the bar is read on) and loose (case, edge punctuation
+and spaces around `-` or `/` ignored, or the printed value matching); the loose comparison lives only in the scorer.
+`RECORD=<file>` writes each read's reply (each leaf and cell as printed, with its quote and page) after a real run, and
+`REPLAY=<file> SET=<dir>` scores those replies again through `ops_extract.result.scored` with no stack, model or key.
 
 "Right page" counts correct values cited on the page the truth names; it is tracked, not gated. The report prints a
 table per kind, the kinds side by side, the overall as a micro total and as the average across kinds, then the

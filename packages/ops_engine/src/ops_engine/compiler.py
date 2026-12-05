@@ -1001,9 +1001,10 @@ async def ai_extract(call: NodeCall) -> Outcome:
         )
     if status == "failed":
         error = cast(Json, answer.get("error") or {})
-        if error.get("code") == "schema_error":
+        # The document itself decided these, so a retry fails the same way: the workflow's error port handles them.
+        if error.get("code") in ("schema_error", "check_rejected"):
             return Outcome(
-                "error", {"error": error.get("message"), "code": "schema_error", "details": error.get("details")}
+                "error", {"error": error.get("message"), "code": error.get("code"), "details": error.get("details")}
             )
         raise OutsideAnswerError(f"the extraction failed ({error.get('code')}): {error.get('message')}")
     # The extraction's id stays on the output: the run page links the read to it, and its model call is logged under it.

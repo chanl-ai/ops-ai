@@ -30,8 +30,10 @@ RUN rm -f /etc/apt/sources.list.d/yarn.list \
       openssl \
       lsof \
       socat \
+      pandoc \
       tesseract-ocr \
       tesseract-ocr-eng \
+      tesseract-ocr-osd \
  && apt-get clean && rm -rf /var/lib/apt/lists/* \
  && pip install --no-cache-dir --break-system-packages ${UV_DEFAULT_INDEX:+--index-url $UV_DEFAULT_INDEX} 'fastapi>=0.115' 'uvicorn[standard]>=0.30' 'pydantic>=2'
 

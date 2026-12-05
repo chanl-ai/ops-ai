@@ -31,7 +31,10 @@ def layout_of(reading: Reading) -> Layout:
     words: list[LayoutWord] = []
     for page in reading.pages:
         n = page.number
-        pages.append({"number": n, "width": page.width, "height": page.height, "source": page.source})
+        drawn: LayoutPage = {"number": n, "width": page.width, "height": page.height, "source": page.source}
+        if page.turn is not None:
+            drawn["turn"] = page.turn
+        pages.append(drawn)
         found: list[tuple[str, str, Rect | None, list[LayoutCell] | None]] = []
         for b in page.blocks:
             if b.kind == "table":
