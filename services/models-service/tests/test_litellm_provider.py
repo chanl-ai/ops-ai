@@ -71,6 +71,8 @@ class Upstream:
             raise httpx.ReadTimeout("timed out", request=request)
         if step == "hang":
             await asyncio.sleep(60)
+        if step == "connect":
+            raise httpx.ConnectError("connection refused", request=request)
         if step == "reset":
             raise httpx.RemoteProtocolError("peer closed connection", request=request)
         if step.startswith("chunk-then-reset:"):
@@ -219,15 +221,35 @@ async def test_a_rate_limit_is_retried_after_its_wait_and_counted_as_one_call(ri
     assert ([c["outcome"] for c in page["data"]], [k["calls"] for k in page["byKey"]]) == (["ok"], [1])
 
 
-@pytest.mark.parametrize("step", ["500", "502", "503", "504", "reset", "timeout"])
-async def test_a_failure_on_the_providers_side_is_retried(rig: Rig, step: str) -> None:
+@pytest.mark.parametrize("step", ["502", "503", "connect"])
+async def test_a_request_the_provider_did_not_process_is_retried(rig: Rig, step: str) -> None:
     rig.upstream.steps["gpt-up"] = [step]
     r = await rig.complete()
     assert (r.status_code, len(rig.upstream.hits)) == (200, 2), r.text
     found = await rows(rig.models, rig.key_id)
     assert len(found) == len(rig.upstream.hits)
-    reason = {"timeout": "provider_timeout", "reset": "provider_unreachable"}.get(step, "provider_error")
-    retried_then_ok(found, reason)
+    retried_then_ok(found, "provider_unreachable" if step == "connect" else "provider_error")
+
+
+@pytest.mark.parametrize(
+    ("step", "status", "code"),
+    [
+        ("500", 502, "provider_error"),
+        ("504", 502, "provider_error"),
+        ("reset", 502, "provider_unreachable"),
+        ("timeout", 504, "provider_timeout"),
+    ],
+)
+async def test_a_request_the_provider_may_have_billed_is_sent_once(rig: Rig, step: str, status: int, code: str) -> None:
+    # The provider received it and may be generating and billing it still: sent again, it could be billed again.
+    rig.upstream.steps["gpt-up"] = [step]
+    r = await rig.complete()
+    assert (r.status_code, len(rig.upstream.hits)) == (status, 1), r.text
+    found = await rows(rig.models, rig.key_id)
+    assert (r.json()["error"]["code"], [(c["outcome"], c["reason"], c["attempt_of"]) for c in found]) == (
+        code,
+        [("error", code, None)],
+    ), found
 
 
 def never_leaks(r: httpx.Response, found: list[dict[str, Any]], capfd: pytest.CaptureFixture[str], log: str) -> None:
@@ -354,7 +376,7 @@ async def test_a_replayed_call_after_a_retry_never_reaches_the_provider(rig: Rig
     body = {"kind": "thread", "teamId": "team_ops", "createdBy": "tests", "maxCalls": 10}
     made = await rig.models.client.put(f"/v1/models/budgets/{budget_id}", json=body, headers=service_as("local"))
     assert made.status_code == 200, made.text
-    rig.upstream.steps["gpt-up"] = ["500"]
+    rig.upstream.steps["gpt-up"] = ["502"]
     headers = {"X-Budget-Id": budget_id, "X-Replay-Key": replay_key}
     first = await rig.complete(**headers)
     assert (first.status_code, len(rig.upstream.hits)) == (200, 2), first.text
@@ -367,7 +389,7 @@ async def test_two_teams_at_once_each_see_only_their_own_attempts(rig: Rig) -> N
     other = f"t_{uuid4().hex[:8]}"
     await accounts(rig.models.engine, other)
     theirs = await connect(rig.models.client, "gpt-other", admin_as(other))
-    rig.upstream.steps["gpt-up"] = ["500"]
+    rig.upstream.steps["gpt-up"] = ["502"]
     mine, them = await asyncio.gather(rig.complete(), rig.complete(other, theirs))
     assert (mine.status_code, them.status_code, len(rig.upstream.hits)) == (200, 200, 3), mine.text
     found = await rows(rig.models, rig.key_id)
@@ -438,7 +460,7 @@ async def test_an_attempt_still_running_at_the_deadline_ends_the_call_with_every
 ) -> None:
     monkeypatch.setenv("OPS_MODELS_CALL_DEADLINE_S", "2")
     async with rigged(models) as rig:
-        rig.upstream.steps["gpt-up"] = ["500", "hang"]
+        rig.upstream.steps["gpt-up"] = ["502", "hang"]
         r = await rig.complete()
         assert (r.status_code, r.json()["error"]["code"], len(rig.upstream.hits)) == (504, "provider_timeout", 2)
         found = await rows(rig.models, rig.key_id)
@@ -463,7 +485,7 @@ async def test_a_retried_call_whose_attempt_rows_fail_to_write_keeps_its_charge(
         return await record(self, row, at=at, once=once)
 
     monkeypatch.setattr(CallLog, "record", failing)
-    rig.upstream.steps["gpt-up"] = ["500"]
+    rig.upstream.steps["gpt-up"] = ["502"]
     with contextlib.suppress(OperationalError):
         await rig.complete()
     assert len(rig.upstream.hits) == 2
