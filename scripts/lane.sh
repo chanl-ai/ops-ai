@@ -69,7 +69,7 @@ link_envs() {
 }
 
 # The most trees allowed under ops-ai-worktrees; the machine guard's cap is the same number.
-LANE_CAP=${LANE_CAP:-12}
+LANE_CAP=${LANE_CAP:-25}
 
 # Lane names are the "epic lane <name>" notes of the planning checkout's config/pm/lanes.tsv, parsed by its lane-gate.py (one
 # parse for the gate and for this check). That checkout is named by LANE_PLATFORM or by `git config ops.planning` in this
