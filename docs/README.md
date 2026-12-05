@@ -16,6 +16,7 @@ These documents design an operational AI platform for banks and describe the con
 | Reference | `reference/README.md` | The HTTP API, the SDKs, the CLI and MCP, and the changelog |
 | Contributing | `contributing/README.md` | How Ops AI is built: architecture, standards, services, packages, the use-case catalogue, designs, agent skills, releases |
 | Background | `contributing/figure-guide.md` | Which figure fits which content, the tokens, caption and size rules, and how a figure reads at 390 wide |
+| Contributing | `contributing/building-a-change.md` | The rules for building a change: confirm the criteria first, limits per pull request, dos and nevers |
 | `background/problem-statement.md` | Why bank AI workflows stall and what the platform needs |
 | Architecture | `architecture/README.md` | The system as built: services, runtime, human in the loop, identity, data, operations, and the decision records in `architecture/decisions/` |
 | Design, by area | The design table below | Proposed and approved designs with their wireframes and mocks: workflows and agents, tools, human tasks, cases, chat, data, and the prior-art research behind them |

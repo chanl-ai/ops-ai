@@ -60,6 +60,11 @@ standin_address() {
   "$(sprite_bin)" exec -o "$org" -s "$1" --no-port-forward -- env BOX_STEP=standin-address bash -s \
     <"$(dirname "$0")/box-standin-address.sh" || die "could not set the stand-in address in $1"
 }
+# Side services a sleep or restart left "failed"; box-setup.sh defines them, nothing else restarts them.
+resume_services() {
+  "$(sprite_bin)" exec -o "$org" -s "$1" --no-port-forward -- bash -s \
+    <"$(dirname "$0")/box-services-resume.sh" || die "could not restart the side services in $1"
+}
 # The newest checkpoint of the box tagged as a base for this hash (any hash when none is given).
 base_id() {
   "$(sprite_bin)" checkpoint list -o "$org" -s "$1" 2>/dev/null | awk -v t="$BASE_TAG $2" 'index($0, t) {print $1; exit}'
@@ -198,6 +203,7 @@ case "${1:-}" in
        cd ~/uc && make -s install >/dev/null 2>&1 && echo "checked out $BRANCH@$(git rev-parse --short HEAD)"' \
       || die "could not check $branch out in $sprite"
     standin_address "$sprite"
+    resume_services "$sprite"
     # Use cases on client() run against the stack `make up` started in ~/ops-ai, not a stack of their own. A box that
     # was stopped or restarted comes back with it down, so it is started here with box-setup.sh's own start.
     "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -s ensure <"$(dirname "$0")/box-stack.sh" \
@@ -234,6 +240,7 @@ case "${1:-}" in
     routes=${3:?usage: sprite-lane.sh walk <name> <routes> [as] [widths]} as=${4:-admin,member} widths=${5:-1440,390}
     exists "$sprite" || die "no box named $sprite"
     hold_box "$sprite"
+    resume_services "$sprite"
     # The walk runs inside the box against the box's own console on localhost, where dev sign-in works; through the
     # public address the console shows the demo picker, and the Mac may not run a console. The console's API calls
     # go to the public address behind the box gate, so the browser carries the gate's cookie for it.
