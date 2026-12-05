@@ -1,5 +1,6 @@
 """What a chat turn gives the agent about the files attached to its thread. A file is files-service's (uploaded by
-the console as `chat_attachment`, or any file of the team named by its id), read as the person's team; its text is
+the console as `chat_attachment`, or any file of the team named by its id; a knowledge base's file only for a person
+who may read knowledge), read as the person's team; its text is
 the file's reading in documents-service, with OCR on auto so a scan is read, the same reading an agent's read_file tool
 and a knowledge base use, so a file is read once whoever asks. Its pages go to the model whole, within the turn's
 share of attached text. A file named on the message being sent that the team does not hold is a 404. Every other
