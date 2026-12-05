@@ -254,6 +254,25 @@ async def test_a_request_the_provider_may_have_billed_is_sent_once(rig: Rig, ste
     ), found
 
 
+@pytest.mark.parametrize(
+    ("then", "status", "code"), [("timeout", 504, "provider_timeout"), ("reset", 502, "provider_unreachable")]
+)
+async def test_a_failure_after_sending_is_sent_once_even_after_a_connect_failure(
+    rig: Rig, then: str, status: int, code: str
+) -> None:
+    # The connect failure is resent; the attempt that reached the provider is not, whatever came before it.
+    rig.upstream.steps["gpt-up"] = ["connect", then]
+    r = await rig.complete()
+    assert (r.status_code, len(rig.upstream.hits)) == (status, 2), r.text
+    found = await rows(rig.models, rig.key_id)
+    call = next(c for c in found if c["attempt_of"] is None)
+    assert sorted((c["outcome"], c["reason"]) for c in found) == [
+        ("error", code),
+        ("retried", "provider_unreachable"),
+    ], found
+    assert call["reason"] == code, found
+
+
 def never_leaks(r: httpx.Response, found: list[dict[str, Any]], capfd: pytest.CaptureFixture[str], log: str) -> None:
     printed = capfd.readouterr()
     for seen in (r.text, str(found), printed.out, printed.err, log):
