@@ -13,12 +13,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from ops_access import can
 from ops_agent_kernel.types import AttachedFile
 from ops_agents.activities import attachments
 from ops_contracts.chat import ChatAttachment
 from ops_documents_client import READING_PENDING, DocumentsClient, DocumentsRefused
-from ops_files_client import FileInfo, FileNotFound, FilesClient, FilesRefused
+from ops_files_client import FileInfo, FileNotFound, FilesClient, FilesRefused, readable_by
 from ops_identity import Principal, ServiceUnreachable
 from ops_service_kit.errors import Forbidden, NotFound, ServiceUnavailable
 from ops_service_kit.http import Json
@@ -106,13 +105,12 @@ class ChatAttachmentReader:
             return GONE
         except (FilesRefused, ServiceUnreachable) as e:
             raise ServiceUnavailable("Files cannot be reached, so the attached files cannot be read.") from e
-        if found.knowledge:
-            try:
-                can(person, "knowledge", "view", team=team, what="knowledge")
-            except Forbidden:
-                if required:
-                    raise
-                return NOT_READABLE
+        try:
+            readable_by(person, found, team=team)
+        except Forbidden:
+            if required:
+                raise
+            return NOT_READABLE
         return found if found.scan.status == "clean" else SCAN[found.scan.status]
 
     async def _text(self, tenant: str, team: str, file: FileInfo) -> tuple[str | None, list[attachments.Page]]:

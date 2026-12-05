@@ -16,12 +16,11 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse, Response
 from pydantic import Field
 
-from ops_access import can
 from ops_agent_kernel.pii import masked
 from ops_engine import default_registry
 from ops_engine.node_types import start_form
 from ops_engine.store import DefinitionRow
-from ops_files_client import FileNotFound, FilesClient
+from ops_files_client import FileNotFound, FilesClient, readable_by
 from ops_ingest.parsers.spreadsheet import spreadsheet_rows
 from ops_service_kit.errors import NotFound, ServiceUnavailable, Unprocessable
 from ops_service_kit.http import Envelope, In, Json, JsonValue, Out
@@ -133,9 +132,7 @@ async def start_batch(rt: Rt, me: Me, workflow_id: str, body: BatchIn) -> JSONRe
         raise ServiceUnavailable("A batch reads its file from Files, and this service has no Files URL.")
     tenant = current_tenant()
     try:
-        info = await files.get(tenant, me.team_id, body.file_id)
-        if info.knowledge:  # read with this service's token, so the person's own right is asked here
-            can(caller_of(me), "knowledge", "view", team=me.team_id, what="knowledge")
+        info = readable_by(caller_of(me), await files.get(tenant, me.team_id, body.file_id), team=me.team_id)
         data = await files.read(tenant, me.team_id, body.file_id)
     except FileNotFound:
         raise NotFound(f"File {body.file_id}") from None

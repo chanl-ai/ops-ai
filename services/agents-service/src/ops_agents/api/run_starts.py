@@ -16,12 +16,11 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Literal, cast
 
-from ops_access import can
 from ops_email import InboundAttachment, InboundMessage
 from ops_engine import default_registry
 from ops_engine.node_types import start_form
 from ops_engine.store import DefinitionRow, RunRow, RunStore
-from ops_files_client import FileNotFound, FileNotReady, FilesClient, FilesRefused
+from ops_files_client import FileNotFound, FileNotReady, FilesClient, FilesRefused, readable_by
 from ops_service_kit.errors import Conflict, ServiceUnavailable, Unprocessable
 from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.ids import now_iso
@@ -79,9 +78,7 @@ async def _attachment(files: FilesClient, tenant: str, me: Principal, ref: JsonV
     base's file only to a person who may read knowledge, since it is read with this service's token."""
     file_id, team = str(ref.get("fileId") if isinstance(ref, dict) else ref or ""), me.team_id
     try:
-        info = await files.get(tenant, team, file_id)
-        if info.knowledge:
-            can(caller_of(me), "knowledge", "view", team=team, what="knowledge")
+        info = readable_by(caller_of(me), await files.get(tenant, team, file_id), team=team)
         data = await files.read(tenant, team, file_id)
     except FileNotFound as e:
         raise Unprocessable(
