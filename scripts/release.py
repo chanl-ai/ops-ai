@@ -377,7 +377,6 @@ def rc(dry: bool) -> int:
     if not held:
         run("git", "tag", name, sha)
         run("git", "push", "origin", f"refs/tags/{name}")
-    # The pointer goes first: it freezes staging, so a develop merge cannot queue a deploy that replaces this one.
     # A plain push only fast-forwards: rc/X.Y.Z never moves back to an older candidate.
     run("git", "push", "origin", f"{sha}:refs/heads/{branch}")
     pointed = run("git", "ls-remote", "origin", f"refs/heads/{branch}").split()
