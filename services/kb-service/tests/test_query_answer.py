@@ -31,8 +31,12 @@ class ScriptedChat:
     """models-service's chat route as kb-service's query model calls it: answers from the passages it was sent, citing
     passage 1 unless told not to, or refuses as a down provider does."""
 
-    def __init__(self, *, cite: bool = True, down: bool = False, delay_s: float = 0.0) -> None:
-        self.cite, self.down, self.delay_s = cite, down, delay_s
+    def __init__(
+        self, *, cite: bool = True, down: bool = False, delay_s: float = 0.0, names_passages: bool = False
+    ) -> None:
+        # names_passages: the model lists the passage numbers it used and leaves [n] out of its sentence, as
+        # gpt-4.1-mini does when a tool call forces the shape of its answer.
+        self.cite, self.down, self.delay_s, self.names_passages = cite, down, delay_s, names_passages
         self.asked: list[dict[str, Any]] = []
 
     async def answer(self, request: httpx.Request) -> httpx.Response:
@@ -43,7 +47,10 @@ class ScriptedChat:
             return httpx.Response(503, json={"error": {"code": "provider_unreachable", "message": "down"}})
         sent = body["messages"][-1]["content"]
         said = FACT if FACT in sent else "I do not know."
-        args = json.dumps({"answer": f"{said} [1]" if self.cite else said})
+        if self.names_passages:
+            args = json.dumps({"answer": said, "cited": [1]})
+        else:
+            args = json.dumps({"answer": f"{said} [1]" if self.cite else said})
         call = {"id": "c1", "type": "function", "function": {"name": "final_result", "arguments": args}}
         reply = {"choices": [{"message": {"role": "assistant", "tool_calls": [call]}, "finish_reason": "tool_calls"}]}
         return httpx.Response(200, json={**reply, "usage": {"prompt_tokens": 40, "completion_tokens": 9}})
@@ -113,3 +120,11 @@ async def test_a_declined_answer_is_marked_and_cites_no_passage(
 ) -> None:
     got = await ask(engine, tenant, tmp_path, ScriptedChat(cite=False))
     assert got["answer"] == NO_ANSWER and got["noAnswer"] is True and got["citations"] == [], got
+
+
+async def test_an_answer_that_names_its_passages_apart_from_its_sentence_is_cited_not_withheld(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    got = await ask(engine, tenant, tmp_path, ScriptedChat(names_passages=True))
+    assert FACT in got["answer"] and "[1]" in got["answer"] and got["answer"] != NO_ANSWER, got
+    assert got["citations"] and "noAnswer" not in got, got
