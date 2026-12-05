@@ -15,6 +15,9 @@ async function channelControls(page, consoleUrl) {
   await page.goto(`${consoleUrl}/channels/chat`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
   await page.getByRole('heading', { name: 'Chat embed' }).first().waitFor({ timeout: 90_000 });
   await page.waitForLoadState('networkidle', { timeout: 30_000 }).catch(() => {});
+  // Embed shows once the page's permission read answers, which can land after the network goes quiet; a person who
+  // may not embed waits the full 15 seconds and still counts none.
+  await page.getByTestId('widget-embed-open').waitFor({ timeout: 15_000 }).catch(() => {});
   return { connect, cards, embed: await page.getByTestId('widget-embed-open').count() };
 }
 
