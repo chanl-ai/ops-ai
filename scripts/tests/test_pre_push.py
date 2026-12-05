@@ -204,7 +204,7 @@ def push_to(repo: Path, since: str, to: str, branch: str) -> subprocess.Complete
     )
     fake_cl.chmod(0o755)
     git(repo, "config", f"branch.{branch}.card", "c-1")
-    env = {"PATH": "/usr/bin:/bin", "OPS_RUFF": RUFF, "HOME": str(repo), "OPS_CL": str(fake_cl)}
+    env = {"PATH": "/usr/bin:/bin", "OPS_RUFF": RUFF, "HOME": str(repo), "OPS_CL": str(fake_cl), "PUSH_GATE_TEST": "1"}
     return subprocess.run(
         ["sh", str(repo / ".githooks/pre-push")],
         cwd=repo,
@@ -228,6 +228,10 @@ def test_an_rc_pointer_and_a_hotfix_branch_push_under_their_own_names(tmp_path: 
     # rc/1.2.1, release/1.2.1 and hotfix/<what> do not follow <type>/<scope>-<what>; a hotfix is named for its fix. A
     # release or rc name is only a version: release/next is refused like any other badly named branch.
     repo, base = make_repo(tmp_path)
-    ok = [push_to(repo, base, base, b) for b in ("rc/1.2.1", "release/1.2.1", "hotfix/login-loop", "hotfix/1.2.2")]
-    assert all(r.returncode == 0 for r in ok), [r.stdout for r in ok]
-    assert all(push_to(repo, base, base, b).returncode == 1 for b in ("hotfixes/login", "release/next", "rc/next"))
+    git(repo, "update-ref", "refs/remotes/origin/develop", base)
+    (repo / "ok.py").write_text("x = 2\n")
+    git(repo, "commit", "-qam", "fix")  # a hotfix needs a diff from develop to be judged
+    head = git(repo, "rev-parse", "HEAD")
+    ok = [push_to(repo, base, head, b) for b in ("rc/1.2.1", "release/1.2.1", "hotfix/login-loop", "hotfix/1.2.2")]
+    assert all(r.returncode == 0 for r in ok), [r.stdout + r.stderr for r in ok]
+    assert all(push_to(repo, base, head, b).returncode == 1 for b in ("hotfixes/login", "release/next", "rc/next"))
