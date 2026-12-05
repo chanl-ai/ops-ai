@@ -18,15 +18,28 @@ OWNER = "ops.harness.owner"
 START_TIMEOUT_S = 60
 
 
-def run(args: list[str]) -> subprocess.CompletedProcess[str]:
-    """`docker run -d --rm <args>` owned by this process, after removing the containers of runs that have ended."""
-    reap()
-    cmd = ["docker", "run", "-d", "--rm", "--label", f"{OWNER}={os.getpid()}", *args]
+def _docker(args: list[str], timeout_s: float) -> subprocess.CompletedProcess[str] | None:
+    """`docker <args>`, or None when Docker does not answer within `timeout_s`."""
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=START_TIMEOUT_S)
+        return subprocess.run(["docker", *args], capture_output=True, text=True, check=False, timeout=timeout_s)
     except subprocess.TimeoutExpired:
-        message = f"Docker did not start the container within {START_TIMEOUT_S} s; restart Docker Desktop"
-        return subprocess.CompletedProcess(cmd, 124, "", message)
+        return None
+
+
+def run(args: list[str], start_timeout_s: float = START_TIMEOUT_S) -> subprocess.CompletedProcess[str]:
+    """`docker run -d --rm <args>` owned by this process, after removing the containers of runs that have ended.
+
+    A start that does not return in time removes the half-started container and fails naming Docker."""
+    reap(start_timeout_s)
+    cmd = ["run", "-d", "--rm", "--label", f"{OWNER}={os.getpid()}", *args]
+    done = _docker(cmd, start_timeout_s)
+    if done is not None:
+        return done
+    own = _docker(["ps", "-aq", "--filter", f"label={OWNER}={os.getpid()}"], start_timeout_s)
+    if own is not None and own.stdout.split():
+        _docker(["rm", "-f", *own.stdout.split()], start_timeout_s)
+    message = f"Docker did not start the container within {start_timeout_s:g} s; restart Docker Desktop"
+    return subprocess.CompletedProcess(["docker", *cmd], 124, "", message)
 
 
 def owned_by(pid: int) -> list[str]:
@@ -37,33 +50,26 @@ def owned_by(pid: int) -> list[str]:
     return found.stdout.split()
 
 
-def reap() -> None:
-    """Removes every labelled container, running or stuck in Created, whose starting process has exited."""
-    listed = subprocess.run(
+def reap(timeout_s: float = START_TIMEOUT_S) -> None:
+    """Removes every labelled container, running or stuck in Created, whose starting process has exited.
+
+    A Docker that does not answer in time is left for the start to report."""
+    listed = _docker(
         [
-            "docker",
-            "ps",
-            "-a",
-            "--filter",
-            f"label={OWNER}",
-            "--filter",
-            "status=running",
-            "--filter",
-            "status=created",
-            "--format",
-            f'{{{{.ID}}}} {{{{.Label "{OWNER}"}}}}',
+            *("ps", "-a", "--filter", f"label={OWNER}", "--filter", "status=running", "--filter", "status=created"),
+            *("--format", f'{{{{.ID}}}} {{{{.Label "{OWNER}"}}}}'),
         ],
-        capture_output=True,
-        text=True,
-        check=False,
+        timeout_s,
     )
+    if listed is None:
+        return
     orphans: list[str] = []
     for line in listed.stdout.splitlines():
         cid, _, pid = line.partition(" ")
         if pid.isdigit() and not _alive(int(pid)):
             orphans.append(cid)
     if orphans:
-        subprocess.run(["docker", "rm", "-f", *orphans], capture_output=True, check=False)
+        _docker(["rm", "-f", *orphans], timeout_s)
 
 
 def _alive(pid: int) -> bool:

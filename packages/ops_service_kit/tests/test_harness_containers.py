@@ -15,7 +15,7 @@ FAKE = """#!/bin/sh
 echo "$@" >> "$FAKE_LOG"
 case "$1" in
   ps) case "$*" in *status=created*) echo "cid-created 999999999";; esac; echo "cid-running 999999999" ;;
-  run) sleep 30 ;;
+  run) exec sleep 30 ;;
 esac
 """
 
@@ -37,9 +37,16 @@ def test_reap_removes_a_dead_owners_container_stuck_in_created(fake_docker: Path
     assert "cid-created" in rm and "cid-running" in rm
 
 
-def test_run_gives_up_on_a_docker_that_never_starts_the_container(
-    fake_docker: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(harness_containers, "START_TIMEOUT_S", 1)
-    done = harness_containers.run(["img"])
+def test_run_gives_up_on_a_docker_that_never_starts_the_container(fake_docker: Path) -> None:
+    done = harness_containers.run(["img"], start_timeout_s=1)
     assert done.returncode != 0 and "Docker" in done.stderr and "did not start" in done.stderr
+
+
+def test_a_timed_out_start_removes_its_own_half_started_container(fake_docker: Path) -> None:
+    harness_containers.run(["img"], start_timeout_s=1)
+    calls = fake_docker.read_text().splitlines()
+    assert any(c.startswith("ps -aq") and f"{harness_containers.OWNER}={os.getpid()}" in c for c in calls)
+    assert any(
+        c.startswith("rm -f") and "cid-running" in c
+        for c in calls[calls.index(next(c for c in calls if c.startswith("run"))) :]
+    )
