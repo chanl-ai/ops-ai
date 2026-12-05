@@ -2,19 +2,19 @@
 
 Status: current.
 
-If you run an Ops AI install, this page is your checklist for day-to-day running: whether it is healthy, how to move it
-to a new release without losing work, how to recover it after a mistake, and how to change a key without locking
-everyone out. Health checks, upgrades and backups each have their own page, with the
-install script's commands first and the Compose and Kubernetes commands for installs made by hand after them.
+If you run an Ops AI install, this page covers the routine work: checking that it is healthy, moving it to a new
+release without losing work, recovering it after a mistake and changing a key without locking everyone out. Health
+checks, upgrades and backups each have their own page. Each one gives the install script's commands first, then the
+Compose and Kubernetes commands for installs made by hand.
 
 <!-- guide: include from "## Check the install" until "## Limits" -->
-Check health, read logs, know what to watch and how to scale: [Monitor](../deploy/monitoring.md).
+To check health, read logs, see what to watch and add capacity, go to [Monitor](../deploy/monitoring.md).
 
 <!-- guide: include from "## Upgrade with the script" until "## Limits" -->
-Move to a new release and roll back: [Upgrade](../deploy/upgrade.md).
+To move to a new release or roll back, go to [Upgrade](../deploy/upgrade.md).
 
 <!-- guide: include from "## Back up and restore with the script" until "## Limits" -->
-Back up the database, the stored files and the keys, and restore them: [Back up and restore](../deploy/backup-and-restore.md).
+To back up the database, the stored files and the keys, and to restore them, go to [Back up and restore](../deploy/backup-and-restore.md).
 
 ## Rotate keys
 
@@ -34,9 +34,10 @@ unreadable.
 
 ## Remove an install
 
-Take a backup first if you may want the data. `./install.sh uninstall` asks for confirmation and removes the containers. It then asks a second time before it deletes
-the data, and it keeps `ops-ai.env` in either case. If you installed by hand, `docker compose ... down` keeps the
-volumes and `down -v` deletes them. On Kubernetes, `kubectl delete -k <overlay>` removes the volume claims with it.
+Take a backup first if you may want the data. `./install.sh uninstall` asks for confirmation and removes the
+containers. It then asks a second time before it deletes the data, and it keeps `ops-ai.env` in either case. If you
+installed by hand, `docker compose ... down` keeps the volumes and `down -v` deletes them. On Kubernetes,
+`kubectl delete -k <overlay>` removes the volume claims too.
 
 ## Limits
 

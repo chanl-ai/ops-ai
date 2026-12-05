@@ -3421,6 +3421,29 @@ export interface paths {
         patch: operations["threads_messages_update"];
         trace?: never;
     };
+    "/v1/threads/{thread_id}/messages/{message_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Messages Retry
+         * @description Run a failed reply again from the call that failed, streamed as a message's reply is: the checks of sending a
+         *     message (chat.run, the conversation's owner rule), then 409 when the reply is not the latest, did not fail on a
+         *     retryable error, or its run or its queue row is still open. No request transaction: the reply calls models while
+         *     it streams.
+         */
+        post: operations["threads_messages_retry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/threads/{thread_id}/migrate": {
         parameters: {
             query?: never;
@@ -6900,6 +6923,11 @@ export interface components {
             attachments: components["schemas"]["ChatAttachment"][] | null;
             /** @default null */
             budget: components["schemas"]["BudgetPause"] | null;
+            /**
+             * Canretry
+             * @default false
+             */
+            canRetry: boolean;
             /**
              * Citations
              * @default null
@@ -12870,6 +12898,14 @@ export interface components {
         Retried: {
             /** Retried */
             retried: number;
+        };
+        /**
+         * RetryIn
+         * @description A retry's own run id, so a dropped stream reattaches to it as a message's does.
+         */
+        RetryIn: {
+            /** Runid */
+            runId?: string | null;
         };
         /** RetryView */
         RetryView: {
@@ -37842,6 +37878,114 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    threads_messages_retry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thread_id: string;
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RetryIn"];
+            };
+        };
+        responses: {
+            /** @description Server-Sent Events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
             };
             /** @description Invalid request */
             400: {

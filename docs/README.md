@@ -59,6 +59,7 @@ Each page opens with the problem it solves and says what is built. Images sit be
 | `design/agents-v2/sandbox-backend-kubernetes.md` | Agents version 2: running sandboxes as pods with gVisor or small virtual machines in an enterprise's cluster |
 | `design/agents-v2/workflow-teams-and-human-tasks.md` | Agents version 2: teams drawn on the workflow canvas as connected agents and roles, shared notes, human tasks and undo steps |
 | `design/agents-v2/workflow-durability.md` | Agents version 2: rebuilding a run from its journal, run budgets, an agent step that pauses, and the SQL Server statements left to port |
+| `design/agents-v2/chat-retry.md` | Agents version 2: retrying a chat reply from the call that failed under the same turn identity, so answered calls replay and sent writes return their record |
 | `design/agents-v2/evals.md` | Agents version 2: eval checks for the new agent behaviour, the publish gate and team tests |
 | `design/agents-v2/api.md` | Agents version 2: every route the three releases add, change or remove |
 | `design/agents-v2/sdk.md` | Agents version 2: the Python and TypeScript SDK methods and typed errors |
@@ -164,6 +165,14 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `architecture/standards/security.md` | Standards: security (`SC1` to `SC6`): two gateways, audit in the same transaction, write-only secrets, dependencies, nothing committed that identifies a customer |
 | `architecture/standards/testing.md` | Standards: tests (`TS1` to `TS8`): failure modes first, a budget per change, seen failing once, public seams, use cases per layer |
 | `architecture/standards/delivery.md` | Standards: delivery, deploy and upgrade (`DL1` to `DL9`): branch and pull request, one gate, a separate reviewer, staging on every merge, proven upgrades |
+| `architecture/services/agents-service.md` | Service page: agents and workflows, chat, runs, Reviews: owner, contracts, invariants that must hold and known traps, each cited to file:line; read by the architect and builders mid-build |
+| `architecture/services/tools-service.md` | Service page: the data gateway: owner, contracts, invariants that must hold and known traps, each cited to file:line; read by the architect and builders mid-build |
+| `architecture/services/platform-service.md` | Service page: identity and the audit log: owner, contracts, invariants that must hold and known traps, each cited to file:line; read by the architect and builders mid-build |
+| `architecture/services/models-service.md` | Service page: the AI gateway: owner, contracts, invariants that must hold and known traps, each cited to file:line; read by the architect and builders mid-build |
+| `architecture/services/kb-service.md` | Service page: knowledge bases and retrieval: owner, contracts, invariants that must hold and known traps, each cited to file:line; read by the architect and builders mid-build |
+| `architecture/services/files-service.md` | Service page: file bytes: owner, contracts, invariants that must hold and known traps, each cited to file:line; read by the architect and builders mid-build |
+| `architecture/services/documents-service.md` | Service page: readings and extractions: owner, contracts, invariants that must hold and known traps, each cited to file:line; read by the architect and builders mid-build |
+| `architecture/services/runner-service.md` | Service page: the code-tool sandbox: owner, contracts, invariants that must hold and known traps, each cited to file:line; read by the architect and builders mid-build |
 | `architecture/migration/api-changes.md` | Every API change the migration makes, per service, with what a caller must change; read by the console and SDK steps |
 | `architecture/definitions-and-versions.md` | Draft to publish, pointers, the pin per thread, what happens without it, migrate |
 | `architecture/durability-failure-and-audit.md` | Leases, sweeper, fencing, re-execution, idempotency, side-effect classes, journal, checkpoint growth and pruning |
@@ -734,3 +743,4 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/kb-service/delete-a-knowledge-base-and-free.md` | uc-990: Delete a knowledge base and free its documents |
 | `usecases/platform-service/the-second-line-reads-the-risk.md` | uc-991: The second line reads the risk portfolio, a project hub and a draft |
 | `usecases/models-service/a-rate-limited-model-call-is.md` | uc-992: A rate-limited model call is retried and answered once |
+| `usecases/agents-service/a-person-retries-a-chat-reply.md` | uc-agents-4: A person retries a chat reply that failed on a busy model |
