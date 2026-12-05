@@ -1,11 +1,12 @@
-"""The sample project base: four made-up projects in four industries, ten documents each, written from one table of
-facts per project so every question in questions.json has one known answer. Each project has the three shapes the
-design started from: a Word note written with bold lines instead of heading styles, a review PDF whose diagram page
-has no text layer (a picture), and a change log. All names, people and numbers are invented.
+"""The sample project base: four made-up projects in four industries, twelve documents each (and one picture),
+written from one table of facts per project so every question in questions.json has one known answer. Each
+project has the three shapes the design started from: a Word note written with bold lines instead of heading
+styles, a review PDF whose diagram page has no text layer (a picture), and a change log. All names,
+people and numbers are invented.
 
     uv run --directory services/kb-service python experiments/sample_base/make_base.py [OUT]
 
-Writes the 40 files to OUT (default .run/sample-base). score.py loads them into a knowledge base and asks the
+Writes the 49 files to OUT (default .run/sample-base). proof.py loads them into a knowledge base and asks the
 questions. Write-up: docs/services/kb-service/experiments/sample-base.md."""
 
 from __future__ import annotations
@@ -16,7 +17,9 @@ from pathlib import Path
 from typing import Any
 
 from docx import Document
+from openpyxl import Workbook
 from PIL import Image, ImageDraw
+from pptx import Presentation
 from reportlab.lib.pagesizes import LETTER
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
@@ -39,6 +42,7 @@ PROJECTS: list[dict[str, Any]] = [
         "date": "14 October 2026",
         "metric": "photo upload success rate",
         "threshold": "98 percent",
+        "whiteboard": "On-call phone for the Intake service: 555-0142",
     },
     {
         "slug": "meter-data",
@@ -126,6 +130,39 @@ def _diagram(parts: list[str]) -> Image.Image:
     return img
 
 
+def _xlsx(rows: list[list[str]]) -> bytes:
+    book = Workbook()
+    sheet = book.active
+    assert sheet is not None
+    sheet.title = "Service levels"
+    for row in rows:
+        sheet.append(row)
+    out = io.BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+def _pptx(slides: list[tuple[str, str]]) -> bytes:
+    """A deck of title-and-body slides."""
+    deck = Presentation()
+    for title, body in slides:
+        slide = deck.slides.add_slide(deck.slide_layouts[1])
+        slide.shapes.title.text = title  # pyright: ignore[reportOptionalMemberAccess]
+        slide.placeholders[1].text = body  # pyright: ignore[reportAttributeAccessIssue]
+    out = io.BytesIO()
+    deck.save(out)
+    return out.getvalue()
+
+
+def _whiteboard(text: str) -> bytes:
+    """A photo-like picture whose only text is drawn as pixels, so reading it takes a model that sees."""
+    img = Image.new("RGB", (1024, 360), "white")
+    ImageDraw.Draw(img).text((40, 150), text, fill="black", font_size=44)
+    out = io.BytesIO()
+    img.save(out, format="PNG")
+    return out.getvalue()
+
+
 def _docx_bold(title: str, sections: list[tuple[str, list[str]]]) -> bytes:
     """A Word note written the way people write them: bold lines, no heading styles."""
     doc = Document()
@@ -159,7 +196,23 @@ def _docx_styled(title: str, sections: list[tuple[str, list[str]]], table: list[
 def documents(p: dict[str, Any]) -> dict[str, bytes]:
     a, b, c = p["parts"]
     s, n = p["slug"], p["name"]
+    pictures = {f"{s}-whiteboard.png": _whiteboard(p["whiteboard"])} if "whiteboard" in p else {}
     return {
+        **pictures,
+        f"{s}-service-levels.xlsx": _xlsx(
+            [
+                ["Measure", "Target", "Owner"],
+                [p["metric"], p["threshold"], p["analyst"]],
+                [f"Time to recover the {b}", "fifteen minutes", p["engineer"]],
+            ]
+        ),
+        f"{s}-kickoff-deck.pptx": _pptx(
+            [
+                (f"{n} kickoff", f"Led by {p['lead']}"),
+                ("Why we are doing this", f"{p['reason'][0].upper()}{p['reason'][1:]}."),
+                ("Timeline", f"Shipped on {p['date']}."),
+            ]
+        ),
         f"{s}-decision-note.docx": _docx_bold(
             f"{n} - decision note",
             [

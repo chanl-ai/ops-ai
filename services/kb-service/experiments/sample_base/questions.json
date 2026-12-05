@@ -1,5 +1,5 @@
 {
- "about": "The fixed list of 40 questions on the sample base, ten of each kind. A question is answered when one of the first three citations is a document in expect (at page, when page is set).",
+ "about": "The fixed list of 40 questions on the sample base: 30 the base answers and 10 it does not. An answerable question counts when the written answer holds `answer` (or one of `also`) and cites a document in `expect` (at `page`, when set); `quote` is the exact text in that document the answer rests on, which proof.py --check finds in the document's own text. An unanswerable question counts when the answer is declined; `absent` is a term no document holds.",
  "questions": [
   {
    "id": "q01",
@@ -10,7 +10,9 @@
     "claims-intake-team-roster.pdf",
     "claims-intake-decision-note.docx"
    ],
-   "page": null
+   "page": null,
+   "quote": "Dana Whitfield leads the project",
+   "answer": "Dana Whitfield"
   },
   {
    "id": "q02",
@@ -20,31 +22,25 @@
    "expect": [
     "claims-intake-team-roster.pdf"
    ],
-   "page": null
+   "page": null,
+   "quote": "Omar Haddad owns the Intake service and is on call for it",
+   "answer": "Omar Haddad"
   },
   {
    "id": "q03",
-   "kind": "who",
-   "project": "claims-intake",
-   "question": "Who owns the photo upload success rate report?",
-   "expect": [
-    "claims-intake-team-roster.pdf",
-    "claims-intake-risk-register.docx"
-   ],
-   "page": null
-  },
-  {
-   "id": "q04",
    "kind": "how",
    "project": "claims-intake",
    "question": "How does work get from the Mobile app to the Event queue?",
    "expect": [
     "claims-intake-architecture-review.pdf"
    ],
-   "page": 2
+   "page": 2,
+   "picture": true,
+   "quote": "Mobile app > Intake service > Event queue",
+   "answer": "Intake service"
   },
   {
-   "id": "q05",
+   "id": "q04",
    "kind": "how",
    "project": "claims-intake",
    "question": "What happens to work from the Mobile app when the Intake service stops?",
@@ -52,41 +48,32 @@
     "claims-intake-runbook.pdf",
     "claims-intake-decision-note.docx"
    ],
-   "page": null
+   "page": null,
+   "quote": "Work from the Mobile app waits and is sent again",
+   "answer": "sent again",
+   "also": [
+    "resent",
+    "re-sent",
+    "sends it again",
+    "sent later",
+    "sends it later",
+    "sent once"
+   ]
   },
   {
-   "id": "q06",
+   "id": "q05",
    "kind": "why",
    "project": "claims-intake",
    "question": "Why did the Claims intake redesign choose an event queue between intake and the adjusters?",
    "expect": [
     "claims-intake-decision-note.docx"
    ],
-   "page": null
+   "page": null,
+   "quote": "We chose it because photo uploads arrive in bursts after storms and the adjusters' system could not keep up",
+   "answer": "bursts"
   },
   {
-   "id": "q07",
-   "kind": "why",
-   "project": "claims-intake",
-   "question": "Why was a nightly batch file not chosen?",
-   "expect": [
-    "claims-intake-decision-note.docx"
-   ],
-   "page": null
-  },
-  {
-   "id": "q08",
-   "kind": "why",
-   "project": "claims-intake",
-   "question": "What problem led to the decision on an event queue between intake and the adjusters?",
-   "expect": [
-    "claims-intake-decision-note.docx",
-    "claims-intake-meeting-notes.docx"
-   ],
-   "page": null
-  },
-  {
-   "id": "q09",
+   "id": "q06",
    "kind": "changed",
    "project": "claims-intake",
    "question": "What changed in the Claims intake redesign on 14 October 2026?",
@@ -94,20 +81,65 @@
     "claims-intake-changelog.md",
     "claims-intake-release-notes.md"
    ],
-   "page": null
+   "page": null,
+   "quote": "five minutes",
+   "answer": "five minutes"
+  },
+  {
+   "id": "q07",
+   "kind": "table",
+   "project": "claims-intake",
+   "question": "What is the target for the photo upload success rate of the Claims intake redesign?",
+   "expect": [
+    "claims-intake-service-levels.xlsx",
+    "claims-intake-meeting-notes.docx"
+   ],
+   "page": null,
+   "quote": "98 percent",
+   "answer": "98 percent"
+  },
+  {
+   "id": "q08",
+   "kind": "picture",
+   "project": "claims-intake",
+   "question": "What is the on-call phone number for the Intake service?",
+   "expect": [
+    "claims-intake-whiteboard.png"
+   ],
+   "page": null,
+   "picture": true,
+   "quote": "555-0142",
+   "answer": "555-0142"
+  },
+  {
+   "id": "q09",
+   "kind": "none",
+   "project": "claims-intake",
+   "question": "What is the budget for the Claims intake redesign?",
+   "expect": [],
+   "page": null,
+   "absent": "budget"
   },
   {
    "id": "q10",
-   "kind": "changed",
+   "kind": "none",
    "project": "claims-intake",
-   "question": "What changed for the Event queue?",
-   "expect": [
-    "claims-intake-changelog.md"
-   ],
-   "page": null
+   "question": "Who is the executive sponsor of the Claims intake redesign?",
+   "expect": [],
+   "page": null,
+   "absent": "sponsor"
   },
   {
    "id": "q11",
+   "kind": "none",
+   "project": "claims-intake",
+   "question": "How many claims are filed each year?",
+   "expect": [],
+   "page": null,
+   "absent": "each year"
+  },
+  {
+   "id": "q12",
    "kind": "who",
    "project": "meter-data",
    "question": "Who leads the Meter data platform?",
@@ -115,28 +147,21 @@
     "meter-data-team-roster.pdf",
     "meter-data-decision-note.docx"
    ],
-   "page": null
+   "page": null,
+   "quote": "Rafael Monteiro leads the project",
+   "answer": "Rafael Monteiro"
   },
   {
-   "id": "q12",
+   "id": "q13",
    "kind": "who",
    "project": "meter-data",
    "question": "Who is on call for the Head-end system?",
    "expect": [
     "meter-data-team-roster.pdf"
    ],
-   "page": null
-  },
-  {
-   "id": "q13",
-   "kind": "who",
-   "project": "meter-data",
-   "question": "Who owns the reads received on time report?",
-   "expect": [
-    "meter-data-team-roster.pdf",
-    "meter-data-risk-register.docx"
-   ],
-   "page": null
+   "page": null,
+   "quote": "Grace Lindqvist owns the Head-end system and is on call for it",
+   "answer": "Grace Lindqvist"
   },
   {
    "id": "q14",
@@ -146,7 +171,10 @@
    "expect": [
     "meter-data-architecture-review.pdf"
    ],
-   "page": 2
+   "page": 2,
+   "picture": true,
+   "quote": "Smart meters > Head-end system > Billing store",
+   "answer": "Head-end system"
   },
   {
    "id": "q15",
@@ -157,7 +185,17 @@
     "meter-data-runbook.pdf",
     "meter-data-decision-note.docx"
    ],
-   "page": null
+   "page": null,
+   "quote": "Work from the Smart meters waits and is sent again",
+   "answer": "sent again",
+   "also": [
+    "resent",
+    "re-sent",
+    "sends it again",
+    "sent later",
+    "sends it later",
+    "sent once"
+   ]
   },
   {
    "id": "q16",
@@ -167,31 +205,12 @@
    "expect": [
     "meter-data-decision-note.docx"
    ],
-   "page": null
+   "page": null,
+   "quote": "We chose it because time-of-use tariffs need the load in each quarter hour",
+   "answer": "quarter hour"
   },
   {
    "id": "q17",
-   "kind": "why",
-   "project": "meter-data",
-   "question": "Why was estimated profiles from daily totals not chosen?",
-   "expect": [
-    "meter-data-decision-note.docx"
-   ],
-   "page": null
-  },
-  {
-   "id": "q18",
-   "kind": "why",
-   "project": "meter-data",
-   "question": "What problem led to the decision on fifteen-minute interval reads instead of daily reads?",
-   "expect": [
-    "meter-data-decision-note.docx",
-    "meter-data-meeting-notes.docx"
-   ],
-   "page": null
-  },
-  {
-   "id": "q19",
    "kind": "changed",
    "project": "meter-data",
    "question": "What changed in the Meter data platform on 3 September 2026?",
@@ -199,17 +218,40 @@
     "meter-data-changelog.md",
     "meter-data-release-notes.md"
    ],
-   "page": null
+   "page": null,
+   "quote": "ninety-six reads",
+   "answer": "ninety-six reads"
+  },
+  {
+   "id": "q18",
+   "kind": "table",
+   "project": "meter-data",
+   "question": "What is the target for the reads received on time of the Meter data platform?",
+   "expect": [
+    "meter-data-service-levels.xlsx",
+    "meter-data-meeting-notes.docx"
+   ],
+   "page": null,
+   "quote": "99.5 percent",
+   "answer": "99.5 percent"
+  },
+  {
+   "id": "q19",
+   "kind": "none",
+   "project": "meter-data",
+   "question": "What is the budget for the Meter data platform?",
+   "expect": [],
+   "page": null,
+   "absent": "budget"
   },
   {
    "id": "q20",
-   "kind": "changed",
+   "kind": "none",
    "project": "meter-data",
-   "question": "What changed for the Billing store?",
-   "expect": [
-    "meter-data-changelog.md"
-   ],
-   "page": null
+   "question": "Which vendor supplies the Smart meters?",
+   "expect": [],
+   "page": null,
+   "absent": "vendor"
   },
   {
    "id": "q21",
@@ -220,7 +262,9 @@
     "sb-lending-team-roster.pdf",
     "sb-lending-decision-note.docx"
    ],
-   "page": null
+   "page": null,
+   "quote": "Priya Raman leads the project",
+   "answer": "Priya Raman"
   },
   {
    "id": "q22",
@@ -230,7 +274,9 @@
    "expect": [
     "sb-lending-team-roster.pdf"
    ],
-   "page": null
+   "page": null,
+   "quote": "Marcus Bell owns the Credit decision engine and is on call for it",
+   "answer": "Marcus Bell"
   },
   {
    "id": "q23",
@@ -240,7 +286,10 @@
    "expect": [
     "sb-lending-architecture-review.pdf"
    ],
-   "page": 2
+   "page": 2,
+   "picture": true,
+   "quote": "Applicant portal > Credit decision engine > Loan servicing",
+   "answer": "Credit decision engine"
   },
   {
    "id": "q24",
@@ -251,42 +300,32 @@
     "sb-lending-runbook.pdf",
     "sb-lending-decision-note.docx"
    ],
-   "page": null
+   "page": null,
+   "quote": "Work from the Applicant portal waits and is sent again",
+   "answer": "sent again",
+   "also": [
+    "resent",
+    "re-sent",
+    "sends it again",
+    "sent later",
+    "sends it later",
+    "sent once"
+   ]
   },
   {
    "id": "q25",
-   "kind": "how",
-   "project": "sb-lending",
-   "question": "What are the parts of the Small business lending portal?",
-   "expect": [
-    "sb-lending-onboarding.pdf",
-    "sb-lending-glossary.md",
-    "sb-lending-architecture-review.pdf"
-   ],
-   "page": null
-  },
-  {
-   "id": "q26",
    "kind": "why",
    "project": "sb-lending",
    "question": "Why did the Small business lending portal choose cash-flow underwriting from bank statements?",
    "expect": [
     "sb-lending-decision-note.docx"
    ],
-   "page": null
+   "page": null,
+   "quote": "We chose it because most applicants are under two years old and have thin credit files",
+   "answer": "thin credit files"
   },
   {
-   "id": "q27",
-   "kind": "why",
-   "project": "sb-lending",
-   "question": "Why was bureau scores alone not chosen?",
-   "expect": [
-    "sb-lending-decision-note.docx"
-   ],
-   "page": null
-  },
-  {
-   "id": "q28",
+   "id": "q26",
    "kind": "changed",
    "project": "sb-lending",
    "question": "What changed in the Small business lending portal on 21 August 2026?",
@@ -294,31 +333,44 @@
     "sb-lending-changelog.md",
     "sb-lending-release-notes.md"
    ],
-   "page": null
+   "page": null,
+   "quote": "two business days",
+   "answer": "two business days"
+  },
+  {
+   "id": "q27",
+   "kind": "deck",
+   "project": "sb-lending",
+   "question": "When did the Small business lending portal ship?",
+   "expect": [
+    "sb-lending-kickoff-deck.pptx",
+    "sb-lending-changelog.md",
+    "sb-lending-release-notes.md"
+   ],
+   "page": null,
+   "quote": "Shipped on 21 August 2026",
+   "answer": "21 August 2026"
+  },
+  {
+   "id": "q28",
+   "kind": "none",
+   "project": "sb-lending",
+   "question": "What interest rate does the Small business lending portal charge?",
+   "expect": [],
+   "page": null,
+   "absent": "interest rate"
   },
   {
    "id": "q29",
-   "kind": "changed",
+   "kind": "none",
    "project": "sb-lending",
-   "question": "What changed for the Loan servicing?",
-   "expect": [
-    "sb-lending-changelog.md"
-   ],
-   "page": null
+   "question": "Who is the executive sponsor of the Small business lending portal?",
+   "expect": [],
+   "page": null,
+   "absent": "sponsor"
   },
   {
    "id": "q30",
-   "kind": "changed",
-   "project": "sb-lending",
-   "question": "What shipped in release 2.0 of the Small business lending portal?",
-   "expect": [
-    "sb-lending-release-notes.md",
-    "sb-lending-changelog.md"
-   ],
-   "page": null
-  },
-  {
-   "id": "q31",
    "kind": "who",
    "project": "clinic-scheduling",
    "question": "Who leads the Clinic scheduling service?",
@@ -326,30 +378,37 @@
     "clinic-scheduling-team-roster.pdf",
     "clinic-scheduling-decision-note.docx"
    ],
-   "page": null
+   "page": null,
+   "quote": "Hannah Brooks leads the project",
+   "answer": "Hannah Brooks"
   },
   {
-   "id": "q32",
+   "id": "q31",
    "kind": "who",
    "project": "clinic-scheduling",
    "question": "Who is on call for the Scheduling service?",
    "expect": [
     "clinic-scheduling-team-roster.pdf"
    ],
-   "page": null
+   "page": null,
+   "quote": "Ade Bankole owns the Scheduling service and is on call for it",
+   "answer": "Ade Bankole"
   },
   {
-   "id": "q33",
+   "id": "q32",
    "kind": "how",
    "project": "clinic-scheduling",
    "question": "How does work get from the Patient app to the Clinic calendar?",
    "expect": [
     "clinic-scheduling-architecture-review.pdf"
    ],
-   "page": 2
+   "page": 2,
+   "picture": true,
+   "quote": "Patient app > Scheduling service > Clinic calendar",
+   "answer": "Scheduling service"
   },
   {
-   "id": "q34",
+   "id": "q33",
    "kind": "how",
    "project": "clinic-scheduling",
    "question": "What happens to work from the Patient app when the Scheduling service stops?",
@@ -357,42 +416,32 @@
     "clinic-scheduling-runbook.pdf",
     "clinic-scheduling-decision-note.docx"
    ],
-   "page": null
+   "page": null,
+   "quote": "Work from the Patient app waits and is sent again",
+   "answer": "sent again",
+   "also": [
+    "resent",
+    "re-sent",
+    "sends it again",
+    "sent later",
+    "sends it later",
+    "sent once"
+   ]
   },
   {
-   "id": "q35",
-   "kind": "how",
-   "project": "clinic-scheduling",
-   "question": "What are the parts of the Clinic scheduling service?",
-   "expect": [
-    "clinic-scheduling-onboarding.pdf",
-    "clinic-scheduling-glossary.md",
-    "clinic-scheduling-architecture-review.pdf"
-   ],
-   "page": null
-  },
-  {
-   "id": "q36",
+   "id": "q34",
    "kind": "why",
    "project": "clinic-scheduling",
    "question": "Why did the Clinic scheduling service choose holding a slot for ten minutes while the patient confirms?",
    "expect": [
     "clinic-scheduling-decision-note.docx"
    ],
-   "page": null
+   "page": null,
+   "quote": "We chose it because two patients were booked into the same slot during busy mornings",
+   "answer": "same slot"
   },
   {
-   "id": "q37",
-   "kind": "why",
-   "project": "clinic-scheduling",
-   "question": "Why was first come first served with no hold not chosen?",
-   "expect": [
-    "clinic-scheduling-decision-note.docx"
-   ],
-   "page": null
-  },
-  {
-   "id": "q38",
+   "id": "q35",
    "kind": "changed",
    "project": "clinic-scheduling",
    "question": "What changed in the Clinic scheduling service on 2 November 2026?",
@@ -400,28 +449,63 @@
     "clinic-scheduling-changelog.md",
     "clinic-scheduling-release-notes.md"
    ],
-   "page": null
+   "page": null,
+   "quote": "no double booking",
+   "answer": "no double booking"
+  },
+  {
+   "id": "q36",
+   "kind": "table",
+   "project": "clinic-scheduling",
+   "question": "What is the target for the slots booked without a conflict of the Clinic scheduling service?",
+   "expect": [
+    "clinic-scheduling-service-levels.xlsx",
+    "clinic-scheduling-meeting-notes.docx"
+   ],
+   "page": null,
+   "quote": "99.9 percent",
+   "answer": "99.9 percent"
+  },
+  {
+   "id": "q37",
+   "kind": "deck",
+   "project": "clinic-scheduling",
+   "question": "When did the Clinic scheduling service ship?",
+   "expect": [
+    "clinic-scheduling-kickoff-deck.pptx",
+    "clinic-scheduling-changelog.md",
+    "clinic-scheduling-release-notes.md"
+   ],
+   "page": null,
+   "quote": "Shipped on 2 November 2026",
+   "answer": "2 November 2026"
+  },
+  {
+   "id": "q38",
+   "kind": "none",
+   "project": "clinic-scheduling",
+   "question": "What does the Clinic scheduling service cost per clinic?",
+   "expect": [],
+   "page": null,
+   "absent": "per clinic"
   },
   {
    "id": "q39",
-   "kind": "changed",
+   "kind": "none",
    "project": "clinic-scheduling",
-   "question": "What changed for the Clinic calendar?",
-   "expect": [
-    "clinic-scheduling-changelog.md"
-   ],
-   "page": null
+   "question": "How many clinics use the Clinic scheduling service?",
+   "expect": [],
+   "page": null,
+   "absent": "how many clinics"
   },
   {
    "id": "q40",
-   "kind": "changed",
+   "kind": "none",
    "project": "clinic-scheduling",
-   "question": "What shipped in release 2.0 of the Clinic scheduling service?",
-   "expect": [
-    "clinic-scheduling-release-notes.md",
-    "clinic-scheduling-changelog.md"
-   ],
-   "page": null
+   "question": "Which vendor supplies the Patient app?",
+   "expect": [],
+   "page": null,
+   "absent": "vendor"
   }
  ]
 }
