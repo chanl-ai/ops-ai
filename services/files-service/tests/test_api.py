@@ -530,6 +530,29 @@ async def test_the_same_bytes_never_join_a_knowledge_file_and_an_attachment(clie
         assert (await chatter.get(f"/v1/files/{kb['id']}", headers=OPS)).status_code == 403
 
 
+async def test_two_completes_of_one_ticket_beside_a_knowledge_file_keep_the_callers_file(client: Client) -> None:
+    """The repeat-complete guard on the side dedupe keeps apart: a second complete of the same ticket, at once, answered
+    with the knowledge file holding the bytes and deleted the caller's own upload. Both sides, each its own file."""
+    async with client() as builder:
+        ticket = await _upload(builder, name="board-minutes.pdf", purpose="knowledge_source")
+        await builder.post(f"/v1/files/uploads/{ticket['fileId']}/complete", headers=OPS)
+    async with client(role="chat_user") as chatter:
+        sent = await _upload(chatter, PDF + b"%attached\n")
+        await chatter.post(f"/v1/files/uploads/{sent['fileId']}/complete", headers=OPS)
+    for role, body, purpose in (
+        ("chat_user", PDF, "chat_attachment"),
+        (None, PDF + b"%attached\n", "knowledge_source"),
+    ):
+        async with client(role=role) as c:
+            ticket = await _upload(c, body, purpose=purpose)
+            url = f"/v1/files/uploads/{ticket['fileId']}/complete"
+            got = await asyncio.gather(c.post(url, headers=OPS), c.post(url, headers=OPS))
+            seen = [(r.status_code, _data(r)["deduplicated"], _data(r)["file"]["id"]) for r in got]
+            assert seen == [(200, False, ticket["fileId"])] * 2, (purpose, seen)
+            opened = await c.post(f"/v1/files/{ticket['fileId']}/download-url", headers=OPS)
+            assert opened.status_code == 200, (purpose, opened.text[:120])
+
+
 async def test_a_read_request_is_read_back_by_a_viewer_and_not_by_a_chat_user(client: Client) -> None:
     """`GET /{id}/read-requests/{key}` asks files.view: a chat user cannot read back a teammate's request about a
     plain attachment, which `_owned` would let them reach."""
