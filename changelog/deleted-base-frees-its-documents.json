@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-02",
-  "title": "Deleting a knowledge base deletes its own documents",
-  "description": "Documents and pages added to a deleted base no longer stay behind as sources, so their files can be deleted in Files.",
-  "tag": "fix"
-}
