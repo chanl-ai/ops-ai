@@ -37,32 +37,32 @@ document of its project, so a wrong expected answer cannot enter the set.
 
 ## Today's score
 
-Taken on a stack with `gpt-4.1-mini` answering and `text-embedding-3-small` embedding, develop plus the answer-wait and
-citation fixes, `make kb-proof OPS_PORT_OFFSET=11000`, 48 of 48 documents indexed:
+Taken on a stack with `gpt-4.1-mini` answering and `text-embedding-3-small` embedding, develop plus this branch's
+fixes, reranking on, `make kb-proof OPS_PORT_OFFSET=11000`, 48 of 48 documents indexed, 46 questions (35 the base
+answers, 11 it does not):
 
 | | Run 1 | Run 2 |
 |---|---|---|
-| Points | 37 | 37 |
-| First piece right | 28 of 30 | 28 of 30 |
-| Right document cited | 29 of 30 | 29 of 30 |
-| Written answer right | 30 of 30 | 30 of 30 |
-| Correct declines | 9 of 10 | 9 of 10 |
-| Median / slowest seconds | 1.2 / 1.8 | 1.2 / 2.3 |
+| Points | 44 | 46 |
+| First piece right | 31 of 35 | 31 of 35 |
+| Right document cited | 35 of 35 | 35 of 35 |
+| Written answer right | 35 of 35 | 35 of 35 |
+| Correct declines | 10 of 11 | 11 of 11 |
+| Median / slowest seconds | 3.8 / 4.7 | 3.8 / 5.3 |
 
-Before the fixes the answer step was skipped on 13 of 40 queries at the 4 s search wait and returned passage text as the
-answer; once it ran, `gpt-4.1-mini` answered through a forced tool call without `[n]` markers, so every correct answer
-was withheld as uncited (1 of 30 right).
+Reranking adds about 2.5 s a question (median 1.2 s without it) and fixed the first piece on q07, q30, q41 and q42.
+The answer step was skipped on 0 of 92 queries.
 
 | Miss | Why |
 |---|---|
-| q07, q30: first piece wrong | The right piece ranks below another; not yet fixed |
-| q10: right document, wrong page | The diagram on page 2 of the review is cited as page 1 |
-| q39: answered | The answer takes the claims project's rate for the clinic project |
+| q10, q18, q20, q30, q43: first piece wrong | The right piece ranks second or third; the document is cited and the answer is right |
+| q46 (run 1 only) | The model answers a reminder-text target from the service levels sheet; declines vary between runs |
 
 ## Gotchas
 
 | Trigger | What to do |
 |---|---|
 | `make kb-proof` prints "no score recorded: ... is scripted" | The stack answers on the fake provider; start it with a real `OPENAI_API_KEY` in `.env` and point `openai-local` at it (`make demo-model MODEL=gpt-5-mini`) |
+| `make up` on a new database stops with `demo-model: models-service at http://127.0.0.1:<port> has no provider connection openai-local in this account; CREATE=1 makes it` | Run `CREATE=1 make up`, save the key as `openai` (PUT /v1/provider-keys/openai), point `openai-local` at https://api.openai.com/v1 with key `openai`, add an `embedding` alias of kind embedding on text-embedding-3-small; (until the setup card lands) |
 | "no embedding model" | Add an alias of kind `embedding` named as `OPS_EMBEDDING_ALIAS` (text-embedding-3-small) in models-service, then rerun |
 | The base's name already exists (409) | The name carries the time to the second; two runs in one second collide |
