@@ -290,7 +290,16 @@ def test_a_draft_pull_request_runs_no_job_but_ci_ok_still_reports() -> None:
     assert "pull_request.draft != true" in jobs["ready"]["if"], jobs["ready"]["if"]
     # Every other job waits on the plan (or on a job that does), so skipping the plan skips them; ci-ok alone runs.
     for name, job in jobs.items():
-        if name in ("plan", "ready", "ci-ok", "release-gate", "staging", "staging-scan", "generated-commit"):
+        if name in (
+            "plan",
+            "ready",
+            "ci-ok",
+            "release-gate",
+            "staging",
+            "staging-scan",
+            "staging-batch",
+            "generated-commit",
+        ):
             continue
         assert "plan" in job["needs"] and "always()" not in str(job.get("if")), name
     assert jobs["ci-ok"]["if"] == "always()" and jobs["ci-ok"]["needs"][0] == "plan"
