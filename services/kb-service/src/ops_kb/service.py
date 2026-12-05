@@ -243,6 +243,8 @@ DEFAULT_RETRIEVAL: Retrieval = {
     "filters": {"match": "all", "conditions": []},
 }
 NO_ANSWER = "I could not find that in the knowledge base."
+ANSWER_SLOW = "The answer is taking longer than expected. The passages that matched are listed below."
+ANSWER_NOT_WRITTEN = "An answer could not be written just now. The passages that matched are listed below."
 # The base's other settings sections, kept in its `settings` column; `access.mcp.toolName` defaults to search_<slug>.
 DEFAULT_SETTINGS: BaseSettings = {
     "answer": {"shape": "answer_with_citations", "withholdUncited": True, "noAnswerMessage": NO_ANSWER},
@@ -525,6 +527,7 @@ class KnowledgeService:
         query_model: QueryModel | None = None,
         query_alias: str = "default",
         search_wait_s: float | None = None,
+        answer_wait_s: float | None = None,
     ) -> None:
         """`tools` reads "tool" sources through tools-service's gateway; without it none can be made. `readings` gives
         each file's reading from documents-service, read with OCR mode `ocr` (settings.kb_ocr); without it a file
@@ -549,6 +552,7 @@ class KnowledgeService:
         # The time a search's model steps (rewrite, the question's embedding, rerank) share, in sequence: a step
         # past it is skipped and says so, so a slow model never holds a caller past its own wait for this service.
         self.search_wait_s = Settings().kb_search_wait_s if search_wait_s is None else search_wait_s
+        self.answer_wait_s = Settings().kb_answer_wait_s if answer_wait_s is None else answer_wait_s
         # Rebuilds running in this process, so stopping the service ends them and their runs say why.
         self.rebuilds: set[asyncio.Task[None]] = set()
 
@@ -2530,7 +2534,7 @@ class KnowledgeService:
         retrieval_ms = int((datetime.now(UTC) - started).total_seconds() * 1000)
         rule = settings_of(b)["answer"]
         answer = passages[0].snippet if passages else rule["noAnswerMessage"]
-        shape, synthesis_ms, skipped = "chunks", 0, None
+        shape, synthesis_ms, skipped, declined = "chunks", 0, None, False
         if passages and rule["shape"] == "answer_with_citations":
             alias = str(settings_of(b)["retrieval"].get("queryModel") or self.query_alias)
             synthesis = time.monotonic()
@@ -2542,16 +2546,20 @@ class KnowledgeService:
                     withhold_uncited=bool(rule["withholdUncited"]),
                     no_answer_message=rule["noAnswerMessage"],
                 )
-                answer = held or written
+                answer, declined = held or written, held is not None
                 shape, synthesis_ms = "answer_with_citations", ms_since(synthesis)
             except QueryStepFailed as e:
-                skipped = e.reason
+                # The passages are listed below; they are not the answer, so the answer says none was written.
+                skipped, answer = e.reason, ANSWER_SLOW if e.reason == "timeout" else ANSWER_NOT_WRITTEN
         return {
             "id": new_id("qry"),
             "question": question,
             "matchers": [],
             "answer": answer,
-            "citations": [
+            # A declined answer cites nothing: the pieces that matched did not support it.
+            "citations": []
+            if declined
+            else [
                 {
                     "n": n + 1,
                     "documentId": p.item_id,
@@ -2574,12 +2582,12 @@ class KnowledgeService:
                     "lanes": p.lanes,
                     "location": _location(p.section, p.page),
                     "text": p.text,
-                    "rejected": False,
+                    "rejected": declined,
                     "version": f"v{p.version}",
                 }
                 for n, p in enumerate(passages)
             ],
-            **cast(FoundParts, {"noAnswer": True} if not passages else {}),
+            **cast(FoundParts, {"noAnswer": True} if not passages or declined else {}),
             **cast(FoundParts, found_out(found).model_dump(by_alias=True, exclude_unset=True)),
             "retrievalMs": retrieval_ms,
             "synthesisMs": synthesis_ms,
@@ -2589,11 +2597,12 @@ class KnowledgeService:
 
     async def _written(self, tenant: str, question: str, passages: list[Passage], alias: str) -> str:
         """The answer a chat model writes from the passages, numbered as the citations are, so its [n] is citation n.
-        Bounded by the search wait, so a slow model gives the passages back instead of holding the Playground."""
+        Bounded by its own wait, longer than the search's: a model writes for seconds where retrieval takes
+        milliseconds, and a slow one gives the passages back with the reason instead of holding the Playground."""
         if self.query_model is None:
             raise QueryStepFailed("no_query_model")
         try:
-            async with asyncio.timeout(self.search_wait_s):
+            async with asyncio.timeout(self.answer_wait_s):
                 return await self.query_model.answer(question, passages, alias=alias, tenant=tenant)
         except TimeoutError as e:
             raise QueryStepFailed("timeout") from e
