@@ -6,7 +6,7 @@ import { check, chromium, consoleSignIn, finish, replyDone, shootBothWidths, wit
 import { PASSWORD } from '@ops-ai/usecase-runner/steps';
 
 const LENA = 'l.brandt@harborpine.example';
-const MESSAGES = /\/chat\/threads\/[^/]+\/messages$/;
+const MESSAGES = /\/v1\/threads\/[^/]+\/runs\/stream$/;
 const armed = (p) => (p.catch(() => undefined), p);
 
 async function step(name, body) {

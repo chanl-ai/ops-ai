@@ -16,6 +16,7 @@ These documents design an operational AI platform for banks and describe the con
 | Reference | `reference/README.md` | The HTTP API, the SDKs, the CLI and MCP, and the changelog |
 | Contributing | `contributing/README.md` | How Ops AI is built: architecture, standards, services, packages, the use-case catalogue, designs, agent skills, releases |
 | Background | `contributing/figure-guide.md` | Which figure fits which content, the tokens, caption and size rules, and how a figure reads at 390 wide |
+| Contributing | `contributing/building-a-change.md` | The rules for building a change: confirm the criteria first, limits per pull request, dos and nevers |
 | `background/problem-statement.md` | Why bank AI workflows stall and what the platform needs |
 | Architecture | `architecture/README.md` | The system as built: services, runtime, human in the loop, identity, data, operations, and the decision records in `architecture/decisions/` |
 | Design, by area | The design table below | Proposed and approved designs with their wireframes and mocks: workflows and agents, tools, human tasks, cases, chat, data, and the prior-art research behind them |
@@ -47,6 +48,27 @@ Each page opens with the problem it solves and says what is built. Images sit be
 | `design/research/node-sdk-and-forms.md` | Prior art: how workflow tools define nodes, settings forms, credentials, triggers and versions; a recommended Node SDK contract |
 | `design/research/forge-workflow-study.md` | A study of an open-source workflow engine on LangGraph, concern by concern |
 | `design/research/workflow-node-improvements.md` | Ten workflow node improvements compared across workflow products, with what is built since |
+| `design/agents-v2/runtime-contract-and-strands-loop.md` | Agents version 2: the contract between the runtime and the agent loop, Strands behind it, the event mapping, a pause saved and resumed on another server, and each kernel feature ported |
+| `design/agents-v2/model-gateway.md` | Agents version 2: the budget check and the model-call record moved into the model gateway, with cached tokens counted |
+| `design/agents-v2/agent-spec-file.md` | Agents version 2: the one versioned document that describes an agent, its fields, rules, schema and two worked examples |
+| `design/agents-v2/automatic-mode-and-loop-kinds.md` | Agents version 2: how an agent picks direct, plan, helpers or sandbox per request, the seven fixed loop kinds, and hand-overs |
+| `design/agents-v2/chat-builder.md` | Agents version 2: drafting a whole agent spec from a description, approved section by section |
+| `design/agents-v2/tool-gateway.md` | Agents version 2: the tool gateway's tool-server client additions, web search and page fetch |
+| `design/agents-v2/sandbox-service.md` | Agents version 2: one sandbox per conversation, files kept and restored, the exit gate, limits, approvals and the backend port |
+| `design/agents-v2/sandbox-backend-sprites.md` | Agents version 2: running sandboxes on Fly Sprites for hosted tenants |
+| `design/agents-v2/sandbox-backend-docker.md` | Agents version 2: running sandboxes as sealed Docker containers for a small install |
+| `design/agents-v2/sandbox-backend-kubernetes.md` | Agents version 2: running sandboxes as pods with gVisor or small virtual machines in an enterprise's cluster |
+| `design/agents-v2/workflow-teams-and-human-tasks.md` | Agents version 2: teams drawn on the workflow canvas as connected agents and roles, shared notes, human tasks and undo steps |
+| `design/agents-v2/workflow-durability.md` | Agents version 2: rebuilding a run from its journal, run budgets, an agent step that pauses, and the SQL Server statements left to port |
+| `design/agents-v2/chat-retry.md` | Agents version 2: retrying a chat reply from the call that failed under the same turn identity, so answered calls replay and sent writes return their record |
+| `design/agents-v2/evals.md` | Agents version 2: eval checks for the new agent behaviour, the publish gate and team tests |
+| `design/agents-v2/api.md` | Agents version 2: every route the three releases add, change or remove |
+| `design/agents-v2/sdk.md` | Agents version 2: the Python and TypeScript SDK methods and typed errors |
+| `design/agents-v2/cli.md` | Agents version 2: the command line's new commands and exit codes |
+| `design/agents-v2/console-screens.md` | Agents version 2: the nine console screens, their states and the component each region uses |
+| `design/agents-v2/coding-guide.md` | Agents version 2: where code goes, how each protection is enforced and tested, and what never to do |
+| `design/agents-v2/experiments.md` | Agents version 2: fifteen experiments, each with a pass line, the build step it gates and a fallback |
+| `design/agents-v2/README.md` | Agents version 2: the mission, the map of specs, the release split, build order and done-when per release |
 
 ## How the docs site shows a page
 
@@ -144,6 +166,14 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `architecture/standards/security.md` | Standards: security (`SC1` to `SC6`): two gateways, audit in the same transaction, write-only secrets, dependencies, nothing committed that identifies a customer |
 | `architecture/standards/testing.md` | Standards: tests (`TS1` to `TS8`): failure modes first, a budget per change, seen failing once, public seams, use cases per layer |
 | `architecture/standards/delivery.md` | Standards: delivery, deploy and upgrade (`DL1` to `DL9`): branch and pull request, one gate, a separate reviewer, staging on every merge, proven upgrades |
+| `architecture/services/agents-service.md` | Service page: agents and workflows, chat, runs, Reviews: owner, contracts, invariants that must hold and known traps, each cited to file:line; read by the architect and builders mid-build |
+| `architecture/services/tools-service.md` | Service page: the data gateway: owner, contracts, invariants that must hold and known traps, each cited to file:line; read by the architect and builders mid-build |
+| `architecture/services/platform-service.md` | Service page: identity and the audit log: owner, contracts, invariants that must hold and known traps, each cited to file:line; read by the architect and builders mid-build |
+| `architecture/services/models-service.md` | Service page: the AI gateway: owner, contracts, invariants that must hold and known traps, each cited to file:line; read by the architect and builders mid-build |
+| `architecture/services/kb-service.md` | Service page: knowledge bases and retrieval: owner, contracts, invariants that must hold and known traps, each cited to file:line; read by the architect and builders mid-build |
+| `architecture/services/files-service.md` | Service page: file bytes: owner, contracts, invariants that must hold and known traps, each cited to file:line; read by the architect and builders mid-build |
+| `architecture/services/documents-service.md` | Service page: readings and extractions: owner, contracts, invariants that must hold and known traps, each cited to file:line; read by the architect and builders mid-build |
+| `architecture/services/runner-service.md` | Service page: the code-tool sandbox: owner, contracts, invariants that must hold and known traps, each cited to file:line; read by the architect and builders mid-build |
 | `architecture/migration/api-changes.md` | Every API change the migration makes, per service, with what a caller must change; read by the console and SDK steps |
 | `architecture/definitions-and-versions.md` | Draft to publish, pointers, the pin per thread, what happens without it, migrate |
 | `architecture/durability-failure-and-audit.md` | Leases, sweeper, fencing, re-execution, idempotency, side-effect classes, journal, checkpoint growth and pruning |
@@ -172,7 +202,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `architecture/decisions/prompt-management.md` | Superseded 2026-10-08: shared text is an always-on skill (spec 11). Instructions stay on agent versions; no external prompt registry in phase 1 |
 | `architecture/decisions/assurance.md` | Governance and testing as one system: one asset lifecycle, one Reviews queue with tier-set approval properties, one eval primitive with calibrated judges, one evidence bundle the model inventory reads |
 | `architecture/decisions/auth-provider-seam.md` | Human sign-in: one AuthProvider seam with mock, oidc and firebase adapters; policy from the API |
-| `architecture/decisions/agent-loop-library.md` | Agent loop library scored; Pydantic AI for Python, AI SDK for TypeScript |
+| `architecture/decisions/agent-loop-library.md` | Agent loop library scored (superseded for Python: the kernel runs on Strands) |
 | `architecture/decisions/execution-engine-seam.md` | Engine seam: Temporal preferred where allowed, LangGraph on PostgreSQL built first, one conformance suite |
 | `architecture/decisions/fencing-and-timers.md` | Fencing the thread by lease generation; timers as a port with a fire endpoint; Temporal tests before a Temporal adapter |
 | `architecture/decisions/database-support.md` | ADR-0017, decided: PostgreSQL and SQL Server 2025 (Azure SQL first in intent), MySQL dropped, and the rule every change follows |
@@ -187,7 +217,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `deploy/fly-staging.md` | Staging on one Fly machine: what runs, the facts that shape the image, the commands that create the app, first-run steps, deploy and roll back, and a local run |
 | `deploy/demo-mailbox.md` | A demo mailbox on Fly: the Stalwart mail server, its DNS records, secrets, sending a test, rotating the password and the cost |
 | `deploy/docs-site.md` | The docs site (`apps/docs`) on Vercel: project settings, the static build under `/docs`, and serving it at a path of another host |
-| `deploy/release.md` | Releasing with gitflow: `release/X.Y.Z` cut from develop, tested on staging, merged into main with a merge commit, tagged and merged back; hotfixes; what each push or tag starts; the checks after; the branch protection to set |
+| `deploy/release.md` | Releasing: a version pull request into develop, a candidate tag `vX.Y.Z-rc.N` on a develop commit deployed to staging, the pull request from `rc/X.Y.Z` into main, tagged, no merge-back; hotfixes; what each push or tag starts; the checks after; the branch protection to set |
 | `deploy/converter.md` | The converter worker that draws Word files and decks as PDF pages: what it is, why it has no network access, turning it on in Compose and in the dev stack, the limits and the licence |
 | `deploy/release-package.md` | The release package a client team installs from: `make release-package`, what it holds, the proof from the tarball alone, the facts that shape it and what pushing the images would need |
 | `deploy/security-scanning.md` | Every security scan (CodeQL, Scorecard, the dependency check, the release image scan), the SBOM, signatures and build provenance on each release, the settings the owner switches on, and how to verify a release |
@@ -275,6 +305,8 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/tools-and-apps/an-app-key-never-comes-back.md` | uc-013 as a page (draft): an app's key reaches the system it calls and never comes back |
 | `usecases/agents/draft-publish-and-chat-with-an-agent.md` | uc-018 as a page (draft): draft, test, publish and chat with an agent |
 | `usecases/workflows/validate-apply-and-test-run-a-workflow.md` | uc-623 as a page (draft): check, save and test-run a workflow from a file |
+| `usecases/workflows/sort-a-support-email-and-draft-the-reply.md` | uc-988 as a page (draft): sort a support email and check the draft's text |
+| `usecases/workflows/read-an-invoice-file-into-fields.md` | uc-989 as a page (draft): read an invoice file and check the values read |
 | `usecases/people-and-access/invite-change-roles-and-remove.md` | uc-023 as a page (draft): invite people, change their roles, remove them |
 | `usecases/README.md` | Use case registry: how to run, rules (scripted model only, PASS needs evidence), layout, exit codes |
 | `usecases/index.md` | Generated index of every use case: id, area, short title, layers, doc (`make usecase-index`) |
@@ -615,6 +647,8 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/agents-service/a-builder-validates-applies-and-test.md` | uc-623: A builder validates, applies and test-runs the three-node workflow |
 | `usecases/agents-service/a-builder-reads-why-a-test-run-failed.md` | uc-workflows-2: A builder reads why a test run failed, at the API, the SDK and the CLI |
 | `usecases/agents-service/an-agents-tools-are-chosen-by-app.md` | uc-agents-1: An agent's tools are chosen by app, at the API and in the console |
+| `usecases/agents-service/an-agent-is-applied-from-a-spec-file.md` | uc-agents-2: An agent is applied from a spec file and read back the same, at the API |
+| `usecases/agents-service/an-agent-answers-only-from-its-own-knowledge.md` | uc-agents-3: An agent answers only from the knowledge bases it was given, at the API |
 | `usecases/agents-service/a-builder-runs-the-two-composition.md` | uc-624: A builder runs the two composition Examples |
 | `usecases/tools-service/sign-in-return-any-window.md` | uc-625: Connect comes back Connected in any window, for every sign-in app |
 | `usecases/tools-service/apps-screens-for-each-role.md` | uc-626: Apps screens offer only what you may do, in plain words |
@@ -691,5 +725,22 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/models-service/only-the-install-s-holder-changes.md` | uc-953: Only the install's holder changes the shared default model |
 | `usecases/models-service/a-key-at-its-spending-cap.md` | uc-955: A key at its spending cap refuses the call that could pass it |
 | `usecases/tools-service/turning-an-app-on-again-with.md` | uc-954: Turning an app on again with each person signing in applies it |
+| `usecases/tools-service/tools-outcomes-on-staging.md` | uc-980 to uc-983: Tools do what a person expects, checked on staging |
 | `usecases/kb-service/open-a-document-beside-the-text.md` | uc-956: Open a document beside the text read from it |
 | `usecases/kb-service/open-a-deck-or-word-file-as-pages.md` | uc-957: Open a deck or Word file as pages |
+| `usecases/platform-service/a-signed-in-role-reads-its.md` | uc-958: A signed-in role reads its own profile |
+| `usecases/agents-service/a-test-chat-streams-typed-events.md` | uc-959: A test chat streams typed events and a turn can be stopped |
+| `usecases/tools-service/a-developer-uploads-a-python-function.md` | uc-960: A developer uploads a Python function as a code tool from the SDK |
+| `usecases/agents-service/a-chat-answer-from-a-code.md` | uc-961: A chat answer from a code tool draws and reloads |
+| `usecases/agents-service/a-builder-describes-an-agent-and.md` | uc-962: A builder describes an agent and gets a draft |
+| `usecases/agents-service/a-builder-brings-an-agent-in.md` | uc-963: A builder brings an agent in from a file or a blank start |
+| `usecases/agents-service/a-workflow-step-waits-for-its.md` | uc-964: A workflow step waits for its plan to be approved |
+| `usecases/agents/edit-an-agents-brief-and-skills.md` | uc-965: A builder rewrites an agent's brief and the saved agent keeps its skill, tool and model |
+| `usecases/workflows/an-agent-step-holds-a-write-for-approval.md` | uc-966: An agent step holds a write for approval |
+| `usecases/platform-service/one-caller-cannot-spend-everyone-s.md` | uc-967: One caller cannot spend everyone's limits |
+| `usecases/kb-service/a-knowledge-base-writes-a-cited.md` | uc-985: A knowledge base writes a cited answer in its test |
+| `usecases/kb-service/delete-one-document-from-a-knowledge.md` | uc-986: Delete one document from a knowledge base |
+| `usecases/platform-service/a-person-of-another-team-cannot.md` | uc-987: A person of another team cannot read this team's knowledge or tools |
+| `usecases/kb-service/delete-a-knowledge-base-and-free.md` | uc-990: Delete a knowledge base and free its documents |
+| `usecases/platform-service/the-second-line-reads-the-risk.md` | uc-991: The second line reads the risk portfolio, a project hub and a draft |
+| `usecases/agents-service/a-person-retries-a-chat-reply.md` | uc-agents-4: A person retries a chat reply that failed on a busy model |

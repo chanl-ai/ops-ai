@@ -22,6 +22,7 @@ from typing import Any
 
 import httpx
 from usecase_harness import (
+    in_team,
     TEAM,
     ROOT,
     bearer,
@@ -39,7 +40,7 @@ from usecase_harness import (
 
 DOCS = ROOT / "services" / "documents-service"
 RULES = DOCS / "tests" / "fixtures" / "fake-model"
-OPS = {"X-Team-Id": "team_ops"}
+OPS = in_team("team_ops")
 # The forms a template is suggested for: five reads of the master make the offer and the draft.
 FORMS = {"supplier_invoice": "INV", "bank_statement": "STMT"}
 # A scan that takes the model path, for the page image gates, and the alias documents-service reads with.

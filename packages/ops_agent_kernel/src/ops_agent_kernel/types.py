@@ -9,11 +9,49 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal, NotRequired, TypedDict
 
+from ops_contracts.knowledge_answer import withheld, withholds
 from ops_contracts.skill_run import SkillProgram, SkillRunState
 from ops_service_kit.http import Json
 
 # `workflow`: the tool starts a published workflow, whose own review steps are the gate (workflows-as-tools.md).
 Access = Literal["read", "write", "workflow"]
+LoopKind = Literal["auto", "single", "plan_execute", "supervisor", "swarm", "workflow", "evaluator", "long_running"]
+ModeName = Literal["direct", "plan", "helpers", "sandbox"]
+
+
+@dataclass(frozen=True)
+class LoopSettings:
+    """How the agent's turn runs: the spec's `loop` (automatic-mode-and-loop-kinds.md, "Interfaces"). Each kind is
+    given a fixed set of the kernel's tools (loop_kinds.py); its own settings sit beside the shared ones."""
+
+    kind: LoopKind = "auto"
+    # The loop's own limits, when the spec's `loop` sets them; None keeps the agent's (AgentSettings), so one limit has
+    # one value whichever place a builder wrote it.
+    max_steps: int | None = None
+    max_tool_calls: int | None = None
+    parallel_reads: bool | None = None
+    replans: int = 2
+    show_plan: bool = True
+    review_plan: bool = False
+    max_handoffs: int = 4
+    workflow: str | None = None
+    workflow_input: dict[str, str] = field(default_factory=dict[str, str])
+    # The quality bar: the final answer is judged against `rubric` and sent back at most `max_rounds` times.
+    rubric: str | None = None
+    judge_alias: str = "judge"
+    max_rounds: int = 2
+    # Whether the spec has a sandbox; release 1.5.0 gives it the workspace tools.
+    sandbox: bool = False
+
+
+@dataclass(frozen=True)
+class ModeStep:
+    """One mode a turn used, named at its first use: `fixed` when the loop kind is not `auto`, so the builder set it."""
+
+    mode: ModeName
+    reason: str
+    at_step: int
+    fixed: bool
 
 
 class PlanStep(TypedDict):
@@ -219,6 +257,8 @@ class Passage:
     kb_id: str
     # The page the passage starts on, when the source has pages (a PDF); cited with the section.
     page: int | None = None
+    # The piece's number as the document's pieces tab shows it (kb-service derives it); none for an attached file.
+    piece_number: int | None = None
 
 
 @dataclass(frozen=True)
@@ -233,7 +273,13 @@ class BaseAnswer:
 
     @property
     def withholds(self) -> bool:
-        return self.withhold_uncited and self.shape != "chunks"
+        return withholds(self.shape, self.withhold_uncited)
+
+    def withheld(self, text: str) -> str | None:
+        """This base's no-answer message said instead of an uncited `text`, or None (ops_contracts.knowledge_answer)."""
+        return withheld(
+            text, shape=self.shape, withhold_uncited=self.withhold_uncited, no_answer_message=self.no_answer_message
+        )
 
     @classmethod
     def of(cls, a: Json) -> BaseAnswer:
@@ -291,6 +337,9 @@ class Interrupt:
     # By skill id, the step tools a skill stopped before the pause still holds: the resumed turn is the same reply, so
     # they stay off offer in it. Empty on a pause stored without it.
     held: dict[str, list[str]] = field(default_factory=dict[str, list[str]])
+    # A pause that belongs to another turn this call ran, a helper agent's on its own thread ({threadId,
+    # interruptId}): deciding it decides that turn's call, and this turn goes on once that one has answered.
+    nested: Json | None = None
 
 
 @dataclass(frozen=True)
@@ -299,6 +348,27 @@ class Resume:
     decision: Literal["approved", "rejected"]
     reason: str | None = None
     approval_token: str | None = None
+
+
+@dataclass(frozen=True)
+class RanCall:
+    """A write an earlier pass of this turn sent before it paused for approval: a rerun answers it from this record
+    instead of sending it again, whether the model replays it under the same key or asks it again by its input."""
+
+    key: str
+    tool: str
+    input_hash: str
+    output: Any
+
+
+@dataclass(frozen=True)
+class ApprovedCall:
+    """A write a person approved before this turn ran (a workflow agent step run again after its review): the call
+    with this key and input hash runs without stopping again, carrying `token`. Any other call is held as usual."""
+
+    key: str
+    input_hash: str
+    token: str
 
 
 # The knowledge id an attached file's passages carry: a citation of one names a Files file, not a knowledge item.
@@ -343,6 +413,10 @@ class TurnRequest:
     knowledge_asked: bool | None = None
     variables: dict[str, str] = field(default_factory=dict[str, str])
     resume: Resume | None = None
+    # Writes a person approved before this turn ran (a workflow step's turn run again after its review), matched by
+    # key and input hash; a call that differs from them is held again.
+    approved_calls: list[ApprovedCall] = field(default_factory=list[ApprovedCall])
+    ran_calls: list[RanCall] = field(default_factory=list[RanCall])
     # On-match skills an earlier turn of the conversation loaded ({skillId, version, name, matched}): this turn keeps
     # them loaded with their bodies in the system prompt, so a follow-up does not load them again.
     carried_skills: list[Json] = field(default_factory=list[Json])
@@ -356,6 +430,10 @@ class TurnRequest:
     # A JSON Schema the turn's answer must match (a workflow's agent step): the model returns structured output
     # through the call, validated against it, on `TurnResult.output`; a mismatch finishes with `schema_error`.
     output_schema: Json | None = None
+    loop: LoopSettings = field(default_factory=LoopSettings)
+    # The person in the conversation who may be asked a question (ask.py); None for a run nobody is in (a schedule,
+    # a workflow step, a helper another agent asked), which is offered no question tool.
+    asker: str | None = None
 
 
 @dataclass
@@ -411,6 +489,8 @@ class TurnResult:
         "no_output",
         "guardrail",
         "guardrail_unavailable",
+        # A person stopped the turn while it ran (KernelPorts.stop).
+        "cancelled",
     ]
     text: str
     tool_calls: list[ToolCallRecord]
@@ -445,3 +525,9 @@ class TurnResult:
     # The skill with steps this conversation is running and the ones that ended, after this turn, whichever way the
     # turn ended. None when the agent has no skill with steps and the request carried no record.
     run: SkillRunState | None = None
+    # The modes the turn used, in the order each was first named (modes.py).
+    modes: list[ModeStep] = field(default_factory=list[ModeStep])
+    # Calls refused this turn because no plan was shown first; counted once per turn.
+    plan_required: bool = False
+    # Whether the answer met the loop's quality bar; None when the loop sets none.
+    bar_met: bool | None = None

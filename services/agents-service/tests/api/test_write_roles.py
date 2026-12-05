@@ -135,7 +135,7 @@ STEPS: list[Step] = [
     ),
     ("POST", "ask to publish a skill", lambda k: (f"/v1/skills/{k['skill']}/publish-requests", {"note": "go"}), 201, N),
     ("POST", "create an agent", lambda k: ("/v1/agents", {"name": "Payee checker", "role": "Checks payees"}), 201, OWN),
-    ("PATCH", "edit an agent", lambda k: (f"/v1/agents/{k['agent']}", {"role": "Checks new payees"}), 200, N),
+    ("PATCH", "edit an agent", lambda k: (f"/v1/agents/{k['agent']}", {"name": "Payee checks"}), 200, N),
     ("POST", "test an agent", lambda k: (f"/v1/agents/{k['agent']}/test", {"message": "hello"}), 200, N),
     ("POST", "restore an agent version", lambda k: (f"/v1/agents/{k['agent']}/versions/1/restore", None), 200, N),
     ("PUT", "pin a skill", lambda k: (f"/v1/agents/{k['agent']}/skills/{k['skill']}", {"version": 1}), 200, N),

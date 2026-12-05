@@ -36,19 +36,19 @@ export type DocumentTypeSample = Omit<Reply<'document_types_add_sample'>, 'expec
   /** One record for a single-record type, a list of records when the type reads several. */
   expected: ExpectedRecord | ExpectedRecord[];
 };
-export type DocumentType = Omit<Reply<'document_types_get_type'>, 'versions' | 'samples'> & {
+export type DocumentType = Omit<Reply<'document_types_get'>, 'versions' | 'samples'> & {
   /** Newest first. */
   versions: DocumentTypeVersion[];
   samples: DocumentTypeSample[];
 };
-export type DocumentTypeList = Reply<'document_types_list_types'>;
+export type DocumentTypeList = Reply<'document_types_list'>;
 export type DocumentTypeSummary = DocumentTypeList['data'][number];
 
 // The schema lists `many`, `dateOrder` and `pageImages` as required in a request although documents-service defaults them.
 type VersionBody = Body<'document_types_add_version'>;
 export type DocumentTypeVersionInput = Omit<VersionBody, 'fields' | 'many' | 'dateOrder'> &
   Partial<Pick<VersionBody, 'many' | 'dateOrder'>> & { fields: DocumentField[] };
-export type DocumentTypeInput = DocumentTypeVersionInput & Pick<Body<'document_types_create_type'>, 'id' | 'name' | 'description' | 'sampleFileId'>;
+export type DocumentTypeInput = DocumentTypeVersionInput & Pick<Body<'document_types_create'>, 'id' | 'name' | 'description' | 'sampleFileId'>;
 export type DocumentTypeSampleInput = { fileId: string; expected: ExpectedRecord | ExpectedRecord[] };
 
 /** What testing a version spends, before it runs. */

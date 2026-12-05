@@ -18,6 +18,8 @@ that delivers it, the worker that claims and runs work, and the loop that report
    `packages/ops_store/CLAUDE.md`, `packages/ops_engine/CLAUDE.md` and the service's own `CLAUDE.md`.
 4. Before your first edit in a folder, read the nearest `CLAUDE.md`'s "Known traps" section and `docs/architecture/standards/delivery.md` DL2; run the DL2 local gate before the pull request leaves draft.
 
+On any red (a failing test, use case, CI job or review finding), use the `ops-debug` skill first and follow its root-cause steps before editing code.
+
 ## Owns
 | Paths | What |
 |---|---|
@@ -53,6 +55,14 @@ tables); `LY7` (one owner: extend `Relay`, never copy it); `CF2` (poll intervals
 | Watch a loop on the stack | `make up`, `make logs SVC=worker FOLLOW=0`, `make api GET /health/background AS=admin` |
 | Runs end to end | `make runs-start WORKFLOW=... AS=builder`, `make runs-events RUN=...` |
 | Use cases | `make usecase-test UC=<id> LAYER=api` (area `workflows`) |
+
+## Before any push
+Decided 2026-12-04: the cloud test box was used to guess fixes one run at a time. These hold for every push:
+- The work's card has an approved plan and an architecture review. No plan, no push and no PR.
+- Every check under "Checks before committing" passes locally on this commit.
+- A failing check is measured, not guessed: read every number it prints, fix all of it, rerun it locally.
+- The cloud box is the last proof, never a debugger: at most 2 runs per PR, each after a local pass on the same commit. A third needs the orchestrator's note on the card.
+- Test first: write the failing test, watch it fail locally, then write the fix. Run only the tests the change touches.
 
 ## Checks before committing
 | Check | Fails when |

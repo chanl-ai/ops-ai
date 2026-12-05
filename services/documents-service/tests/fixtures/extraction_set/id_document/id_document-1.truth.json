@@ -1,0 +1,42 @@
+{
+  "fax": false,
+  "fields": [
+    {
+      "field": "issuing_authority",
+      "page": 1,
+      "value": "Calder State Department of Licensing"
+    },
+    {
+      "field": "document_number",
+      "page": 1,
+      "value": "ZZ9509302"
+    },
+    {
+      "field": "full_name",
+      "page": 1,
+      "value": "Dariusz Tolvanen"
+    },
+    {
+      "field": "date_of_birth",
+      "page": 1,
+      "value": "07/26/1959"
+    },
+    {
+      "field": "issue_date",
+      "page": 1,
+      "value": "03/18/2025"
+    },
+    {
+      "field": "expiry_date",
+      "page": 1,
+      "value": "03/18/2033"
+    }
+  ],
+  "format": "pdf",
+  "id": "id_document-1",
+  "layout": "lines",
+  "pages": 3,
+  "scan": false,
+  "seed": 2026120331,
+  "type": "id_document"
+}

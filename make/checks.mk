@@ -18,6 +18,9 @@ export OPS_STANDARDS_REVIEW ?= deferred
 PYTEST ?= $(PY) -m pytest -q -p no:cacheprovider
 LINT_IMPORTS ?= uv run lint-imports --no-logo
 PYRIGHT ?= uv run pyright
+PNPM ?= pnpm
+# Builds the TypeScript SDK when its sources are newer than its dist; the use-case runner type-checks against it.
+SDK_TS_BUILD ?= bash scripts/ensure-sdk-ts-built.sh
 
 CHECKS = \
   access-exceptions access-exceptions-commits access-exceptions-self-test \
@@ -30,8 +33,8 @@ CHECKS = \
   store-inventory roles-matrix sbom k8s-base \
   ratchet-history lint-imports sdk-drift api-changelog api-changes-gap changelog-entries console-standards known-traps \
   downgrades owner-fills migration-heads token-lifetime cross-service standards service-standards service-standards-self-test list-routes gateway-routes \
-  release-doctor ci-trivial-self-test ci-steps ci-steps-self-test ci-local-self-test new-migration-self-test builder-watch-self-test usecase-outputs usecase-lint usecase-lint-self-test \
-  staging-hold-tests quarantine quarantine-self-test ci-usecases-self-test pr-flow-self-test lane-self-test md-images md-images-self-test
+  release-doctor ci-trivial-self-test ci-ok-self-test ci-steps ci-steps-self-test ci-local-self-test new-migration-self-test builder-watch-self-test usecase-outputs usecase-lint usecase-lint-self-test usecase-deployed \
+  staging-hold-tests ci-run-cap-tests quarantine quarantine-self-test ci-usecases-self-test pr-flow-self-test lane-self-test md-images md-images-self-test usecase-runner
 
 # Access decided outside can(), the exceptions each lane may still hold, and the trailer a new line needs.
 CHECK_ACCESS_PATHS = ^(services|packages)/[^/]+/src/.*\.py$$|^apps/(console|embed)/src/|^access-exceptions-allowlist\.txt$$|^docs/architecture/roles-and-permissions\.md$$|^scripts/(check_access_exceptions\.py|access-baselines/)
@@ -94,6 +97,10 @@ check-run.k8s-base = $(PY) deploy/k8s/generate.py --check
 check-paths.k8s-base = ^deploy/compose/app\.yaml$$|^deploy/k8s/|^(services|packages)/[^/]+/src/[^/]+/settings\.py$$
 check-run.sdk-drift = $(PY) sdk/generate.py --check
 check-paths.sdk-drift = ^sdk/|^services/[^/]+/openapi\.json$$
+# The use-case runner's type check and tests, the TypeScript half of the Deployed parity table among them; the console
+# job's pnpm verify does not reach this package.
+check-run.usecase-runner = $(SDK_TS_BUILD) && $(PNPM) --filter @ops-ai/usecase-runner verify
+check-paths.usecase-runner = ^packages/usecase-runner/|^docs/usecases/lib/
 # The SDK's next-major changelog lists every breaking row of the API changes page, and the page names every changed route.
 check-run.api-changelog = $(PY) sdk/changelog_from_api_changes.py --check
 check-paths.api-changelog = ^docs/architecture/migration/api-changes\.md$$|^docs/sdk/changelog-next-major\.md$$|^sdk/changelog_from_api_changes\.py$$
@@ -140,6 +147,9 @@ check-run.usecase-lint = $(PY) scripts/check_usecases.py
 check-paths.usecase-lint = ^docs/usecases/|^scripts/(check_usecases\.py|usecase-lint-baseline\.txt)$$
 check-run.usecase-lint-self-test = $(PY) scripts/check_usecases.py --self-test
 check-paths.usecase-lint-self-test = ^scripts/check_usecases\.py$$
+# A row the Deployed column marks safe whose script would call local addresses, skip its cleanup or touch shared state.
+check-run.usecase-deployed = $(PY) scripts/check_usecases.py --deployed
+check-paths.usecase-deployed = ^docs/usecases/|^scripts/check_usecases\.py$$|^docs/usecases/lib/deployed_guard\.py$$
 # A test that mints a short-lived person token flakes under load; a service that imports another service, or that
 # describes a shape services send each other differently from its ops_contracts class.
 check-run.token-lifetime = $(PYTEST) scripts/tests/test_test_token_lifetime.py
@@ -208,6 +218,8 @@ check-paths.ci-steps-self-test = ^scripts/ci_steps\.py$$
 # The jobs CI would run for this change (scripts/ci-plan.sh + ci.yml), side by side, each on its own database and ports.
 check-run.staging-hold-tests = $(PYTEST) scripts/tests/test_staging_hold.py
 check-paths.staging-hold-tests = ^scripts/(staging_hold\.py|tests/test_staging_hold\.py)$$|^\.github/workflows/deploy-staging\.yml$$
+check-run.ci-run-cap-tests = $(PYTEST) scripts/tests/test_ci_run_cap.py
+check-paths.ci-run-cap-tests = ^scripts/(ci_run_cap\.py|tests/test_ci_run_cap\.py)$$
 check-run.quarantine = $(PY) scripts/quarantine.py check
 check-paths.quarantine = ^config/quarantine\.json$$|^scripts/quarantine\.py$$
 check-run.quarantine-self-test = $(PY) scripts/quarantine.py --self-test
@@ -225,6 +237,8 @@ check-run.release-doctor = $(PY) scripts/release_doctor.py
 check-paths.release-doctor = ^(docs/deploy/release\.md|make/release\.mk|scripts/release.*|deploy/release/version|sdk/typescript/package\.json|sdk/python/pyproject\.toml|sdk/python/src/ops_ai/__init__\.py|uv\.lock|\.github/workflows/.*)$$
 check-run.ci-trivial-self-test = $(PY) scripts/ci_trivial.py --self-test
 check-paths.ci-trivial-self-test = ^scripts/ci_trivial\.py$$
+check-run.ci-ok-self-test = $(PY) scripts/ci_ok.py --self-test
+check-paths.ci-ok-self-test = ^scripts/(ci_ok|ci_usecases|quarantine)\.py$$|^config/quarantine\.json$$
 check-run.pr-flow-self-test = $(PY) scripts/pr_flow.py --self-test
 check-paths.pr-flow-self-test = ^scripts/pr_flow\.py$$
 check-run.lane-self-test = bash scripts/lane.sh --self-test

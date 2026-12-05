@@ -1,0 +1,47 @@
+{
+  "fax": false,
+  "fields": [
+    {
+      "field": "invoice_no",
+      "page": 1,
+      "value": "ZZ-INV-45515"
+    },
+    {
+      "field": "vendor",
+      "page": 1,
+      "value": "Coppervale Printing Works"
+    },
+    {
+      "field": "invoice_date",
+      "page": 1,
+      "value": "09/29/2026"
+    },
+    {
+      "field": "due_date",
+      "page": 1,
+      "value": "10/29/2026"
+    },
+    {
+      "field": "bill_to",
+      "page": 1,
+      "value": "Brindlewood Freight Ltd"
+    },
+    {
+      "field": "tax",
+      "page": 3,
+      "value": "$1,683.07"
+    },
+    {
+      "field": "total",
+      "page": 3,
+      "value": "$22,083.86"
+    }
+  ],
+  "format": "pdf",
+  "id": "invoice-1",
+  "layout": "lines",
+  "pages": 3,
+  "scan": false,
+  "seed": 2026120301,
+  "type": "invoice"
+}

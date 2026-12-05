@@ -12,7 +12,7 @@ type Body<K extends keyof Platform> = NonNullable<NonNullable<Parameters<Platfor
 export type MemberRole = 'admin' | 'builder' | 'approver' | 'viewer' | 'chat_user';
 
 /** The signed-in person and their role on each of their teams (platform-service GET /v1/me). */
-export type Me = Narrow<Reply<'me_me'>, { teams: { id: string; name: string; role: MemberRole }[]; permissions: MyPermissions }>;
+export type Me = Narrow<Reply<'me_get'>, { teams: { id: string; name: string; role: MemberRole }[]; permissions: MyPermissions }>;
 
 /** One action the person may take, as `can()` decides it (platform-service GET /v1/me/permissions). */
 export type EffectivePermission = Reply<'me_my_permissions'>['workspace'][number];
@@ -20,7 +20,7 @@ export type EffectivePermission = Reply<'me_my_permissions'>['workspace'][number
 /** What the person may do in each of their teams, and in every team at once (`workspace`, from a `*` role). */
 export type MyPermissions = Reply<'me_my_permissions'>;
 
-export type Member = Narrow<Reply<'members_list_members'>['data'][number], { role: MemberRole }> & {
+export type Member = Narrow<Reply<'members_list'>['data'][number], { role: MemberRole }> & {
   /** Not returned by platform-service yet. */
   lastActiveAt?: string;
   /** Invited members: the token of their invitation link, opened at /invite/[token]. platform-service does not return it on the list yet. */
@@ -28,30 +28,30 @@ export type Member = Narrow<Reply<'members_list_members'>['data'][number], { rol
 };
 
 /** A role of the workspace (GET /v1/roles): what it grants and how many hold it. */
-export type RoleSummary = Reply<'roles_list_roles'>['data'][number];
+export type RoleSummary = Reply<'roles_list'>['data'][number];
 
 type Grid = { area: string; actions: Record<string, 'own' | 'all' | null> }[];
 
 /** A role and its grid (GET /v1/roles/{id}): every area, each action's scope or null when not granted. */
-export type RoleDetail = Narrow<Reply<'roles_read_role'>, { grid: Grid }>;
+export type RoleDetail = Narrow<Reply<'roles_read'>, { grid: Grid }>;
 
 /** A new custom role (POST /v1/roles): from nothing, from `permissions`, or a copy of `copyOf`. */
-export type RoleInput = Body<'roles_create_role'>;
+export type RoleInput = Body<'roles_create'>;
 
 /** The answer to a create: the role, and the cells of the copied role a custom role may not hold, left out. */
-export type RoleCreated = Narrow<Reply<'roles_create_role'>, { grid: Grid }>;
+export type RoleCreated = Narrow<Reply<'roles_create'>, { grid: Grid }>;
 
 /** A custom role given to a person in one of their teams (GET /v1/people/{id}/role-grants). */
 export type RoleGrant = Reply<'people_person_role_grants'>['data'][number];
 
 /** Who holds a role and in which team (GET /v1/roles/{id}/holders). */
-export type RoleHolder = Reply<'roles_role_holders'>['data'][number];
+export type RoleHolder = Reply<'roles_holders'>['data'][number];
 
 /** One cell a role holds after a save (PUT /v1/roles/{id}/permissions). */
-export type RoleCell = NonNullable<Body<'roles_create_role'>['permissions']>[number];
+export type RoleCell = NonNullable<Body<'roles_create'>['permissions']>[number];
 
 /** One action checked for one person (POST /v1/access/check): allowed with the granting roles, or refused. */
-export type AccessCheck = Reply<'access_check_access'>;
+export type AccessCheck = Reply<'access_check'>;
 
 /** The signed-in person's own answer for one action (GET /v1/me/why): why it is refused and who to ask. */
 export type WhyNot = Reply<'me_why_not'>;
@@ -62,12 +62,12 @@ export type PersonPermissions = Reply<'people_person_permissions'>;
 export type MemberFilters = { role?: string[]; status?: string[]; teamId?: string[] };
 
 /** An invite's result: per email, done or skipped with why, and each new invite's link token, shown once. */
-export type InviteResult = Reply<'members_invite_members'>;
+export type InviteResult = Reply<'members_invite'>;
 
 /** A new link invite to each member who cannot sign in: `mailed` names who it went to; the link itself is never returned. */
-export type ReinviteResult = Reply<'members_reinvite_members'>;
+export type ReinviteResult = Reply<'members_reinvite'>;
 
-export type InviteInput = Narrow<Body<'members_invite_members'>, { role: MemberRole }> & {
+export type InviteInput = Narrow<Body<'members_invite'>, { role: MemberRole }> & {
   /** Platform scope only: the team to invite into. Ignored inside a team, which always invites into itself. */
   teamId?: string;
 };
@@ -151,10 +151,10 @@ export type DeliveryFilters = { status?: string[] };
 
 // ── API keys ───────────────────────────────────────────────────────────────
 
-export type ApiKey = Reply<'api_keys_list_api_keys'>['data'][number];
+export type ApiKey = Reply<'api_keys_list'>['data'][number];
 
 /** `scopes` are the service's `read` and `write` (`apiKeys.scopes`); `write` always carries `read`. */
-export type ApiKeyInput = Narrow<Body<'api_keys_create_api_key'>, { scopes: string[] }> & {
+export type ApiKeyInput = Narrow<Body<'api_keys_create'>, { scopes: string[] }> & {
   /** Platform scope only: the team the key acts for. Ignored inside a team. */
   teamId?: string;
 };
@@ -204,4 +204,4 @@ export interface ApiScope {
 }
 
 /** Who in a team may take an action: the roles that grant it and the people holding them (GET /v1/access/holders). */
-export type Holders = Reply<'access_access_holders'>;
+export type Holders = Reply<'access_holders'>;

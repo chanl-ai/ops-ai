@@ -1,16 +1,12 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
 """uc-772 search a long document's pieces on the server, api layer: docs/usecases/kb-service/search-a-long-document-s-
-pieces.md. Own kb-service with its files-service and documents-service; no model is called."""
+pieces.md. The knowledge service on the target; no model is called."""
 
 from __future__ import annotations
 
-import tempfile
-from pathlib import Path
+from usecase_harness import check, client, data, finish, person, scratch
 
-from usecase_harness import check, data, finish, kb
-
-OWNER = "maya@harborpine.example"
 TOPICS = ["Escrow shortage", "Late fees", "Rate locks", "Payoff quotes", "Escrow surplus", "Hardship plans"]
 HANDBOOK = {
     "name": "servicing-handbook",
@@ -20,8 +16,8 @@ HANDBOOK = {
 
 
 def main() -> None:
-    with tempfile.TemporaryDirectory(prefix="uc-772-") as tmp, kb(Path(tmp) / "files") as k:
-        base = data(k.post("/v1/knowledge-bases", json={"name": "Mortgage servicing", "owner": OWNER}))
+    with scratch() as run, client("kb", "builder", run) as k:
+        base = data(k.post("/v1/knowledge-bases", json={"name": run.name("mortgage-servicing"), "owner": person("builder")}))
         text = data(k.post("/v1/sources", json={"type": "text", "name": "Handbook", "kbIds": [base["id"]]}))
         item = data(k.post(f"/v1/sources/{text['id']}/items", json=HANDBOOK))["item"]
         whole = data(k.get(f"/v1/items/{item['id']}/chunks", params={"pageSize": 50}))
@@ -43,6 +39,14 @@ def main() -> None:
         )
         missing = k.get("/v1/items/item_missing/chunks")
         check("3 a document that is not the team's has no pieces to read", missing.status_code == 404, missing.text)
+        searched = data(k.post("/v1/knowledge-bases/search", json={"kbIds": [base["id"]], "question": "hardship plans"}))
+        top = (searched or {}).get("passages", [{}])[0]
+        piece = next((c for c in whole["data"] if c["text"] == top.get("text")), {})
+        check(
+            "4 a search result names the place the pieces tab shows for that piece, so a citation opens there",
+            bool(piece) and (top.get("location"), top.get("chunkIndex")) == (piece["location"], piece["index"]),
+            {"passage": {k2: top.get(k2) for k2 in ("location", "chunkIndex", "page")}, "piece": piece.get("index")},
+        )
     finish()
 
 

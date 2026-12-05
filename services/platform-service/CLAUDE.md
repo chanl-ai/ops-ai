@@ -9,7 +9,7 @@ verifies callers locally with `packages/ops_identity` against this service's pub
 (`GET /.well-known/jwks.json`).
 
 One process serves two apps (`src/ops_platform/__main__.py`): the public app on :8710 (`create_public_app`,
-`api/app.py:195`) and the internal app on :8711 (`create_internal_app`, `api/app.py:1209`), which is never published
+`api/app.py:289`) and the internal app on :8711 (`create_internal_app`, `api/app.py:1940`), which is never published
 and answers only service tokens: API-key introspection (`/v1/auth/introspect`), acting-for tokens and the permission
 version. Shared service rules: [services/CLAUDE.md](../CLAUDE.md). Cross-folder rules:
 [root guide](../../CLAUDE.md#folder-guides).
@@ -49,7 +49,7 @@ From this folder (`make help` lists every target):
 make api GET /v1/me AS=viewer SVC=platform
 make api GET /v1/me/permissions AS=viewer SVC=platform
 make api GET /v1/audit AS=admin SVC=platform Q='pageSize=5'
-make sdk-call CALL='ops.raw.platform.me_me()' AS=builder
+make sdk-call CALL='ops.raw.platform.me_get()' AS=builder
 ```
 
 `make api` signs in through `POST /v1/auth/sign-in` with the dev password, so these calls exercise this service's

@@ -20,7 +20,7 @@ await withUiStack(
         window.fetch = async (...args) => {
           const res = await original(...args);
           const url = String(args[0] instanceof Request ? args[0].url : args[0]);
-          if (!/\/chat\/threads\/[^/]+\/messages$/.test(url) || !res.body) return res;
+          if (!/\/v1\/threads\/[^/]+\/runs\/stream$/.test(url) || !res.body) return res;
           const [mine, theirs] = res.body.tee();
           (async () => {
             const reader = mine.getReader();
@@ -32,7 +32,8 @@ await withUiStack(
               buffer += decoder.decode(value, { stream: true });
               const lines = buffer.split('\n');
               buffer = lines.pop() ?? '';
-              for (const line of lines) if (line.startsWith('data:')) { try { window.__frames.push(JSON.parse(line.slice(5))); } catch {} }
+              // Each line is a `chat.<type>` envelope; the reply's frame is its `data`.
+              for (const line of lines) if (line.startsWith('data:')) { try { const env = JSON.parse(line.slice(5)); if (String(env.event ?? '').startsWith('chat.')) window.__frames.push(env.data); } catch {} }
             }
           })();
           return new Response(theirs, { status: res.status, statusText: res.statusText, headers: res.headers });

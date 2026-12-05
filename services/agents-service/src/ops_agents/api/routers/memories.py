@@ -91,7 +91,7 @@ async def list_memories(
     return ok({**listed, "data": [_view(rt, MemoryRecord.model_validate(r)) for r in listed["data"]]})
 
 
-@router.patch("/{memory_id}", response_model=Envelope[MemoryView])
+@router.patch("/{memory_id}", name="correct", tags=["memory"], response_model=Envelope[MemoryView])
 async def correct_memory(rt: Rt, me: Me, _: Tx, memory_id: str, body: MemoryCorrection) -> JSONResponse:
     """Replaces a memory's value with the caller's own; the old value is kept as superseded and is no longer loaded."""
     store, person = _store(rt, me, edit=True), person_of(me)
@@ -122,7 +122,7 @@ async def correct_memory(rt: Rt, me: Me, _: Tx, memory_id: str, body: MemoryCorr
     return ok(_view(rt, row))
 
 
-@router.delete("/{memory_id}", status_code=204, response_class=Response)
+@router.delete("/{memory_id}", name="forget", tags=["memory"], status_code=204, response_class=Response)
 async def forget_memory(rt: Rt, me: Me, _: Tx, memory_id: str) -> Response:
     """Forgets one memory at once: it is no longer used or listed, and is erased with its earlier versions after 30
     days unless taken back; recorded with who and when."""
@@ -131,7 +131,7 @@ async def forget_memory(rt: Rt, me: Me, _: Tx, memory_id: str) -> Response:
     return Response(status_code=204)
 
 
-@router.post("/{memory_id}/confirm", response_model=Envelope[MemoryView])
+@router.post("/{memory_id}/confirm", name="confirm", tags=["memory"], response_model=Envelope[MemoryView])
 async def confirm_memory(rt: Rt, me: Me, _: Tx, memory_id: str) -> JSONResponse:
     """Keeps a suggested memory: the person said yes under the reply that suggested it, or on the Memory page. It is
     in use from the next turn and replaces the memory it changes. 404 when nothing of the caller's waits under that
@@ -142,7 +142,7 @@ async def confirm_memory(rt: Rt, me: Me, _: Tx, memory_id: str) -> JSONResponse:
     return ok(_view(rt, row))
 
 
-@router.post("/{memory_id}/undo", status_code=204, response_class=Response)
+@router.post("/{memory_id}/undo", name="undo", tags=["memory"], status_code=204, response_class=Response)
 async def undo_memory(rt: Rt, me: Me, _: Tx, memory_id: str) -> Response:
     """Takes back a memory: one forgotten in the last 30 days is in use again; one a reply just saved is forgotten,
     and the memory it replaced, if any, is in use again."""
@@ -159,7 +159,7 @@ async def undo_memory(rt: Rt, me: Me, _: Tx, memory_id: str) -> Response:
     return Response(status_code=204)
 
 
-@router.post("/{memory_id}/erase", status_code=204, response_class=Response)
+@router.post("/{memory_id}/erase", name="erase", tags=["memory"], status_code=204, response_class=Response)
 async def erase_memory(rt: Rt, me: Me, _: Tx, memory_id: str) -> Response:
     """Erases a memory now, with every earlier version; it cannot be taken back."""
     if not await _store(rt, me, edit=True).erase(person_of(me), memory_id, actor=me.email):

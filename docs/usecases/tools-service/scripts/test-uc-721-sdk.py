@@ -14,7 +14,7 @@ APP = "plugin:test.header-key"
 with apps_stack() as w:
     w.turn_on("admin", "test.header-key", credentials={"key": w.m["secrets"]["key"]})
     ops: Any = signed_sdk("builder")
-    page = ops.raw.tools.apps_get_app(APP)
+    page = ops.raw.tools.apps_get(APP)
     through_sdk = {str(t["name"]): bool(t.get("added")) for t in page.get("tools") or []}
     through_api = {
         t["name"]: bool(t.get("added"))

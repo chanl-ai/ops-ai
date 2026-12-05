@@ -8,7 +8,7 @@ import { join, relative } from 'node:path';
 import { evidenceRoot } from './evidence.ts';
 import { pathToFileURL } from 'node:url';
 import type { Layer } from './layers.ts';
-import { DB_VAR, dropDatabase, runDatabaseName } from './isolation.ts';
+import { BASE_URL_VAR, DB_VAR, dropDatabase, runDatabaseName } from './isolation.ts';
 import { commandFor, runScript } from './run.ts';
 
 export const TABS = ['Python', 'TypeScript', 'CLI', 'MCP'] as const;
@@ -41,13 +41,20 @@ export interface Page {
   gaps: { line: number; text: string }[];
   /** The "Services the run starts" row of Details, as written. */
   services: string;
+  /** Blocks with a `title="<name>"` and no tab: files the run writes into the work folder before each tab starts. */
+  files: { name: string; text: string }[];
+  /** The use case id, from the page's own table. */
+  id: string;
+  /** The "Names it makes" row of Details: the ids and file names the code creates, which a deployed run prefixes. */
+  names: string[];
 }
 
 const FENCE = /^```\w*.*\btab="([^"]+)"/;
+const FILE = /^```\w*\s.*\btitle="([^"/]+)"/;
 
 export function parsePage(text: string, path: string): Page {
   const lines = text.split('\n');
-  const page: Page = { path, setup: [], steps: [], profiles: [], gaps: [], services: '' };
+  const page: Page = { path, setup: [], steps: [], profiles: [], gaps: [], services: '', files: [], id: '', names: [] };
   let section = '';
   let step: PageStep | undefined;
   for (let i = 0; i < lines.length; i++) {
@@ -77,8 +84,17 @@ export function parsePage(text: string, path: string): Page {
       i = end;
       continue;
     }
+    const file = FILE.exec(line);
+    if (file) {
+      const end = lines.findIndex((l, j) => j > i && l.startsWith('```'));
+      if (end < 0) throw new Error(`${path}:${i + 1}: code block never closes`);
+      page.files.push({ name: file[1]!, text: `${lines.slice(i + 1, end).join('\n')}\n` });
+      i = end;
+      continue;
+    }
     const cells = line.startsWith('|') ? line.split('|').slice(1, -1).map((c) => c.trim()) : [];
     if (!cells.length || cells.every((c) => /^-*$/.test(c))) continue;
+    if (cells[0] === 'Id' && !page.id) page.id = (cells[1] ?? '').replace(/`/g, '');
     if (section === 'who is in it') {
       const profile = /`([^`]+)` profile/.exec(cells[2] ?? '');
       if (profile) page.profiles.push(profile[1]!);
@@ -86,6 +102,8 @@ export function parsePage(text: string, path: string): Page {
       page.gaps.push({ line: i + 1, text: cells.join(' | ') });
     } else if (section === 'details' && cells[0] === 'Services the run starts') {
       page.services = cells[1] ?? '';
+    } else if (section === 'details' && cells[0] === 'Names it makes') {
+      page.names = [...(cells[1] ?? '').matchAll(/`([^`]+)`/g)].map((m) => m[1]!);
     }
   }
   return page;
@@ -94,6 +112,22 @@ export function parsePage(text: string, path: string): Page {
 /** `text` matched literally inside a regular expression: an id comes from the command line. */
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * The page with the names its code creates carrying `prefix`, for a run on a deployed host: every id and file name in the
+ * page's "Names it makes" row, wherever the code writes it. Ids made of letters, digits and underscores keep to that
+ * alphabet. Labels and line numbers stay, so a failure still names the page line.
+ */
+export function renamed(page: Page, prefix: string): Page {
+  if (!page.names.length) return page;
+  const names = [...page.names].sort((a, b) => b.length - a.length);
+  const rule = new RegExp(`(?<![A-Za-z0-9_-])(${names.map(escapeRegExp).join('|')})(?![A-Za-z0-9_])`, 'g');
+  const code = (text: string) => text.replace(rule, (name) => `${prefix}${/^[a-z0-9_]+$/.test(name) ? '_' : '-'}${name}`);
+  const blocks = (list: Block[]) => list.map((b) => ({ ...b, code: code(b.code) }));
+  // A file the page writes (a workflow file) names the same ids as the code that runs it, so it carries the prefix too.
+  const files = page.files.map((f) => ({ ...f, text: code(f.text) }));
+  return { ...page, files, setup: blocks(page.setup), steps: page.steps.map((st) => ({ ...st, blocks: blocks(st.blocks) })) };
 }
 
 /** The page whose use case table names `id` (`| Id | \`uc-676\` |`), searched one folder deep under docs/usecases. */
@@ -138,6 +172,13 @@ export function pythonProgram(page: Page, sdkSrc: string, tab: Tab = 'Python'): 
     `sys.path.insert(0, ${JSON.stringify(sdkSrc)})`,
     `BLOCKS = json.loads(${JSON.stringify(JSON.stringify(blocks))})`,
     'ns = {"__name__": "__main__"}',
+    // A step that needs what the run lacks (a real model) calls skip(): it prints SKIP, never PASS, so the report does
+    // not count a step that did not run.
+    'skipped = []',
+    'def skip(reason):',
+    '    skipped.append(reason)',
+    '    print(f"step not run: {reason}", flush=True)',
+    'ns["skip"] = skip',
     'for label, line, code, is_step in BLOCKS:',
     `    try:`,
     `        exec(compile("\\n" * (line - 1) + code, ${JSON.stringify(page.path)}, "exec"), ns)`,
@@ -147,7 +188,8 @@ export function pythonProgram(page: Page, sdkSrc: string, tab: Tab = 'Python'): 
     `        print(f"FAIL {label}: {type(exc).__name__}: {exc}" + (f" at ${page.path}:{at[-1]}" if at else ""), flush=True)`,
     '        sys.exit(1)',
     '    if is_step:',
-    '        print(f"PASS {label}", flush=True)',
+    '        print(f"{\'SKIP\' if skipped else \'PASS\'} {label}", flush=True)',
+    '    skipped.clear()',
     '',
   ].join('\n');
 }
@@ -156,27 +198,42 @@ export function pythonProgram(page: Page, sdkSrc: string, tab: Tab = 'Python'): 
  * TypeScript: imports hoisted (ESM allows them only at the top), every block in one try so a step sees the consts of
  * the steps before it, and the SDK import pointed at the built SDK. A failure names the page line from the stack.
  */
+/**
+ * A bare import other than the SDK (a page's own YAML parser) resolves from this package, so a page can use what the
+ * runner depends on without an install of its own; node: imports and relative paths are left as written.
+ */
+function resolveImport(code: string, sdkEntry: string): string {
+  return code.replace(/(['"])([^'"]+)\1\s*;?\s*$/, (whole, _q: string, spec: string) => {
+    if (spec === '@chanl-ai/ops-ai') return `${JSON.stringify(pathToFileURL(sdkEntry).href)};`;
+    if (spec.startsWith('node:') || spec.startsWith('.') || spec.startsWith('/') || !/^\s*import\s.*\sfrom\s/.test(code)) return whole;
+    return `${JSON.stringify(import.meta.resolve(spec))};`;
+  });
+}
+
 export function typescriptProgram(page: Page, sdkEntry: string): string {
   const head: string[] = [];
   const body: string[] = [];
   const map: Record<number, number> = {};
-  const fixed = 3; // the lines written before the body
+  const fixed = 5; // the lines written before the body
   for (const u of units(page, 'TypeScript')) {
     body.push(`step = ${JSON.stringify(u.label)};`);
     u.block.code.split('\n').forEach((code, k) => {
       if (/^import\s/.test(code)) {
-        head.push(code.replace(/(['"])@chanl-ai\/ops-ai\1/, JSON.stringify(pathToFileURL(sdkEntry).href)));
+        head.push(resolveImport(code, sdkEntry));
         return;
       }
       body.push(code);
       map[body.length] = u.block.line + k;
     });
-    if (u.step) body.push('console.log(`PASS ${step}`);');
+    if (u.step) body.push('console.log(`${skipped ? \'SKIP\' : \'PASS\'} ${step}`);');
+    body.push('skipped = false;');
   }
   const offset = head.length + fixed;
   const lines: Record<number, number> = Object.fromEntries(Object.entries(map).map(([g, p]) => [Number(g) + offset, p]));
   return [
     ...head,
+    "let skipped = false;",
+    "const skip = (reason: string) => { skipped = true; console.log(`step not run: ${reason}`); };",
     `const PAGE_LINES = ${JSON.stringify(lines)};`,
     "let step = '';",
     'try {',
@@ -194,11 +251,11 @@ export function typescriptProgram(page: Page, sdkEntry: string): string {
 
 /** CLI: bash with `set -eE` and an ERR trap that names the step and the page line of the command that failed. */
 export function cliProgram(page: Page): string {
-  const out = ['#!/usr/bin/env bash', 'set -eE', "STEP=''; OFF=0", `trap 'echo "FAIL $STEP: exit $? at ${page.path}:$((LINENO + OFF))"' ERR`];
+  const out = ['#!/usr/bin/env bash', 'set -eE', "STEP=''; OFF=0; SKIPPED=''", 'skip() { SKIPPED=1; echo "step not run: $1"; }', `trap 'echo "FAIL $STEP: exit $? at ${page.path}:$((LINENO + OFF))"' ERR`];
   for (const u of units(page, 'CLI')) {
     out.push(`STEP=${JSON.stringify(u.label)}; OFF=${u.block.line - (out.length + 2)}`);
     out.push(...u.block.code.split('\n'));
-    if (u.step) out.push('echo "PASS $STEP"');
+    if (u.step) out.push('if [ -n "$SKIPPED" ]; then echo "SKIP $STEP"; else echo "PASS $STEP"; fi; SKIPPED=\'\'');
   }
   return `${out.join('\n')}\n`;
 }
@@ -234,17 +291,24 @@ export function stepVerdicts(page: Page, tab: Tab, code: number | null, output: 
   return extra;
 }
 
-/** Starts the page's stack (docs/usecases/lib/page_stack.py) and resolves once it has written the profiles. */
-function startStack(root: string, page: Page, config: string, env: NodeJS.ProcessEnv): Promise<{ stop: () => Promise<void> }> {
-  const argv = commandFor(root, 'docs/usecases/lib/page_stack.py', 'python');
-  const args = ['--config', config, '--profiles', page.profiles.join(',') || 'default', '--services', page.services];
+/**
+ * Starts the page's stack (docs/usecases/lib/page_stack.py) and resolves once it has written the profiles. On a deployed
+ * host nothing is started: docs/usecases/lib/page_staging.py signs the page's people in as the role accounts, reports the
+ * run's scratch prefix with READY and, when stdin closes, deletes what the tab made; its lines come back from `stop`.
+ */
+function startStack(root: string, page: Page, layer: Layer, config: string, env: NodeJS.ProcessEnv): Promise<{ stop: () => Promise<string>; prefix?: string }> {
+  const deployed = Boolean(env[BASE_URL_VAR]);
+  const argv = commandFor(root, deployed ? 'docs/usecases/lib/page_staging.py' : 'docs/usecases/lib/page_stack.py', 'python');
+  const profiles = page.profiles.join(',') || 'default';
+  const args = deployed ? ['--config', config, '--profiles', profiles, '--uc', page.id, '--layer', layer] : ['--config', config, '--profiles', profiles, '--services', page.services];
   return new Promise((resolve, reject) => {
     const child = spawn(argv[0]!, [...argv.slice(1), ...args], { cwd: root, env, stdio: ['pipe', 'pipe', 'pipe'] });
     let seen = '';
     const done = new Promise<void>((r) => child.on('close', () => r()));
     const read = (chunk: Buffer) => {
       seen += chunk.toString();
-      if (/^READY$/m.test(seen)) resolve({ stop: () => (child.stdin.end(), done) });
+      const ready = /^READY(?: (\S+))?$/m.exec(seen);
+      if (ready) resolve({ prefix: ready[1], stop: async () => (child.stdin.end(), await done, seen.slice(seen.indexOf('READY') + 5).replace(/^[^\n]*\n/, '')) });
     };
     child.stdout.on('data', read);
     child.stderr.on('data', (c: Buffer) => (seen += c.toString()));
@@ -267,14 +331,17 @@ export async function runPage(root: string, path: string, layer: Layer, env: Nod
   for (const g of page.gaps) say(`FAIL gap open (${page.path}:${g.line}): ${g.text}`);
   let code: number | null = 0;
   for (const [k, tab] of tabs.entries()) {
+    // Written again per tab: an earlier tab's steps may have changed or removed them.
+    for (const f of page.files) writeFileSync(join(work, f.name), f.text);
     // Each tab is its own run of the story: a fresh stack and, after the first, a fresh database, so the second tab
     // does not meet the first tab's knowledge base under the same name.
-    const db = k ? runDatabaseName() : undefined;
+    const deployed = Boolean(env[BASE_URL_VAR]);
+    const db = k && !deployed ? runDatabaseName() : undefined;
     const tabEnv = db ? { ...env, [DB_VAR]: db } : env;
     const config = join(dir, `ops-config-${tab}.json`);
-    let stack: { stop: () => Promise<void> };
+    let stack: { stop: () => Promise<string>; prefix?: string };
     try {
-      stack = await startStack(root, page, config, tabEnv);
+      stack = await startStack(root, page, layer, config, tabEnv);
     } catch (e) {
       say(`FAIL ${tab} stack for ${page.path}: ${(e as Error).message}`);
       code = 1;
@@ -282,12 +349,16 @@ export async function runPage(root: string, path: string, layer: Layer, env: Nod
       continue;
     }
     try {
-      const ran = await runTab(root, page, tab, dir, work, { ...tabEnv, OPS_CONFIG: config }, say);
+      const named = stack.prefix ? renamed(page, stack.prefix) : page;
+      // The prefix is known only once the stack is up, so a deployed run writes the files again with their ids prefixed.
+      for (const f of named.files) writeFileSync(join(work, f.name), f.text);
+      const ran = await runTab(root, named, tab, dir, work, { ...tabEnv, OPS_CONFIG: config }, say);
       output += ran.output;
       for (const line of stepVerdicts(page, tab, ran.code, ran.output)) say(line);
       if (ran.code !== 0) code = ran.code;
     } finally {
-      await stack.stop();
+      // On a deployed host the stack's last lines are the cleanup's counts and its own checks.
+      for (const line of (await stack.stop()).split('\n').filter(Boolean)) say(line);
       if (db && !(await dropDatabase(root, env, db))) console.error(`could not drop ${db}; make usecase-reset drops leftovers`);
     }
   }
@@ -297,7 +368,8 @@ export async function runPage(root: string, path: string, layer: Layer, env: Nod
 async function runTab(root: string, page: Page, tab: Tab, dir: string, work: string, env: NodeJS.ProcessEnv, say: (line: string) => void): Promise<{ code: number | null; output: string }> {
   if (tab === 'Python' || tab === 'MCP') {
     writeFileSync(join(dir, 'program.py'), pythonProgram(page, join(root, 'sdk/python/src'), tab));
-    return runScript(commandFor(root, relative(root, join(dir, 'program.py')), 'python'), env, work);
+    // --project, not commandFor's --directory: the program runs in the work folder, where the page's files are.
+    return runScript(['uv', 'run', '--quiet', '--project', join(root, 'services/agents-service'), 'python', join(dir, 'program.py')], env, work);
   }
   if (tab === 'TypeScript') {
     const built = await runScript(['npx', 'tsc', '-p', 'tsconfig.json'], env, join(root, 'sdk/typescript'));

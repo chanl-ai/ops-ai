@@ -1,6 +1,6 @@
 # The agent scripts (scripts/agents/): the repeatable part of a review, a test audit, a browser walk and the finder
 # scorecard, run before an agent reads anything. Every path and command they use comes from .claude/project-profile.md.
-.PHONY: agent-affected-usecases agent-review-context agent-test-audit agent-ui-walk agent-canary agent-canary-score agent-scripts-test agent-handback-check
+.PHONY: agent-affected-usecases agent-review-context agent-test-audit agent-ui-walk agent-canary agent-canary-score agent-scripts-test agent-handback-check lane-review lane-review-status
 
 ##@ Agent scripts
 
@@ -12,9 +12,10 @@ agent-review-context: ## One bundle for a reviewer: diff stat, files by layer wi
 agent-test-audit: db-up ## Test effectiveness on the changed lines (mutation score, tests that cannot fail, failure modes with no test): make agent-test-audit [BASE=origin/develop] [DESIGN=docs/design/<area>/<topic>.md] [PATHS="…"]
 	@python3 scripts/agents/test_audit.py --base $(or $(BASE),origin/develop) $(if $(DESIGN),--design $(DESIGN)) $(if $(PATHS),--paths $(PATHS)) --out $(AGENT_OUT)/test-audit.md
 
-agent-ui-walk: ## Screenshots and findings per route, role and width on the running console: make agent-ui-walk ROUTES="/knowledge /tools" [AS=admin,member] [WIDTHS=1440,390] [STATES=1]
+agent-ui-walk: ## Screenshots and findings per route, role and width on any console, printing only failing pages and one summary line: make agent-ui-walk ROUTES="/knowledge /tools" [AS=admin,member] [WIDTHS=1440,390] [STATES=1] [ORIGIN=<url>] [ROLES_ENV=<file>] [VERBOSE=1]
 	@[ -n "$(ROUTES)" ] || { echo "make agent-ui-walk: name the routes, e.g. ROUTES='/knowledge /tools'" >&2; exit 2; }
-	@node scripts/agents/ui_walk.mjs --routes $(ROUTES) $(if $(AS),--as $(AS)) $(if $(WIDTHS),--widths $(WIDTHS)) $(if $(STATES),--states) --out $(AGENT_OUT)/ui-walk
+	@$(if $(ORIGIN),:,bash $(STACK) head-fresh)
+	@node scripts/agents/ui_walk.mjs --routes $(ROUTES) $(if $(AS),--as $(AS)) $(if $(WIDTHS),--widths $(WIDTHS)) $(if $(STATES),--states) $(if $(ORIGIN),--origin $(ORIGIN)) $(if $(ROLES_ENV),--roles-env $(ROLES_ENV)) $(if $(VERBOSE),--verbose) --out $(AGENT_OUT)/ui-walk
 
 agent-affected-usecases: ## The use cases to run for a change, with layers, and the changed files none covers: make agent-affected-usecases [BASE=origin/develop] [HEAD=HEAD]
 	@python3 scripts/agents/affected_usecases.py $(or $(BASE),origin/develop) $(or $(HEAD),HEAD)
@@ -29,10 +30,17 @@ agent-handback-check: ## A builder's last step, run from the main checkout after
 	@[ -n "$(BRANCH)" ] || { echo "make agent-handback-check: name the branch, e.g. BRANCH=feat/x" >&2; exit 2; }
 	@python3 scripts/agents/handback_check.py --branch $(BRANCH)
 
+lane-review: ## The one review of a change, before the push: a fresh reviewer (LANE_REVIEW_MODEL, default sonnet) sees only the diff against origin/develop; PASS writes a record for the head sha, CHANGES exits 1, a third run without a PASS exits 2
+	@python3 scripts/lane_review.py review
+
+lane-review-status: ## After the push: write the `review` commit status on the head sha when its lane-review PASS record exists; DRY=1 prints the call
+	@python3 scripts/lane_review.py status $(if $(DRY),--dry)
+
 agent-scripts-test: ## Every agent script's own red and green cases
 	python3 scripts/agents/review_context.py --self-test
 	python3 scripts/agents/seed_canaries.py --self-test
 	node scripts/agents/ui_walk.mjs --self-test
 	python3 scripts/agents/test_audit.py --self-test
 	python3 scripts/agents/affected_usecases.py --self-test
+	python3 scripts/qa_batch.py --self-test
 	cd scripts/agents && uv run --no-project --with pytest python -m pytest -q test_handback_check.py

@@ -50,15 +50,16 @@ await withUiStack(
       check('3b Why says what the reply spent: tokens, cost and seconds', /\d[\d,]* tokens?/.test(spent) && /\d+\.\d{2}/.test(spent) && / s\b/.test(spent), spent);
       await page.screenshot({ path: join(SHOTS, 'agent-test-panel-why.png'), fullPage: false });
 
-      // Versions and Usage are the agent page's own tabs, not the panel's.
-      await page.getByRole('tab', { name: 'Versions' }).click();
+      // Versions is the agent page's own tab (a link to its address), not the panel's; Usage is a page linked from Settings.
+      await page.getByTestId('agent-versions-tab-trigger').click();
       await page.waitForURL(/\/versions$/, { timeout: 30_000 });
       const versions = await page.locator('main').innerText();
-      await page.getByRole('tab', { name: 'Usage' }).click();
+      await page.getByTestId('agent-settings-tab-trigger').click();
+      await page.getByTestId('agent-usage-link').click();
       await page.getByTestId('agent-usage').waitFor({ timeout: 30_000 });
       const used = await page.getByTestId('agent-usage').innerText();
-      check('4 the Versions and Usage tabs hold the history, the workflows it is used in and recent runs', /version/i.test(versions) && /(used in|workflow|runs)/i.test(used), { versions: versions.slice(0, 160), used: used.slice(0, 160) });
-      await page.getByRole('tab', { name: 'Settings' }).click();
+      check('4 Versions holds the history, and Usage (from Settings) the workflows it is used in and recent runs', /version/i.test(versions) && /(used in|workflow|runs)/i.test(used), { versions: versions.slice(0, 160), used: used.slice(0, 160) });
+      await page.getByTestId('agent-settings-tab-trigger').click();
       await panel.waitFor({ timeout: 30_000 });
 
       mkdirSync(SHOTS, { recursive: true });

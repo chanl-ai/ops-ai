@@ -148,19 +148,39 @@ class AgentRequest:
     # The step's own settings: a model alias the agent allows, and a tool-call cap below the agent's.
     model_alias: str | None = None
     max_tool_calls: int | None = None
+    # A plan a reviewer approved ({title, steps}): the turn starts with it kept, so the model goes on with it and is
+    # not asked to plan again.
+    carried_plan: Json | None = None
+    # Writes a reviewer approved, each {call, approval} as the review's decision holds them: the turn runs again and
+    # sends each with a token minted from the approval at the call.
+    approved_calls: tuple[Json, ...] = ()
+    # Writes an earlier pass of the turn sent before it paused, each {key, tool, inputHash, output}: the rerun answers
+    # them from these records and never sends them again.
+    ran_calls: tuple[Json, ...] = ()
 
 
 @dataclass(frozen=True)
 class AgentResult:
     """A finished turn: `ok` with the validated `output` (or the text when no schema was asked). Not ok with
-    `code` schema_error is the agent answering outside the schema, which the step routes to its error port; any other
-    failure (no model, a refused call) is raised by the port instead, so the wrapper retries it."""
+    `code` schema_error is the agent answering outside the schema, which the step routes to its error port;
+    plan_review is a plan waiting for a person and write_review a write waiting for one (the step pauses in Human
+    Tasks either way); any other failure (no model, a refused
+    call) is raised by the port instead, so the wrapper retries it."""
 
     ok: bool
     output: Any = None
     text: str = ""
     error: str | None = None
     code: str | None = None
+    # Set with code plan_review: the turn stopped at a plan the agent's builder wants a person to approve first.
+    plan: Json | None = None
+    # Set with code write_review: the write the turn stopped at ({tool, input, step}, step being its gateway key).
+    call: Json | None = None
+    # Set with plan_review or write_review: the writes this turn already sent ({key, tool, inputHash, output}).
+    ran: tuple[Json, ...] = ()
+    # The model alias the call asked for and the model that answered ({alias, model}), on any answer an AI step got
+    # from a model, so the step's record says which model wrote it.
+    model: Json | None = None
 
 
 class AgentPort(Protocol):

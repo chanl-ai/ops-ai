@@ -1,6 +1,6 @@
 # Create, edit, publish an agent and chat with it
 
-Status: current. Id: `uc-018`. Service: `agents-service`. Layers: api, ui.
+Status: current. Id: `uc-018`. Service: `agents-service`. Layers: api, sdk, cli, ui. The sdk and cli layers are the page `agents/draft-publish-and-chat-with-an-agent.md`.
 
 ## Preconditions
 
@@ -33,11 +33,17 @@ In the console (ui layer), with Agents, Workflows and Cases pointed at the scrip
 | # | Step | Expected |
 |---|---|---|
 | 1 | `/agents`, New agent, name and role | `POST /v1/agents` 201, `not_published`; the agent page opens |
+| 1a | Draft on the brief card, with a description, on a stack with no model gateway | `POST /v1/agents/spec/draft` 503; the dialog says drafting is unavailable and to write the brief on the card |
 | 2 | `POST /v1/threads` on `agent:<id>` | Refused: a draft has no graph |
 | 2a | Grant tools: tick `lookup_account`, save as v2 | The picker lists exactly `GET /v1/tools`; `PATCH /v1/agents/{id}` returns v2 with `toolIds: [lookup_account]` |
 | 3 | Request publish with a note | An `agent_publish` review, `approved`; the header drops Request publish |
 | 4 | Chat with the published agent, a message | The message reaches a conversation with the agent and its reply shows the granted tool ran; Workflows' Start run lists workflows only, not agents |
 | 5 | `GET /v1/threads/{id}/state` | The message and the agent's reply |
+| 6 | `/build/agents`, New agent, Upload spec, a `.yaml` file chosen with the file input | The file is checked and Create agent turns on; one `POST /v1/agents` makes a draft holding the file's tool and opens its Instructions |
+| 7 | Click into How to answer and add a sentence | `PUT /v1/agents/{id}/spec` saves it by itself, with no dialog |
+| 8 | Ask in the test panel beside the brief, `Look up account CHQ-2219` | The reply shows the granted tool ran ("Here is what I found.") |
+| 9 | Request publish with a note | An `agent_publish` review is opened (`approved` on this stack, `pending` where another person publishes) |
+| 10 | The agent page at 390 wide | The edited brief shows and the page does not scroll sideways |
 
 The run's reply, "Here is what I found.", comes only after `lookup_account` returns; without the grant the scripted
 model answers "I could not find that."

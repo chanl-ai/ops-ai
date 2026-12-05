@@ -48,7 +48,8 @@ export function NotificationsBell({
   onOpen: (n: OpsNotification) => void;
   onMarkRead: (id: string) => void;
   onMarkAllRead: () => void;
-  settingsHref: string;
+  /** Where the bell's settings links go; none, the links are left out (the page is behind an install flag). */
+  settingsHref?: string;
 }) {
   const [open, setOpen] = React.useState(false);
   const unread = feed?.unread ?? 0;
@@ -78,16 +79,18 @@ export function NotificationsBell({
                 <CheckCheck className="size-3.5" /> Mark all read
               </Button>
             )}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button asChild variant="ghost" size="icon" className="size-7" onClick={() => setOpen(false)}>
-                  <Link href={settingsHref} aria-label="Notification settings">
-                    <Settings className="size-4" />
-                  </Link>
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Notification settings</TooltipContent>
-            </Tooltip>
+            {settingsHref && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button asChild variant="ghost" size="icon" className="size-7" onClick={() => setOpen(false)}>
+                    <Link href={settingsHref} aria-label="Notification settings">
+                      <Settings className="size-4" />
+                    </Link>
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Notification settings</TooltipContent>
+              </Tooltip>
+            )}
           </div>
         </div>
 
@@ -134,11 +137,13 @@ export function NotificationsBell({
           )}
         </div>
 
-        <div className="border-t bg-muted/50 px-4 py-2 text-xs">
-          <Link href={settingsHref} className="text-muted-foreground hover:text-foreground hover:underline" onClick={() => setOpen(false)}>
-            Notification settings
-          </Link>
-        </div>
+        {settingsHref && (
+          <div className="border-t bg-muted/50 px-4 py-2 text-xs">
+            <Link href={settingsHref} className="text-muted-foreground hover:text-foreground hover:underline" onClick={() => setOpen(false)}>
+              Notification settings
+            </Link>
+          </div>
+        )}
       </PopoverContent>
     </Popover>
   );

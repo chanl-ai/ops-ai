@@ -108,11 +108,20 @@ def data(r: httpx.Response) -> Any:
 
 
 def save_agent(api: httpx.Client, agent_id: Any, fields: dict[str, Any]) -> httpx.Response:
-    """PATCH an agent, naming the copy it just read (baseVersion, baseDigest) as the API requires; returns the PATCH."""
-    path = f"/v1/agents/{agent_id}"
+    """Save spec keys on an agent: its spec is read, each key of `fields` replaces its part, and the document goes back
+    by PUT naming the copy it read (baseVersion, baseDigest) as the API requires; returns the PUT."""
+    path = f"/v1/agents/{agent_id}/spec"
     seen = api.get(path)
-    copy = (seen.json().get("data") or {}) if seen.status_code == 200 else {}
-    return api.patch(path, json={**fields, "baseVersion": copy.get("version"), "baseDigest": copy.get("digest")})
+    view = (seen.json().get("data") or {}) if seen.status_code == 200 else {}
+    spec = {k: v for k, v in fields.items() if k != "note"}
+    body = {
+        "spec": {**(view.get("spec") or {}), **spec},
+        "baseVersion": view.get("version"),
+        "baseDigest": view.get("digest"),
+    }
+    if "note" in fields:
+        body["note"] = fields["note"]
+    return api.put(path, json=body)
 
 
 def read_env(path: Path) -> dict[str, str]:
@@ -625,7 +634,7 @@ def ensure_agents(
             held = []
             say("MADE", f"agent {agent['name']}", str(found["id"]))
         body = {k: v for k, v in wanted.items() if k != "guardrailPins"}
-        body["guardrailPins"] = [{"guardrailId": g} for g in wanted["guardrailPins"]]
+        body["guardrails"] = [{"id": g} for g in wanted["guardrailPins"]]
         note = agent.get("note", "Instructions, tools, knowledge, skills and guardrails for the team.")
         data(save_agent(api, found["id"], {**body, "note": note}))
         for sid in skill_ids:

@@ -1,10 +1,10 @@
-"""A builder's last step: pass only once its branch is pushed and its worktree and preview are gone.
+"""A builder's last step: pass only once its branch is pushed, its lane tree is clean and its preview is stopped.
 
-make agent-handback-check BRANCH=feat/x  (run from the main checkout, after `git worktree remove`).
+make agent-handback-check BRANCH=feat/x  (run from the main checkout).
 
-A worktree left behind holds a checkout, node_modules and often a running stack; dozens of them filled the disk and
-the port range. The check fails while any of these is true, naming the fix:
-- a worktree still has BRANCH checked out (dirty, unpushed, or clean and pushed and only waiting to be removed);
+The lane's tree stays: scripts/pm/worktree-cleanup.sh removes it when the branch merges. A running stack in a tree
+keeps its ports and its disk, so the check fails while any of these is true, naming the fix:
+- a worktree has BRANCH checked out and is dirty or unpushed;
 - BRANCH is not on origin, or the local branch has commits origin lacks;
 - a preview stack started for BRANCH is still running (its console pid in <main>/.run/previews is alive).
 """
@@ -70,21 +70,19 @@ def check(repo: Path, branch: str, remote: str = "origin") -> tuple[bool, str]:
             return False, f"{wt} has uncommitted files: commit or drop them, push, then git worktree remove {wt}"
         if git(wt, "rev-parse", "HEAD") != remote_sha:
             return False, f"{branch} is not pushed at its head: git push, then git worktree remove {wt}"
-        return (
-            False,
-            f"{wt} is clean and pushed but still there: make wt-stop BRANCH={branch}, git worktree remove {wt}",
-        )
     if not remote_sha:
         return False, f"{branch} is not on {remote}: push it before handing back"
     if local_sha and local_sha != remote_sha:
         return False, f"local {branch} is at {local_sha[:9]}, {remote} at {remote_sha[:9]}: push the local commits"
     offset = running_preview(main, branch)
+    if offset is not None and wt is not None:
+        return False, f"the preview for {branch} still runs at offset {offset}: make wt-stop BRANCH={branch}"
     if offset is not None:
         return False, (
             f"the preview for {branch} still runs at offset {offset}, and make wt-stop needs the worktree it ran from: "
             f"git worktree add <path> {branch}, make wt-stop BRANCH={branch}, then git worktree remove <path>"
         )
-    return True, f"{branch} pushed at {remote_sha[:9]}; worktree and preview gone"
+    return True, f"{branch} pushed at {remote_sha[:9]}; preview stopped"
 
 
 def main() -> int:

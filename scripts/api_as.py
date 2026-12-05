@@ -9,7 +9,7 @@ team-admin, builder, approver, viewer and chat_user are the role accounts in sta
 password is printed or cached.
 
     uv run python scripts/api_as.py api GET /v1/me --as viewer [--env staging] [--team t] [--service tools]
-    uv run python scripts/api_as.py sdk "ops.raw.platform.me_me()" --as builder
+    uv run python scripts/api_as.py sdk "ops.raw.platform.me_get()" --as builder
 """
 
 from __future__ import annotations
@@ -111,7 +111,9 @@ def addresses(env: str) -> dict[str, str]:
         if not app:
             raise Refused("api: STG_APP is not set in ~/.config/ops-ai/staging.env")
         return {svc: f"https://{app}.fly.dev/api/{svc}" for svc in PORTS}
-    return {svc: f"http://127.0.0.1:{os.environ.get(var) or port}" for svc, (var, port) in PORTS.items()}
+    # A stack started with OPS_PORT_OFFSET (make up OPS_PORT_OFFSET=n) answers on every default port plus n.
+    offset = int(os.environ.get("OPS_PORT_OFFSET") or 0)
+    return {svc: f"http://127.0.0.1:{os.environ.get(var) or port + offset}" for svc, (var, port) in PORTS.items()}
 
 
 def credentials(env: str, role: str) -> tuple[str, str]:

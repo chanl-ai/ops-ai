@@ -57,7 +57,8 @@ class HybridRetriever:
         before = embedder.model or await self.vectors.stored_model(tenant, width=embedder.width)
         embedded, _ = await self.vectors.coverage(tenant, kb_ids, model=before, width=embedder.width)
         if embedded == 0:
-            return "no_vectors", [], 0
+            refused = embedder.refused.get(tenant)
+            return (f"embedding_unavailable: {refused}" if refused else "no_vectors"), [], 0
         try:
             async with asyncio.timeout_at(deadline):
                 [vector], tokens = await embedder.embed([question], tenant=tenant)

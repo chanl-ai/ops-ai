@@ -472,6 +472,263 @@
         "title": "BackgroundProcessOut",
         "type": "object"
       },
+      "BudgetIn": {
+        "additionalProperties": false,
+        "description": "A budget's caps, set by the service that owns its conversation or run. A null cap is no cap; a repeat with other\ncaps moves them and never the spend. Kind, parent, team and creator are kept from the first PUT.",
+        "properties": {
+          "createdBy": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Createdby",
+            "type": "string"
+          },
+          "expiresAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expiresat"
+          },
+          "kind": {
+            "enum": [
+              "thread",
+              "run",
+              "step",
+              "group",
+              "eval",
+              "draft"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "maxCalls": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxcalls"
+          },
+          "maxCostUsd": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,12}|(?=[\\d.]{1,19}0*$)\\d{0,12}\\.\\d{0,6}0*$)",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxcostusd"
+          },
+          "maxTokens": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxtokens"
+          },
+          "parentId": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parentid"
+          },
+          "teamId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Teamid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "teamId",
+          "createdBy"
+        ],
+        "title": "BudgetIn",
+        "type": "object"
+      },
+      "BudgetOut": {
+        "additionalProperties": false,
+        "description": "A budget's caps, what was spent against them and what calls in flight hold. `exhausted` names the first cap\nthe spend has reached.",
+        "properties": {
+          "createdBy": {
+            "title": "Createdby",
+            "type": "string"
+          },
+          "exhausted": {
+            "anyOf": [
+              {
+                "enum": [
+                  "cost",
+                  "calls",
+                  "tokens"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exhausted"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "thread",
+              "run",
+              "step",
+              "group",
+              "eval",
+              "draft"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "maxCalls": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxcalls"
+          },
+          "maxCostUsd": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxcostusd"
+          },
+          "maxTokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxtokens"
+          },
+          "parentId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parentid"
+          },
+          "reservedCostUsd": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Reservedcostusd",
+            "type": "string"
+          },
+          "reservedTokens": {
+            "title": "Reservedtokens",
+            "type": "integer"
+          },
+          "spentCalls": {
+            "title": "Spentcalls",
+            "type": "integer"
+          },
+          "spentCostUsd": {
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Spentcostusd",
+            "type": "string"
+          },
+          "spentTokens": {
+            "title": "Spenttokens",
+            "type": "integer"
+          },
+          "teamId": {
+            "title": "Teamid",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "title": "Updatedat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "parentId",
+          "teamId",
+          "createdBy",
+          "maxCostUsd",
+          "maxCalls",
+          "maxTokens",
+          "spentCostUsd",
+          "spentCalls",
+          "spentTokens",
+          "reservedCostUsd",
+          "reservedTokens",
+          "exhausted",
+          "updatedAt"
+        ],
+        "title": "BudgetOut",
+        "type": "object"
+      },
+      "BudgetQuery": {
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "title": "BudgetQuery",
+        "type": "object"
+      },
       "CallOut": {
         "additionalProperties": false,
         "properties": {
@@ -1222,6 +1479,25 @@
         "title": "Envelope[AliasRef]",
         "type": "object"
       },
+      "Envelope_BudgetOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BudgetOut"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[BudgetOut]",
+        "type": "object"
+      },
       "Envelope_CallPage_": {
         "additionalProperties": false,
         "properties": {
@@ -1486,6 +1762,29 @@
           "data"
         ],
         "title": "Envelope[SharedDefaultOut]",
+        "type": "object"
+      },
+      "Envelope_list_BudgetOut__": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetOut"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[list[BudgetOut]]",
         "type": "object"
       },
       "Envelope_list_CatalogModelOut__": {
@@ -2697,7 +2996,7 @@
   "paths": {
     "/health": {
       "get": {
-        "operationId": "health_health",
+        "operationId": "health_get",
         "responses": {
           "200": {
             "content": {
@@ -2710,7 +3009,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Health",
+        "summary": "Get",
         "tags": [
           "health"
         ],
@@ -2720,7 +3019,7 @@
     "/health/background": {
       "get": {
         "description": "This service's background processes and their state; counts and error types only, no record's data.",
-        "operationId": "health_health_background",
+        "operationId": "health_background",
         "responses": {
           "200": {
             "content": {
@@ -2733,7 +3032,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Health Background",
+        "summary": "Background",
         "tags": [
           "health"
         ],
@@ -2884,7 +3183,7 @@
     "/v1/models/aliases": {
       "get": {
         "description": "Each alias's serving version, by name. `search` matches the name, the kind or the model; `ids` names\naliases by name. `usedBy`: how many agents name the alias, for a person; null for a service or when\nagents-service did not answer. The install's shared aliases no own alias of the same name shadows are listed\nwith `shared` true, while the install offers its shared default.",
-        "operationId": "aliases_list_aliases",
+        "operationId": "aliases_list",
         "parameters": [
           {
             "in": "query",
@@ -3147,7 +3446,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Aliases",
+        "summary": "List",
         "tags": [
           "aliases"
         ],
@@ -4225,10 +4524,440 @@
         "x-ops-public": "sdk"
       }
     },
+    "/v1/models/budgets/query": {
+      "post": {
+        "description": "The budgets of up to 200 ids in one read, by id; an id the tenant has no budget for is left out.",
+        "operationId": "budgets_query",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BudgetQuery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_list_BudgetOut__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The service token lacks models:budgets"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No such budget"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Query",
+        "tags": [
+          "budgets"
+        ],
+        "x-ops-public": "internal"
+      }
+    },
+    "/v1/models/budgets/{budget_id}": {
+      "get": {
+        "operationId": "budgets_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "budget_id",
+            "required": true,
+            "schema": {
+              "title": "Budget Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_BudgetOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The service token lacks models:budgets"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No such budget"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Get",
+        "tags": [
+          "budgets"
+        ],
+        "x-ops-public": "internal"
+      },
+      "put": {
+        "description": "Creates the budget, or moves its caps and expiry: a repeat with the same caps changes nothing, and spend\nnever changes here.",
+        "operationId": "budgets_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "budget_id",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Budget Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BudgetIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_BudgetOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The service token lacks models:budgets"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No such budget"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Put",
+        "tags": [
+          "budgets"
+        ],
+        "x-ops-public": "internal"
+      }
+    },
     "/v1/models/calls": {
       "get": {
         "description": "The tenant's calls, newest first (`sortBy=createdAt` with `sortOrder`), and `byKey`: per key, how many\ncalls match and what they cost, across every page.",
-        "operationId": "calls_list_calls",
+        "operationId": "calls_list",
         "parameters": [
           {
             "in": "query",
@@ -4555,7 +5284,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Calls",
+        "summary": "List",
         "tags": [
           "calls"
         ],
@@ -4753,7 +5482,7 @@
     },
     "/v1/models/chat/completions": {
       "post": {
-        "operationId": "completions_completions",
+        "operationId": "completions_create",
         "parameters": [
           {
             "in": "header",
@@ -4859,6 +5588,54 @@
                 }
               ],
               "title": "X-Run-Spend-Cap"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-budget-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Budget-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-replay-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Replay-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-call-purpose",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Call-Purpose"
             }
           },
           {
@@ -5011,7 +5788,7 @@
             "description": "The provider did not answer in time (`provider_timeout`)"
           }
         },
-        "summary": "Completions",
+        "summary": "Create",
         "tags": [
           "completions"
         ],
@@ -5020,7 +5797,7 @@
     },
     "/v1/models/embeddings": {
       "post": {
-        "description": "Vectors for one text or a batch, from an alias of kind embedding, through the same key, budget and clearance\nchecks as a completion, and one call-log row per request.",
+        "description": "Vectors for one text or a batch, from an alias of kind embedding, through the same key, budget and clearance\nchecks as a completion, and one call-log row per request. An embedding is never replayed, so a budget needs no\nreplay key here.",
         "operationId": "completions_embeddings",
         "parameters": [
           {
@@ -5095,6 +5872,22 @@
                 }
               ],
               "title": "X-Run-Spend-Cap"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-budget-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Budget-Id"
             }
           },
           {
@@ -5256,7 +6049,7 @@
     "/v1/models/keys": {
       "get": {
         "description": "The model keys by id, never a secret or its hash. `search` matches the id, the kind or the status; `ids`\nnames keys by id.",
-        "operationId": "keys_list_keys",
+        "operationId": "keys_list",
         "parameters": [
           {
             "in": "query",
@@ -5471,14 +6264,14 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Keys",
+        "summary": "List",
         "tags": [
           "keys"
         ],
         "x-ops-public": "internal"
       },
       "post": {
-        "operationId": "keys_issue_key",
+        "operationId": "keys_issue",
         "parameters": [
           {
             "in": "header",
@@ -5609,7 +6402,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Issue Key",
+        "summary": "Issue",
         "tags": [
           "keys"
         ],
@@ -5618,7 +6411,7 @@
     },
     "/v1/models/keys/{key_id}/rotate": {
       "post": {
-        "operationId": "keys_rotate_key",
+        "operationId": "keys_rotate",
         "parameters": [
           {
             "in": "path",
@@ -5758,7 +6551,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Rotate Key",
+        "summary": "Rotate",
         "tags": [
           "keys"
         ],
@@ -5768,7 +6561,7 @@
     "/v1/models/provider-types": {
       "get": {
         "description": "The provider types a connection can be made of, by label: the fields each takes as a JSON Schema (an\n`x-secret` field is saved as a provider key and never returned), and whether its models can be listed and are\nin the model catalog.",
-        "operationId": "providers_list_provider_types",
+        "operationId": "providers_list_types",
         "parameters": [
           {
             "in": "header",
@@ -5937,7 +6730,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Provider Types",
+        "summary": "List Types",
         "tags": [
           "providers"
         ],
@@ -5947,7 +6740,7 @@
     "/v1/models/providers": {
       "get": {
         "description": "The provider connections by name: where their calls go and the name of the key each signs in with, never\na key. `search` matches the name or the type; `ids` names connections by id.",
-        "operationId": "providers_list_providers",
+        "operationId": "providers_list",
         "parameters": [
           {
             "in": "query",
@@ -6229,7 +7022,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Providers",
+        "summary": "List",
         "tags": [
           "providers"
         ],
@@ -6237,7 +7030,7 @@
       },
       "post": {
         "description": "Adds a connection of a registry type; 400 naming the field its type refuses (an Azure OpenAI connection\nneeds its endpoint and api-version; a Bedrock one its region). `secrets` are saved as the account's provider\nkey `keyRef` names, one value for a type with one secret field, else a JSON object of them.",
-        "operationId": "providers_create_provider",
+        "operationId": "providers_create",
         "parameters": [
           {
             "description": "install: act on the install's shared default model, for a holder of install.manage",
@@ -6435,7 +7228,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Create Provider",
+        "summary": "Create",
         "tags": [
           "providers"
         ],
@@ -6624,7 +7417,7 @@
     "/v1/models/providers/{provider_id}": {
       "put": {
         "description": "Points a connection at another endpoint, credential name, api-version and region. Every alias version bound\nto it follows on its next call, which is how one alias moves between a fake and the real provider without a\nnew version.",
-        "operationId": "providers_rebind_provider",
+        "operationId": "providers_rebind",
         "parameters": [
           {
             "in": "path",
@@ -6831,7 +7624,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Rebind Provider",
+        "summary": "Rebind",
         "tags": [
           "providers"
         ],
@@ -6840,7 +7633,7 @@
     },
     "/v1/models/providers/{provider_id}/catalog": {
       "get": {
-        "description": "The catalogued models of the connection's provider type, by id, each with its context, output limit, prices\nand the knobs it takes; empty for a type the catalog does not hold (an OpenAI-compatible URL).",
+        "description": "The catalogued models of the connection's provider type, by id, each with its context, output limit, prices\nand the knobs it takes. An OpenAI-compatible connection lists the catalog of the provider its base URL calls,\nand nothing for any other URL.",
         "operationId": "providers_list_catalog_models",
         "parameters": [
           {
@@ -7045,10 +7838,145 @@
         "x-ops-public": "sdk"
       }
     },
+    "/v1/models/replays": {
+      "delete": {
+        "description": "Deletes the recorded answers of a finished run or turn, every replay key that starts with `prefix`.",
+        "operationId": "budgets_delete_replays",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "prefix",
+            "required": true,
+            "schema": {
+              "maxLength": 240,
+              "minLength": 1,
+              "title": "Prefix",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The service token lacks models:budgets"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No such budget"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Delete Replays",
+        "tags": [
+          "budgets"
+        ],
+        "x-ops-public": "internal"
+      }
+    },
     "/v1/provider-keys": {
       "get": {
         "description": "The account's model provider keys by name; a value is never returned. `search` and `ids` match the name.",
-        "operationId": "provider_keys_list_provider_keys",
+        "operationId": "provider_keys_list",
         "parameters": [
           {
             "in": "query",
@@ -7330,7 +8258,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Provider Keys",
+        "summary": "List",
         "tags": [
           "provider-keys"
         ],
@@ -7340,7 +8268,7 @@
     "/v1/provider-keys/{name}": {
       "delete": {
         "description": "Deletes a key no provider connection names; 409 naming the connection that still does.",
-        "operationId": "provider_keys_delete_provider_key",
+        "operationId": "provider_keys_delete",
         "parameters": [
           {
             "in": "path",
@@ -7531,7 +8459,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Delete Provider Key",
+        "summary": "Delete",
         "tags": [
           "provider-keys"
         ],
@@ -7539,7 +8467,7 @@
       },
       "put": {
         "description": "Saves a key under the name a provider connection's keyRef gives, or replaces its value. The next call\nthrough a connection naming it uses the new value.",
-        "operationId": "provider_keys_save_provider_key",
+        "operationId": "provider_keys_save",
         "parameters": [
           {
             "in": "path",
@@ -7747,7 +8675,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Save Provider Key",
+        "summary": "Save",
         "tags": [
           "provider-keys"
         ],
@@ -7757,7 +8685,7 @@
     "/v1/provider-keys/{name}/check": {
       "post": {
         "description": "Asks the provider for what the saved key reaches: ok with how many models or deployments, or not ok with\nthe provider's reason. Nothing is called with the key otherwise. With ?scope=install only the address the\nshared connection saved is tested, whatever the body names.",
-        "operationId": "provider_keys_check_provider_key",
+        "operationId": "provider_keys_check",
         "parameters": [
           {
             "in": "path",
@@ -7965,7 +8893,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "Check Provider Key",
+        "summary": "Check",
         "tags": [
           "provider-keys"
         ],
@@ -7975,7 +8903,7 @@
     "/v1/provider-keys/{name}/models": {
       "get": {
         "description": "The models (OpenAI, Anthropic, Gemini, Bedrock) or deployments (Azure OpenAI) the saved key reaches, for\nchoosing which one an alias uses; 422 key_refused with the provider's reason. With ?scope=install only the\naddress the shared connection saved is asked.",
-        "operationId": "provider_keys_list_provider_models",
+        "operationId": "provider_keys_list_models",
         "parameters": [
           {
             "in": "path",
@@ -8235,7 +9163,7 @@
             "description": "Service unavailable"
           }
         },
-        "summary": "List Provider Models",
+        "summary": "List Models",
         "tags": [
           "provider-keys"
         ],

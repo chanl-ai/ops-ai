@@ -9,10 +9,12 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from pydantic import JsonValue
 
 from ops_agents.api import ops_tools
 from ops_agents.api.agent_registry import registry
 from ops_agents.api.auth import Principal
+from ops_agents.api.chat_threads import MessageDraft
 from ops_agents.api.child_runs import acting_for
 from ops_agents.api.ops_tools import (
     REQUEST_APP,
@@ -25,8 +27,9 @@ from ops_agents.api.ops_tools import (
 from ops_agents.store.cases import CaseStore
 from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.tenancy import tenant_scope
-from ops_contracts.chat import ChatMessage, ToolCall
+from ops_contracts.chat import ToolCall
 from ops_engine.store import RunStore
+from ops_service_kit.narrow import json_list, json_object
 from ops_store.isolation import scope
 from tests.api.test_action_roles import ADMIN, VIEWER
 from tests.api.test_case_routes import started_run
@@ -197,10 +200,11 @@ async def test_three_or_more_cases_draw_as_one_table_and_fewer_as_cards(stack: S
     with scope(TENANT, "team_ops"), acting_for(viewer()):
         many = await ops.run("find_cases", {"search": "Loan application"})
         few = await ops.run("find_cases", {"search": "Coastal Freight"})
-    part = (many.view or {})["part"]
+    part = json_object((many.view or {})["part"])
+    rows = json_list(part["data"])
     assert part["shape"] == "rows" and many.output["cards"] == [], many
-    assert len(part["data"]) == 3
-    assert {"subject", "customer", "status", "due", "id"} == set(part["data"][0])
+    assert len(rows) == 3
+    assert {"subject", "customer", "status", "due", "id"} == set(json_object(rows[0]))
     assert few.view is None and len(few.output["cards"]) == 1, few
 
 
@@ -208,7 +212,7 @@ async def test_a_case_found_and_then_read_is_drawn_once_in_the_reply(stack: Stac
     # A prep turn drew one case three times: find_cases, then get_case on it twice.
     _, rt = stack
     case = await opened(stack, "team_ops", "Client meeting 2:00 pm: Okafor Family Trust annual review")
-    ref = {"type": "case", "id": case}
+    ref: JsonValue = {"type": "case", "id": case}
     calls = [
         ToolCall(
             id=f"c{i}",
@@ -221,10 +225,12 @@ async def test_a_case_found_and_then_read_is_drawn_once_in_the_reply(stack: Stac
         )
         for i, name in enumerate(("find_cases", "get_case", "get_case"))
     ]
-    message = ChatMessage(id="m1", role="assistant", content="", at="2026-11-07T00:00:00Z", tool_calls=calls)
+    message = MessageDraft(id="m1", role="assistant", content="", at="2026-11-07T00:00:00Z", tool_calls=calls)
     with scope(TENANT, "team_ops"):
         await ops_tools.fill_cards(rt, viewer(), [message])
-    drawn = [c["id"] for call in message.tool_calls or [] for c in call.output["cards"]]
+    drawn = [
+        json_object(c)["id"] for call in message.tool_calls or [] for c in json_list(json_object(call.output)["cards"])
+    ]
     assert drawn == [case], drawn
 
 
@@ -291,10 +297,12 @@ async def test_a_start_card_is_drawn_only_where_the_person_may_run_the_workflows
             status="success",
             duration_ms=1,
         )
-        message = ChatMessage(id="m1", role="assistant", content="", at="2026-11-18T00:00:00Z", tool_calls=[call])
+        message = MessageDraft(id="m1", role="assistant", content="", at="2026-11-18T00:00:00Z", tool_calls=[call])
         with scope(TENANT, team):
             await ops_tools.fill_cards(rt, jane_in(team), [message])
-        return cast(dict[str, Any], cast(dict[str, Any], call.output)["cards"][0])
+        # fill_cards puts a filled copy of each call on the message; the call built here is left as sent.
+        (filled,) = message.tool_calls or []
+        return cast(dict[str, Any], cast(dict[str, Any], filled.output)["cards"][0])
 
     assert "view" in await drawn("team_ops", "wf_ops_start"), "a builder of the owning team gets the form"
     assert (await drawn("team_ops", "wf_fraud_start")).get("missing"), "another team's workflow is never drawn"

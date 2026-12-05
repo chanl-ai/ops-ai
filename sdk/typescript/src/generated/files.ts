@@ -11,8 +11,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Health */
-        get: operations["health_health"];
+        /** Get */
+        get: operations["health_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -29,10 +29,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Health Background
+         * Background
          * @description This service's background processes and their state; counts and error types only, no record's data.
          */
-        get: operations["health_health_background"];
+        get: operations["health_background"];
         put?: never;
         post?: never;
         delete?: never;
@@ -49,7 +49,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Files
+         * List
          * @description Available files of the caller's team on the shared list contract, newest first (`sortBy` name, uploadedAt,
          *     size, scan or purpose; equal values stay newest first); `uploadedBy=me` keeps the caller's own. Search, the
          *     uploaded dates, the view and the purpose, scan, sensitivity, read-as type and read path filters run in the
@@ -57,15 +57,15 @@ export interface paths {
          *     matched. The filters are declared here so a bad value is refused; ListQuery reads the same keys as its
          *     filters.
          */
-        get: operations["files_list_files"];
+        get: operations["files_list"];
         put?: never;
         /**
-         * Write File
+         * Write
          * @description A file written in one request, the bytes as the body, with the same checks as a browser upload (files F19).
          *     A service names the person it writes for in `uploadedBy`; a person is always the uploader. A file made from
          *     another one (a drawn page set) passes that file's `sensitivity`; left out, the purpose's level applies.
          */
-        post: operations["files_write_file"];
+        post: operations["files_write"];
         delete?: never;
         options?: never;
         head?: never;
@@ -140,11 +140,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * File Options
+         * Options
          * @description The team's files a picker offers, searched and paged in the query; one not scanned clean is disabled with
          *     the reason. `ids` labels stored values instead of searching.
          */
-        get: operations["files_file_options"];
+        get: operations["files_options"];
         put?: never;
         post?: never;
         delete?: never;
@@ -222,15 +222,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get File */
-        get: operations["files_get_file"];
+        /** Get */
+        get: operations["files_get"];
         put?: never;
         post?: never;
         /**
-         * Delete File
+         * Delete
          * @description 409 while the file is referenced, held or retained.
          */
-        delete: operations["files_delete_file"];
+        delete: operations["files_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -266,12 +266,12 @@ export interface paths {
         };
         get?: never;
         /**
-         * Set File Data
+         * Set Data
          * @description Records what was read from the file: its document type and version, template or model, how many fields
          *     wait for a person, and the extraction. The extract workflow's step writes it; files-service calls no
          *     other service for it.
          */
-        put: operations["files_set_file_data"];
+        put: operations["files_set_data"];
         post?: never;
         delete?: never;
         options?: never;
@@ -387,14 +387,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Settings */
-        get: operations["settings_get_settings"];
+        /** Get */
+        get: operations["settings_get"];
         /**
-         * Save Settings
+         * Save
          * @description Saves the next version; 409 when `version` is not the saved one, 422 naming the purpose whose target fails
          *     its test (nothing is saved), 409 when a target that still holds files is dropped.
          */
-        put: operations["settings_save_settings"];
+        put: operations["settings_save"];
         post?: never;
         delete?: never;
         options?: never;
@@ -468,10 +468,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Watches
+         * List
          * @description The team's watched folders by name, each with its last check and whether one is running.
          */
-        get: operations["watches_list_watches"];
+        get: operations["watches_list"];
         put?: never;
         /**
          * Create Watch
@@ -1782,7 +1782,7 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    health_health: {
+    health_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -1811,7 +1811,7 @@ export interface operations {
             };
         };
     };
-    health_health_background: {
+    health_background: {
         parameters: {
             query?: never;
             header?: never;
@@ -1831,7 +1831,7 @@ export interface operations {
             };
         };
     };
-    files_list_files: {
+    files_list: {
         parameters: {
             query?: {
                 uploadedBy?: "me" | null;
@@ -1977,7 +1977,7 @@ export interface operations {
             };
         };
     };
-    files_write_file: {
+    files_write: {
         parameters: {
             query: {
                 name: string;
@@ -2507,7 +2507,7 @@ export interface operations {
             };
         };
     };
-    files_file_options: {
+    files_options: {
         parameters: {
             query?: {
                 search?: string;
@@ -3035,7 +3035,7 @@ export interface operations {
             };
         };
     };
-    files_get_file: {
+    files_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -3165,7 +3165,7 @@ export interface operations {
             };
         };
     };
-    files_delete_file: {
+    files_delete: {
         parameters: {
             query?: never;
             header?: never;
@@ -3423,7 +3423,7 @@ export interface operations {
             };
         };
     };
-    files_set_file_data: {
+    files_set_data: {
         parameters: {
             query?: never;
             header?: never;
@@ -4225,7 +4225,7 @@ export interface operations {
             };
         };
     };
-    settings_get_settings: {
+    settings_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -4326,7 +4326,7 @@ export interface operations {
             };
         };
     };
-    settings_save_settings: {
+    settings_save: {
         parameters: {
             query?: never;
             header?: never;
@@ -4845,7 +4845,7 @@ export interface operations {
             };
         };
     };
-    watches_list_watches: {
+    watches_list: {
         parameters: {
             query?: {
                 page?: number;

@@ -40,9 +40,10 @@ async def test_switching_a_guardrail_off_saves_a_version_and_stops_its_checks(tm
         before = await advisor(c)
         [pin] = before["guardrailPins"]
         assert pin["enabled"] is True
-        off = {"guardrailId": pin["guardrailId"], "version": pin["version"], "enabled": False}
-        saved = (await save_agent(c, ADVISOR, {"guardrailPins": [off], "note": "test"})).json()["data"]
-        assert saved["version"] == before["version"] + 1 and saved["guardrailPins"][0]["enabled"] is False, saved
+        off = {"id": pin["guardrailId"], "version": pin["version"], "enabled": False}
+        saved = (await save_agent(c, ADVISOR, {"guardrails": [off], "note": "test"})).json()["data"]
+        stored = await advisor(c)
+        assert saved["version"] == before["version"] + 1 and stored["guardrailPins"][0]["enabled"] is False, saved
         versions = (await c.get(f"/v1/agents/{ADVISOR}/versions")).json()["data"]
         assert "Changed guardrail pins" in versions[0]["changes"]
         review = (await c.post(f"/v1/agents/{ADVISOR}/publish-requests", json={"version": saved["version"]})).json()
@@ -68,8 +69,8 @@ async def test_switching_a_guardrail_off_saves_a_version_and_stops_its_checks(tm
         }, turns
 
         on = {**off, "enabled": True}
-        back = (await save_agent(c, ADVISOR, {"guardrailPins": [on]})).json()["data"]
-        assert back["guardrailPins"][0]["enabled"] is True
+        assert (await save_agent(c, ADVISOR, {"guardrails": [on]})).status_code == 200
+        assert (await advisor(c))["guardrailPins"][0]["enabled"] is True
 
 
 async def test_a_caller_cannot_switch_a_guardrail_off_for_a_chat(tmp_path: Path) -> None:

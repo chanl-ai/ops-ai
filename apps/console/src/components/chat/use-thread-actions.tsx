@@ -3,18 +3,22 @@
 import { toast } from 'sonner';
 
 import { StepUpCancelled, useStepUpGate } from '@/components/auth/reauth-dialog';
-import { type useChatThread, useDecideFromChat, useMessageFeedback, useWidgetAction } from '@/hooks/chat-queries';
+import { type useChatThread, useDecideFromChat, useMessageFeedback, useSendMessage, useWidgetAction } from '@/hooks/chat-queries';
 import type { MessageFeedback, WidgetAction } from '@/lib/types/chat';
 
 /**
- * What a person does to a thread's replies besides sending: copy, rate, and act on a widget, an approval included with
- * the same step-up as in Reviews. Shared by the chat page and an agent's test panel so both behave the same.
+ * What a person does to a thread's replies besides sending: copy, rate, and act on a widget (an approval with the same
+ * step-up as in Reviews; an agent's question, whose answer is sent as the next message). Shared by the chat page and an agent's test panel so both behave the same.
  * `stepUpDialog` must be rendered once by the caller.
  */
+/** The built-in tool an agent asks the person a question with; its card is answered once, by the asker. */
+const ASK_TOOL = 'ask_person';
+
 export function useThreadActions(threadId: string | undefined, thread: ReturnType<typeof useChatThread>) {
   const feedback = useMessageFeedback();
   const widgetAction = useWidgetAction();
   const decide = useDecideFromChat();
+  const chat = useSendMessage();
   // Approving from a chat widget needs the same step-up as in Reviews when the API marks it; the API enforces it.
   const stepUp = useStepUpGate();
 
@@ -61,6 +65,12 @@ export function useThreadActions(threadId: string | undefined, thread: ReturnTyp
         return;
       }
       const w = await widgetAction.mutateAsync({ threadId, messageId, widgetId, action });
+      if (w.kind === 'form' && w.tool === ASK_TOOL && w.result) {
+        // The agent's question: the answer goes back as the person's next message, and the agent carries on from it.
+        await thread.refetch();
+        void chat.send(threadId, { content: w.result });
+        return;
+      }
       if (w.kind === 'form' && w.result) toast.success(w.result);
     } catch (e) {
       if (e instanceof StepUpCancelled) return;

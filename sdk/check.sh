@@ -35,7 +35,7 @@ uv run --isolated --quiet --with-editable sdk/python python - <<PY
 from ops_ai import OpsAI
 ports = {"platform": 8710, "agents": 8700, "tools": 8720, "kb": 8740, "files": 8750, "documents": 8760}
 admin = OpsAI.sign_in("$OPS_EXAMPLE_EMAIL", "$OPS_EXAMPLE_PASSWORD", base_url="http://127.0.0.1", services={s: f"http://127.0.0.1:{p}" for s, p in ports.items()})
-admin.raw.platform.teams_archive_team("$team")
+admin.raw.platform.teams_archive("$team")
 print("sdk-check: the example team $team is archived")
 PY
 echo "sdk-check: ok"

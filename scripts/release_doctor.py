@@ -7,8 +7,9 @@ Every failure is one line: what is wrong, then the one command that fixes it.
 Static: no workflow, make target, script, guide, agent or skill file names a removed step of the old flows (the release
 train, tagging develop, moving main by a push, keep-current) or a stale statement about what CI runs; the version file
 equals both SDK versions; release.md lists exactly the release targets that exist and is at most 80 lines.
-Live: at most one release or hotfix branch, with a version file that matches its name; every vX.Y.Z tag is reachable from main;
-main's version file is that tag's, or the open release's; develop holds main; no merge-back pull request is unarmed; `release-gate` is a required check on main.
+Live: at most one rc or hotfix branch, with a version file that matches its name; every vX.Y.Z tag is reachable from main;
+main's version file is that tag's, or the open candidate's; develop holds every change of main (there is no merge-back,
+so a hotfix merges into develop by its own pull request); `release-gate` is a required check on main.
 """
 
 from __future__ import annotations
@@ -41,12 +42,14 @@ EXTS = (
     "pre-commit",
 )
 
+# Since 2026-12-03 a short release/<version> branch cut from an rc tag is allowed again for fixes after develop moves
+# (.githooks/pre-push), so the name release/X.Y.Z is no longer a removed path; only the old flows below are.
 REMOVED = "the old release flows are gone; docs/deploy/release.md is the one path"
 CI_STALE = "a stale statement about what CI runs; docs/architecture/delivery.md says what runs when"
 BANNED: list[tuple[str, str]] = [
     (
         r"release/current|release-intake|release-cut|release-pr\b|release-main|release-version|hotfix-cut|release-tag"
-        r"|merge-back\.yml",
+        r"|merge-back\.yml|merge-back/|refs/heads/release/",
         REMOVED,
     ),
     (r"keep-current|sync-prs", REMOVED),
@@ -147,18 +150,18 @@ def static_problems() -> list[str]:
 
 
 def judge_live(state: dict) -> list[str]:
-    """`state`: branches {name: version file text}, tags [names], off_main [vX.Y.Z tags that are not ancestors of main], main_version, develop_has_main bool, proofs {branch: (problem or None, push run id or None)}, merge_backs [{number, head, armed}]."""
+    """`state`: branches {name: version file text}, tags [names], off_main [vX.Y.Z tags that are not ancestors of main], main_version, main_only [commits of main whose change develop lacks], proofs {branch: (problem or None, push run id or None)}."""
     out = []
     branches = state["branches"]
     if len(branches) > 1:
         out.append(
-            f"more than one release or hotfix branch ({', '.join(sorted(branches))}). Fix: git push origin --delete <the finished one>"
+            f"more than one rc or hotfix branch ({', '.join(sorted(branches))}). Fix: git push origin --delete <the finished one>"
         )
     for name, have in branches.items():
-        m = re.fullmatch(r"release/(\d+\.\d+\.\d+)", name)
+        m = release.RC_BRANCH.fullmatch(name)
         if m and have != m.group(1):
             out.append(
-                f"{name}'s version file says {have}. Fix: git push the branch with the file set to {m.group(1)} (a pull request into it)"
+                f"{name}'s version file says {have}. Fix: make release-rc V={m.group(1)} on a develop commit whose version file says it"
             )
     released = sorted(
         (t[1:] for t in state["tags"] if re.fullmatch(r"v\d+\.\d+\.\d+", t) and t not in state["off_main"]),
@@ -171,25 +174,20 @@ def judge_live(state: dict) -> list[str]:
         )
     if released:
         newest = released[-1]
-        open_versions = {re.sub(r"^release/", "", b) for b in branches if b.startswith("release/")}
+        open_versions = {re.sub(r"^rc/", "", b) for b in branches if b.startswith("rc/")}
         main = state["main_version"]
         if main != newest and main not in open_versions:
             out.append(
-                f"main's version file says {main} but the newest tag is v{newest} and no release/{main} is open. Fix: gh workflow run release-finish.yml -f branch=release/{main}"
+                f"main's version file says {main} but the newest tag is v{newest} and no rc/{main} is open. Fix: gh workflow run release-finish.yml -f branch=rc/{main}"
             )
-    if not state["develop_has_main"]:
+    for sha in state["main_only"]:
         out.append(
-            f"develop lacks commits of main (a merge-back is missing). Fix: gh workflow run release-finish.yml -f branch=release/{state['main_version']}"
+            f"develop lacks {sha[:8]} of main (a hotfix not merged into develop). Fix: open a pull request into develop that merges hotfix/<what>, or cherry-pick {sha[:8]}"
         )
     for name, (why, run_id) in state["proofs"].items():
         if why:
             fix = f"gh run rerun {run_id} --failed" if run_id else f"git push origin {name}"
-            out.append(f"{name}: release branch head has no green release-proof ({why}). Fix: {fix}")
-    for pr in state["merge_backs"]:
-        if not pr["armed"]:
-            out.append(
-                f"merge-back pull request #{pr['number']} ({pr['head']}) is not armed. Fix: gh pr merge --auto --merge {pr['number']}"
-            )
+            out.append(f"{name}: branch head has no green release-proof ({why}). Fix: {fix}")
     required = state.get("main_required", "not read")
     if required != "not read" and (required is None or "release-gate" not in required):
         out.append(
@@ -203,10 +201,15 @@ def sh(*cmd: str) -> str:
     return subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, check=True).stdout
 
 
-def proof_of(sha: str) -> tuple[str | None, str | None]:
-    """The release-proof verdict of the push run of a commit: (why not, run id)."""
+def proof_of(branch: str, sha: str) -> tuple[str | None, str | None]:
+    """The release-proof verdict of the push run of a commit on a branch: (why not, run id). An rc commit has a second
+    push run, develop's, with no release-proof, so the branch picks the run."""
     runs = json.loads(
-        sh("gh", "api", f"repos/{{owner}}/{{repo}}/actions/workflows/ci.yml/runs?event=push&head_sha={sha}&per_page=1")
+        sh(
+            "gh",
+            "api",
+            f"repos/{{owner}}/{{repo}}/actions/workflows/ci.yml/runs?event=push&branch={branch}&head_sha={sha}&per_page=1",
+        )
     )["workflow_runs"]
     if not runs:
         return "no push run of that commit", None
@@ -235,7 +238,7 @@ def main_required_checks() -> list[str] | None:
 
 def live_state() -> dict:
     sh("git", "fetch", "--quiet", "--tags", "origin", "main", "develop")
-    listing = sh("git", "ls-remote", "--heads", "origin", "refs/heads/release/[0-9]*", "refs/heads/hotfix/*")
+    listing = sh("git", "ls-remote", "--heads", "origin", "refs/heads/rc/[0-9]*", "refs/heads/hotfix/*")
     branches = {}
     for line in listing.splitlines():
         name = line.split("refs/heads/", 1)[1]
@@ -249,23 +252,18 @@ def live_state() -> dict:
     def ancestor(a: str, b: str) -> bool:
         return subprocess.run(["git", "merge-base", "--is-ancestor", a, b], cwd=ROOT, check=False).returncode == 0
 
-    prs = json.loads(
-        sh("gh", "pr", "list", "--base", "develop", "--state", "open", "--json", "number,headRefName,autoMergeRequest")
-    )
     required = main_required_checks()
     return {
         "main_required": required,
         "branches": branches,
-        "proofs": {b: proof_of(sh("git", "rev-parse", f"origin/{b}").strip()) for b in branches},
+        "proofs": {b: proof_of(b, sh("git", "rev-parse", f"origin/{b}").strip()) for b in branches},
         "tags": tags,
         "off_main": [t for t in released if not ancestor(t, "origin/main")],
         "main_version": sh("git", "show", "origin/main:deploy/release/version").strip(),
-        "develop_has_main": ancestor("origin/main", "origin/develop"),
-        "merge_backs": [
-            {"number": p["number"], "head": p["headRefName"], "armed": p["autoMergeRequest"] is not None}
-            for p in prs
-            if p["headRefName"].startswith("merge-back/")
-        ],
+        # The release merge commits on main are not in develop, and need not be: only a change (patch) counts.
+        "main_only": sh(
+            "git", "rev-list", "--no-merges", "--cherry-pick", "--right-only", "origin/develop...origin/main"
+        ).split(),
     }
 
 

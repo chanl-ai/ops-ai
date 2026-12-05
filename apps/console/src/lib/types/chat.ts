@@ -1,10 +1,10 @@
-import type { Citation } from './knowledge';
+import type { Citation, CitedPiece } from './knowledge';
 import type { RetrievalTrace } from './knowledge-retrieval';
 import type { ListParams, ListResult } from './query';
 import type { MessagePart } from './widgets';
 import type { AppGroupId, AppStateId } from '@/lib/app-state';
 
-export type { Citation };
+export type { Citation, CitedPiece };
 
 /** A live agent people can chat with, with the knowledge bases it reads by default. */
 export interface ChatAgent {
@@ -133,7 +133,8 @@ export interface ToolCall {
   server: string;
   input: Record<string, unknown>;
   output?: unknown;
-  status: 'running' | 'success' | 'failed';
+  /** waiting: held for an approval and not run yet; it reads success or failed once the approval is decided. */
+  status: 'running' | 'waiting' | 'success' | 'failed';
   durationMs: number;
   /** Write tools stop at a gate: the call drafts the action and a person decides. */
   gated?: { gate: string; reviewers: string };
@@ -253,6 +254,8 @@ export interface ChatMessage {
   /** The failure's kind and whether trying again can help, from the stream's error event (the one error model). */
   errorKind?: 'input' | 'refused' | 'upstream' | 'timeout' | 'internal';
   errorRetryable?: boolean;
+  /** The service's answer to whether Retry may run this failed reply again from the call that failed. */
+  canRetry?: boolean;
   /** The pinned guardrail that refused the question (`before`), replaced the answer with its message (`after`) or had it rewritten once (`corrected`). */
   guardrail?: { guardrailId: string; version: number; name: string; topic: string; when: 'before' | 'after' | 'corrected' };
   /** What a guardrail kept back (`withheld`, never shown) or took back after it was shown (`retracted`). Present only
@@ -274,6 +277,45 @@ export interface ChatMessage {
   settings?: EffectiveSettings;
   /** The conversation's budget ran out at this turn; its numbers are the server's ledger. */
   budget?: BudgetPause;
+  /** How the turn worked (mode, plan, helpers, hand-overs), from the stream; client-side only. */
+  turn?: TurnBlocks;
+  /** The run that wrote this reply; its trace is /chat/<thread>/runs/<runId>. */
+  runId?: string;
+}
+
+/** One way of working a turn used, as the stream's `mode` frame names it. */
+export type TurnMode = { mode: 'direct' | 'plan' | 'helpers' | 'sandbox'; reason: string; fixed: boolean; atStep?: number };
+
+/** A turn's plan as the stream's `plan` frame sends it, whole each time it changes. */
+export type TurnPlan = { title: string; steps: { id: string; text: string; status: 'pending' | 'doing' | 'done' | 'skipped'; note?: string }[]; revision: number };
+
+/** A helper agent the turn asked: the question, and its answer once it finished. */
+export type TurnHelper = {
+  callId: string;
+  agentId: string;
+  agentName: string;
+  question: string;
+  status: 'started' | 'finished';
+  summary?: string;
+  /** The helper's own thread and run, sent only to a reader who may open its steps; else `stepsHidden`. */
+  threadId?: string | null;
+  runId?: string | null;
+  stepsHidden?: boolean | null;
+  teamId?: string | null;
+};
+
+/** A hand-over inside the reply: `at` is how many characters of the reply came before it. */
+export type TurnHandoff = { to: string; toName: string; at: number };
+
+/**
+ * What the stream said about how the turn worked, kept beside the reply for the session. The service stores none of
+ * it on the message, so a reload shows the reply without these blocks.
+ */
+export interface TurnBlocks {
+  mode?: TurnMode;
+  plan?: TurnPlan;
+  helpers?: TurnHelper[];
+  handoffs?: TurnHandoff[];
 }
 
 export interface BudgetPause {
@@ -319,17 +361,13 @@ export type ChatThreadState = 'active' | 'pinned' | 'archived';
 /** Chat lists hold the caller's own chats only, so there is no owner filter. */
 export type ChatFilters = { agentId?: string[]; kbIds?: string[]; state?: string[] };
 
-/** `cursor` reads the rows after the one it names, in the list's order; the conversations table pages by `page`. */
+/** The conversations of the shared list contract (`GET /v1/threads?conversation=true`), paged by `page`. */
 export type ChatThreadListParams = ListParams<ChatFilters> & {
-  cursor?: string;
-  /** The sidebar's slice: the pinned chats (up to `pageSize`), then this many of the newest others, in one response with no `nextCursor`. */
+  /** The sidebar's slice: the pinned chats (up to `pageSize`), then this many of the newest others, in one response. */
   recent?: number;
 };
 
-export interface ChatThreadList extends ListResult<ChatThreadRow> {
-  /** Set while more rows follow; pass it back as `cursor`. */
-  nextCursor?: string;
-}
+export type ChatThreadList = ListResult<ChatThreadRow>;
 
 /**
  * What a banker asks for on a thread or one message, within the agent's limits. The server's resolver checks each
@@ -393,7 +431,7 @@ export interface ThreadLimits {
 }
 
 /**
- * One connector a chat may use, for the composer's picker (GET /v1/chat/threads/{id}/connectors): an app the agent
+ * One connector a chat may use, for the composer's picker (GET /v1/threads/{id}/connectors): an app the agent
  * holds tools of, with its app state for the person, or an app the team has off, which grants no tool.
  */
 export interface ChatConnector {
@@ -468,6 +506,8 @@ export interface SendInput {
   overrides?: ChatOverrides;
   /** Replace this assistant message with a new answer to the question before it. */
   regenerate?: string;
+  /** Run this failed assistant reply again from the model call that failed; calls already answered are not paid again. */
+  retry?: string;
   /** Edit this user message: later messages are dropped and the edited question is answered again. */
   edit?: string;
   /** A skill, or one of its parts, picked from the / menu for this reply, with its inputs. */
@@ -487,7 +527,7 @@ export interface SkillPick {
  * production client can swap the hook internals for `useChat` with a custom transport.
  */
 export type ChatStreamEvent =
-  | { type: 'start'; userMessage?: ChatMessage; messageId: string }
+  | { type: 'start'; userMessage?: ChatMessage; messageId: string; /** The run this reply is; Stop cancels it. */ runId?: string | null }
   | { type: 'status'; phase: 'thinking' | 'retrieving' | 'calling_tool' | 'writing' | 'checking' }
   | { type: 'tool_start'; call: ToolCall }
   | { type: 'tool_end'; call: ToolCall }
@@ -498,5 +538,35 @@ export type ChatStreamEvent =
    *  shown before it is kept as a `retracted` entry of the message's guardrailAudit, for a reader who may view the audit. */
   | { type: 'replace'; text: string }
   | { type: 'citations'; citations: Citation[] }
-  | { type: 'done'; message: ChatMessage }
+  /** The first time the turn works a way (automatic mode): answered directly, planned, asked a helper or used the workspace. */
+  | { type: 'mode'; mode: 'direct' | 'plan' | 'helpers' | 'sandbox'; reason: string; fixed: boolean }
+  /** The turn's plan, sent whole each time it changes; `revision` counts the replans. */
+  | {
+      type: 'plan';
+      title: string;
+      steps: { id: string; text: string; status: 'pending' | 'doing' | 'done' | 'skipped'; note?: string }[];
+      revision: number;
+    }
+  /** A helper agent was asked on this turn, then answered. */
+  | {
+      type: 'agent_asked';
+      agentId: string;
+      agentName: string;
+      question: string;
+      status: 'started' | 'finished';
+      summary?: string;
+      callId: string;
+      threadId?: string | null;
+      runId?: string | null;
+      stepsHidden?: boolean | null;
+      teamId?: string | null;
+    }
+  /** The conversation was handed to another agent. */
+  | { type: 'handoff'; to: string; toName: string; message: string }
+  /** `modes`: the ways of working the turn used, in order. */
+  | {
+      type: 'done';
+      message: ChatMessage;
+      modes?: { mode: 'direct' | 'plan' | 'helpers' | 'sandbox'; reason: string; fixed: boolean; atStep: number }[];
+    }
   | { type: 'error'; message: string; partial: ChatMessage; code?: string; kind?: ChatMessage['errorKind']; retryable?: boolean };

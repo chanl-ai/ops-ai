@@ -3,11 +3,14 @@ and call limits that hold per run even while runs overlap."""
 
 from __future__ import annotations
 
+import tempfile
 import threading
+import time
+from pathlib import Path
 from typing import Any
 
 from ops_runner.domain import Limits, RunResult
-from ops_runner.wasm import WasmPython
+from ops_runner.wasm import LOG_CAP, WasmPython
 
 
 def refuse(tool: str, args: dict[str, Any]) -> dict[str, Any]:
@@ -93,3 +96,34 @@ def test_a_secret_leaves_the_sandbox_as_a_handle(runtime: WasmPython) -> None:
     r = run(runtime, "k = ops.secret('BANK_KEY')\nops.call('get_account', {'key': k})\nreturn repr(k)", answer=record)
     assert r.ok and r.output == "<secret BANK_KEY>"
     assert seen == [{"key": {"$secret": "BANK_KEY"}}]
+
+
+def test_a_function_cannot_fill_the_runner_disk(runtime: WasmPython) -> None:
+    """The run's directory is read-only and its log is kept as a bounded tail in memory, so neither a file written to
+    /app nor a flood of prints puts more than the log's cap on the runner's disk while the run lasts."""
+
+    def disk_in_use(tool: str, args: dict[str, Any]) -> dict[str, Any]:
+        runs = Path(tempfile.gettempdir()).glob("ops-run-*")
+        return {"ok": True, "output": sum(f.stat().st_size for d in runs for f in d.rglob("*") if f.is_file())}
+
+    body = (
+        "import sys\ntry:\n    open('/app/big', 'wb').write(b'x' * (8 << 20))\n    wrote = True\nexcept OSError:\n"
+        "    wrote = False\nfor _ in range(32):\n    sys.stderr.write('y' * (1 << 20))\n"
+        "return {'wrote': wrote, 'disk': ops.call('disk')}"
+    )
+    r = run(runtime, body, answer=disk_in_use)
+    assert r.ok and isinstance(r.output, dict), r.error
+    assert r.output["wrote"] is False
+    disk = r.output["disk"]
+    assert isinstance(disk, int) and disk < 1 << 20
+    assert len(r.log) <= LOG_CAP and r.log.endswith("y")
+
+
+def test_a_function_parked_in_a_wait_ends_with_its_run(runtime: WasmPython) -> None:
+    """The time limit counts only running code, so a function waiting in the host (a sleep) would outlive its run and
+    keep its memory outside the concurrency cap. Waits are refused, so nothing of the run is left when it answers."""
+    before = sum(1 for t in threading.enumerate() if t.name == "wasm-guest")
+    r = run(runtime, "import time\ntime.sleep(3600)\nreturn 'woke'", Limits(time_s=0.5))
+    assert not r.ok and r.error is not None
+    time.sleep(0.5)
+    assert sum(1 for t in threading.enumerate() if t.name == "wasm-guest") == before

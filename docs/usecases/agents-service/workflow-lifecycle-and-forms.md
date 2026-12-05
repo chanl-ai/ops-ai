@@ -41,7 +41,7 @@ stops. No model is called.
 | 10 | Stop the worker; Start run; Cancel run and confirm; start a worker | The run page says Cancelled; the run stays cancelled with no step |
 | 11 | SDK, as James: `workflows_create_definition`, then `runs.start(mode="live")` | The definition's stage is draft; the start raises 409 `not_live` |
 | 12 | SDK: `workflows_request_definition_publish`, then James decides it himself | The review is pending; his decision raises 403 |
-| 13 | SDK, as Maya: `reviews_decide_publish_request` approved | The definition's stage is live |
+| 13 | SDK, as Maya: `publish_requests_decide` approved | The definition's stage is live |
 | 14 | SDK, with a worker: `runs.start` live with `{"amount": 42}`, then `runs.wait` | The run succeeded with outcome refunded and output 42 |
 
 ## Acceptance layers

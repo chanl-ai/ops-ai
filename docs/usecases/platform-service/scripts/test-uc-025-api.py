@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import secrets
 
-from usecase_harness import LOG_DIR, PLATFORM_PORT, check, data, finish, platform
+from usecase_harness import bearer, LOG_DIR, PLATFORM_PORT, check, data, finish, platform
 
 PASSWORD = "northfield-demo"
 # Unique per run, so a database a run reuses never answers "already invited".
@@ -20,7 +20,7 @@ START = LOG.stat().st_size if LOG.exists() else 0
 def sign_in(api, email: str) -> dict[str, str]:  # type: ignore[no-untyped-def]
     """A person's headers acting in team_ops: member changes are made in a team."""
     token = data(api.post("/v1/auth/sign-in", json={"email": email, "password": PASSWORD}))["token"]
-    return {"Authorization": f"Bearer {token}", "X-Team-Id": "team_ops"}
+    return bearer({"token": token}, "team_ops")
 
 
 def entry(entries: list[dict], action: str, target: str) -> dict:  # type: ignore[type-arg]

@@ -82,7 +82,7 @@ Expected: passages, and no `rerank` or `rewrite` in the answer.
 The owner turns rerank on with the model alias `default`. The same search now follows the model's 0 to 10 scores and says it reranked.
 
 ```python tab="Python" tab-group="language"
-ops.raw.kb.knowledge_bases_update_knowledge_base(payments["id"], {"retrieval": {"rerank": True, "queryModel": "default"}})
+ops.raw.kb.knowledge_bases_update(payments["id"], {"retrieval": {"rerank": True, "queryModel": "default"}})
 
 ranked = ops.knowledge.search({"kbIds": [payments["id"]], "question": "domestic wire"})
 assert ranked["rerank"]["ran"] is True
@@ -91,7 +91,7 @@ assert ranked["passages"][-1]["reranked"] == 0
 ```
 
 ```ts tab="TypeScript"
-await ops.raw.kb.knowledge_bases_update_knowledge_base({
+await ops.raw.kb.knowledge_bases_update({
   path: { kb_id: payments.id },
   body: { retrieval: { rerank: true, queryModel: 'default' } } as never,
 });
@@ -115,24 +115,24 @@ Expected: `rerank.ran`; Wire fees first, scored 9; the other page scored 0.
 The owner turns rerank off and rewrite on, with an instruction. A loosely worded question is rewritten before it searches, and the answer shows both forms.
 
 ```python tab="Python" tab-group="language"
-ops.raw.kb.knowledge_bases_update_knowledge_base(
+ops.raw.kb.knowledge_bases_update(
     payments["id"],
     {"retrieval": {"rerank": False, "rewrite": "rewrite", "rewriteInstructions": "Use the bank's payment terms."}},
 )
 
-asked = ops.raw.kb.knowledge_bases_query_knowledge_base(payments["id"], {"question": "how late can money leave"})
+asked = ops.raw.kb.knowledge_bases_query(payments["id"], {"question": "how late can money leave"})
 assert asked["rewrite"]["asked"] == "how late can money leave"
 assert asked["rewrite"]["rewritten"] == "domestic wire cutoff"
 assert asked["passages"][0]["title"] == "Wire cutoff"
 ```
 
 ```ts tab="TypeScript"
-await ops.raw.kb.knowledge_bases_update_knowledge_base({
+await ops.raw.kb.knowledge_bases_update({
   path: { kb_id: payments.id },
   body: { retrieval: { rerank: false, rewrite: 'rewrite', rewriteInstructions: "Use the bank's payment terms." } } as never,
 });
 
-const asked = (await ops.raw.kb.knowledge_bases_query_knowledge_base({
+const asked = (await ops.raw.kb.knowledge_bases_query({
   path: { kb_id: payments.id },
   body: { question: 'how late can money leave' } as never,
 })) as Record<string, any>;
@@ -153,13 +153,13 @@ Expected: the question as asked and as searched, and the cutoff page first.
 
 ```python tab="Python" tab-group="language"
 with pytest.raises(BadRequest) as refused:
-    ops.raw.kb.knowledge_bases_update_knowledge_base(payments["id"], {"retrieval": {"rewrite": "expand"}})
+    ops.raw.kb.knowledge_bases_update(payments["id"], {"retrieval": {"rewrite": "expand"}})
 assert refused.value.code == "invalid_retrieval"
 ```
 
 ```ts tab="TypeScript"
 await assert.rejects(
-  ops.raw.kb.knowledge_bases_update_knowledge_base({ path: { kb_id: payments.id }, body: { retrieval: { rewrite: 'expand' } } as never }),
+  ops.raw.kb.knowledge_bases_update({ path: { kb_id: payments.id }, body: { retrieval: { rewrite: 'expand' } } as never }),
   { code: 'invalid_retrieval' },
 );
 ```

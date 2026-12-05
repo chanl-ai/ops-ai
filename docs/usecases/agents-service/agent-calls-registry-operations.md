@@ -16,7 +16,7 @@ Status: passing. Id: `uc-048`. Service: `agents-service`. Layers: api.
 |---|---|---|
 | 1 | A module with one read and one write on the fake bank, sent to review; `GET /v1/tools` on agents-service | neither operation offered; no fixture-only tool (`lookup_account`) offered either |
 | 2 | Security approves the review; after agents-service's 30 s cache, `GET /v1/tools` | the read offered with its module name, access `read` and input schema (`accountId` required); the write marked as needing approval |
-| 3 | `PATCH /v1/agents/{id}` granting `lookup_account` | 400 `unknown_tool` |
+| 3 | `PUT /v1/agents/{id}/spec` granting `lookup_account` | 422 `spec_invalid`, problem `unknown_tool` at `/toolIds/0` |
 | 4 | Grant the two operations and publish the agent | 200, then 201 |
 | 5 | Chat: the scripted model calls the read | `tool_start` names it, the fake bank receives `GET /v1/accounts/CHQ-2219`, tools-service logs it allowed and ok |
 | 6 | Chat: the scripted model calls the write | the turn stops for approval; the fake bank receives no POST |

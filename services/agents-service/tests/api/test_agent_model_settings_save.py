@@ -20,6 +20,7 @@ from ops_service_kit.settings import Settings
 
 from ..conftest import SEED, FakeGraphModels, fixture_knowledge, scripted_model
 from ..contract import response_checker
+from ..saves import save_agent
 
 CLAUDE: Json = {
     "type": "object",
@@ -59,13 +60,13 @@ async def test_a_save_is_held_to_the_alias_knobs(tmp_path: Path) -> None:
         AsyncClient(transport=ASGITransport(app=app), base_url="http://t", event_hooks=hooks) as c,
     ):
         app.state.runtime.model_aliases = Knobs()
-        made = await c.post("/v1/agents", json={"name": "Claims Helper", "role": "answers claims", "model": "fast"})
+        made = await c.post(
+            "/v1/agents", json={"name": "Claims Helper", "role": "answers claims", "model": "bank-standard"}
+        )
         assert made.status_code == 201, made.text
 
         async def save(settings: dict[str, Any]) -> Any:
-            held = (await c.get(f"/v1/agents/{made.json()['data']['id']}")).json()["data"]
-            base = {"baseVersion": held["version"], "baseDigest": held["digest"]}
-            return await c.patch(f"/v1/agents/{held['id']}", json={"modelSettings": settings, **base})
+            return await save_agent(c, made.json()["data"]["id"], {"modelSettings": settings})
 
         too_hot, unsupported, too_small = (
             await save({"temperature": 1.5}),
@@ -114,9 +115,7 @@ async def test_the_alias_uses_count_each_agent_naming_an_alias_once(tmp_path: Pa
         held = made.json()["data"]
         published = await c.post(f"/v1/agents/{held['id']}/publish-requests", json={"version": held["version"]})
         assert published.status_code == 201, published.text
-        held = (await c.get(f"/v1/agents/{held['id']}")).json()["data"]
-        base = {"baseVersion": held["version"], "baseDigest": held["digest"]}
-        edited = await c.patch(f"/v1/agents/{held['id']}", json={"role": "reviews claims", **base})
+        edited = await save_agent(c, held["id"], {"role": "reviews claims"})
         assert edited.status_code == 200, edited.text
         counted = await c.get("/v1/model-alias-uses", params={"aliases": "bank-standard,unused"}, headers=models)
         bare = mint_service_token(dev_service_signer(), service="models", audience="agents", tenant_id="local")

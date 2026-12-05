@@ -134,7 +134,7 @@ def mcp_links_router(
             raise NotFound(f"MCP link {link_id}")
         return row
 
-    @r.get("", response_model=Envelope[ListResult[McpLinkView]])
+    @r.get("", name="list", response_model=Envelope[ListResult[McpLinkView]])
     async def list_mcp_links(  # pyright: ignore[reportUnusedFunction]
         who: Annotated[Caller, Depends(caller)],
         _: Tx,
@@ -154,7 +154,7 @@ def mcp_links_router(
         views = [_view(McpLinkRow.model_validate(x)).model_dump(by_alias=True) for x in page["data"]]
         return ok({**page, "data": views})
 
-    @r.post("", response_model=Envelope[McpLinkView], status_code=201)
+    @r.post("", name="create", response_model=Envelope[McpLinkView], status_code=201)
     async def create_mcp_link(body: McpLinkIn, who: Annotated[Caller, Depends(caller)], _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Makes a link in the acting team. Each picked operation must be one the team may run now; a picked workflow
         is checked when it is started, as agents-service decides who may start it. 422 when the name's address is
@@ -194,12 +194,12 @@ def mcp_links_router(
         )
         return ok(_view(made).model_dump(by_alias=True), status=201)
 
-    @r.get("/{link_id}", response_model=Envelope[McpLinkView])
+    @r.get("/{link_id}", name="get", response_model=Envelope[McpLinkView])
     async def get_mcp_link(link_id: str, who: Annotated[Caller, Depends(caller)], _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         can(_principal(who), "deployments", "view", team=who.team.id, what="this team's MCP links")
         return ok(_view(await _one(who, link_id)).model_dump(by_alias=True))
 
-    @r.patch("/{link_id}", response_model=Envelope[McpLinkView])
+    @r.patch("/{link_id}", name="pause", response_model=Envelope[McpLinkView])
     async def pause_mcp_link(  # pyright: ignore[reportUnusedFunction]
         link_id: str, body: McpLinkPatch, who: Annotated[Caller, Depends(caller)], _: Tx
     ) -> JSONResponse:
@@ -209,7 +209,7 @@ def mcp_links_router(
             raise NotFound(f"MCP link {link_id}")
         return ok(_view(await _one(who, link_id)).model_dump(by_alias=True))
 
-    @r.delete("/{link_id}", status_code=204)
+    @r.delete("/{link_id}", name="delete", status_code=204)
     async def delete_mcp_link(link_id: str, who: Annotated[Caller, Depends(caller)], _: Tx) -> Response:  # pyright: ignore[reportUnusedFunction]
         """Deletes the link: its address answers 404 and no key made for it opens anything. Its calls stay listed in
         Activity."""

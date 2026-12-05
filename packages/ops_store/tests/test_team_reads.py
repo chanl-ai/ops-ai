@@ -53,6 +53,9 @@ NOT_YET_MARKED = {
     "signin_group_rules",
     # an assistant's grant names its one team; read by its owner through platform's own routes
     "sessions",
+    # models-service: a budget is read and reserved on by tenant and id; team_id feeds the usage
+    # pages and is not an access filter (docs/design/agents-v2/model-gateway.md, "Data model")
+    "model_budgets",
 }
 
 

@@ -8,11 +8,13 @@ from typing import Annotated, Any, ClassVar, TypedDict, cast
 
 import sqlalchemy as sa
 from pydantic import BeforeValidator, JsonValue
+from sqlalchemy.exc import IntegrityError
 
 from ops_service_kit.http import Json, JsonList, Out
 from ops_service_kit.narrow import json_object
 from ops_store import Guarantee
 from ops_store.dialect import locked
+from ops_store.isolation import attempt
 from ops_store.rows import one, rows
 
 from .tables import engine_definitions, engine_runs, engine_steps, engine_working_copies
@@ -198,46 +200,58 @@ class DefinitionStore:
         """Stores the next version at `stage` (a save is a draft; only the dev seed stores one live, through
         `go_live`) with its list columns (`describe`) in the same statement; the same definition again returns its
         version. With `reopen`, a definition stored before only at a superseded version is stored again as the next
-        version, so a restored older version can be published. Returns (version, created)."""
+        version, so a restored older version can be published. Returns (version, created).
+
+        Before an id's first version exists the lock holds no row, so two first publishes (two requests seeding one
+        event workflow) both insert version 1. The loser's insert rolls back to its savepoint and the reads run again,
+        seeing the winner's row: its version is returned, or the next one stored."""
         t = engine_definitions
         listed = self.describe(definition)
         async with self.tx.tenant_tx() as c:
-            # The id's existing versions, locked: a workflow id belongs to the team that first published it.
-            rows = (await c.execute(locked(sa.select(t.c.team_id).where(t.c.workflow_id == workflow_id), t))).all()
-            # The autosave's lock as well: on SQL Server a lock read through another index does not block it.
-            await c.execute(_newest_locked(self.tx.tenant(), workflow_id))
-            owners = {r.team_id for r in rows}
-            if owners and owners != {team} and not (team is None and owners == {None}):
-                raise WorkflowOwnedError(f"workflow id {workflow_id} belongs to another team")
-            same = (
-                await c.execute(
-                    sa.select(t.c.version, t.c.stage)
-                    .where(t.c.workflow_id == workflow_id, t.c.digest == digest)
-                    .order_by(t.c.version.desc())
-                )
-            ).first()
-            if same is not None and not (reopen and same.stage == "superseded"):
-                return int(same.version), False
-            latest = (
-                await c.execute(sa.select(sa.func.max(t.c.version)).where(t.c.workflow_id == workflow_id))
-            ).scalar()
-            version = int(latest or 0) + 1
-            await c.execute(
-                t.insert().values(
-                    tenant_id=self.tx.tenant(),
-                    workflow_id=workflow_id,
-                    version=version,
-                    digest=digest,
-                    name=name,
-                    definition=definition,
-                    created_at=now,
-                    created_by=by,
-                    team_id=team,
-                    stage=stage,
-                    **listed,
-                )
-            )
-            return version, True
+            for tries in (1, 2):
+                # The id's existing versions, locked: a workflow id belongs to the team that first published it.
+                rows = (await c.execute(locked(sa.select(t.c.team_id).where(t.c.workflow_id == workflow_id), t))).all()
+                # The autosave's lock as well: on SQL Server a lock read through another index does not block it.
+                await c.execute(_newest_locked(self.tx.tenant(), workflow_id))
+                owners = {r.team_id for r in rows}
+                if owners and owners != {team} and not (team is None and owners == {None}):
+                    raise WorkflowOwnedError(f"workflow id {workflow_id} belongs to another team")
+                same = (
+                    await c.execute(
+                        sa.select(t.c.version, t.c.stage)
+                        .where(t.c.workflow_id == workflow_id, t.c.digest == digest)
+                        .order_by(t.c.version.desc())
+                    )
+                ).first()
+                if same is not None and not (reopen and same.stage == "superseded"):
+                    return int(same.version), False
+                latest = (
+                    await c.execute(sa.select(sa.func.max(t.c.version)).where(t.c.workflow_id == workflow_id))
+                ).scalar()
+                version = int(latest or 0) + 1
+                try:
+                    async with attempt(c):
+                        await c.execute(
+                            t.insert().values(
+                                tenant_id=self.tx.tenant(),
+                                workflow_id=workflow_id,
+                                version=version,
+                                digest=digest,
+                                name=name,
+                                definition=definition,
+                                created_at=now,
+                                created_by=by,
+                                team_id=team,
+                                stage=stage,
+                                **listed,
+                            )
+                        )
+                except IntegrityError:
+                    if tries == 2:
+                        raise
+                    continue
+                return version, True
+            raise AssertionError("unreachable")
 
     async def working_copy(self, workflow_id: str, *, team: str | None = None) -> WorkingCopy | None:
         """The workflow's working copy; None when it has none or `team` may not see it."""

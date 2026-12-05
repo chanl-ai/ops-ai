@@ -66,6 +66,17 @@ def _mime(filename: str, mime_type: str | None) -> str:
         raise ReadingError(exc.code, str(exc)) from exc
 
 
+# Word, Excel and PowerPoint files saved with a password are not zips: they are OLE compound files whose
+# `EncryptedPackage` stream holds the encrypted zip. A renamed old binary file has the signature but no such stream.
+_OLE_SIGNATURE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+_ENCRYPTED_PACKAGE = "EncryptedPackage".encode("utf-16-le")
+_OFFICE_ZIPS = ("application/vnd.openxmlformats-officedocument.",)
+
+
+def _locked_office_file(data: bytes, mime: str) -> bool:
+    return mime.startswith(_OFFICE_ZIPS) and data.startswith(_OLE_SIGNATURE) and _ENCRYPTED_PACKAGE in data
+
+
 @contextmanager
 def open_file(
     data: bytes,
@@ -76,8 +87,8 @@ def open_file(
     ocr_engine: WordOcr | None = None,
 ) -> Generator[FileReader]:
     """The file opened for reading. Raises `ReadingError` for a file that cannot be read at all: too large, too many
-    pages, a format with no reader, or bytes that are not the format they claim. OCR that is needed but not installed
-    raises `ReadingError("ocr_unavailable")` from the page that needs it."""
+    pages, a format with no reader, bytes that are not the format they claim, or a file locked with a password. OCR
+    that is needed but not installed raises `ReadingError("ocr_unavailable")` from the page that needs it."""
     if len(data) > MAX_FILE_BYTES:
         raise ReadingError("too_large", f"{filename} is {len(data)} bytes; the limit is {MAX_FILE_BYTES}")
     settings = settings or ReadingSettings()
@@ -88,6 +99,8 @@ def open_file(
         reader = PdfFile(data, filename=filename, settings=settings, engines=engines)
     elif mime.startswith("image/"):
         reader = ImageFile(data, filename=filename, mime_type=mime, settings=settings, engines=engines)
+    elif _locked_office_file(data, mime):
+        raise ReadingError("locked_file", f"{filename} was saved with a password")
     else:
         try:
             reader = ParsedFile(data, filename=filename, mime_type=mime)

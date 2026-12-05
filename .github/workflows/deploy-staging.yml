@@ -2,15 +2,18 @@
 #   - ci.yml calls it after ci-ok passes on a push to develop, with that commit;
 #   - anyone with write access runs it by hand (Actions, deploy-staging, Run workflow, or `make stg-deploy-ci REF=`)
 #     with a branch, tag or commit.
-# A merge to develop is not deployed while staging is frozen: a release/X.Y.Z or hotfix/* branch exists on origin (a
-# release under test must not be overwritten) or the repository variable STAGING_HOLD is set (`X.Y.Z: reason`; it is
-# ignored once tag vX.Y.Z exists). The skipped deploy ends the job green with a notice naming the branch. A push to a
-# release or hotfix branch is deployed, and so is a hand-started run, which says in the summary what it overrode.
+# Staging follows develop: every merge to develop is deployed, whatever release, rc or hotfix branches exist. The one
+# hold is the repository variable STAGING_HOLD (`X.Y.Z: reason`; ignored once tag vX.Y.Z exists): while it is set a
+# merge to develop is not deployed, and the job ends green with a notice naming the hold. A hand-started run (make
+# release-rc starts one for the candidate's tag) deploys anyway and says in the summary what it overrode.
 #
 # The deploy is .github/actions/stg-deploy (`make stg-deploy REF=<sha>`): build once per commit, migrate, grants, every
 # process up, OCR, plugins, a signed-in request, then the click walk and the smoke check (skip_walk leaves both out). When a step fails
 # after the machine was replaced, the job redeploys the release staging ran before (`make stg-rollback TO=`) and fails.
 name: deploy-staging
+# release-gate reads this title to accept only a deploy of the candidate's tag with its walk (a dispatch run's ref and
+# head_sha are the workflow's, not inputs.ref). A call from ci.yml keeps the caller's name.
+run-name: "deploy-staging ref=${{ inputs.ref }} walk=${{ inputs.skip_walk && 'skipped' || 'run' }}"
 
 on:
   workflow_call:
@@ -88,22 +91,11 @@ jobs:
           sha=$(git rev-parse --verify -q "$ASKED^{commit}" || git rev-parse --verify -q "origin/$ASKED^{commit}") \
             || { echo "::error title=Staging not deployed::No commit named $ASKED"; exit 1; }
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          # The pin file stg_deploy.sh reads lives on the owner's machine, so the runner asks the remote instead.
-          # The reasons a develop merge is not deployed (a release or hotfix branch on origin, STAGING_HOLD) are decided in
-          # scripts/staging_hold.py. Only a develop push is frozen by a branch: a push to the release or hotfix branch
-          # itself is the deploy being tested.
-          branches=""
-          case "$GITHUB_REF" in
-            refs/heads/release/* | refs/heads/hotfix/*) ;;
-            *)
-              listing=$(git ls-remote --heads origin 'refs/heads/release/[0-9]*' 'refs/heads/hotfix/*') \
-                || { echo "::error title=Staging freeze unreadable::git ls-remote failed, so a branch freeze cannot be ruled out"; exit 1; }
-              branches=$(printf '%s\n' "$listing" | sed 's|.*refs/heads/||' | tr '\n' ' ') ;;
-          esac
-          verdict=$(HOLD="$HOLD" SHA="$sha" BRANCHES="${branches% }" python3 scripts/staging_hold.py) || true
+          # The pin file stg_deploy.sh reads lives on the owner's machine, so the runner reads STAGING_HOLD instead.
+          # Whether a develop merge is held is decided in scripts/staging_hold.py; no branch on origin holds it.
+          verdict=$(HOLD="$HOLD" python3 scripts/staging_hold.py) || true
           state=$(printf '%s\n' "$verdict" | sed -n 's/^state=//p'); text=$(printf '%s\n' "$verdict" | sed -n 's/^text=//p')
           pin=$(printf '%s\n' "$verdict" | sed -n 's/^pin=//p')
-          printf '%s\n' "$verdict" | sed -n 's/^notice=//p' | while IFS= read -r n; do echo "::notice title=Merged branch freeze ignored::$n"; done
           [ -n "$state" ] || { echo "::error title=Staging hold unreadable::scripts/staging_hold.py printed no state"; exit 1; }
           case "$state" in
             invalid) echo "::error title=Staging hold invalid::$text"; exit 1 ;;
@@ -117,7 +109,7 @@ jobs:
             echo "::warning title=Staging pin overridden::$note"
           elif [ -n "$pin" ]; then
             go=false
-            note="Not deployed: $pin. Clear STAGING_HOLD, or finish the release or hotfix (its merge deletes the branch); the next merge to develop deploys."
+            note="Not deployed: $pin. Clear STAGING_HOLD; the next merge to develop deploys."
             echo "::notice title=Staging not deployed::$note"
           else
             note=""
@@ -203,9 +195,9 @@ jobs:
               if [ -n "$failures" ]; then printf '\n%s\n%s\n%s\n' "$fence" "$failures" "$fence"; fi
             fi
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: A freeze or hold that skipped the deploy is a notice
-        # A deploy skipped by a release or hotfix branch or by STAGING_HOLD ends the job green with a notice naming the
-        # reason: develop keeps merging while a release is under test, and the next merge after it ends deploys.
+      - name: A hold that skipped the deploy is a notice
+        # A deploy skipped by STAGING_HOLD ends the job green with a notice naming the hold: develop keeps merging
+        # while a release is under test, and the next merge after the hold is cleared deploys.
         if: always() && steps.plan.outputs.go == 'false' && steps.plan.outputs.held == 'true'
         env:
           NOTE: ${{ steps.plan.outputs.hold_note }}

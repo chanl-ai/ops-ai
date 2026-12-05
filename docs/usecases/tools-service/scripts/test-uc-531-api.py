@@ -12,6 +12,7 @@ import httpx
 from fake_bank_https import HOST, fake_bank
 from steps import required
 from usecase_harness import (
+    dev_user,
     TEAM,
     TOOLS_PORT,
     agents,
@@ -27,7 +28,7 @@ from usecase_harness import (
 )
 
 # A Security reviewer, acting in the Security team: deciding a module review needs a reviewer of that team.
-SECURITY = {"X-Dev-User": "Nadia Petrov", "X-Team-Id": "team_security"}
+SECURITY = dev_user("Nadia Petrov", team="team_security")
 SECRET = "UC531_KEY"
 VALUE = f"sk-uc531-{int(time.time())}"
 FUNCTION = "uc531_check_card_limit"

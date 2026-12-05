@@ -177,7 +177,7 @@ class AttachInput(In):
     version: int | None = None
 
 
-@router.get("/v1/skills", response_model=Envelope[SkillList])
+@router.get("/v1/skills", name="list", tags=["skills"], response_model=Envelope[SkillList])
 async def list_skills(
     *,
     rt: Rt,
@@ -231,7 +231,7 @@ async def list_skills(
     return ok({**body, "viewCounts": counts, "teamNames": names})
 
 
-@router.get("/v1/skills/options", response_model=Envelope[SkillOptions])
+@router.get("/v1/skills/options", name="options", tags=["skills"], response_model=Envelope[SkillOptions])
 async def skill_options(rt: Rt, me: Annotated[Principal, Depends(reader_of("skills"))]) -> JSONResponse:
     """What a skill may name: the tools the directory offers, the knowledge bases agents hold, and the teams the
     caller may create skills in (`skills.create` held there). The directory is read from tools-service first, with
@@ -251,7 +251,7 @@ async def skill_options(rt: Rt, me: Annotated[Principal, Depends(reader_of("skil
     return ok({"teams": teams, "ownerTeams": owner_teams, "tools": tools, "knowledgeBases": kbs, "limits": LIMITS})
 
 
-@router.get("/v1/skills/{skill_id}", response_model=Envelope[SkillDetail])
+@router.get("/v1/skills/{skill_id}", name="get", tags=["skills"], response_model=Envelope[SkillDetail])
 async def get_skill(rt: Rt, skill_id: str, caller: Annotated[Principal, Depends(caller_in("skills"))]) -> JSONResponse:
     """The skill with its instructions and every version: skills: view in the skill's team (403 `forbidden`), the same
     right render asks for, so a person who may only chat never reads a skill's text. The owner team's name is asked
@@ -263,7 +263,7 @@ async def get_skill(rt: Rt, skill_id: str, caller: Annotated[Principal, Depends(
     return ok({**found, "ownerTeamName": (await team_name(rt, found["ownerTeam"]))["teamName"]})
 
 
-@router.post("/v1/skills/{skill_id}/text", response_model=Envelope[SkillTextReading])
+@router.post("/v1/skills/{skill_id}/text", name="read_text", tags=["skills"], response_model=Envelope[SkillTextReading])
 async def read_skill_text(
     rt: Rt, skill_id: str, body: SkillTextInput, caller: Annotated[Principal, Depends(caller_in("skills"))]
 ) -> JSONResponse:
@@ -279,7 +279,7 @@ async def read_skill_text(
     return ok(reading.json())
 
 
-@router.post("/v1/skills/{skill_id}/render", response_model=Envelope[SkillRendered])
+@router.post("/v1/skills/{skill_id}/render", name="render", tags=["skills"], response_model=Envelope[SkillRendered])
 async def render_skill(
     rt: Rt, skill_id: str, body: SkillRenderInput, caller: Annotated[Principal, Depends(caller_in("skills"))], _: Tx
 ) -> JSONResponse:
@@ -346,7 +346,7 @@ async def changeable(rt: Runtime, me: Principal, skill_id: str, action: str) -> 
     return row
 
 
-@router.post("/v1/skills", response_model=Envelope[SkillDetail], status_code=201)
+@router.post("/v1/skills", name="create", tags=["skills"], response_model=Envelope[SkillDetail], status_code=201)
 async def create_skill(rt: Rt, me: Me, body: SkillCreateInput) -> JSONResponse:
     """The tools the body names are checked against tools-service's directory before the transaction opens. With
     `requestReview` the publish request follows the commit, as `POST .../publish-requests` does."""
@@ -382,7 +382,7 @@ async def _editable(rt: Runtime, me: Principal, skill_id: str, base: tuple[int, 
     return newest
 
 
-@router.put("/v1/skills/{skill_id}/draft", response_model=Envelope[SkillDetail])
+@router.put("/v1/skills/{skill_id}/draft", name="save_draft", tags=["skills"], response_model=Envelope[SkillDetail])
 async def save_skill_draft(rt: Rt, me: Me, skill_id: str, body: SkillDraftPatch) -> JSONResponse:
     """Edits the newest draft, or opens the next version on top of the published one. 409 `stale_base` when
     `baseVersion` and `baseDigest` are not the newest copy (its details name who saved it and when); 409 too when the
@@ -414,7 +414,13 @@ async def save_skill_draft(rt: Rt, me: Me, skill_id: str, body: SkillDraftPatch)
         return ok(await detail(rt, skill_id))
 
 
-@router.post("/v1/skills/{skill_id}/publish-requests", response_model=Envelope[SkillDetail], status_code=201)
+@router.post(
+    "/v1/skills/{skill_id}/publish-requests",
+    name="request_publish",
+    tags=["skills"],
+    response_model=Envelope[SkillDetail],
+    status_code=201,
+)
 async def request_skill_publish(rt: Rt, me: Me, skill_id: str, body: ReviewInput) -> JSONResponse:
     """Opens a publish request for the newest draft, decided like an agent publish (by someone other than who asked
     or saved it); approved at once under the dev auto-approve setting. Off the request transaction: the team's
@@ -424,7 +430,7 @@ async def request_skill_publish(rt: Rt, me: Me, skill_id: str, body: ReviewInput
     return ok(await detail(rt, skill_id), 201)
 
 
-@router.post("/v1/skills/{skill_id}/deprecate", response_model=Envelope[SkillDetail])
+@router.post("/v1/skills/{skill_id}/deprecate", name="deprecate", tags=["skills"], response_model=Envelope[SkillDetail])
 async def deprecate_skill(rt: Rt, me: Me, _: Tx, skill_id: str, body: DeprecateInput) -> JSONResponse:
     if not body.reason.strip():
         raise ValidationFailed("Say why the skill is deprecated.", code="reason_required")
@@ -433,7 +439,7 @@ async def deprecate_skill(rt: Rt, me: Me, _: Tx, skill_id: str, body: DeprecateI
     return ok(await detail(rt, skill_id))
 
 
-@router.delete("/v1/skills/{skill_id}", status_code=204, response_class=Response)
+@router.delete("/v1/skills/{skill_id}", name="delete", tags=["skills"], status_code=204, response_class=Response)
 async def delete_skill(rt: Rt, me: Me, _: Tx, skill_id: str) -> Response:
     """Refused (403) unless the caller created the skill or is an admin of its team, and (409) while it is pinned.
     Who deleted it is logged; this write records no audit entry yet."""
@@ -446,14 +452,16 @@ async def delete_skill(rt: Rt, me: Me, _: Tx, skill_id: str) -> Response:
     return Response(status_code=204)
 
 
-@router.get("/v1/agents/{agent_id}/skills", response_model=Envelope[AgentSkills])
+@router.get("/v1/agents/{agent_id}/skills", name="get", tags=["agents.skills"], response_model=Envelope[AgentSkills])
 async def get_agent_skills(
     rt: Rt, agent_id: str, _: Annotated[Principal, Depends(reader_of("skills"))], __: Tx
 ) -> JSONResponse:
     return ok(await agent_skills(rt, agent_id))
 
 
-@router.get("/v1/agents/{agent_id}/skills/options", response_model=Envelope[OptionsPage])
+@router.get(
+    "/v1/agents/{agent_id}/skills/options", name="options", tags=["agents.skills"], response_model=Envelope[OptionsPage]
+)
 async def agent_skill_options(  # noqa: PLR0917 - FastAPI reads each query parameter from the signature
     rt: Rt,
     agent_id: str,
@@ -487,7 +495,12 @@ async def agent_skill_options(  # noqa: PLR0917 - FastAPI reads each query param
     return ok(options_page(opts, offset, limit))
 
 
-@router.put("/v1/agents/{agent_id}/skills/{skill_id}", response_model=Envelope[AgentSkills])
+@router.put(
+    "/v1/agents/{agent_id}/skills/{skill_id}",
+    name="attach",
+    tags=["agents.skills"],
+    response_model=Envelope[AgentSkills],
+)
 async def attach_skill(rt: Rt, me: Me, _: Tx, agent_id: str, skill_id: str, body: AttachInput) -> JSONResponse:
     """Attaches the skill at `version`, or moves its pin there, as a new draft agent version; it serves once that
     version is published (spec 11 5.4)."""
@@ -508,7 +521,12 @@ async def attach_skill(rt: Rt, me: Me, _: Tx, agent_id: str, skill_id: str, body
     return ok(await agent_skills(rt, agent_id))
 
 
-@router.delete("/v1/agents/{agent_id}/skills/{skill_id}", response_model=Envelope[AgentSkills])
+@router.delete(
+    "/v1/agents/{agent_id}/skills/{skill_id}",
+    name="detach",
+    tags=["agents.skills"],
+    response_model=Envelope[AgentSkills],
+)
 async def detach_skill(rt: Rt, me: Me, _: Tx, agent_id: str, skill_id: str) -> JSONResponse:
     reg = agent_registry(rt)
     row = await agent_changeable(rt, me, agent_id, "detach a skill from")

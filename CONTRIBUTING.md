@@ -21,6 +21,8 @@ prompts of the same names, with the rules in `.github/copilot-instructions.md`. 
 `docs/guide/skills/`; change the page, run `python3 scripts/agent_skills.py`, and `make skills-proof` runs every
 skill's commands in a fresh devcontainer.
 
+Config files kept in a secrets manager (staging app names, role accounts) can be pulled with `make env-pull SECRETS_PROJECT=<project> [CONFIG=stg|dev]`; it is optional, and copying each `.example` template by hand works the same.
+
 Claude Code also has agents for the stages of a change, in `.claude/agents/`, one narrow job each; see "Agents and
 their scripts" below.
 
@@ -57,7 +59,7 @@ make target each (`make/agents.mk`). Every path and command the scripts use come
 |---|---|
 | `make agent-review-context [BASE=origin/develop]` | `.logs/agents/review-context.md`: diff stat, changed files by layer with the docs to read, tests added, new routes, models, migrations and console routes, and the leak scan, public-path, docs and lint results on the changed files |
 | `make agent-test-audit [BASE=] [DESIGN=docs/design/<area>/<topic>.md] [PATHS="…"]` | `.logs/agents/test-audit.md`: the mutation score on the changed lines (each fault runs only the tests that reach its line, found with coverage contexts; faults no test reaches are listed apart), every surviving fault with its file and line, tests that cannot fail (no assertion, always true, mock-only, duplicates), fixed waits, and the design's acceptance rows no test names |
-| `make agent-ui-walk ROUTES="/a /b" [AS=admin,member] [WIDTHS=1440,390] [STATES=1]` | `.logs/agents/ui-walk/`: a screenshot per route, role and width, and a report of page errors, console errors, failed requests, sideways overflow, error text and unnamed controls; `STATES=1` adds the `?mock=slow\|error\|empty` variants |
+| `make agent-ui-walk ROUTES="/a /b" [AS=admin,member] [WIDTHS=1440,390] [STATES=1] [ORIGIN=<url>] [ROLES_ENV=<file>] [VERBOSE=1]` | `.logs/agents/ui-walk/`: a screenshot per route, role and width, and a report of page errors, console errors, failed requests, sideways overflow, error text and unnamed controls; `STATES=1` adds the `?mock=slow\|error\|empty` variants. It prints one line per failing page and `walk: N pages, M failed` (`VERBOSE=1` adds a line per clean page and the report path), and exits 1 on any failure. `ORIGIN=` walks another console (a branch preview stack, staging) and skips the check that this checkout's own stack is fresh; a deployed origin signs in with the role accounts in `ROLES_ENV=` (default `~/.config/ops-ai/staging-roles.env`) |
 | `make agent-canary [COUNT=6] [SEED=n]`, `make agent-canary-score REPORT= KEY=` | A throwaway worktree branch with five to eight known bugs planted from a catalogue (a role gate removed, a wrong plural, a fixed width that clips at 390, a raw id shown, a swallowed error, an empty state never reached, an unguarded write route, a tautological test, a team filter dropped); the answer key lands in `.logs/agents/canary-keys/`, outside the finder's reach; the planted commits skip the hooks (`--no-verify`) because a planted bug is meant to fail them, and the branch is deleted after scoring; the score lists caught, missed and false findings with recall and precision |
 | `make agent-scripts-test` | Every script's own red and green cases (`--self-test`) |
 

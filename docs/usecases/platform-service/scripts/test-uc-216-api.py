@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import secrets
 
-from usecase_harness import bearer, check, data, finish, invited, people_stack, save_agent, signed_in
+from usecase_harness import bearer, check, data, finish, invited, people_stack, save_agent, signed_in, new_agent
 
 PRIYA = "p.shah@harborpine.example"
 
@@ -24,7 +24,7 @@ with people_stack() as (api, agents):
     rows = data(listed).get("data", []) if listed.status_code == 200 else []
     check("the viewer reads the team's agents (200)", listed.status_code == 200 and bool(rows), listed.text[:200])
     agent = rows[0] if rows else {"id": "ag_missing", "version": 1}
-    r = agents.post("/v1/agents", json={"name": "Viewer's agent", "role": "Answers"}, headers=h)
+    r = agents.post("/v1/agents", json=new_agent("Viewer's agent", "Answers"), headers=h)
     check("the viewer cannot create an agent (403)", r.status_code == 403, r.text[:200])
     r = save_agent(agents, agent["id"], {"role": "Changed by a viewer"}, headers=h)
     check("the viewer cannot edit an agent (403)", r.status_code == 403, r.text[:200])

@@ -27,6 +27,10 @@ services/files-service/src/ops_files/tenant_files.py refusal role_required 3 E13
 services/models-service/src/ops_models/app.py refusal images_not_cleared 1 E16  # keep pilot: refused by a record's own clearance setting
 services/models-service/src/ops_models/app.py refusal sensitivity_not_cleared 1 E16  # keep pilot: refused by a record's own clearance setting
 services/platform-service/src/ops_platform/auth.py refusal workspace_closed 1 E44  # keep platform: the workspace's state, closed to everyone
+services/tools-service/src/ops_tools/approvals.py refusal forbidden 1 E13  # keep tools: relays the decision /v1/calls/decide gives on the call the approval names
+services/tools-service/src/ops_tools/approvals.py conflict approver_not_recorded 1 E60  # keep tools: each approver must match a review decision agents-service recorded under reviews.decide
+services/tools-service/src/ops_tools/approvals.py refusal asker_required 1 E60  # keep tools: the own-request rule needs the person the call acts for
+services/tools-service/src/ops_tools/approvals.py refusal asker_mismatch 1 E60  # keep tools: the person named must be the recorded asker
 services/tools-service/src/ops_tools/modules/service.py refusal plugin_module 1 E45  # keep tools: a plugin's module is changed by its plugin
 services/platform-service/src/ops_platform/teams.py refusal domain_not_allowed 1 E18  # keep platform: the workspace's allowed email domains, a setting
 services/platform-service/src/ops_platform/policies.py conflict approval_floor 1 E55  # keep platform: a team's approval rule stays at or above the Security team's floor
@@ -86,6 +90,7 @@ packages/ops_access/src/ops_access/policies.py policy-default approvalsFloor={} 
 # fails until it is classified here; a code no 409 carries any more is stale. An access-deciding 409 carries its own code.
 * conflict account_in_use 0 state
 * conflict address_taken 0 state
+* conflict already_answered 0 state
 * conflict already_checking 0 state
 * conflict admin_holds_every_cell 0 state
 * conflict agent_paused 0 state
@@ -105,6 +110,7 @@ packages/ops_access/src/ops_access/policies.py policy-default approvalsFloor={} 
 * conflict builtin_role 0 state
 * conflict channel_managed_elsewhere 0 state
 * conflict channel_retired 0 state
+* conflict chat_needs_message 0 state
 * conflict conflict 0 state
 * conflict connect_wait 0 state
 * conflict connection_in_use 0 state
@@ -126,6 +132,7 @@ packages/ops_access/src/ops_access/policies.py policy-default approvalsFloor={} 
 * conflict guardrail_pinned 0 state
 * conflict host_waiting 0 state
 * conflict in_use 0 state
+* conflict interrupt_closed 0 state
 * conflict invite_expired 0 state
 * conflict invite_used 0 state
 * conflict key_exists 0 state
@@ -163,7 +170,6 @@ packages/ops_access/src/ops_access/policies.py policy-default approvalsFloor={} 
 * conflict provider_exists 0 state
 * conflict provider_not_rebindable 0 state
 * conflict purged 0 state
-* conflict resume_via_budget 0 state
 * conflict resume_via_review 0 state
 * conflict review_open 0 state
 * conflict review_required 0 state
@@ -191,6 +197,7 @@ packages/ops_access/src/ops_access/policies.py policy-default approvalsFloor={} 
 * conflict team_archived 0 state
 * conflict team_name_taken 0 state
 * conflict tools_unavailable 0 state
+* conflict turn_unfinished 0 state
 * conflict update_changed 0 state
 * conflict update_stale 0 state
 * conflict widget_paused 0 state
@@ -200,3 +207,4 @@ packages/ops_access/src/ops_access/policies.py policy-default approvalsFloor={} 
 * conflict workflow_owned 0 state
 * conflict workflow_paused 0 state
 services/agents-service/src/ops_agents/api/routers/forms.py refusal form_members_only 1 E47  # keep agents: a members-only form is its team's own
+services/agents-service/src/ops_agents/api/routers/agent_spec.py refusal grant_refused 1 E61  # keep agents: a spec grants only what its author may pick, through the view cells can() decides

@@ -35,7 +35,7 @@ await withUiStack(
       const box = page.getByRole('textbox', { name: 'Message' });
       await box.waitFor({ timeout: 120_000 });
       await box.fill('Should my client buy Harbor & Pine shares?');
-      const sent = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/chat\/threads\/[^/]+\/messages$/.test(r.url()), { timeout: 120_000 }));
+      const sent = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 }));
       await page.getByRole('button', { name: 'Send', exact: true }).click();
       const res = await sent;
       await replyDone(res, 60_000);
@@ -46,7 +46,7 @@ await withUiStack(
       // Step 4 in the chat: a hardship question loads the pinned skill and answers from it; loading a skill is the
       // assistant's own housekeeping, kept in the call log and never shown in the reply.
       await box.fill("My client lost her job and cannot make this month's mortgage payment. What can we do?");
-      const sentSkill = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/chat\/threads\/[^/]+\/messages$/.test(r.url()), { timeout: 120_000 }));
+      const sentSkill = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 }));
       await page.getByRole('button', { name: 'Send', exact: true }).click();
       const resSkill = await sentSkill;
       await replyDone(resSkill, 60_000);
@@ -74,7 +74,7 @@ await withUiStack(
 
       // Switched off on the page: saved on a version, published, then not checked at all.
       // The change saves itself into the draft a second later, so the wait is armed before it.
-      const savedOff = armed(page.waitForResponse((r) => r.request().method() === 'PATCH' && /\/v1\/agents\/ag_advisor$/.test(r.url()), { timeout: 60_000 }));
+      const savedOff = armed(page.waitForResponse((r) => r.request().method() === 'PUT' && /\/v1\/agents\/ag_advisor\/spec$/.test(r.url()), { timeout: 60_000 }));
       await page.getByRole('switch', { name: 'Check No investment advice' }).click();
       const offShown = await page.getByTestId('guardrail-off').isVisible();
       const offAgent = (await (await savedOff)?.json().catch(() => null))?.data;
@@ -91,10 +91,10 @@ await withUiStack(
       await page.getByRole('switch', { name: 'Check No investment advice' }).click();
 
       // Unpinning from the page saves a version without the pin: the picker's chip has Remove.
-      const saved = armed(page.waitForResponse((r) => r.request().method() === 'PATCH' && /\/v1\/agents\/ag_advisor$/.test(r.url()), { timeout: 60_000 }));
+      const saved = armed(page.waitForResponse((r) => r.request().method() === 'PUT' && /\/v1\/agents\/ag_advisor\/spec$/.test(r.url()), { timeout: 60_000 }));
       await page.getByTestId('guardrail-picker').getByRole('button', { name: 'Remove No investment advice' }).click();
       const patch = await (await saved)?.json().catch(() => null);
-      check('unpinning from the page saves a draft with no guardrail pin', Array.isArray(patch?.data?.guardrailPins) && patch.data.guardrailPins.length === 0, patch?.data?.guardrailPins);
+      check('unpinning from the page saves a draft with no guardrail pin', [patch?.data?.spec?.guardrails].flatMap((g) => (Array.isArray(g) ? g : g?.rules ?? [])).length === 0 && !!patch?.data?.spec, patch?.data?.spec?.guardrails);
 
       // The whole guardrail loop in the console: create, publish, and it is offered to pin on the agent page.
       await page.goto(`${consoleUrl}/guardrails`, { waitUntil: 'domcontentloaded', timeout: 120_000 });

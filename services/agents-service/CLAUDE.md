@@ -15,7 +15,7 @@ service rules: [services/CLAUDE.md](../CLAUDE.md). Cross-folder rules: [root gui
 
 | Path | Holds |
 |---|---|
-| `src/ops_agents/api/app.py` | `create_app` (`:243`): the FastAPI app, wiring of stores, gateway, models and background loops |
+| `src/ops_agents/api/app.py` | `create_app` (`:459`): the FastAPI app, wiring of stores, gateway, models and background loops |
 | `src/ops_agents/api/routers/` | One router per area (agents, chat, workflows, cases, reviews, tasks, widgets, mailboxes, ...) |
 | `src/ops_agents/api/` (other modules) | Chat turns, leases and the sweeper, timers, metering, the journal, the worker, review and publish flows |
 | `src/ops_agents/api/auth.py` | The route dependencies: `caller` (`:55`), `caller_in(area)` (`:61`), which still asks a service token for `<area>:view` |
@@ -94,6 +94,7 @@ stack's chat alias points at one. Reference: [make/CLAUDE.md](../../make/CLAUDE.
 - A new `GET` route => add its row to `budgets.toml`, and open no second transaction in its session check; `tests/api/test_statement_budget.py` fails any route without a row
 - A store change (tables, repositories, migrations, queries) pushed after `make ci-local` alone => ci-local lists `store-mssql` as skipped, so run `deploy/database/mssql_remote.sh test services/agents-service -q <tests>` before the push
 - A publish or run of a tool step with no gateway => every deployment sets `OPS_GATEWAY_URL`; without it the publish check reads the in-process catalogue, which holds no platform or app tool, and refuses the step naming the missing gateway, and the runner calls no tool step (`NoGatewayError`); a use case that publishes or runs a tool step starts `tools()` and passes `gateway_url`, as uc-223 and uc-620 do
+- A workflow agent step whose turn pauses => engine_agents.turn maps a plan pause to plan_review (the engine opens a review) and any other pause to the error port; never retry a paused turn, it pays the model again
 
 ## Reference docs
 

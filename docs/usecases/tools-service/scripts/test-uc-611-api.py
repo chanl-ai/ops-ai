@@ -9,10 +9,10 @@ import json
 from contextlib import ExitStack
 
 from connection_calls import SECURITY, allow_bank, clean, connection
-from usecase_harness import AGENTS_PORT, TOOLS_PORT, agents, approve_tool_review, check, core_bank, data, finish, tools
+from usecase_harness import dev_user, AGENTS_PORT, TOOLS_PORT, agents, approve_tool_review, check, core_bank, data, finish, tools
 
 EMAIL = "jo.reyes@example.com"
-OUTSIDER = {"X-Dev-User": "Priya Shah", "X-Team-Id": "team_cards"}
+OUTSIDER = dev_user("Priya Shah", team="team_cards")
 
 with ExitStack() as stack:
     bank = stack.enter_context(core_bank())

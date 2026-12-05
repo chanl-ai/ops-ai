@@ -23,6 +23,7 @@ from ops_agent_kernel.pii import masked
 from ops_contracts.errors import Detail, RunError, run_error
 from ops_documents_client import DocumentNotFound, DocumentsClient
 from ops_engine import default_registry
+from ops_engine.compiler import shown
 from ops_engine.definition import InvalidDefinitionError, WorkflowDefinition, advise, parse, validate
 from ops_engine.diff import diff as definition_diff
 from ops_engine.document_types import pinned, unpinned
@@ -1588,6 +1589,11 @@ def can_cancel(me: Principal, run: StoredRun) -> bool:
     return True
 
 
+class ModelUsedView(TypedDict):
+    alias: str
+    model: str
+
+
 class RunFailureView(TypedDict):
     """Why a run failed (`run_failure`), keys in reply order."""
 
@@ -1604,6 +1610,8 @@ class RunFailureView(TypedDict):
     traceId: str | None
     suggestion: str
     details: dict[str, Detail]
+    # The model alias a failed AI or agent step called and the model that answered; None for any other failure.
+    model: ModelUsedView | None
 
 
 class RunWaitingView(TypedDict):
@@ -1701,6 +1709,7 @@ def run_failure(run: StoredRun, steps: list[Json]) -> RunFailureView | None:
         "traceId": err.trace_id,
         "suggestion": suggestion,
         "details": err.details,
+        "model": {"alias": err.model.alias, "model": err.model.model} if err.model else None,
     }
 
 
@@ -1723,7 +1732,13 @@ def run_view(r: StoredRun) -> RunView:
         "error": r.error,
         "input": r.input,
         "output": r.output,
-        "waiting": RunWaitingView(node=waiting["node"], iteration=waiting["iteration"], payload=waiting["payload"])
+        # The outputs of writes an agent step sent before its review stay with the run for its rerun; anyone who can
+        # read the run would otherwise see what those systems answered.
+        "waiting": RunWaitingView(
+            node=waiting["node"],
+            iteration=waiting["iteration"],
+            payload=shown(waiting["payload"]),
+        )
         if waiting
         else None,
         "createdBy": r.created_by,
@@ -1786,7 +1801,7 @@ class StartInput(In):
     values: dict[str, Any] = Field(default_factory=dict[str, Any])
 
 
-@runs_router.post("/start", response_model=Envelope[RunStarted], status_code=202)
+@runs_router.post("/start", name="start_by_hand", tags=["runs"], response_model=Envelope[RunStarted], status_code=202)
 async def start_by_hand(rt: Rt, me: Me, body: StartInput) -> JSONResponse:
     """Starts a run from the start form its trigger declares (`startForm` on the definition), through the same entry
     the trigger's real source uses: a test email goes through the mailbox listener's own start, so its run gets the
@@ -1801,6 +1816,8 @@ async def start_by_hand(rt: Rt, me: Me, body: StartInput) -> JSONResponse:
 
 @run_start_router.post(
     "",
+    name="start_engine",
+    tags=["runs"],
     response_model=Envelope[RunStarted],
     status_code=202,
     responses={200: {"model": Envelope[RunStarted], "description": "The run key had started a run already"}},
@@ -1825,7 +1842,7 @@ async def start_engine_run(rt: Rt, me: Starter, body: EngineRunInput) -> JSONRes
     return ok(started_view(run, created), status=202 if created else 200)
 
 
-@runs_router.get("", response_model=Envelope[LabelledListResult[RunRow]])
+@runs_router.get("", name="list_engine", tags=["runs"], response_model=Envelope[LabelledListResult[RunRow]])
 async def list_engine_runs(
     *,
     rt: Rt,
@@ -1873,7 +1890,7 @@ async def list_engine_runs(
     return ok({**listed, "data": views})
 
 
-@runs_router.get("/{run_id}", response_model=Envelope[RunDetail])
+@runs_router.get("/{run_id}", name="get_engine", tags=["runs"], response_model=Envelope[RunDetail])
 async def get_engine_run(rt: Rt, me: Reader, run_id: str) -> JSONResponse:
     """The run with every step from the journal: per node its input, output, port, attempts and errors.
     No request transaction. One transaction reads the run (a run the caller may not see is not found before any other
@@ -1941,10 +1958,14 @@ async def for_people(rt: Runtime, run: StoredRun, body: Any) -> Any:
 
 
 def _values_masked(body: Any) -> Any:
-    """The run as people read it with masking on: every value under _VALUE_KEYS, wherever it sits. The stored
-    run keeps the real values the steps after them use."""
+    """The run as people read it with masking on: every value under _VALUE_KEYS, wherever it sits, and a failure's
+    message, which repeats the failed step's error (a schema failure quotes the model's reply). The stored run keeps
+    the real values the steps after them use."""
     if isinstance(body, dict):
-        return {k: masked(v) if k in _VALUE_KEYS else _values_masked(v) for k, v in cast(Json, body).items()}
+        shown = {k: masked(v) if k in _VALUE_KEYS else _values_masked(v) for k, v in cast(Json, body).items()}
+        if isinstance(failure := shown.get("failure"), dict) and "message" in failure:
+            shown["failure"] = {**cast(Json, failure), "message": masked(cast(Json, failure)["message"])}
+        return shown
     if isinstance(body, list):
         return [_values_masked(v) for v in cast(JsonList, body)]
     return body
@@ -2005,7 +2026,7 @@ def run_result(
     return {"node": end, "name": name, "outcome": run["outcome"] or "done", "output": output}
 
 
-@runs_router.post("/{run_id}/cancel", response_model=Envelope[RunRow])
+@runs_router.post("/{run_id}/cancel", name="cancel_engine", tags=["runs"], response_model=Envelope[RunRow])
 async def cancel_engine_run(rt: Rt, me: Me, run_id: str) -> JSONResponse:
     """Cancels a run that has not ended: a queued run never starts, a waiting run's review leaves Reviews, a running
     pass finishes and journals the step under way and begins no other. Cancelling a cancelled run returns it; a run
@@ -2025,7 +2046,7 @@ async def cancel_engine_run(rt: Rt, me: Me, run_id: str) -> JSONResponse:
     return ok(await for_people(rt, cancelled, await ended_view(rt, cancelled)))
 
 
-@runs_router.post("/{run_id}/retry", response_model=Envelope[RunRow])
+@runs_router.post("/{run_id}/retry", name="retry_engine", tags=["runs"], response_model=Envelope[RunRow])
 async def retry_engine_run(rt: Rt, me: Me, run_id: str) -> JSONResponse:
     """Queues a Stuck run again from its last recorded step: recorded steps are not run again and a write
     with a record at the gateway is never sent again. Who may cancel the run may retry it; a run that is not Stuck is
@@ -2044,7 +2065,7 @@ async def retry_engine_run(rt: Rt, me: Me, run_id: str) -> JSONResponse:
     )
 
 
-@runs_router.post("/{run_id}/redrive", response_model=Envelope[RunRow])
+@runs_router.post("/{run_id}/redrive", name="redrive_engine", tags=["runs"], response_model=Envelope[RunRow])
 async def redrive_engine_run(rt: Rt, me: Me, run_id: str) -> JSONResponse:
     """Queues a Failed or Stuck run again from its failed step, on the version the run pinned: steps it recorded are
     not run again. A failed write is sent again, on its earlier approval, only when its answer proves it did nothing
@@ -2086,7 +2107,7 @@ class BulkRunsResult(Out):
     skipped: list[str]
 
 
-@runs_router.post("/bulk", response_model=Envelope[BulkRunsResult])
+@runs_router.post("/bulk", name="bulk_engine", tags=["runs"], response_model=Envelope[BulkRunsResult])
 async def bulk_engine_runs(rt: Rt, me: Me, body: BulkRunsRequest) -> JSONResponse:
     """Redrives every Failed or Stuck run, or cancels every unfinished one, of the acting team that the filter
     matches, oldest first and at most BULK_LIMIT in one call. Each run is checked as its single route checks it: one
@@ -2131,6 +2152,8 @@ async def bulk_engine_runs(rt: Rt, me: Me, body: BulkRunsRequest) -> JSONRespons
 
 @runs_router.post(
     "/set-aside-emails/{event_id}/run",
+    name="set_aside_email",
+    tags=["runs"],
     response_model=Envelope[RunStarted],
     status_code=202,
     responses={200: {"model": Envelope[RunStarted], "description": "The email's run had started already"}},
@@ -2175,7 +2198,7 @@ async def event_frames(
         await asyncio.sleep(POLL_SECONDS)
 
 
-@runs_router.get("/{run_id}/events", response_model=None, responses=SSE_RESPONSE)
+@runs_router.get("/{run_id}/events", name="engine_events", tags=["runs"], response_model=None, responses=SSE_RESPONSE)
 async def engine_run_events(
     rt: Rt, me: Reader, run_id: str, after: int = 0, follow: bool = True
 ) -> EventSourceResponse:

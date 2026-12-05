@@ -187,7 +187,7 @@ await withUiStack(
       const name = renamer.getByLabel('Name').first();
       await name.waitFor({ timeout: 60_000 });
       // The draft is saved in place (it stays v1 until published), so the save is read from its request.
-      const patched = renamer.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith(`/v1/agents/${agent.id}`), { timeout: 30_000 });
+      const patched = renamer.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith(`/v1/agents/${agent.id}/spec`), { timeout: 30_000 });
       await name.fill(NEW);
       const save = await patched.then((r) => r.status(), () => 0);
       await holdAgentReads(renamer);

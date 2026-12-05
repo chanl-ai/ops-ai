@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol
 
+from ops_contracts.chat import StepUsage
 from ops_metering import Budget, Totals
 from ops_service_kit.http import Json
 
@@ -27,12 +28,9 @@ def budget_view(b: Budget | None) -> Json | None:
 
 
 def totals_view(t: Totals) -> Json:
-    return {
-        "calls": t.calls,
-        "inputTokens": t.input_tokens,
-        "outputTokens": t.output_tokens,
-        "cost": str(t.cost),
-    }
+    return StepUsage(
+        calls=t.calls, input_tokens=t.input_tokens, output_tokens=t.output_tokens, cost=str(t.cost)
+    ).model_dump(mode="json", by_alias=True)
 
 
 @dataclass(frozen=True)

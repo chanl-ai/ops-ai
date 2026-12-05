@@ -418,12 +418,39 @@
     "frames": [
       {
         "messageId": "<m>",
+        "runId": "<run>",
         "type": "start",
         "userMessage": {
+          "agentId": null,
+          "agentName": null,
           "at": "<timeZ>",
+          "attachments": null,
+          "budget": null,
+          "canRetry": false,
+          "citations": null,
           "content": "What is the daily wire limit for a personal account?",
+          "error": null,
+          "errorCode": null,
+          "feedback": null,
+          "followUps": null,
+          "guardrail": null,
+          "guardrailAudit": null,
           "id": "<m>",
-          "role": "user"
+          "model": null,
+          "noAnswer": null,
+          "parts": null,
+          "remembered": null,
+          "role": "user",
+          "runId": null,
+          "settings": null,
+          "skillRun": null,
+          "skills": null,
+          "stopped": null,
+          "toolCalls": null,
+          "trace": null,
+          "turn": null,
+          "usage": null,
+          "widgets": null
         }
       },
       {
@@ -459,13 +486,29 @@
         "type": "text"
       },
       {
+        "atStep": 1,
+        "fixed": false,
+        "mode": "direct",
+        "reason": "Answered without a plan, a helper or the workspace.",
+        "type": "mode"
+      },
+      {
         "citations": [
           {
+            "connectionRevoked": null,
             "documentId": "doc_wire_limits",
+            "fileId": null,
+            "inForceOn": null,
             "n": 1,
+            "page": null,
+            "pieceNumber": null,
+            "precedenceNote": null,
             "section": "4.2 Daily limits",
             "snippet": "The daily wire limit for a personal account is $25,000 when sent through online or mobile banking and $100,000 when sent in branch with two pieces of ID. Business accounts have a daily wire limit of $250,000. Limits reset at midnight Eastern time and apply across all of a custome",
+            "stale": null,
+            "supersededToday": null,
             "title": "Wire Transfer Policy",
+            "url": null,
             "version": "v6"
           }
         ],
@@ -476,35 +519,90 @@
           "agentId": "ag_fraud",
           "agentName": "Wire Fraud Sentinel",
           "at": "<timeZ>",
+          "attachments": null,
+          "budget": null,
+          "canRetry": false,
           "citations": [
             {
+              "connectionRevoked": null,
               "documentId": "doc_wire_limits",
+              "fileId": null,
+              "inForceOn": null,
               "n": 1,
+              "page": null,
+              "pieceNumber": null,
+              "precedenceNote": null,
               "section": "4.2 Daily limits",
               "snippet": "The daily wire limit for a personal account is $25,000 when sent through online or mobile banking and $100,000 when sent in branch with two pieces of ID. Business accounts have a daily wire limit of $250,000. Limits reset at midnight Eastern time and apply across all of a custome",
+              "stale": null,
+              "supersededToday": null,
               "title": "Wire Transfer Policy",
+              "url": null,
               "version": "v6"
             }
           ],
           "content": "The daily wire limit for a personal account is $25,000 online [1].",
+          "error": null,
+          "errorCode": null,
+          "feedback": null,
+          "followUps": null,
+          "guardrail": null,
+          "guardrailAudit": null,
           "id": "<m>",
-          "model": "function:scripted:scripted_stream",
+          "model": "scripted",
+          "noAnswer": null,
+          "parts": null,
+          "remembered": null,
           "role": "assistant",
+          "runId": "<run>",
           "settings": {
             "addedInstructions": [],
+            "budgetUsd": null,
             "composeOff": false,
             "knowledgeBaseIds": [
               "kb_people",
               "kb_eng"
             ],
             "model": "default",
+            "outputSchema": null,
             "sources": {
               "model": "agent"
             },
+            "temperature": null,
             "toolsOff": [],
-            "widgetsOff": []
-          }
+            "variables": null,
+            "widgetsOff": [],
+            "widgetsPerTurn": null
+          },
+          "skillRun": null,
+          "skills": null,
+          "stopped": null,
+          "toolCalls": null,
+          "trace": null,
+          "turn": {
+            "handoffs": null,
+            "helpers": null,
+            "mode": {
+              "atStep": 1,
+              "fixed": false,
+              "mode": "direct",
+              "reason": "Answered without a plan, a helper or the workspace.",
+              "type": "mode"
+            },
+            "plan": null
+          },
+          "usage": null,
+          "widgets": null
         },
+        "modes": [
+          {
+            "atStep": 0,
+            "fixed": false,
+            "mode": "direct",
+            "reason": "Answered without a plan, a helper or the workspace.",
+            "type": "mode"
+          }
+        ],
         "type": "done"
       }
     ],
@@ -765,6 +863,8 @@
         "messages": [],
         "owner": "usr_k",
         "pinned": false,
+        "startAgentId": null,
+        "startAgentName": null,
         "test": false,
         "title": "New chat"
       },
@@ -816,6 +916,8 @@
         "messages": [],
         "owner": "usr_k",
         "pinned": false,
+        "startAgentId": null,
+        "startAgentName": null,
         "test": false,
         "title": "New chat"
       },

@@ -23,7 +23,7 @@ with apps_stack() as w:
     app_id = str((app or {}).get("id") or "")
     tool = None
     try:
-        tool = ops.raw.tools.tool_modules_create_module(
+        tool = ops.raw.tools.tool_modules_create(
             {
                 "name": "records-desk",
                 "displayName": "Records desk",

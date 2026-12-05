@@ -4,7 +4,7 @@
 // count twice; Priya approves and the write runs once. Platform sign-in, the fake bank on https, the scripted model.
 import { AGENTS_PORT, TOOLS_PORT, approveToolReview, check, chromium, consoleSignIn, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { JAMES, MAYA, PASSWORD, PRIYA, as, until } from '../../lib/workflow_ui.mjs';
-import { agentBase } from '../../lib/agent_save.mjs';
+import { specBody } from '../../lib/agent_save.mjs';
 
 const SAM = 's.adeyemi@harborpine.example';
 const NADIA = 'n.petrov@harborpine.example';
@@ -53,7 +53,7 @@ await withUiStack(
     // agents-service reads the tool directory through a 30-second cache; the grant names the write once it is offered.
     await until(async () => ((await call('GET', `${agents}/v1/tools/options?search=${WRITE}`, J)).data?.data ?? []).some((o) => o.id === WRITE), 60);
     const agent = (await call('POST', `${agents}/v1/agents`, J, { name: `Freezer ${RUN}`, role: 'Freezes accounts' })).data;
-    const granted = (await call('PATCH', `${agents}/v1/agents/${agent.id}`, J, { toolIds: [WRITE], ...(await agentBase(agents, J, agent.id)) })).data;
+    const granted = (await call('PUT', `${agents}/v1/agents/${agent.id}/spec`, J, await specBody(agents, J, agent.id, { toolIds: [WRITE] }))).data;
     await call('POST', `${agents}/v1/agents/${agent.id}/publish-requests`, J, { version: granted.version, note: 'uc-049' });
     const ran = async () => ((await call('GET', `${tools}/v1/executions?tool=${WRITE}`, J)).data?.data ?? []).filter((r) => r.status === 'ok');
 
@@ -65,7 +65,7 @@ await withUiStack(
       const box = james.getByRole('textbox', { name: /Message|Ask/ }).first();
       await box.waitFor({ timeout: 60_000 });
       await box.fill(`call ${WRITE} ${JSON.stringify({ accountId: 'CHQ-2219' })}`);
-      const sent = james.waitForResponse((r) => r.request().method() === 'POST' && /\/chat\/threads\/[^/]+\/messages$/.test(r.url()), { timeout: 120_000 }).catch(() => undefined);
+      const sent = james.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 }).catch(() => undefined);
       await james.locator('button[aria-label="Send"]').first().click();
       await sent;
       await james.waitForURL(/\/chat\/[^/?#]+$/, { timeout: 60_000 }).catch(() => undefined);
@@ -75,8 +75,11 @@ await withUiStack(
 
       const maya = await consoleSignIn(browser, consoleUrl, MAYA, PASSWORD, errors);
       await maya.goto(`${consoleUrl}/reviews?review=${encodeURIComponent(thread ?? '')}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await maya.getByTestId('review-decision-form').waitFor({ timeout: 60_000 }).catch(() => undefined);
+      const queued = (await maya.locator('main').innerText().catch(() => '')).replace(/\s+/g, ' ');
+      const ready = await maya.getByTestId('review-approve').isEnabled().catch(() => false);
       const first = await approve(maya);
-      check('3 Maya approves in Human Tasks; the write waits for a second person and nothing has run', first.status === 200 && (await ran()).length === 0 && /second|1 of 2|another/i.test(first.said), { status: first.status, said: first.said.slice(0, 300) });
+      check('3 Maya sees the held write waiting for her in Human Tasks, approves it, and the write waits for a second person with nothing run', queued.includes(WRITE) && ready && first.status === 200 && (await ran()).length === 0 && /second|1 of 2|another/i.test(first.said), { names: queued.includes(WRITE), ready, status: first.status, said: first.said.slice(0, 300) });
 
       await maya.reload({ waitUntil: 'domcontentloaded' });
       const again = await approve(maya);

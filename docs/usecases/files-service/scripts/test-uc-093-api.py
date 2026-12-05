@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from usecase_harness import check, data, files, finish, platform, service_headers
+from usecase_harness import bearer, check, data, files, finish, platform, service_headers
 
 PASSWORD = "northfield-demo"
 PDF = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n1 0 obj << /Type /Catalog >> endobj\ntrailer\n%%EOF\n"
@@ -19,7 +19,7 @@ PDF = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n1 0 obj << /Type /Catalog >> endobj\ntraile
 
 def person(public: httpx.Client, email: str, team: str) -> dict[str, str]:
     token = data(public.post("/v1/auth/sign-in", json={"email": email, "password": PASSWORD}))["token"]
-    return {"Authorization": f"Bearer {token}", "X-Team-Id": team}
+    return bearer({"token": token}, team)
 
 
 def main() -> None:

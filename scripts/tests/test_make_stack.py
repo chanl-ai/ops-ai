@@ -56,6 +56,22 @@ def test_a_worktree_keeps_its_stack_state_in_the_main_checkout(tmp_path: Path) -
     assert f"state in {main.resolve()}/.run" in ports_line(main)
 
 
+def test_a_worktree_stack_reads_the_main_checkouts_model_key_and_nothing_else(tmp_path: Path) -> None:
+    """A worktree has no .env, so its stack's models-service had no key and every real-model turn answered
+    provider_key_missing. Only the key comes over: the rest of that file names the default stack's ports."""
+    main = checkout(tmp_path / "repo")
+    (main / ".env").write_text('OPENAI_API_KEY="sk-main"\nOPS_AGENTS_PORT=1\n')
+    lane = tmp_path / "repo-lane"
+    git(main, "worktree", "add", "-q", "--detach", str(lane))
+    show = 'show:\n\t@echo "key=$(OPENAI_API_KEY) agents=$(OPS_AGENTS_PORT)"\n'
+    run = ["make", "-s", "--no-print-directory", "-f", "Makefile", "-f", "/dev/stdin", "show", "OPS_PORT_OFFSET=30000"]
+    out = subprocess.run(run, cwd=lane, input=show, env=CLEAN, capture_output=True, text=True, check=True).stdout
+    assert out.strip() == "key=sk-main agents=38700", out
+    own = {**CLEAN, "OPENAI_API_KEY": "sk-own"}
+    given = subprocess.run(run, cwd=lane, input=show, env=own, capture_output=True, text=True, check=True).stdout
+    assert given.startswith("key=sk-own "), given
+
+
 def stack_values(*args: str, env: dict[str, str]) -> dict[str, str]:
     """Every OPS_*_PORT and the models addresses as the root Makefile sets them for `args`."""
     show = "show:\n\t@$(foreach v,$(sort $(filter OPS_%_PORT OPS_MODELS_URL OPS_MODELS_FAKE_OPENAI_URL,$(.VARIABLES))),"
@@ -134,12 +150,25 @@ def stack_repo(tmp_path: Path):
         (repo / "services/agents-service/app.py").write_text(text)
         git(repo, "add", "-A")
         git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", text.strip())
-    process = subprocess.Popen(["sleep", "60"])
     (repo / ".run").mkdir()
-    (repo / ".run/agents.pid").write_text(f"{process.pid}\n")
+    serve(repo, repo)
     yield repo
-    process.kill()
-    process.wait()
+    for process in SERVED.pop(repo, []):
+        process.kill()
+        process.wait()
+
+
+SERVED: dict[Path, list[subprocess.Popen[bytes]]] = {}
+
+
+def serve(repo: Path, where: Path) -> Path:
+    """Runs a process that reads as agents-service from `where` and records it as the stack's agents, the way `start`
+    does; a pid counts as the service only while it runs that command from the tree its stamp names."""
+    where.mkdir(parents=True, exist_ok=True)
+    process = subprocess.Popen(["bash", "-c", 'exec -a "python -m ops_agents.api" sleep 60'], cwd=where)
+    SERVED.setdefault(repo, []).append(process)
+    (repo / ".run/agents.pid").write_text(f"{process.pid}\n")
+    return where
 
 
 def fresh(repo: Path, root: Path | str, rev: str) -> subprocess.CompletedProcess[str]:
@@ -159,8 +188,9 @@ def test_a_service_still_running_another_commits_code_is_stale(stack_repo: Path)
 
 def test_a_service_started_from_another_checkout_is_stale(stack_repo: Path) -> None:
     head = git(stack_repo, "rev-parse", "HEAD").strip()
-    out = fresh(stack_repo, "/elsewhere/ops-ai", head)
-    assert out.returncode == 1 and "runs from /elsewhere/ops-ai" in out.stderr, out.stderr
+    elsewhere = serve(stack_repo, stack_repo.parent / "elsewhere/ops-ai")
+    out = fresh(stack_repo, elsewhere, head)
+    assert out.returncode == 1 and f"runs from {elsewhere}" in out.stderr, out.stderr
 
 
 def test_health_warns_for_a_service_whose_recorded_commit_is_not_head(stack_repo: Path) -> None:
@@ -286,3 +316,79 @@ def test_db_move_image_is_refused_on_a_shared_stack() -> None:
     # Run for real: the guard is the recipe's first command, so nothing after it executes.
     out = make(ROOT, "db-move-image", "OPS_INFRA=shared", "OPS_PORT_OFFSET=400")
     assert out.returncode != 0 and "default stack owns the postgres container" in out.stdout, out.stdout + out.stderr
+
+
+def head_fresh(repo: Path, rev_line: str | None, **extra: str) -> subprocess.CompletedProcess[str]:
+    stamp = repo / ".run/agents.rev"
+    if rev_line is None:
+        stamp.unlink(missing_ok=True)
+    else:
+        stamp.write_text(rev_line)
+    env = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], **extra}
+    return subprocess.run(
+        ["bash", "scripts/stack.sh", "head-fresh"], cwd=repo, env=env, capture_output=True, text=True, check=False
+    )
+
+
+def test_a_run_against_a_stack_not_on_head_prints_fresh_0_and_refuses_when_strict(stack_repo: Path) -> None:
+    """A use case or walk ran against a stack serving an older commit, or another checkout's, and passed on code the
+    branch no longer has. Any commit counts, not only code folders: the run proves HEAD or it proves nothing."""
+    older, head = git(stack_repo, "rev-parse", "HEAD~1").strip(), git(stack_repo, "rev-parse", "HEAD").strip()
+    ok = head_fresh(stack_repo, f"{stack_repo} {head}\n")
+    assert ok.returncode == 0 and f"FRESH=1 stack serves {head[:9]}" in ok.stdout, ok.stdout
+    for line, why in (
+        (f"{stack_repo} {older}\n", f"agents runs {older[:8]}, HEAD is {head[:8]}"),
+        (None, "agents started with no record of its commit"),
+    ):
+        warn = head_fresh(stack_repo, line)
+        assert warn.returncode == 0 and f"FRESH=0 {why}" in warn.stdout, warn.stdout
+        strict = head_fresh(stack_repo, line, OPS_REQUIRE_FRESH="1")
+        assert strict.returncode == 1 and "refused" in strict.stderr, strict.stderr
+
+
+def test_a_stack_started_from_another_tree_is_refused_by_default(stack_repo: Path) -> None:
+    """A lane ran use cases against the stack of the main checkout (offset 0) and the run proved that tree's code, not
+    the lane's. The stack answering must be the caller's own, so the refusal needs no OPS_REQUIRE_FRESH."""
+    head = git(stack_repo, "rev-parse", "HEAD").strip()
+    elsewhere = serve(stack_repo, stack_repo.parent / "elsewhere/ops-ai")
+    out = head_fresh(stack_repo, f"{elsewhere} {head}\n")
+    assert out.returncode == 1, (out.returncode, out.stdout, out.stderr)
+    assert f"agents runs from {elsewhere}" in out.stdout
+    assert "refused" in out.stderr and "OPS_INFRA=shared" in out.stderr and "OPS_PORT_OFFSET" in out.stderr, out.stderr
+
+
+def test_a_box_run_in_its_use_case_tree_accepts_the_one_tree_that_owns_the_stack(stack_repo: Path) -> None:
+    """On a box the use cases run in ~/uc against the stack started from ~/ops-ai, so the stack always looks foreign.
+    sprite-lane.sh names that one tree in OPS_STACK_TREE; any other tree, and a Mac run with it unset, stay refused."""
+    head = git(stack_repo, "rev-parse", "HEAD").strip()
+    box = serve(stack_repo, stack_repo.parent / "srv/box/ops-ai")
+    ok = head_fresh(stack_repo, f"{box} {head}\n", OPS_STACK_TREE=str(box))
+    assert ok.returncode == 0, (ok.stdout, ok.stderr)
+    elsewhere = serve(stack_repo, stack_repo.parent / "elsewhere/ops-ai")
+    other = head_fresh(stack_repo, f"{elsewhere} {head}\n", OPS_STACK_TREE=str(box))
+    assert other.returncode == 1 and "refused" in other.stderr, other.stderr
+
+
+def test_no_running_stack_is_quiet(tmp_path: Path) -> None:
+    repo = tmp_path / "bare"
+    (repo / "scripts").mkdir(parents=True)
+    shutil.copy(ROOT / "scripts/stack.sh", repo / "scripts/stack.sh")
+    git(tmp_path, "init", "-q", str(repo))
+    env = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], "OPS_REQUIRE_FRESH": "1"}
+    out = subprocess.run(
+        ["bash", "scripts/stack.sh", "head-fresh"], cwd=repo, env=env, capture_output=True, text=True, check=False
+    )
+    assert out.returncode == 0 and out.stdout == "" and out.stderr == "", (out.stdout, out.stderr)
+
+
+def test_use_case_and_walk_targets_check_the_stack_first() -> None:
+    goals = (
+        ["usecase-test"],
+        ["usecase-run", "UC=uc-1"],
+        ["usecase-batch", "UCS=uc-1"],
+        ["agent-ui-walk", "ROUTES=/x"],
+    )
+    for goal in goals:
+        dry = make(ROOT, "-n", *goal).stdout
+        assert "stack.sh head-fresh" in dry, (goal, dry)
+    assert "head-fresh" not in make(ROOT, "-n", "usecase-test", "ENV=staging").stdout

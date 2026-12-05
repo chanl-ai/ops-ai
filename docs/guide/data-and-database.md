@@ -3,7 +3,7 @@
 Status: current.
 
 A security reviewer, a DBA or a records manager will ask where your customer data lives, who can read it and how long it
-stays. This page answers those questions for an install. It covers what each service stores, how one team's data stays
+stays. This page answers those questions for your install. It covers what each service stores, how one team's data stays
 apart from another's, where files and knowledge go, what is deleted and when, and what the audit trail records. Each
 answer says whether the control is built, partly built or planned.
 
@@ -45,7 +45,7 @@ erDiagram
   TENANT ||--o{ AUDIT_ENTRY : records
 ```
 
-*Who owns what. A version is immutable once published, and a run or a chat thread keeps the version it started on.*
+*Which records own which. A published version cannot be changed, and a run or a chat thread keeps the version it started on.*
 
 ```mermaid
 erDiagram
@@ -81,7 +81,7 @@ the keys that pay for each call.*
 | Service | What it keeps |
 |---|---|
 | platform | Your organisation, teams, people, roles and team policies. Sessions and API keys. Sign-in providers, verified domains and password hashes. The audit log |
-| agents | Agents, workflows, skills, guardrails, widgets and their versions, and publish requests. Runs, steps and the work queue. Chat threads and saved run state. Reviews, decisions and timers. Cases, case types and task types. Mailboxes and channel ledgers. Budgets, agent memories and the model call record |
+| agents | Agents, workflows, skills, guardrails, widgets and their versions, and publish requests. Runs, steps and the work queue. Chat threads and saved run state. Reviews, decisions and timers. Cases, case types and task types. Mailboxes and channel ledgers. Agent memories |
 | tools | Tool modules, their operations and versions. Connections and their sign-in tokens. Credentials. The outbound allow-list. Mock answers for tests, rate windows and sending policies. The call log |
 | models | Provider connections, aliases and their versions, model keys with budgets and spend, and the call log (metadata only) |
 | kb | Knowledge bases, their sources, items and versions, searchable chunks and ingestion runs |
@@ -94,7 +94,7 @@ service keeps one version table that records which of its migrations the databas
 ## Tenant and team separation
 
 A tenant is your installation's organisation, and a team is the data boundary inside it. Roles decide what a person may
-do inside a team. A role never opens another team's data.
+do inside a team, and no role gives access to another team's data.
 
 | Boundary | How it is enforced | Status |
 |---|---|---|
@@ -110,7 +110,7 @@ do inside a team. A role never opens another team's data.
 
 | Store | Where the bytes go | What protects them | Status |
 |---|---|---|---|
-| Files | A volume on the host, until a Security admin points each upload purpose at a target: local, S3 or an S3-compatible store, or Azure Blob Storage. Each target is tested with a write, a read and a delete before it is saved | The type is judged from the bytes. Size and type limits apply per tenant, and each team keeps one stored copy per content. Storage credentials are encrypted with AES-256-GCM. A reference from a case or a run blocks deletion | Built |
+| Files | A volume on the host, until a Security admin points each upload purpose at a target: local, S3 or an S3-compatible store, or Azure Blob Storage. Each target is tested with a write, a read and a delete before it is saved | The type is judged from the bytes. Size and type limits apply per tenant, and each team keeps one stored copy of identical content. Storage credentials are encrypted with AES-256-GCM. A reference from a case or a run blocks deletion | Built |
 | Malware scanning | A hook that your scanner calls back on, with files held as pending until it answers, and a test engine that recognises the EICAR test file (a standard, harmless antivirus test file). Scanning cannot be turned off outside development | No scanner ships in the package, so you connect your own | Partial |
 | Knowledge | Source files on the knowledge volume, and their text split into chunks in the database. It reads PDF (each file once, with OCR for scanned pages, half-scanned pages and images, and with filled form fields), Word, Excel, CSV, HTML, text and Markdown, up to 50 MB each | Search uses PostgreSQL full-text ranking and search by meaning. Every answer cites its page and section, and a knowledge base belongs to one team | Built |
 | Vector search | Each piece of knowledge is embedded through the environment's embedding alias on the AI gateway and stored in PostgreSQL with pgvector | Results combine meaning and keywords, and each result says which one found it | Built on PostgreSQL, not built on SQL Server |
@@ -124,10 +124,10 @@ do inside a team. A role never opens another team's data.
 | Legal hold | A held file cannot be deleted by anyone until the hold is lifted, and every hold keeps its history | Built |
 | Deleted files | Deleting a file also removes what the documents service read from it | Built |
 | Agent memories | The tenant's memory retention policy (Govern > Policies) deletes older memories hourly and writes an audit row for each | Built |
-| Saved run state | Kept while a thread is open. Pruning after a run ends exists and runs on request | Partial: no scheduled pruning yet |
-| Run journals, events, call logs and the audit log | Kept indefinitely, with no automatic deletion, so plan for database growth | Planned: a retention setting per tenant, and export |
+| Saved run state | It is kept while a thread is open. Pruning after a run ends exists and runs on request | Partial: no scheduled pruning yet |
+| Run journals, events, call logs and the audit log | They are kept indefinitely and never deleted automatically, so plan for database growth | Planned: a retention setting per tenant, and export |
 | Model call log | Metadata only: key, alias, model, tokens, cost, latency and outcome. No prompt or answer text is stored | Built |
-| Sign-ins in progress | Expire after ten minutes | Built |
+| Sign-ins in progress | They expire after ten minutes | Built |
 
 ## Audit trail
 
@@ -140,5 +140,5 @@ do inside a team. A role never opens another team's data.
 | Decisions | Who decided each review, what they saw, their reason, and a fingerprint of the fresh sign-in a payment was approved under | agents |
 | Model calls | One row per call, refusals included, with no prompt text | models |
 
-On PostgreSQL the audit log is append-only. The role the platform service writes it under may insert and read, and it
-may not update or delete. A tamper-evident hash chain and export to WORM storage are planned.
+On PostgreSQL the audit log is append-only. The role that the platform service writes it under can insert and read
+entries, but it cannot update or delete them. A tamper-evident hash chain and export to WORM storage are planned.

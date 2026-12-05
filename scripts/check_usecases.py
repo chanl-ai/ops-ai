@@ -36,6 +36,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "docs" / "usecases" / "lib"))
+from deployed_guard import mark_layers
+
 USECASES = "docs/usecases"
 BASELINE = "scripts/usecase-lint-baseline.txt"
 AREAS = {
@@ -180,6 +183,10 @@ def python_checks(code: str) -> list[bool] | None:
 
 JS_CHECK = re.compile(r"\bcheck\(\s*(?:`[^`]*`|'[^']*'|\"[^\"]*\")\s*,\s*([^,;\n]+)")
 JS_TRIVIAL = re.compile(r"^\s*(true|[\w.?]*\.(?:status|statusCode)\s*===?\s*200)\s*\)?\s*$")
+
+
+# Playwright's isVisible ignores its timeout and answers at once, so a check on it races the page.
+TIMED_PEEK = re.compile(r"\.isVisible\(\s*\{[^}]*\btimeout\b")
 
 
 def js_checks(code: str) -> list[bool]:
@@ -353,6 +360,12 @@ def lint(root: Path, ledger: Mapping[str, Mapping[str, object]] | None = None) -
             found.append(Finding("check", rel, "no check that can fail (none, `True`, or only a status 200)"))
         else:
             covered.add(uc)
+        if TIMED_PEEK.search(text):
+            found.append(
+                Finding("check", rel, "isVisible({ timeout }) answers at once; wait with waitFor({ state: 'visible' })")
+            )
+        if ext == "py" and _layer == "api" and (why := target_findings(text)):
+            found.append(Finding("target", rel, "; ".join(why)))
     for uc, row in sorted(registry.items()):
         if uc not in covered and not row.get("status", "").startswith(("retired", "deleted", "superseded")):
             found.append(Finding("check", uc, "no script or page names a check that can fail"))
@@ -415,31 +428,91 @@ def load_ledger(path: str | None) -> Mapping[str, Mapping[str, object]] | None:
 
 # ---- the Deployed column ------------------------------------------------------------------------------------------
 
-# Needs something only this machine has (a process, a database, a fake provider, a dev-auth header): never safe on a
-# deployed host, whose services run with OPS_AUTH_MODE=platform and the real model.
-LOCAL_ONLY = re.compile(
-    r"service_headers|subprocess|\bsignal\b|smtplib|socket|sqlalchemy|asyncpg|psycopg|^\s*(?:from|import) ops_|mssql|fake_|ai_steps_stack"
-    r"|apps_walk|several_accounts|shared_default|main_chains|connection_calls|http\.server|threading|engine_worker|proxy\(|signin_stack"
-    r"|core_bank|demo\(|seed_|pg_url|127\.0\.0\.1|localhost|os\.environ|scripted|runner\(|people_stack|sso_|assistant_sign_in"
-    r"|time\.sleep|LOG_DIR|OPS_|X-Dev-User|X-Team-Id|\bTEAM\b",
-    re.M,
+# What a script does that the runner's target cannot give it: it starts a stack or a fake, reaches the database or a
+# process, or writes a URL or a header itself. `client(service, role, run)` and `scratch()` (usecase_harness) are the only
+# way to reach the target and to make data on it; anything else is a "target" finding.
+STARTS = re.compile(
+    r"(?<![\w.])(?:agents|tools|kb|files|documents|models|platform|people_stack|signin_stack|demo|runner|proxy|engine_worker"
+    r"|fake_openai|fake_idp|core_bank|rig|git_rig|apps_stack|bank_stack|skills_stack|ai_stack|worker|salesforce|fake_bank"
+    r"|several_accounts|apps_walk|connection_calls|main_chains|shared_default|ai_steps_stack)\(|subprocess|\bsignal\b"
+    r"|sqlalchemy|asyncpg|psycopg|^\s*(?:from|import) ops_|mssql|pg_url|http\.server|threading|socket|LOG_DIR|os\.environ"
 )
-# Can run there but writes shared state, spends a model call or touches a seeded person: left for a person to decide.
-SHARED_STATE = re.compile(r"/settings/|/chat/|/test\b|/messages|/runs|publish|/members", re.M)
+OWN_URL_OR_HEADER = re.compile(
+    r"(?:httpx|requests)\.\w+\(\s*f?[\"']https?://|\.(?:get|post|put|patch|delete)\(\s*f?[\"']https?://|127\.0\.0\.1|localhost|headers\s*=|Authorization|X-Api-Key|X-Team-Id|X-Dev-User|\bTEAM\b|dev_user"
+    r"|in_team\(|service_headers|\bbearer\(|signed_in\(|as_role\(|base_url\s*="
+)
+WRITES = re.compile(r"\.(?:post|put|patch|delete)\(")
+# Changes the roles team itself (its members, sign-in or settings): never run on staging by a use case.
+SHARED_STATE = re.compile(r"/settings/|/members|/auth/|/sign-in|/teams\b|/api-keys|/invites?\b", re.M)
+
+
+def target_findings(text: str) -> list[str]:
+    """Why a script is not on the runner's target yet: it starts a stack or reaches the database/a process, writes a
+    URL or header itself, or makes data without `scratch()` (a finally that deletes it)."""
+    out = []
+    if m := STARTS.search(text):
+        out.append(f"starts a stack or reaches the machine ({m.group(0).strip()!r})")
+    if m := OWN_URL_OR_HEADER.search(text):
+        out.append(f"writes a URL or header ({m.group(0).strip()!r}); take them from client(service, role, run)")
+    if WRITES.search(text) and "scratch(" not in text:
+        out.append("makes data without scratch() deleting it in a finally")
+    return out
 
 
 def deployed_safe(text: str) -> tuple[str, str] | None:
-    """None when an api script may run on a deployed host; otherwise ("local" | "unsure", why)."""
-    bad = LOCAL_ONLY.search(text)
-    if bad:
-        return "local", f"needs {bad.group(0).strip()!r}"
-    if "/v1/auth/sign-in" not in text:
-        return "local", "does not sign in through the public sign-in"
-    if len(set(re.findall(r"team_\w+", text))) > 1:
-        return "unsure", "names more than one team"
-    shared = SHARED_STATE.search(text)
-    if shared:
-        return "unsure", f"calls {shared.group(0)!r}, which writes shared state or spends a model call"
+    """None when an api script may run on a deployed host: it takes its target from the runner (client), makes its data
+    under scratch() and leaves the team's members, sign-in and settings alone. Otherwise ("local" | "unsure", why)."""
+    if found := target_findings(text):
+        return "local", found[0]
+    if "client(" not in text:
+        return "local", "does not take its target from client(service, role, run)"
+    if shared := SHARED_STATE.search(text):
+        return "unsure", f"calls {shared.group(0)!r}, which changes the roles team's members, sign-in or settings"
+    return None
+
+
+def marked_layers(row: dict[str, str]) -> list[str]:
+    """The layers a row's Deployed cell allows, in the row's order (deployed_guard.mark_layers decides)."""
+    allowed = mark_layers(row.get("deployed") or "", row.get("layers", "")) or set()
+    return [x.strip() for x in row.get("layers", "").split(",") if x.strip() in allowed]
+
+
+def page_text(root: Path, uc: str) -> str:
+    """The page whose use case table names `uc` (flat area pages), or ''."""
+    mark = f"| Id | `{uc}` |"
+    for page in sorted((root / USECASES).glob("*/*.md")):
+        text = page.read_text()
+        if mark in text:
+            return text
+    return ""
+
+
+def layer_unsafe(root: Path, uc: str, layer: str) -> str | None:
+    """Why a use case marked safe may not run its `layer` on a deployed host, or None. api: deployed_safe. A page's
+    sdk and cli tabs: no address of their own, and every name they create is listed in `Names it makes`. ui: the script
+    takes its target from uiTarget and ends with its cleanUp."""
+    if layer == "api":
+        scripts = sorted((root / USECASES).glob(f"*/scripts/test-{uc}-api.py"))
+        verdict = deployed_safe(scripts[0].read_text()) if scripts else ("local", "no api script")
+        return verdict[1] if verdict else None
+    if layer == "ui":
+        scripts = sorted((root / USECASES).glob(f"*/scripts/test-{uc}-ui.mjs"))
+        text = scripts[0].read_text() if scripts else ""
+        if "uiTarget(" not in text or ".cleanUp()" not in text:
+            return "its ui script does not take its target from uiTarget and end with cleanUp()"
+        # A line that picks the shared local stack (OPS_UC445_SHARED) may name its address; no other line may.
+        if re.search(r"127\.0\.0\.1|localhost", "\n".join(ln for ln in text.splitlines() if "SHARED" not in ln)):
+            return "its ui script names a local address"
+        return None
+    page = page_text(root, uc)
+    if not page:
+        return f"no page holds the {layer} tabs"
+    if re.search(r"127\.0\.0\.1|localhost|OPS_BASE_URL|X-Dev-User", page):
+        return "a page tab names an address or a dev header of its own"
+    if "| Names it makes |" not in page and re.search(
+        r"\.(apply|create|upload|run)\(|opsai \w+ --json (apply|create)", page
+    ):
+        return "the page creates things but has no `Names it makes` row, so its names carry no prefix"
     return None
 
 
@@ -478,9 +551,24 @@ def deployed_report(root: Path, write: bool) -> list[str]:
                 break
             cells = [c.strip() for c in lines[i].strip().strip("|").split("|")]
             if cells[0] in safe:
-                lines[i] = "| " + " | ".join([*cells[:5], "safe"]) + " |"
+                # Only the api script was judged, so a row with other layers is safe for api alone.
+                api_only = [x.strip() for x in cells[3].split(",")] == ["api"]
+                lines[i] = "| " + " | ".join([*cells[:5], "safe" if api_only else "safe: api"]) + " |"
         readme.write_text("\n".join(lines) + "\n")
-    out = [f"unsure, left unmarked: {u}" for u in unsure]
+    # Every row already marked safe is held to the same rule on each layer it lists.
+    marked = {uc: row for uc, row in registry.items() if marked_layers(row)}
+    wrong = [
+        f"{uc} {layer}: {why}"
+        for uc, row in marked.items()
+        for layer in marked_layers(row)
+        if (why := layer_unsafe(root, uc, layer))
+    ]
+    safe = [uc for uc in safe if not any(w.startswith(f"{uc} ") for w in wrong)]
+    for uc in marked:
+        if not any(w.startswith(f"{uc} ") for w in wrong) and uc not in safe:
+            safe.append(uc)
+    out = [f"marked safe but not safe: {w}" for w in wrong]
+    out += [f"unsure, left unmarked: {u}" for u in unsure]
     out += [f"local only, unmarked: {n} use cases, {why}" for why, n in sorted(local.items(), key=lambda kv: -kv[1])]
     out.append(
         f"deployed: {len(safe)} safe ({', '.join(safe) or 'none'}), {len(unsure)} unsure, {sum(local.values())} local only"
@@ -570,6 +658,17 @@ def fixture(
     (scripts / "test-uc-901-api.py").write_text(script)
 
 
+GOOD_PAGE_DEPLOYED = """| Id | `uc-990` |\n| Names it makes | `x_flow` |\n\nbuilder.workflows.apply(SCHEMA)\n"""
+
+
+def page_root(text: str) -> Path:
+    """A throwaway tree holding one page, for the Deployed classifier's checks."""
+    root = Path(tempfile.mkdtemp(prefix="deployed-page-"))
+    (root / USECASES / "area").mkdir(parents=True)
+    (root / USECASES / "area" / "page.md").write_text(text)
+    return root
+
+
 def self_test() -> int:
     ledger = {"uc-900": {"last_red": "2026-11-29"}, "uc-901": {"last_red": None}}
     plants = {
@@ -590,11 +689,15 @@ def self_test() -> int:
             )
         },
         "style:proves": {"page": GOOD_PAGE.replace("Step 1: the draft", "The draft")},
+        "target:stack": {"script": GOOD_SCRIPT + "with agents() as api:\n    pass\n"},
+        "target:header": {"script": GOOD_SCRIPT + 'api.get("/x", headers=TEAM)\n'},
+        "target:cleanup": {"script": GOOD_SCRIPT + 'api.post("/v1/agents", json={})\n'},
         "check:true": {"script": 'from usecase_harness import check, finish\ncheck("1 ok", True)\nfinish()\n'},
         "check:status": {
             "script": 'from usecase_harness import check, finish\ncheck("1 ok", r.status_code == 200, "")\nfinish()\n'
         },
         "check:none": {"script": "print('PASS nothing')\n"},
+        "check:peek": {"script": GOOD_SCRIPT + "# await page.getByText('x').isVisible({ timeout: 5_000 })\n"},
         "check:page": {"page": GOOD_PAGE.replace('assert agent["availability"] == "not_published"', "assert True")},
     }
     failed = 0
@@ -645,22 +748,41 @@ def self_test() -> int:
             print("FAIL a stale baseline entry passed")
             failed += 1
         # deployed
-        unsafe = 'from usecase_harness import check, finish\nwith agents() as api:\n    api.get("/x", headers=TEAM)\n'
-        safe = 'from usecase_harness import check, finish, platform\nr = api.post("/v1/auth/sign-in", json={})\n'
-        sure = deployed_safe(unsafe)
-        if (
-            sure
-            and sure[0] == "local"
-            and deployed_safe(safe) is None
-            and (shared := deployed_safe(safe + "/v1/settings/members")) is not None
-            and shared[0] == "unsure"
-        ):
-            print(
-                "PASS the Deployed classifier refuses dev headers, leaves shared writes unsure and accepts a public sign-in read"
+        mine = 'from usecase_harness import check, client, scratch\nwith scratch() as run, client("agents", "admin", run) as api:\n    api.get("/v1/me")\n'
+        verdicts = {
+            "a script on client() is safe": deployed_safe(mine) is None,
+            "starting a stack is local": (deployed_safe("with agents() as api:\n    api.get('/x')\n") or ("",))[0]
+            == "local",
+            "its own header is local": (deployed_safe(mine + 'api.get("/x", headers=dev_user("Maya"))\n') or ("",))[0]
+            == "local",
+            "its own url is local": (deployed_safe(mine + 'httpx.get("https://x.example/v1/me")\n') or ("",))[0]
+            == "local",
+            "a write without scratch is local": (
+                deployed_safe('with client("agents") as api:\n    api.post("/v1/x")\n') or ("",)
+            )[0]
+            == "local",
+            "a write under scratch is safe": deployed_safe(mine + 'api.post("/v1/agents", json={})\n') is None,
+            "members and settings are unsure": (deployed_safe(mine + 'api.put("/v1/settings/x")\n') or ("",))[0]
+            == "unsure",
+            "safe: api allows api only": marked_layers({"layers": "api, ui", "deployed": "safe: api"}) == ["api"],
+            "safe allows every layer of the row": marked_layers({"layers": "api, ui", "deployed": "safe"})
+            == ["api", "ui"],
+            "a page that lists its names is safe": layer_unsafe(page_root(GOOD_PAGE_DEPLOYED), "uc-990", "sdk") is None,
+            "a page that creates unlisted names is not": layer_unsafe(
+                page_root(GOOD_PAGE_DEPLOYED.replace("| Names it makes | `x_flow` |\n", "")), "uc-990", "sdk"
             )
-        else:
-            print("FAIL the Deployed classifier")
-            failed += 1
+            is not None,
+            "a page with an address of its own is not": layer_unsafe(
+                page_root(GOOD_PAGE_DEPLOYED + "\nhttp://127.0.0.1:8700\n"), "uc-990", "cli"
+            )
+            is not None,
+        }
+        for what, ok in verdicts.items():
+            if ok:
+                print(f"PASS the Deployed classifier: {what}")
+            else:
+                print(f"FAIL the Deployed classifier: {what}")
+                failed += 1
     return 1 if failed else 0
 
 
@@ -676,8 +798,9 @@ def main() -> int:
         return self_test()
     root = Path(args.root)
     if args.deployed:
-        print("\n".join(deployed_report(root, args.write)))
-        return 0
+        report = deployed_report(root, args.write)
+        print("\n".join(report))
+        return 1 if any(line.startswith("marked safe but not safe") for line in report) else 0
     errors, head = run(root, load_ledger(args.ledger))
     print(head)
     for e in errors:

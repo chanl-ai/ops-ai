@@ -151,6 +151,8 @@ try {
         await spaces.getByTestId('as-spaces-option').filter({ hasText: 'Legal' }).waitFor({ timeout: 60_000 });
         await spaces.locator('input').fill('eng');
         await spaces.getByTestId('as-spaces-option').filter({ hasText: 'Legal' }).waitFor({ state: 'detached', timeout: 60_000 });
+        // The old rows leave before the search answers; a slow answer leaves the list empty in between.
+        await spaces.getByTestId('as-spaces-option').filter({ hasText: 'Engineering' }).waitFor({ timeout: 60_000 }).catch(() => undefined);
         const spaceRows = await spaces.getByTestId('as-spaces-option').allInnerTexts();
         await shootBothWidths(page, 'knowledge', 'uc-678-spaces-picker', async () => page.waitForTimeout(600));
         check('14 the spaces picker searched for "eng" lists the Engineering space only', spaceRows.length === 1 && spaceRows[0].includes('Engineering'), spaceRows);

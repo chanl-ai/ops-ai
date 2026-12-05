@@ -50,6 +50,26 @@ def _option(option: dict[str, Any]) -> dict[str, Any]:
     return kept
 
 
+def _embeddings(litellm: dict[str, Any], provider: str) -> dict[str, Any]:
+    """The provider's embedding models LiteLLM prices, by bare id: kb-service's embedding alias is priced from these at
+    start-up. A regional Azure row (`azure/eu/...`) is left out; the plain one prices the model."""
+    prefix = LITELLM_PREFIX.get(provider, "")
+    kept: dict[str, Any] = {}
+    for key, row in sorted(litellm.items()):
+        if not isinstance(row, dict) or row.get("mode") != "embedding" or row.get("litellm_provider") != provider:
+            continue
+        model_id = key.removeprefix(prefix) if prefix else key
+        price = row.get("input_cost_per_token")
+        if "/" in model_id or price is None:
+            continue
+        kept[model_id] = {
+            "name": model_id,
+            "inputPerMillion": round(price * 1_000_000, 6),
+            **({"width": row["output_vector_size"]} if row.get("output_vector_size") else {}),
+        }
+    return kept
+
+
 def snapshot(models_dev: dict[str, Any], litellm: dict[str, Any], knobs: dict[str, Any]) -> dict[str, Any]:
     providers: dict[str, Any] = {}
     for pid in knobs["providers"]:
@@ -89,6 +109,7 @@ def snapshot(models_dev: dict[str, Any], litellm: dict[str, Any], knobs: dict[st
         "sources": {"modelsDev": MODELS_DEV, "litellm": LITELLM},
         "syncedAt": datetime.now(UTC).date().isoformat(),
         "providers": providers,
+        "embeddings": {pid: _embeddings(litellm, pid) for pid in knobs["providers"]},
     }
 
 

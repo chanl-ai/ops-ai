@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { Briefcase, ChevronDown, Database, Hammer, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { Briefcase, ChevronDown, Database, Gauge, Hammer, ShieldCheck, type LucideIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuShortcut, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -11,7 +11,7 @@ import { useFlag } from '@/hooks/flag-queries';
 import { useMyPermissions, useNavAllows, useWorkspaceIdentity } from '@/hooks/me-queries';
 import { AREA_LABEL, areaOf, type AreaName, firstPageOf, offeredAreas, rowsOfArea } from '@/lib/nav';
 
-const ICONS: Record<AreaName, LucideIcon> = { Work: Briefcase, Build: Hammer, Data: Database, Govern: ShieldCheck };
+const ICONS: Record<AreaName, LucideIcon> = { Work: Briefcase, Build: Hammer, Data: Database, Govern: ShieldCheck, Risk: Gauge };
 
 // What the person last did in the sidebar, kept in this browser under their own address so a second person on the same
 // browser starts from Work. The area is the last one shown; pages is the last page visited in each area.
@@ -118,8 +118,8 @@ function HomeWithoutOverview() {
 }
 
 /**
- * The area tabs: four buttons beside the trail, one dropdown on a phone. Nothing is drawn for a person with a single
- * area, or while their cells load. ⌘1 to ⌘4 reach the offered areas in order; the page the person last visited in an
+ * The area tabs: one button per offered area beside the trail, one dropdown on a phone. Nothing is drawn for a person with a single
+ * area, or while their cells load. ⌘1, ⌘2 and on reach the offered areas in order; the page the person last visited in an
  * area is where it opens. It also keeps the memory and sends `/` to where the person left off.
  */
 function AreaTabs() {

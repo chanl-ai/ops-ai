@@ -79,17 +79,17 @@ that Python takes as keywords go in an object.
 | Tool setup | `tools.importOpenapi(module, specUrl, operations)`, `tools.createModule(name, displayName)`, `tools.decideReview(review, decision)`, `tools.runModule(module, tool, input)` |
 | Team setup | `secrets.create(name, value)`, `egress.allowHost(host)`, `policies.set(key, value)` |
 | Watched folders | `files.watches.add(name, { plugin, source, values })`, `files.watches.check(id, { wait })`, `files.watches.events(id, { after })` |
-| Agents | `agents.grantTools(id, toolIds)`, `agents.references(search, forAgent)`, `agents.addReference(id, kind, refId)`, `agents.publishCheck(id)` |
+| Agents | `agents.grantTools(id, toolIds)`, `agents.references(search, forAgent)`, `agents.addReference(id, kind, refId)`, `agents.publishCheck(id)`, `agents.spec(id)`, `agents.validateSpec(spec)`, `agents.diff(id, spec, against)`, `agents.saveSpec(id, spec, base)` (throws `StaleBase`), `agents.applySpec(spec)`, `agents.export(id)`, `agents.draft(description)`, `agents.trySpec(spec, say)`, `agents.loops()`, `agents.eval(id, cases)` |
 | Tasks and runs | `tasks.approve(task, { password })`, `runs.redrive(runId)`, `runs.bulk(action, filter)` |
 | Files | `files.upload(name, content, { mime, purpose })` |
 
 The TypeScript client has a few gaps compared with the Python one. It has no `models` attribute, no `apps.giveAssistant`
-and no `usage.every`. `workflows` has no `resume`, `batch`, `schedule` or `test`, and `agents` has no `resume`, `export`,
+and no `usage.every`. `workflows` has no `resume`, `batch`, `schedule` or `test`, and `agents` has no `resume`,
 `run` or `schedule`. Use `raw` for those operations, or the `opsai` command line.
 
 | Attribute | Notes |
 |---|---|
-| `agents` | `apply` creates a new agent each time in TypeScript, so call it once and keep the id, then change a draft with `update(id, fields)` |
+| `agents` | `apply` of a plain definition creates a new agent each time in TypeScript, so call it once and keep the id, then change a draft with `update(id, fields)`. A `brief` in `fields` with one field per heading (`purpose`, `goal`, `howToAnswer`, `handOff`, `examples`, `never`, `success`) is saved as the spec's sections. A definition with `apiVersion: ops.ai/v2` is created, or saved on the agent with the same id or name |
 | `caseTypes`, `taskTypes` | The Python names are `case_types` and `task_types` |
 | `knowledge.push(sourceId, name, { title, text })` | The item goes in as an object |
 | `workflows.run(id, { input, mode, wait })` | Defaults to a test run; `wait: true` waits for the run |
@@ -102,10 +102,10 @@ returns one page with `data`, `pagination` and `facets`, and you read `paginatio
 [HTTP API](../reference/http-api.md#how-a-call-is-shaped) page describes the query and the reply, including `facets`, the counts per filter value.
 
 ```ts
-const page = await ops.raw.agents.agents_list_agents({ query: { page: 1, pageSize: 20, sortBy: 'name', sortOrder: 'asc', search: 'claims' } });
+const page = await ops.raw.agents.agents_list({ query: { page: 1, pageSize: 20, sortBy: 'name', sortOrder: 'asc', search: 'claims' } });
 for (const agent of page.data) console.log(agent.name);
 if (page.pagination.hasNext) {
-  const more = await ops.raw.agents.agents_list_agents({ query: { page: 2, pageSize: 20, sortBy: 'name', sortOrder: 'asc', search: 'claims' } });
+  const more = await ops.raw.agents.agents_list({ query: { page: 2, pageSize: 20, sortBy: 'name', sortOrder: 'asc', search: 'claims' } });
 }
 ```
 
@@ -140,7 +140,7 @@ The rule is its `kind` and that kind's own fields. A save applies at once to the
 naming the field) for a rule under the install's shortest interval or a trigger whose input schema needs more than
 `dueAt`.
 
-Moving from 0.1.0: see [Upgrading to 1.0.0](upgrading.md).
+Moving from 0.1.0: see [Upgrading to 1.0.0](upgrading.md#upgrade-to-100).
 
 ## When a call is refused
 
@@ -164,4 +164,4 @@ try {
 <!-- site: cards -->
 - **[Python SDK](python.md)**: Every attribute and verb, with the Python spelling.
 - **[HTTP API](../reference/http-api.md)**: The routes under every call, for `raw` operations.
-- **[Upgrading to 1.0.0](upgrading.md)**: Paging, closed bodies and the one error format.
+- **[Upgrading to 1.0.0](upgrading.md#upgrade-to-100)**: Paging, closed bodies and the one error format.

@@ -144,3 +144,49 @@ def test_an_output_limit_reaches_each_provider_in_the_field_it_honours(
     fitted = Catalog.load().fit({"model": "a", sent: 900}, kind, model)
     limits = {k: v for k, v in fitted.items() if k in ("max_tokens", "max_completion_tokens")}
     assert limits == {field: 900}, fitted
+
+
+OPENAI_BASE = "https://api.openai.com/v1"
+
+
+@pytest.mark.parametrize(
+    ("base", "model", "field"),
+    [
+        # The shared default's connection: gpt-5 and o-series refuse max_tokens with a 400.
+        (OPENAI_BASE, "gpt-5-mini", "max_completion_tokens"),
+        ("http://vllm.internal/v1", "llama-3-70b", "max_tokens"),
+    ],
+)
+async def test_a_call_on_an_openai_compatible_connection_sends_the_limit_its_base_url_honours(
+    models: Models, base: str, model: str, field: str
+) -> None:
+    sent: list[dict[str, Any]] = []
+    c, on_app = await _rig(models, sent)
+    async with c:
+        tag = await _alias(c, "openai-compatible", model, baseUrl=base)
+        _, secret = await on_app.key(budget="5")
+        body = {"model": tag, "messages": [{"role": "user", "content": "Summarise claim CLM-77"}], "max_tokens": 900}
+        r = await c.post(
+            "/v1/models/chat/completions", json=body, headers={"Authorization": f"Bearer {secret}", **LOCAL}
+        )
+    assert r.status_code == 200, r.text
+    limits = {k: v for k, v in sent[0].items() if k in ("max_tokens", "max_completion_tokens")}
+    assert list(limits) == [field], sent[0]
+
+
+async def test_an_openai_compatible_connection_to_openai_offers_openais_knobs(models: Models) -> None:
+    """The knobs an alias offers come from the catalog of the provider its base URL calls, as the call is fitted."""
+    c = models.client
+    tag = await _alias(c, "openai-compatible", "gpt-5.4-mini", baseUrl=OPENAI_BASE)
+    knobs = (await c.get(f"/v1/models/aliases/{tag}/knobs", headers=SERVICE)).json()["data"]
+    assert knobs["catalogued"] is True, knobs
+
+
+async def test_an_openai_compatible_connection_to_openai_lists_openais_models(models: Models) -> None:
+    c = models.client
+    conn = {"name": f"listed-{uuid4().hex[:8]}", "type": "openai-compatible", "baseUrl": OPENAI_BASE}
+    made = await c.post("/v1/models/providers", json=conn, headers=ADMIN)
+    assert made.status_code == 201, made.text
+    listed = await c.get(f"/v1/models/providers/{made.json()['data']['id']}/catalog", headers=ADMIN)
+    ids: list[str] = [m["id"] for m in listed.json()["data"]]
+    assert "gpt-5.4-mini" in ids, ids[:5]

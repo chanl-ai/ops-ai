@@ -21,11 +21,11 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from ops_policy import input_hash
-from ops_policy.approval import Binding, mint_approval
 from ops_service_kit.errors import ApiError, Conflict, Forbidden, NotFound
 from ops_service_kit.http import Envelope, In, Json, Out
 from ops_store import isolation
 
+from ...activities.gateway import ApprovalAsk
 from ...store.review_assignments import ReviewAssignments
 from ...store.reviews import ReviewStore
 from ...store.service_events import attempts_of
@@ -111,15 +111,26 @@ async def record_approval(
         raise Forbidden("You already approved this; a second, different person has to approve it.")
     approvers = found
     needed = policy.approvers
-    token = (
-        mint_approval(
-            Binding(thread_id, step, tool, digest, approvers),
-            rt.settings.review_key.get_secret_value(),
-            ttl_s=rt.settings.review_token_ttl_seconds,
+    token = None
+    if len(approvers) >= needed and rt.approvals is not None:
+        # The gateway holds the only key that signs approvals: it decides the call again and refuses one it would
+        # not run (the asker approving their own write, a step that sent another write), with its own status.
+        # The person the interrupt names, else the thread's owner: the person the gateway holds the two-person rule
+        # to, and the one its record of the thread names.
+        requested = hitl_facade.requester_of(row, payload)
+        owner = row.get("owner")
+        asker = requested if not requested.startswith("workflow:") else (str(owner) if owner else None)
+        ask = ApprovalAsk(
+            thread_id,
+            step,
+            tool,
+            cast(Json, call["input"]),
+            digest,
+            tuple(approvers),
+            asker=asker,
+            team=str(row["team_id"]),
         )
-        if len(approvers) >= needed
-        else None
-    )
+        token = await rt.approvals.approval(ask)
     return {"approvers": approvers, "needed": needed, "inputHash": digest, "approvalToken": token}
 
 
@@ -138,6 +149,9 @@ class ReviewDecisionInput(In):
     # `amount` is the console's shorthand for the one input so named.
     inputs: dict[str, Any] | None = None
     amount: float | None = None
+    # "Allow for this chat": an approved write of an app that asks before changes stops asking for the rest of the
+    # conversation the task was held in.
+    for_chat: bool = False
     conditions: list[dict[str, Any]] | None = None
     acting_as_id: str | None = None
     add_test_case: bool | None = None
@@ -157,7 +171,7 @@ class ReviewsQuery(BaseModel):
     group: str | None = None
 
 
-@console_router.get("", response_model=Envelope[ReviewList])
+@console_router.get("", name="list", tags=["tasks"], response_model=Envelope[ReviewList])
 async def list_reviews(rt: Rt, me: Reader, q: Annotated[ReviewsQuery, Query()]) -> JSONResponse:
     """Human Tasks: one page of every review the team may see, with counts per view, facets and stats. The page is cut
     after merging three sources in Python (hitl_facade.list_reviews): graph threads waiting on a person, agent and
@@ -195,7 +209,7 @@ async def _with_can_decide(rt: Runtime, me: Principal, review: hitl_facade.Revie
     return hitl_facade.with_rights(me, review, waiting and await hitl_facade.can_decide(rt, me, str(review["id"])))
 
 
-@console_router.get("/by-run-key/{run_key:path}", response_model=Envelope[Review])
+@console_router.get("/by-run-key/{run_key:path}", name="get_by_run", tags=["tasks"], response_model=Envelope[Review])
 async def get_review_by_run_key(rt: Rt, me: Reader, run_key: str) -> JSONResponse:
     """The review of the run a service event started in its handler, by its run key `<event>:<key>`: the step
     it waits on, else its latest decision. A service links to it before the run exists, so it names the key, not the
@@ -218,7 +232,7 @@ class QueuePlace(Out):
     next: str | None
 
 
-@console_router.get("/{review_id}/place", response_model=Envelope[QueuePlace])
+@console_router.get("/{review_id}/place", name="get_queue_place", tags=["tasks"], response_model=Envelope[QueuePlace])
 async def get_queue_place(
     rt: Rt, me: Reader, review_id: str, view: str = "open", group: str | None = None
 ) -> JSONResponse:
@@ -236,13 +250,13 @@ async def get_queue_place(
             return ok(await hitl_facade.queue_place(rt, review_id, view, group, reads))
 
 
-@console_router.get("/{thread_id}", response_model=Envelope[Review])
+@console_router.get("/{thread_id}", name="get_review", tags=["tasks"], response_model=Envelope[Review])
 async def get_review(rt: Rt, me: Reader, thread_id: str) -> JSONResponse:
     with one_read_per_tool():
         return ok(hitl_facade.as_seen_by(me, await hitl_facade.review_for(rt, me, thread_id)))
 
 
-@console_router.post("/{thread_id}/decision", response_model=Envelope[Review])
+@console_router.post("/{thread_id}/decision", name="decide", tags=["tasks"], response_model=Envelope[Review])
 async def decide(rt: Rt, me: Me, thread_id: str, body: ReviewDecisionInput) -> JSONResponse:
     review = await hitl_facade.decide(
         rt,
@@ -253,12 +267,13 @@ async def decide(rt: Rt, me: Me, thread_id: str, body: ReviewDecisionInput) -> J
         step_up_token=body.step_up_token,
         amount=body.amount,
         inputs=body.inputs,
+        for_chat=body.for_chat,
     )
     # A decision posted again reaches here only for someone who may decide the task (hitl_facade.decide).
     return ok(hitl_facade.as_seen_by(me, review))
 
 
-@console_router.post("/{thread_id}/team-account", response_model=Envelope[Review])
+@console_router.post("/{thread_id}/team-account", name="run_as_team", tags=["tasks"], response_model=Envelope[Review])
 async def run_as_team_account(rt: Rt, me: Me, thread_id: str) -> JSONResponse:
     """Run as the team account: a run waiting for a person's own account of an app goes on with the app's team account,
     for a person who may use it (connections.run), on an app that has one."""
@@ -278,7 +293,7 @@ class AssignInput(In):
     assignee: str | None = Field(default=None, min_length=3, max_length=320)
 
 
-@console_router.post("/bulk-decision", response_model=Envelope[BulkResult])
+@console_router.post("/bulk-decision", name="bulk_decide", tags=["tasks"], response_model=Envelope[BulkResult])
 async def bulk_decide(rt: Rt, me: Me, body: BulkDecisionInput) -> JSONResponse:
     """Decides each review as one decision would, each checked by that decision's own decider rule, so a reviewer
     of the review's team decides it whatever team they act in. Someone who decides reviews in no team and decided none
@@ -304,7 +319,7 @@ async def bulk_decide(rt: Rt, me: Me, body: BulkDecisionInput) -> JSONResponse:
     return ok({"updated": updated, "skipped": skipped})
 
 
-@console_router.post("/assign", response_model=Envelope[BulkResult])
+@console_router.post("/assign", name="assign", tags=["tasks"], response_model=Envelope[BulkResult])
 async def assign(rt: Rt, me: Me, body: AssignInput) -> JSONResponse:
     """Assigns each open review to `assignee`, the caller when left out. Only someone who may decide a review
     assigns it; assigning routes the review and changes nothing about who may decide it. Someone whose role decides

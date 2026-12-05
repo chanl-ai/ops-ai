@@ -15,14 +15,18 @@ from alembic.config import Config
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from ops_agents.activities.catalog import load_catalog
+from ops_agents.api.acting_for import thread_person
 from ops_agents.api.app import PUBLIC_SCOPES
+from ops_agents.store.graphs import GraphStore
+from ops_agents.store.reviews import ReviewStore
 from ops_agents.store.tenancy import tenant_scope
 from ops_email import MemorySender
-from ops_identity import ServiceClient, dev_service_signer, mint_service_token
+from ops_identity import Principal, ServiceClient, dev_service_signer, mint_service_token
 from ops_service_kit import opa_server
 from ops_service_kit.ids import input_hash, new_id
 from ops_service_kit.settings import Settings
 from ops_tools.app import create_gateway_app
+from ops_tools.approvals import RecordedReview
 from ops_tools.modules.policy import WriteApprovals
 from ops_tools.opa import OpaClient
 from ops_tools.registry import ToolRegistry
@@ -52,6 +56,21 @@ class ServiceAuthHeader(httpx.Auth):
     def auth_flow(self, request: httpx.Request) -> Generator[httpx.Request, httpx.Response]:
         request.headers.setdefault("Authorization", f"Bearer {service_token()}")
         yield request
+
+
+@dataclass
+class RecordedApprovals:
+    """What agents-service's GET /v1/review-approvals answers the gateway, read from the review rows of the agents
+    app under test (the route itself is test_review_approvals_route's). A fixture whose app keeps its own database
+    points `engine` at it."""
+
+    engine: AsyncEngine
+
+    async def of_input(self, caller: Principal, thread: str, step: str, digest: str) -> RecordedReview:
+        with tenant_scope(str(caller.tenant_id)):
+            rows = await ReviewStore(self.engine).approvals_of_input(thread, step, digest)
+            asked_by = await thread_person(self.engine, GraphStore(self.engine), thread)
+        return RecordedReview(frozenset(a for a, _ in rows), asked_by)
 
 
 def no_saved_rules(request: httpx.Request) -> httpx.Response:
@@ -120,6 +139,8 @@ class Gateway:
     # What send_reply sent: the gateway's runner sends through this sender.
     mail: MemorySender = field(default_factory=MemorySender)
     decisions: Decisions = field(default_factory=Decisions)
+    # Whose review rows the gateway checks a mint's approvers against.
+    reviews: RecordedApprovals | None = None
 
     async def call(
         self,
@@ -167,6 +188,7 @@ async def gateway(engine: AsyncEngine) -> AsyncIterator[Gateway]:
         clock = Clock()
         mail = MemorySender()
         decisions = Decisions()
+        reviews = RecordedApprovals(engine)
         app = create_gateway_app(
             clock=clock.read,
             opa=OpaClient(opa_http),
@@ -175,6 +197,7 @@ async def gateway(engine: AsyncEngine) -> AsyncIterator[Gateway]:
             runner=LocalToolRunner(load_catalog(SEED), mail, decisions=decisions),
             review_key=REVIEW_KEY,
             write_approvals=write_approvals(),
+            review_approvals=reviews,
         )
         async with (
             app.router.lifespan_context(app),
@@ -182,4 +205,4 @@ async def gateway(engine: AsyncEngine) -> AsyncIterator[Gateway]:
                 transport=httpx.ASGITransport(app=app), base_url="http://gateway", auth=ServiceAuthHeader()
             ) as client,
         ):
-            yield Gateway(client, log, new_id("gth"), clock, mail, decisions)
+            yield Gateway(client, log, new_id("gth"), clock, mail, decisions, reviews)

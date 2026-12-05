@@ -38,11 +38,14 @@ from .catalogue import (
     ANY_TEAM,
     AREAS,
     BUILTIN_ROLES,
+    GROUP_SUFFIX,
     MEMBER_ROLE_TO_BUILTIN,
+    SECRET_WRITES,
     SECURITY_TEAM_ACTIONS,
     BuiltinRole,
     Grant,
     Scope,
+    base_role,
     builtin_roles_for,
     decode_grid,
 )
@@ -130,6 +133,10 @@ class Access:
         """The widest scope the person's roles in `team` grant for the action, or None. While the workspace keeps chat
         threads private (`chatThreadsOwnerOnly`, on by default) a chat read is one's own whatever the grid says."""
         roles = self.roles_in(p, team)
+        if (area, action) in SECRET_WRITES and team == self.security_team_of(p):
+            # A role given through a group never writes secrets from the Security team (`access_role`).
+            roles = [r for r in roles if not r.endswith(GROUP_SUFFIX)]
+        roles = list(dict.fromkeys(base_role(r) for r in roles))
         # The token's stored grids decide for the roles it carries; others (a token issued without them) the cache.
         grids = self.grids.known(p.tenant_id, p.permission_version, [r for r in roles if r not in p.grids])
         grids |= {r: decode_grid(p.grids[r]) for r in roles if r in p.grids}
@@ -231,7 +238,7 @@ class Access:
                     "teamId": held_in,
                     "area": area,
                     "action": action,
-                    "roles": self.roles_in(p, held_in),
+                    "roles": list(dict.fromkeys(base_role(r) for r in self.roles_in(p, held_in))),
                     "grantedBy": [r.id for r in granting],
                 },
             )
@@ -244,7 +251,7 @@ class Access:
         if role is not None:
             # A step may name the membership (`approver`) as the console's role list shows it, or the role id.
             role = MEMBER_ROLE_TO_BUILTIN.get(role, role)
-            held = self.roles_in(p, held_in)
+            held = [base_role(r) for r in self.roles_in(p, held_in)]
             if role not in held and ADMIN_ROLE not in (p.access or {}).get(ANY_TEAM, ()):
                 named = BUILTIN_NAMES.get(role, role)
                 raise Forbidden(

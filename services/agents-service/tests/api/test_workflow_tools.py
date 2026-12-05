@@ -5,10 +5,10 @@ unpublished, paused or ungranted workflow offered or callable, and a refusal tha
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, cast
 
 import pytest
-from httpx import AsyncClient
+from httpx import AsyncClient, Response
 
 from ops_agent_kernel import search
 from ops_agents.api.child_runs import ChildRuns
@@ -87,16 +87,21 @@ async def test_an_agent_without_the_grant_neither_finds_nor_runs_it(stack: tuple
     assert await rt.graph_store.thread_rows("dispute_email") == [], "no child started"
 
 
+def problem(r: Response) -> dict[str, Any]:
+    return cast(dict[str, Any], r.json()["error"]["details"]["problems"][0])
+
+
 async def test_granting_an_unpublished_or_paused_workflow_is_refused_with_the_reason(
     stack: tuple[AsyncClient, Runtime],  # noqa: F811
 ) -> None:
     client, _ = stack
     held: list[str] = (await client.get("/v1/agents/ag_dispute")).json()["data"]["toolIds"]
+    # The spec save refuses each as a broken rule whose problem says why, as the registry would.
     never = await save_agent(client, "ag_branch", {"toolIds": ["workflow:never_published"]})
-    assert never.status_code == 400 and never.json()["error"]["code"] == "not_published", never.text
+    assert never.status_code == 422 and problem(never)["code"] == "not_published", never.text
     await pause(client, "dispute_email")
     paused = await save_agent(client, "ag_branch", {"toolIds": ["workflow:dispute_email"]})
-    assert paused.status_code == 400 and paused.json()["error"]["code"] == "workflow_paused", paused.text
+    assert paused.status_code == 422 and problem(paused)["code"] == "workflow_paused", paused.text
     assert "paused" in paused.json()["error"]["message"]
     # An agent that already holds it keeps the grant while the workflow is paused; it is just not offered.
     kept = await save_agent(client, "ag_dispute", {"toolIds": held})

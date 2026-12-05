@@ -113,9 +113,10 @@ async def test_f6_wildcards_match_only_themselves(tmp_path: Path) -> None:
 async def test_a_new_pin_without_a_version_takes_the_published_one(tmp_path: Path) -> None:
     async with _app(str(tmp_path / "db.sqlite")) as c:
         g = await _guardrail(c, "Picked rule")
-        saved = await save_agent(c, "ag_branch", {"guardrailPins": [{"guardrailId": g["id"]}]})
+        saved = await save_agent(c, "ag_branch", {"guardrails": [{"id": g["id"]}]})
         assert saved.status_code == 200, saved.text
-        assert [(p["guardrailId"], p["version"]) for p in saved.json()["data"]["guardrailPins"]] == [(g["id"], 1)]
+        pins = _ok(await c.get("/v1/agents/ag_branch"))["guardrailPins"]
+        assert [(p["guardrailId"], p["version"]) for p in pins] == [(g["id"], 1)]
 
 
 async def test_f7_a_loading_filter_keeps_pages_full(tmp_path: Path) -> None:

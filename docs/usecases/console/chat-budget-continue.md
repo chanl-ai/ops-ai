@@ -1,6 +1,6 @@
 # A chat shows when its budget is spent and the person continues
 
-Status: current. Id: `uc-108`. Service: `console`. Layers: ui.
+Status: current. Id: `uc-108`. Service: `console`. Layers: ui, sdk.
 
 Every chat conversation starts with its agent's per-conversation caps (model calls and cost; empty fields are the
 platform defaults of 200 calls and 5.00, never unlimited). When a cap is reached, the next turn pauses and the chat
@@ -15,7 +15,8 @@ Design: [chat](../../console/chat.md).
 | PostgreSQL :5477 and OPA :8181 | `make db-up` |
 | James (builder), Priya (admin) and Maya on team_ops | platform-service dev seed |
 
-The script starts the stack with platform sign-in on the scripted model and creates an agent whose conversations may
+The script starts the demo stack with platform sign-in, so turns run through models-service, which keeps the
+conversation's budget, on the fake OpenAI. It creates an agent whose conversations may
 make one model call.
 
 ## Steps and expected results
@@ -32,6 +33,7 @@ make one model call.
 | Layer | Script | State |
 |---|---|---|
 | ui | `console/scripts/test-uc-108-ui.mjs` | passing |
+| sdk | `console/scripts/test-uc-108-sdk.py` | step 3: the Python SDK's `chat.budget` reaches the budget route (the pause itself is proved on the ui layer) |
 
 ## Non-vacuous check
 

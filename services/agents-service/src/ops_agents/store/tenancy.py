@@ -44,6 +44,8 @@ MEMORY_RETENTION = "memory_retention"  # the retention sweep expires one tenant'
 MAIL_LISTENER = "mail_listener"  # the mailbox listener polls one tenant's bound mailboxes
 SCHEDULE_CLOCK = "schedule_clock"  # the schedule clock ticks one tenant's saved schedules on their live workflows
 SCHEDULE_VIEWS = "schedule_views"  # a live-places list shows the schedules of every team its caller may view
+# An agent's helpers list reads each helper in any team; the route shows only those its caller may view.
+HELPER_VIEWS = "helper_views"
 RUN_RECONCILER = "run_reconciler"  # the run reconciler gives one tenant's run with nothing behind it its state
 TESTS = "tests"  # `tenant_scope`, which tests use to act for a tenant
 ASSISTANT_CATCH_UP = "assistant_catch_up"  # start-up: one tenant's Ops Assistants brought to the declared version
@@ -74,6 +76,7 @@ __all__ = [
     "ASSISTANT_TEAMS",
     "CLAIM_THREAD",
     "ENGINE_PASS",
+    "HELPER_VIEWS",
     "LOCAL_TENANT",
     "MAIL_LISTENER",
     "MEMORY_RETENTION",

@@ -1,1 +1,0 @@
-{"date": "2026-11-29", "title": "Fence and abandon routes need the tools view scope", "description": "A service token without the tools view scope can no longer raise a thread fence or abandon a call.", "tag": "fix"}

@@ -1,17 +1,19 @@
 // uc-115 a run shows its workflow graph read-only with what passed, failed and was skipped, ui layer:
-// docs/usecases/console/run-on-the-canvas.md. withUiStack's demo stack with a workflow runner worker: the
-// seeded v2 customer summary workflow runs for Priya Natarajan (the scripted model summarises her), and a second
-// workflow hands a name with no record to the agent (its step fails on its output schema; the run ends at No summary). Signed in
-// through platform-service as James. A third workflow is saved with no node positions, as an API caller or YAML import
-// leaves it, to check the canvas lays it out as the editor does. Each step is checked on its own.
-import { AGENTS_PORT, PLATFORM_PORT, check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+// docs/usecases/console/run-on-the-canvas.md. One workflow worker (the stack's locally, the deployed one on staging) runs
+// three workflows this script saves, none of which calls a model: one whose steps all pass and whose other End is skipped,
+// one whose formula step fails (a name has no balance) and ends at No summary, and one saved with no node positions,
+// as an API caller or YAML import leaves it, to check the canvas lays it out as the editor does. Signed in on the login
+// page as James (locally) or the builder role account (staging, with every name prefixed and cleaned up). Each step is
+// checked on its own.
+import { check, chromium, finish, uiTarget, withUiStack } from '@ops-ai/usecase-runner/harness';
 
-const agents = `http://127.0.0.1:${AGENTS_PORT}`;
-const JAMES = 'j.richardson@harborpine.example';
-const PASSWORD = 'northfield-demo';
-const WORKFLOW = 'customer_summary';
-const tokenFor = async (email) => (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: PASSWORD }) })).json()).data.token;
-const as = (token) => ({ Authorization: `Bearer ${token}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' });
+const T = uiTarget('builder', { email: 'j.richardson@harborpine.example', password: 'northfield-demo' });
+const agents = T.agents;
+const JAMES = T.email;
+const PASSWORD = T.password;
+const WORKFLOW = T.name('uc115_summary');
+const FAIL_ID = T.name('uc115_fails');
+const UNPLACED_ID = T.name('uc115_unplaced');
 
 async function step(name, body) {
   try {
@@ -25,8 +27,8 @@ async function step(name, body) {
 // No node carries a position: the server stores each at 0,0.
 const UNPLACED = `
 schemaVersion: 2
-id: uc115_unplaced
-name: Unplaced (uc-115)
+id: ${UNPLACED_ID}
+name: ${T.name('Unplaced (uc-115)', 'label')}
 nodes:
   - {id: start, type: ops.trigger.request, typeVersion: 1, name: Request}
   - {id: fields, type: ops.data.set, typeVersion: 1, name: Set fields, parameters: {values: {customer: "$.input.customer"}}}
@@ -36,30 +38,42 @@ connections:
   - {from: {node: fields, port: out}, to: {node: done, port: in}}
 `;
 
-// The seeded workflow ends at No such customer for a name the bank lacks, so no step of it fails; this one hands the
-// name straight to the agent, which cannot answer its output schema without a record and fails on its error port.
+// Every step passes: a customer with a record reaches Summarised, and the End for a customer with none is skipped.
+const SUMMARY = `
+schemaVersion: 2
+id: ${WORKFLOW}
+name: ${T.name('Customer summary (uc-115)', 'label')}
+nodes:
+  - {id: start, type: ops.trigger.request, typeVersion: 1, name: Request, position: {x: 0, y: 0}}
+  - {id: summarise, type: ops.data.set, typeVersion: 1, name: Summarise the customer, position: {x: 384, y: 0}, parameters: {values: {customer: "$.input.customer"}}}
+  - {id: known, type: ops.flow.if, typeVersion: 1, name: Nobody known, position: {x: 768, y: 0}, parameters: {conditions: [{left: "$.input.customer", op: eq, right: Nobody Known}]}}
+  - {id: done, type: ops.flow.end, typeVersion: 1, name: Summarised, position: {x: 1152, y: -100}, parameters: {outcome: summarised}}
+  - {id: failed, type: ops.flow.end, typeVersion: 1, name: No summary, position: {x: 1152, y: 100}, parameters: {outcome: no_summary, result: failed}}
+connections:
+  - {from: {node: start, port: payload}, to: {node: summarise, port: in}}
+  - {from: {node: summarise, port: out}, to: {node: known, port: in}}
+  - {from: {node: known, port: "false"}, to: {node: done, port: in}}
+  - {from: {node: known, port: "true"}, to: {node: failed, port: in}}
+`;
+
+// The step reads a balance off a customer that is only a name, so its formula fails on its error port and the run ends at No summary.
 const FAILS = `
 schemaVersion: 2
-id: uc115_fails
-name: Summary with no record (uc-115)
+id: ${FAIL_ID}
+name: ${T.name('Summary with no record (uc-115)', 'label')}
 nodes:
   - {id: start, type: ops.trigger.request, typeVersion: 1, name: Request, position: {x: 0, y: 0}}
   - id: summarise
-    type: ops.ai.agent
+    type: ops.data.compute
     typeVersion: 1
     name: Summarise the customer
     position: {x: 384, y: 0}
-    parameters:
-      agent: ag_advisor
-      prompt: Summarise this customer for a banker from the record given; read nothing else.
-      input: {customer: "$.input.customer"}
-      outputSchema: {type: object, properties: {customerId: {type: string}, summary: {type: string}}, required: [customerId, summary]}
-      maxToolCalls: 3
+    parameters: {values: {customer: "$.input.customer"}, expressions: {balance: "customer.balance"}}
   - {id: done, type: ops.flow.end, typeVersion: 1, name: Summarised, position: {x: 768, y: -100}, parameters: {outcome: summarised}}
   - {id: failed, type: ops.flow.end, typeVersion: 1, name: No summary, position: {x: 768, y: 100}, parameters: {outcome: no_summary, result: failed}}
 connections:
   - {from: {node: start, port: payload}, to: {node: summarise, port: in}}
-  - {from: {node: summarise, port: ok}, to: {node: done, port: in}}
+  - {from: {node: summarise, port: out}, to: {node: done, port: in}}
   - {from: {node: summarise, port: error}, to: {node: failed, port: in}}
 `;
 
@@ -67,7 +81,7 @@ connections:
 async function live(J, yaml, id) {
   const saved = await fetch(`${agents}/v1/workflows/definitions`, { method: 'POST', headers: J, body: JSON.stringify({ yaml }) });
   const out = await (await fetch(`${agents}/v1/workflows/definitions/${id}/publish-requests`, { method: 'POST', headers: J, body: '{}' })).json();
-  if (!saved.ok || out.data?.status !== 'approved') throw new Error(`setup: ${id} ${saved.status} ${JSON.stringify(out).slice(0, 300)}`);
+  if (!saved.ok || out.data?.status !== 'approved') throw new Error(`setup: ${id} saved ${saved.status} ${(await saved.clone().text()).slice(0, 300)}; published ${JSON.stringify(out).slice(0, 200)}`);
 }
 
 /** Starts a live run and waits until the worker has finished it. */
@@ -82,15 +96,17 @@ async function runFor(J, customer, workflowId = WORKFLOW) {
   throw new Error(`run ${started.data.runId} did not finish`);
 }
 
+try {
 await withUiStack(
   async (consoleUrl, stack) => {
     await stack.startWorker();
-    const J = as(await tokenFor(JAMES));
+    const J = await T.headers();
+    await live(J, SUMMARY, WORKFLOW);
     const good = await runFor(J, 'Priya Natarajan');
-    await live(J, FAILS, 'uc115_fails');
-    const bad = await runFor(J, 'Nobody Known', 'uc115_fails');
-    await live(J, UNPLACED, 'uc115_unplaced');
-    const plain = await runFor(J, 'Priya Natarajan', 'uc115_unplaced');
+    await live(J, FAILS, FAIL_ID);
+    const bad = await runFor(J, 'Nobody Known', FAIL_ID);
+    await live(J, UNPLACED, UNPLACED_ID);
+    const plain = await runFor(J, 'Priya Natarajan', UNPLACED_ID);
     console.log('runs', JSON.stringify({ good: [good.status, good.steps.map((s) => `${s.nodeId}:${s.status}:${s.port}`)], bad: [bad.status, bad.steps.map((s) => `${s.nodeId}:${s.status}:${s.port}`)] }));
 
     const browser = await chromium.launch();
@@ -115,7 +131,7 @@ await withUiStack(
         check('1 a succeeded run marks its steps passed and the other End skipped', m.start === 'passed' && m.summarise === 'passed' && m.done === 'passed' && m.failed === 'skipped', m);
       });
 
-      // 2. A run whose agent step failed: that step is marked failed, the error path's End passed, Summarised skipped.
+      // 2. A run whose formula step failed: that step is marked failed, the error path's End passed, Summarised skipped.
       await step('2 a failed step is marked failed and the path not taken skipped', async () => {
         const m = await marks(bad.id);
         check('2 a failed step is marked failed and the path not taken skipped', m.start === 'passed' && m.summarise === 'failed' && m.failed === 'passed' && m.done === 'skipped', m);
@@ -165,5 +181,9 @@ await withUiStack(
   },
   { demo: true },
 );
+} finally {
+  // Runs whether the checks passed or not: deletes the prefix's workflows, or archives one that has run.
+  T.cleanUp();
+}
 
 finish();

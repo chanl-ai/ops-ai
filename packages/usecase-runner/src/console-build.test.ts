@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { pruneOld } from './console-build.ts';
+import { spawn } from 'node:child_process';
+import { buildKey, claimLock, ensureConsoleBuild, pruneOld } from './console-build.ts';
 
 const DAY = 86_400_000;
 
@@ -39,4 +40,64 @@ test('a build being made (its lock beside it) is never pruned', () => {
   mkdirSync(join(dir, 'console-build-busy.lock'));
   assert.deepEqual(pruneOld(dir, 'x', now), []);
   rmSync(dir, { recursive: true, force: true });
+});
+
+function oldLock(lock: string, ageMs: number): void {
+  mkdirSync(lock);
+  const t = (Date.now() - ageMs) / 1000;
+  utimesSync(lock, t, t);
+}
+
+test('a build lock untouched for over 30 seconds is taken over; a fresher one is not', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'build-lock-'));
+  // A dropped box connection kills the build, and its lock stops being refreshed.
+  const dead = join(dir, 'console-build-dead.lock');
+  oldLock(dead, 60_000);
+  assert.equal(claimLock(dead), true);
+  assert.equal(readFileSync(join(dead, 'owner'), 'utf8').trim(), String(process.pid));
+  const live = join(dir, 'console-build-live.lock');
+  oldLock(live, 10_000);
+  assert.equal(claimLock(live), false);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const CLAIMER = `
+import { claimLock } from ${JSON.stringify(new URL('./console-build.ts', import.meta.url).href)};
+const at = Number(process.argv[2]);
+while (Date.now() < at) {}
+process.stdout.write(String(claimLock(process.argv[1])));
+`;
+
+function claimer(lock: string, at: number): Promise<string> {
+  return new Promise((done) => {
+    const child = spawn(process.execPath, ['--input-type=module', '-e', CLAIMER, lock, String(at)], { stdio: ['ignore', 'pipe', 'inherit'] });
+    let out = '';
+    child.stdout.on('data', (b) => (out += b));
+    child.on('exit', () => done(out));
+  });
+}
+
+test('of two live runs racing for one stale lock, exactly one takes it', { timeout: 30_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'build-lock-'));
+  for (let i = 0; i < 3; i++) {
+    const lock = join(dir, `console-build-${i}.lock`);
+    oldLock(lock, 60_000);
+    const at = Date.now() + 400;
+    const won = await Promise.all([claimer(lock, at), claimer(lock, at)]);
+    assert.deepEqual(won.sort(), ['false', 'true'], `trial ${i}`);
+  }
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('a ui run takes over a stale build lock instead of waiting out 15 minutes', { timeout: 60_000 }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'build-root-'));
+  const appDir = join(root, 'apps/console');
+  mkdirSync(join(appDir, 'node_modules/.cache'), { recursive: true });
+  writeFileSync(join(appDir, 'tsconfig.json'), '{}');
+  const lock = join(appDir, `node_modules/.cache/console-build-${buildKey(appDir, {})}.lock`);
+  oldLock(lock, 60_000);
+  // The fake console has no next, so the build it now starts fails at once rather than the run waiting.
+  await assert.rejects(ensureConsoleBuild(root, {}, { PATH: process.env.PATH }, join(root, 'logs')));
+  assert.ok(!existsSync(lock), 'the run releases the lock it took over');
+  rmSync(root, { recursive: true, force: true });
 });

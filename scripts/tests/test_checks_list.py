@@ -37,7 +37,7 @@ def plan(tmp_path: Path, *changed: str) -> dict[str, str]:
     out = subprocess.run(
         ["bash", "scripts/ci-plan.sh", str(listing)],
         cwd=ROOT,
-        # The runner's own GITHUB_REF would make every plan full on a release or hotfix branch.
+        # The runner's own GITHUB_REF would make every plan full on an rc or hotfix branch.
         env={**CLEAN_ENV, "GITHUB_REF": ""},
         capture_output=True,
         text=True,
@@ -95,12 +95,33 @@ def test_every_other_place_that_checks_runs_the_same_list(tmp_path: Path) -> Non
         assert old not in (ROOT / "scripts/verify-changed.sh").read_text(), old
 
 
+def test_every_job_that_runs_the_list_has_the_browser_the_list_needs() -> None:
+    """The use-case runner's check (usecase-runner) drives Chromium. The repo job's `checks` part ran the list with no
+    browser, so every full plan in the merge queue failed there while pull requests and develop stayed green."""
+    runs_list = re.compile(r"make (-s )?checks(\s|$)|python-checks|python-verify")
+    for name, job in CI["jobs"].items():
+        steps = job.get("steps") or []
+        if not any(runs_list.search(step.get("run") or "") for step in steps):
+            continue
+        setup = next(s for s in steps if s.get("uses") == "./.github/actions/setup")
+        browser = str(setup.get("with", {}).get("browser", "false"))
+        assert browser == "true" or "'checks'" in browser, f"job {name} runs the check list with browser {browser}"
+
+
 def staged_names(tmp_path: Path, *paths: str) -> list[str]:
     """The checks `make checks STAGED=1` starts for these staged paths, with every tool replaced by `echo`."""
     staged = tmp_path / "staged.txt"
     staged.write_text("\n".join(paths) + "\n")
     out = make(
-        "checks", "STAGED=1", f"STAGED_FILES={staged}", "PY=echo", "PYTEST=echo", "LINT_IMPORTS=echo", "PYRIGHT=echo"
+        "checks",
+        "STAGED=1",
+        f"STAGED_FILES={staged}",
+        "PY=echo",
+        "PYTEST=echo",
+        "LINT_IMPORTS=echo",
+        "PYRIGHT=echo",
+        "PNPM=echo",
+        "SDK_TS_BUILD=echo",
     )
     return [line.removeprefix("== ") for line in out.splitlines() if line.startswith("== ")]
 
@@ -109,8 +130,9 @@ def test_staged_runs_a_check_only_when_a_staged_path_can_change_it(tmp_path: Pat
     # A markdown file can hold an image the docs site must load, so only the image check starts for it.
     assert staged_names(tmp_path, "docs/guide/models.md") == ["md-images"]
     assert staged_names(tmp_path, "docs/guide/notes.txt") == []
-    # A use case page is also linted, so both start for it.
-    assert set(staged_names(tmp_path, "docs/usecases/README.md")) == {"md-images", "usecase-lint"}
+    # A use case page is also linted, and the README holds the Deployed column, so its check starts too.
+    assert set(staged_names(tmp_path, "docs/usecases/README.md")) == {"md-images", "usecase-lint", "usecase-deployed"}
+    assert "usecase-runner" in staged_names(tmp_path, "docs/usecases/lib/deployed_guard.py")
     names = staged_names(tmp_path, "services/kb-service/src/ops_kb/app.py")
     assert {"typed-boundaries", "config-literals", "access-exceptions", "lint-imports"} <= set(names), names
     assert "sdk-drift" not in names and "changelog-entries" not in names, names

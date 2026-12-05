@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import httpx
-from usecase_harness import AGENTS_PORT, agents, as_role, bearer, data, platform, save_agent, signed_in, sse, tools
+from usecase_harness import AGENTS_PORT, agents, as_role, bearer, data, platform, save_agent, signed_in, sse, tools, new_agent
 
 PREPARE = {
     "slug": "prepare-meeting",
@@ -72,7 +72,7 @@ class Stack:
         self, name: str = "Desk", *, tool_ids: list[str] | None = None, skill_menu: str | None = None
     ) -> str:
         """A published agent of the admin's team."""
-        agent = data(self.api.post("/v1/agents", json={"name": name, "role": "Answers the team"}, headers=self.admin))
+        agent = data(self.api.post("/v1/agents", json=new_agent(name, "Answers the team"), headers=self.admin))
         patch: dict[str, Any] = {"toolIds": tool_ids or []}
         if skill_menu:
             patch["skillMenu"] = skill_menu

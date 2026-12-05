@@ -34,13 +34,7 @@ from ..deps import Runtime, runtime
 from ..envelope import ok
 from ..schemas import ReferenceAdded, ReferenceSearch
 from ..skills import content_of, pin, skills, tool_ids
-from .agents import (
-    _check_knowledge as check_knowledge,  # pyright: ignore[reportPrivateUsage]
-)
-from .agents import (
-    _checked_tools as checked_tools,  # pyright: ignore[reportPrivateUsage]
-)
-from .agents import changeable
+from .agents import changeable, check_knowledge, checked_tools
 from .tool_catalog import directory_tools, known_tools
 
 log = get_logger("ops_agents.references")

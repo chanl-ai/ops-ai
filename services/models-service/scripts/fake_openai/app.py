@@ -1,11 +1,14 @@
-"""POST /v1/chat/completions, streaming and not, GET /v1/models, and Azure OpenAI's two chat paths, answered from a rule
-set.
+"""POST /v1/chat/completions, streaming and not, POST /v1/embeddings, GET /v1/models, and Azure OpenAI's two chat
+paths, answered from a rule set.
 
 When the request offers tools and its last message is the user's, the first rule whose `when` pattern matches that
 message and whose `tool` is offered becomes a tool call with the rule's arguments (with `tools`, several calls in
 one answer); a rule with `text` instead answers that text (a cited answer, or the not-in-the-knowledge-base reply).
 A rule with `after` applies once a tool result is back: when the assistant's last call was that tool and the result
-matches `result`, the rule's `tool` call or `text` follows, so a turn can chain reads. Named groups in `when` (which
+matches `result`, the rule's `tool` call or `text` follows, so a turn can chain reads. A rule with `refuse`
+({"status": 429, "times": 1}) answers its first `times` matches per question with that status and an OpenAI error, then
+as written: a provider that is busy once, so a reply fails part-way and the same request answers when made again.
+Named groups in `when` (which
 sees the knowledge block ahead of the question) and `result` fill `{name}` in the text and the arguments: a rule
 fires only on its evidence and quotes it. With no rule matching, the scripted provider's `call <tool> {json}`
 convention applies. Otherwise the reply is text naming the agent from the system prompt (`You are <name>,`) and the
@@ -26,11 +29,18 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from ops_models.providers import Completion, ScriptedProvider, completion_chunks
+from ops_service_kit.http import Json
+from ops_service_kit.narrow import json_list, json_object
+from ops_service_kit.scripted_vectors import SCRIPTED_WIDTH, scripted_vector
 
 GIST_WORDS = 12
 # The output tool a structured call (a guardrail or memory check) offers for its answer: not a tool to act with.
 ANSWER_TOOL = "final_result"
 _AGENT = re.compile(r"\bYou are ([^,.\n]+)")
+# The line the agents kernel answers a change with when the turn has no plan yet (ops_agent_kernel/modes.py PLAN_FIRST),
+# and its built-in plan tool. The fake does what a model does on reading it: writes a plan, then makes the call again.
+PLAN_FIRST = "Write the plan first with the plan tool"
+PLAN_TOOL = "plan"
 
 
 @dataclass(frozen=True)
@@ -54,6 +64,9 @@ class Rule:
     # Several calls in one answer, each {"tool", "arguments"}, as a model makes independent reads in one step; the rule
     # applies when every one is offered.
     calls: list[dict[str, Any]] = field(default_factory=lambda: [])
+    # The status the rule's first `refuse_times` matches per question are refused with, in place of its answer.
+    refuse_status: int | None = None
+    refuse_times: int = 1
 
 
 @dataclass(frozen=True)
@@ -79,12 +92,19 @@ def load_script(folder: Path) -> Script:
             bool(r.get("force")),
             str(r["before"]) if r.get("before") else None,
             [dict(c) for c in cast(list[dict[str, Any]], r.get("tools") or [])],
+            int(_refuse(r)["status"]) if _refuse(r) else None,
+            int(_refuse(r).get("times") or 1),
         )
         for r in listed
     ]
     models = [str(m) for m in raw.get("models") or ["default"]]
     port = raw.get("port")
     return Script(rules, models, int(port) if port is not None else None)
+
+
+def _refuse(rule: dict[str, Any]) -> dict[str, Any]:
+    """A rule's `refuse` ({"status", "times"?}), empty when it has none."""
+    return dict(cast(dict[str, Any], rule.get("refuse") or {}))
 
 
 def _text(message: dict[str, Any]) -> str:
@@ -119,6 +139,46 @@ def _last_call(messages: list[dict[str, Any]]) -> str | None:
             hit = next((c for c in calls if c.get("id") == wanted), calls[-1])
             function: dict[str, Any] = dict(hit.get("function") or {})
             return str(function.get("name") or "")
+    return None
+
+
+def _refused_for_plan(messages: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The call the last tool message refused because the turn had no plan, when it was that refusal."""
+    if not messages or messages[-1].get("role") != "tool" or PLAN_FIRST not in _text(messages[-1]):
+        return None
+    for m in reversed(messages[:-1]):
+        if m.get("role") == "assistant" and m.get("tool_calls"):
+            calls: list[dict[str, Any]] = list(m["tool_calls"])
+            wanted = messages[-1].get("tool_call_id")
+            return dict(next((c for c in calls if c.get("id") == wanted), calls[-1]))
+    return None
+
+
+def _plan_then_retry(messages: list[dict[str, Any]], offered: set[str]) -> Completion | None:
+    """A plan for a call refused for want of one, and once the plan is kept, the refused call again."""
+    prompt_tokens = sum(len(_text(m).split()) for m in messages)
+    refused = _refused_for_plan(messages)
+    if refused is not None and PLAN_TOOL in offered:
+        name = str(dict(refused.get("function") or {}).get("name") or "the change")
+        plan = {
+            "title": f"Run {name}",
+            "steps": [{"title": f"Run {name}", "status": "doing"}],
+            "why": "The request changes data.",
+        }
+        call: Json = {
+            "id": f"call_fake_{len(messages)}",
+            "type": "function",
+            "function": {"name": PLAN_TOOL, "arguments": json.dumps(plan)},
+        }
+        return Completion(None, prompt_tokens, 1, [call])
+    if _last_call(messages) != PLAN_TOOL:
+        return None
+    for i in range(len(messages) - 2, -1, -1):
+        again = _refused_for_plan(messages[: i + 1])
+        if again is not None:
+            function: dict[str, Any] = dict(again.get("function") or {})
+            retry: Json = {"id": f"call_fake_{len(messages)}", "type": "function", "function": function}
+            return Completion(None, prompt_tokens, 1, [retry])
     return None
 
 
@@ -197,18 +257,41 @@ def _rule_for(script: Script, messages: list[dict[str, Any]], offered: set[str])
     return None
 
 
+def refusal(script: Script, body: dict[str, Any], refused: dict[tuple[int, str], int]) -> int | None:
+    """The status this request is refused with, when the rule that would answer it refuses and has not yet refused
+    this question `refuse_times` times; `refused` counts by rule and question, so each conversation meets the busy
+    provider once however many ran before it."""
+    messages: list[dict[str, Any]] = list(body.get("messages") or [])
+    tools: list[dict[str, Any]] = list(body.get("tools") or [])
+    functions: list[dict[str, Any]] = [t.get("function") or {} for t in tools]
+    offered = {str(f.get("name")) for f in functions}
+    hit = _rule_for(script, messages, offered)
+    if hit is None or hit[0].refuse_status is None:
+        return None
+    rule = hit[0]
+    asked = next((_text(m) for m in reversed(messages) if m.get("role") == "user"), "")
+    key = (script.rules.index(rule), asked)
+    if refused.get(key, 0) >= rule.refuse_times:
+        return None
+    refused[key] = refused.get(key, 0) + 1
+    return rule.refuse_status
+
+
 async def answer(script: Script, model: str, body: dict[str, Any]) -> Completion:
     messages: list[dict[str, Any]] = list(body.get("messages") or [])
     prompt_tokens = sum(len(_text(m).split()) for m in messages)
     tools: list[dict[str, Any]] = list(body.get("tools") or [])
     functions: list[dict[str, Any]] = [t.get("function") or {} for t in tools]
     offered = {str(f.get("name")) for f in functions}
-    # Native structured output (response_format json_schema, as pydantic-ai's NativeOutput sends): the answer is the
+    # Native structured output (response_format json_schema, as a turn with an output schema sends): the answer is the
     # message's content, so a rule naming the schema's tool (final_result) answers with its arguments as that content.
     fmt: dict[str, Any] = dict(body.get("response_format") or {})
     schema: dict[str, Any] = dict(fmt.get("json_schema") or {})
     native = str(schema.get("name") or "") if fmt.get("type") == "json_schema" else ""
     last = messages[-1] if messages else {}
+    # Ahead of the rules: an `after` rule for the refused tool would otherwise answer as if the change had run.
+    if _refused_for_plan(messages) is not None and (planned := _plan_then_retry(messages, offered)) is not None:
+        return planned
     if (hit := _rule_for(script, messages, offered | ({native} if native else set()))) is not None:
         matched, captured = hit
         if matched.calls:
@@ -226,7 +309,7 @@ async def answer(script: Script, model: str, body: dict[str, Any]) -> Completion
         if matched.tool:
             wanted = next((f.get("parameters") for f in functions if f.get("name") == matched.tool), None)
             filled = _fit(_fill(matched.arguments, captured), _declared(wanted))
-            call = {
+            call: Json = {
                 "id": f"call_fake_{len(messages)}",
                 "type": "function",
                 "function": {"name": matched.tool, "arguments": json.dumps(filled)},
@@ -234,11 +317,13 @@ async def answer(script: Script, model: str, body: dict[str, Any]) -> Completion
             return Completion(None, prompt_tokens, 1, [call])
         text = str(_fill(matched.text, captured))
         return Completion(text, prompt_tokens, len(text.split()))
+    if (retried := _plan_then_retry(messages, offered)) is not None:
+        return retried
     if last.get("role") == "user":
         asked = _text(last)
         specialists = sorted(n for n in offered if n.startswith("agent__"))
         if specialists and re.search(r"(?i)research|handbook|delegate|specialist", asked):
-            call = {
+            call: Json = {
                 "id": f"call_fake_{len(messages)}",
                 "type": "function",
                 "function": {"name": specialists[0], "arguments": json.dumps({"question": asked})},
@@ -249,13 +334,15 @@ async def answer(script: Script, model: str, body: dict[str, Any]) -> Completion
             args: dict[str, Any] = {}
             if named := re.search(r"(?i)hold for (.+?) for ([\d.]+)", asked):
                 args = {"customer": named.group(1).strip(), "amount": float(named.group(2))}
-            call = {
+            call: Json = {
                 "id": f"call_fake_{len(messages)}",
                 "type": "function",
                 "function": {"name": workflows[0], "arguments": json.dumps(args)},
             }
             return Completion(None, prompt_tokens, 1, [call])
-    if offered and last.get("role") == "user":
+    # Only a turn that scripts its own call or answer reaches the scripted model: its default for a forced call (the
+    # smallest valid arguments) would make a request no rule matches succeed with empty values instead of failing.
+    if offered and last.get("role") == "user" and re.search(r"\b(call \w+|answer \{)", _text(last)):
         scripted = await ScriptedProvider().complete(model, body)
         # A call, or its refusal of arguments that are not one JSON object ("call <tool>: ..."), is the answer.
         if scripted.tool_calls or (scripted.text or "").startswith("call "):
@@ -316,6 +403,8 @@ def create_app(script: Script, api_key: str | None = None, azure_region: str = "
     # The sampling and thinking settings of each chat request, newest last, never its messages: a use case reads them
     # to see that settings saved on an agent reached the provider as models-service fitted them.
     received: list[dict[str, Any]] = []
+    # How often each refusing rule has refused each question (`refusal`).
+    refused: dict[tuple[int, str], int] = {}
 
     def wrong_key(request: Request) -> JSONResponse | None:
         sent = request.headers.get("authorization")
@@ -335,6 +424,9 @@ def create_app(script: Script, api_key: str | None = None, azure_region: str = "
         return None
 
     async def reply(body: dict[str, Any], model: str, *, azure: bool, stream_usage: bool = True) -> Response:
+        if (status := refusal(script, body, refused)) is not None:
+            busy = {"message": "The model is busy. Try again shortly.", "type": "rate_limit_error", "code": "busy"}
+            return JSONResponse({"error": busy}, status_code=status)
         done = await answer(script, model, body)
         messages: list[Any] = list(body.get("messages") or [])
         base = {"id": f"chatcmpl-fake-{len(messages)}", "created": 0, "model": model}
@@ -357,7 +449,7 @@ def create_app(script: Script, api_key: str | None = None, azure_region: str = "
                             frame = {**base, "object": "chat.completion.chunk", "choices": [checked]}
                             yield f"data: {json.dumps(frame)}\n\n"
                     elif azure:
-                        choices: list[dict[str, Any]] = chunk["choices"]
+                        choices = [json_object(c) for c in json_list(chunk["choices"])]
                         out = {**chunk, "choices": [{**c, "content_filter_results": {}} for c in choices]}
                     yield f"data: {json.dumps({**base, **out})}\n\n"
                 yield "data: [DONE]\n\n"
@@ -396,6 +488,21 @@ def create_app(script: Script, api_key: str | None = None, azure_region: str = "
         body: dict[str, Any] = await request.json()
         received.append({k: body[k] for k in _SETTINGS if k in body})
         return await reply(body, str(body.get("model") or "unknown"), azure=False)
+
+    @app.post("/v1/embeddings")
+    async def embeddings(request: Request) -> Response:  # pyright: ignore[reportUnusedFunction]
+        if (refused := wrong_key(request)) is not None:
+            return refused
+        body: dict[str, Any] = await request.json()
+        given = body.get("input")
+        texts = [given] if isinstance(given, str) else [str(t) for t in json_list(given)]
+        width = int(body.get("dimensions") or SCRIPTED_WIDTH)
+        rows = [
+            {"object": "embedding", "index": i, "embedding": scripted_vector(t, width)} for i, t in enumerate(texts)
+        ]
+        tokens = sum(len(t.split()) for t in texts)
+        usage = {"prompt_tokens": tokens, "total_tokens": tokens}
+        return JSONResponse({"object": "list", "data": rows, "model": body.get("model"), "usage": usage})
 
     @app.get("/received")
     async def settings_received() -> list[dict[str, Any]]:  # pyright: ignore[reportUnusedFunction]

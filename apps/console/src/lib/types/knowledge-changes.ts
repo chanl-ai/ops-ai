@@ -5,7 +5,7 @@ import type { ListParams } from './query';
 type Kb = OpsAI['raw']['kb'];
 type Reply<K extends keyof Kb> = Awaited<ReturnType<Kb[K]>>;
 
-type ServedChange = Reply<'changes_get_change'>;
+type ServedChange = Reply<'changes_get'>;
 export type ChangeOrigin = ServedChange['origin'];
 export type ChangeStatus = ServedChange['status'];
 export type TrustState = ServedChange['trust'];

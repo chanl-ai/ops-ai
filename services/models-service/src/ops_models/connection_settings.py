@@ -76,6 +76,12 @@ class ModelConnectionSettings(BaseSettings):
     # The model the shared default's `default` and `assistant` call; unset, each calls a model of its own name, which
     # the fake and a gateway that maps names answer.
     provider_model_id: str | None = Field(default=None, validation_alias=AliasChoices("OPS_PROVIDER_MODEL_ID"))
+    # The model the install's embedding alias (OPS_EMBEDDING_ALIAS) calls, written at start-up when that alias is
+    # missing. Unset, an OpenAI connection uses text-embedding-3-small; an Azure resource writes none until it names
+    # its embedding deployment here.
+    provider_embedding_model_id: str | None = Field(
+        default=None, validation_alias=AliasChoices("OPS_PROVIDER_EMBEDDING_MODEL_ID")
+    )
     # The name of the saved provider key the shared connection signs in with.
     provider_key_name: str | None = Field(default=None, validation_alias=AliasChoices("OPS_PROVIDER_KEY_NAME"))
 

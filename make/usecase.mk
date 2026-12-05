@@ -15,11 +15,18 @@ USECASE := node $(ROOT)/scripts/usecase.mjs
 # At most USECASE_SLOTS runs on this Mac at once (each starts its own stack); the rest wait for a slot.
 USECASE_SLOTS ?= 3
 usecase-test-run = python3 scripts/at-most.py $(USECASE_SLOTS) usecase -- $(USECASE)
-usecase-test: ## Run use cases: make usecase-test UC=<id> LAYER=api|sdk|cli|ui (both optional; needs make db-up)
-	@$(usecase-test-run) test $(if $(UC),--uc $(UC)) $(if $(LAYER),--layer $(LAYER))
+# ENV=staging runs the use cases the Deployed column marks safe (any layer their row lists) against your staging app (STG_APP from
+# ~/.config/ops-ai/staging.env), signed in as the role accounts in staging-roles.env (make env-pull fetches both files
+# from your secrets manager; optional). The guard in the runner and lib/deployed_guard.py refuse any other host.
+usecase-env = $(if $(filter staging,$(ENV)),. $(ROOT)/deploy/fly/stg_env.sh; OPS_ENV=staging OPS_USECASE_STAGING_HOST=$$STG_APP.fly.dev OPS_USECASE_BASE_URL=https://$$STG_APP.fly.dev )
+# FRESH=1 or FRESH=0 per service before a local run, so a hand-back can quote what the running stack served
+# (scripts/stack.sh head-fresh; OPS_REQUIRE_FRESH=1 refuses). Staging runs skip it.
+usecase-fresh = $(if $(filter staging,$(ENV)),,bash $(STACK) head-fresh && )
+usecase-test: ## Run use cases: make usecase-test UC=<id> LAYER=api|sdk|cli|ui (both optional; needs make db-up); a script on client()/scratch() runs against the stack `make up` started (ENV=local, default); ENV=staging runs one marked safe, on any layer it lists, against staging as its role accounts, creating and deleting its own data
+	@$(usecase-fresh)$(usecase-env)$(usecase-test-run) test $(if $(UC),--uc $(UC)) $(if $(LAYER),--layer $(LAYER))
 
 usecase-batch: ## Run a list of use cases in parallel, USECASE_SLOTS at a time: make usecase-batch UCS="uc-013:ui uc-607:api uc-590" (id or id:layer; one log each under .logs/usecases/batch/)
-	@python3 scripts/usecase_batch.py --slots $(USECASE_SLOTS) $(UCS)
+	@$(usecase-fresh)python3 scripts/usecase_batch.py --slots $(USECASE_SLOTS) $(UCS)
 
 usecase-extract: ## A use case page's code as one file per tab (Python, TypeScript, CLI) under .logs/usecases/pages/: make usecase-extract UC=<id>
 	@$(USECASE) extract $(UC)
@@ -76,7 +83,7 @@ usecase-update: ## Where a use case's doc and scripts are, and the steps changed
 	@$(USECASE) update $(UC)
 
 usecase-run: ## Run one use case with each step in plain words: make usecase-run UC=<id> [LAYER=api|sdk|cli|ui]
-	@$(usecase-test-run) run $(UC) $(LAYER)
+	@$(usecase-fresh)$(usecase-test-run) run $(UC) $(LAYER)
 
 usecase-index: ## Rebuild docs/usecases/index.md from the registry and docs
 	@$(USECASE) index

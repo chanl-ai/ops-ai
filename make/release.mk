@@ -12,16 +12,16 @@ release-proof: ## Install a package from its tarball alone and walk it (PACKAGE=
 	@test -n "$(PACKAGE)" || { echo "release-proof: set PACKAGE to dist/ops-ai-<version>.tar.gz"; exit 2; }
 	sh $(ROOT)/deploy/release/proof.sh "$(PACKAGE)"
 
-release-start: ## release/V from origin/develop with one version commit and a PR into main (V=X.Y.Z; DRY=1 prints, DRY=0 pushes and opens)
+release-start: ## A PR into develop with one commit that sets version V and writes the release notes (V=X.Y.Z; DRY=1 prints, DRY=0 pushes and opens)
 	DRY=$(or $(DRY),1) python3 $(ROOT)/scripts/release.py start
 
 hotfix-start: ## hotfix/NAME from the newest vX.Y.Z tag with one version commit and a PR into main (V=X.Y.Z NAME=<what>; DRY=0 pushes and opens)
 	DRY=$(or $(DRY),1) python3 $(ROOT)/scripts/release.py hotfix-start
 
-release-rc: ## Tag the release or hotfix branch's tip vX.Y.Z-rc.N once its staging deploy and walk passed (DRY=0 pushes the tag)
+release-rc: ## Tag a develop commit vX.Y.Z-rc.N, deploy it to staging, point rc/V at it and open its PR into main (V=X.Y.Z, AT=<commit>; DRY=0 does it)
 	DRY=$(or $(DRY),1) python3 $(ROOT)/scripts/release.py rc
 
-release-doctor: ## Check the release flow is one path: stale mentions, matching versions, the docs' targets (LIVE=1 also reads GitHub: branches, tags, merge-back)
+release-doctor: ## Check the release flow is one path: stale mentions, matching versions, the docs' targets (LIVE=1 also reads GitHub: branches, tags, hotfixes develop lacks)
 	python3 $(ROOT)/scripts/release_doctor.py $(if $(LIVE),--live)
 
 install-proof: ## A fresh clone, ./install.sh on images pulled from GHCR, walk, rerun, upgrade, backup, restore, DBA mode (SOURCE, REF; BUILD=1 builds the commit's images into a local registry first)

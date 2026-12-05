@@ -1,12 +1,15 @@
 'use client';
 
 import * as React from 'react';
+import { toast } from 'sonner';
 import { keepPreviousData, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 
 import { usePagedQuery } from '@/hooks/paged-query';
 import { api } from '@/lib/api';
+import { ApiError } from '@/lib/api/contract';
 import { IdleTimeout, withIdleTimeout } from '@/lib/api/idle';
 import { withPart } from '@/lib/chat-parts';
+import { applyTurnFrame } from '@/lib/turn-blocks';
 import type { BudgetAnswer, ChatFilters, ChatMessage, ChatThreadListParams, ChatThreadInput, ChatThreadPatch, MessageFeedback, SendInput, WidgetAction } from '@/lib/types/chat';
 import type { ListParams } from '@/lib/types/query';
 import { teamKey, useTeamInfiniteQuery, useTeamQuery } from './team-query';
@@ -21,13 +24,13 @@ export const ck = {
 
 export const useChatAgents = () => useTeamQuery({ queryKey: ck.agents, queryFn: async () => (await api.chat.agents()) ?? [], staleTime: 60_000 });
 export const useChatThreads = (p: ListParams<ChatFilters>) => usePagedQuery({ queryKey: ck.threads(p), queryFn: () => api.chat.threads.list(p) });
-/** The rail: the first page, then one more page per `fetchNextPage`, each after the last row's cursor. */
-export const useChatThreadPages = (p: Omit<ChatThreadListParams, 'page' | 'cursor'>) =>
+/** The rail: the first page, then the next page of the shared list contract per `fetchNextPage`. */
+export const useChatThreadPages = (p: Omit<ChatThreadListParams, 'page'>) =>
   useTeamInfiniteQuery({
     queryKey: ck.rail(p),
-    queryFn: ({ pageParam }) => api.chat.threads.list({ ...p, page: 1, cursor: pageParam }),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (last) => last.nextCursor,
+    queryFn: ({ pageParam }) => api.chat.threads.list({ ...p, page: pageParam }),
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.pagination.hasNext ? last.pagination.page + 1 : undefined),
     placeholderData: keepPreviousData,
   });
 export const useChatThread = (id: string | undefined) => useTeamQuery({ queryKey: ck.thread(id ?? ''), queryFn: () => api.chat.threads.get(id!), enabled: !!id });
@@ -83,6 +86,10 @@ export interface LiveTurn {
   streaming: boolean;
   /** The request failed before the server stored anything; the typed message is kept so it can be resent. */
   failed?: { message: string; input: SendInput };
+  /** The reply's run, from its first frame: Stop cancels it on the server. */
+  runId?: string;
+  /** Stop was pressed and the cancel sent; the stream ends on its own with the reply marked stopped. */
+  stopping?: boolean;
 }
 
 let turns: Record<string, LiveTurn> = {};
@@ -120,7 +127,7 @@ async function run(qc: QueryClient, threadId: string, input: SendInput, cutFrom?
     [threadId]: {
       threadId,
       cutFrom,
-      userMessage: input.regenerate ? undefined : { id: input.edit ?? 'pending-user', role: 'user', content: input.content, at, attachments: input.attachments },
+      userMessage: input.regenerate || input.retry ? undefined : { id: input.edit ?? 'pending-user', role: 'user', content: input.content, at, attachments: input.attachments },
       assistant: { id: 'pending-assistant', role: 'assistant', content: '', at },
       phase: 'sending',
       streaming: true,
@@ -137,7 +144,12 @@ async function run(qc: QueryClient, threadId: string, input: SendInput, cutFrom?
       if (ev.type === 'start') {
         messageId = ev.messageId;
         started = true;
-        patch(threadId, (t) => ({ ...t, userMessage: ev.userMessage ?? t.userMessage, assistant: { ...t.assistant, id: ev.messageId }, phase: 'thinking' }));
+        patch(threadId, (t) => ({ ...t, userMessage: ev.userMessage ?? t.userMessage, assistant: { ...t.assistant, id: ev.messageId }, phase: 'thinking', runId: ev.runId ?? undefined }));
+        // Stop pressed before the run was named: cancel it now; a server that names no run gets the stream closed.
+        if (turns[threadId]?.stopping) {
+          if (ev.runId) cancelRun(threadId, ev.runId);
+          else ctrl.abort();
+        }
       } else if (ev.type === 'status') patch(threadId, (t) => ({ ...t, phase: ev.phase }));
       else if (ev.type === 'tool_start') patch(threadId, (t) => ({ ...t, assistant: { ...t.assistant, toolCalls: [...(t.assistant.toolCalls ?? []), ev.call] } }));
       else if (ev.type === 'tool_end') patch(threadId, (t) => ({ ...t, assistant: { ...t.assistant, toolCalls: (t.assistant.toolCalls ?? []).map((c) => (c.id === ev.call.id ? ev.call : c)) } }));
@@ -146,7 +158,11 @@ async function run(qc: QueryClient, threadId: string, input: SendInput, cutFrom?
       else if (ev.type === 'text') patch(threadId, (t) => ({ ...t, phase: 'writing', assistant: { ...t.assistant, content: t.assistant.content + ev.delta } }));
       else if (ev.type === 'replace') patch(threadId, (t) => ({ ...t, assistant: { ...t.assistant, content: ev.text } }));
       else if (ev.type === 'citations') patch(threadId, (t) => ({ ...t, assistant: { ...t.assistant, citations: ev.citations } }));
-      else if (ev.type === 'done') patch(threadId, (t) => ({ ...t, assistant: ev.message }));
+      else if (ev.type === 'mode' || ev.type === 'plan' || ev.type === 'agent_asked' || ev.type === 'handoff')
+        patch(threadId, (t) => ({ ...t, assistant: { ...t.assistant, turn: applyTurnFrame(t.assistant.turn, ev, t.assistant.content.length) } }));
+      else if (ev.type === 'done')
+        // The stored message carries the turn's blocks, rebuilt from the run as a reload rebuilds them.
+        patch(threadId, (t) => ({ ...t, assistant: { ...ev.message, turn: ev.message.turn ?? t.assistant.turn } }));
       // The reply keeps the service's message and the refusal's code; the message view words the code for its reader.
       else if (ev.type === 'error') patch(threadId, (t) => ({ ...t, assistant: { ...ev.partial, error: ev.message, errorCode: ev.code ?? ev.partial?.errorCode, errorKind: ev.kind, errorRetryable: ev.retryable } }));
     }
@@ -158,8 +174,16 @@ async function run(qc: QueryClient, threadId: string, input: SendInput, cutFrom?
       await qc.invalidateQueries({ queryKey: ['chat'] });
       return;
     }
+    // A refused retry (409) leaves the failed reply as it was: the sentence goes in a toast, no live turn stays.
+    if (input.retry && e instanceof ApiError && e.status === 409) {
+      toast.error(e.message);
+      clear(threadId);
+      return;
+    }
     if (!ctrl.signal.aborted && !started) {
       patch(threadId, (t) => ({ ...t, streaming: false, failed: { message: (e as Error).message, input } }));
+      // The server may have stored the question before failing; read it back so the thread shows it once.
+      await qc.invalidateQueries({ queryKey: ['chat'] });
       return;
     }
   } finally {
@@ -199,6 +223,26 @@ export function useStreamingThreadIds() {
   return React.useMemo(() => new Set(ids ? ids.split(',') : []), [ids]);
 }
 
+/** Asks the server to cancel the reply's run; when the run already ended (409) or the call fails, the stream is closed. */
+function cancelRun(threadId: string, runId: string) {
+  api.chat.stop(threadId, runId).catch(() => controllers[threadId]?.abort());
+}
+
+/**
+ * Stops the reply in a thread: the server is asked to cancel its run, so no further model or tool call starts, and the
+ * stream ends with the reply stored as stopped. Closing the stream alone would not stop the run, which goes on for a
+ * reader who left. A press before the first frame names the run is kept and sent when it does; a second press does
+ * nothing.
+ */
+function stopReply(threadId: string) {
+  const t = turns[threadId];
+  if (!t?.streaming || t.stopping) return;
+  patch(threadId, (x) => ({ ...x, stopping: true }));
+  if (t.runId) cancelRun(threadId, t.runId);
+  // Started without a run named (the mock): closing the stream is all there is.
+  else if (t.phase !== 'sending') controllers[threadId]?.abort();
+}
+
 /** Stops every reply in flight; the chat pages call it when the person leaves chat altogether. */
 export const abortAllReplies = () => Object.values(controllers).forEach((c) => c.abort());
 
@@ -207,7 +251,7 @@ export function useSendMessage() {
   return React.useMemo(
     () => ({
       send: (threadId: string, input: SendInput, cutFrom?: string) => void run(qc, threadId, input, cutFrom),
-      stop: (threadId: string) => controllers[threadId]?.abort(),
+      stop: stopReply,
       dismiss: (threadId: string) => clear(threadId),
     }),
     [qc],

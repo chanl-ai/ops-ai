@@ -13,7 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable
-from typing import TypedDict, cast
+from typing import TYPE_CHECKING, TypedDict, cast
 
 from fastapi.responses import JSONResponse
 from langgraph.config import get_config
@@ -22,7 +22,7 @@ from ops_access import can
 from ops_access.platform_events import POLICY_CHANGED, TEAM_CREATED, Handler
 from ops_agent_kernel.ports import ToolOutcome
 from ops_agent_kernel.types import ToolGrant
-from ops_contracts.chat import ChatMessage
+from ops_contracts.chat import ToolCall
 from ops_engine.node_types import start_form
 from ops_service_kit.errors import ApiError
 from ops_service_kit.http import Json, JsonList
@@ -42,6 +42,11 @@ from .child_runs import TURN_PERSON, ChildRuns, engine_workflows
 from .deps import Runtime
 from .run_starts import REGISTRY
 from .runs import graph_store
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from .chat_threads import MessageDraft
 
 log = get_logger("ops_agents.ops_tools")
 # Every team's Ops Assistant id starts so; the start-up catch-up finds the teams by it.
@@ -514,14 +519,16 @@ async def _filled(rt: Runtime, me: Principal, card: Json) -> Json:
     return {"type": kind, "id": ref, "view": view}
 
 
-async def fill_cards(rt: Runtime, me: Principal, messages: list[ChatMessage]) -> None:
+async def fill_cards(rt: Runtime, me: Principal, messages: Sequence[MessageDraft]) -> None:
     """Fills each Ops tool call's card references in place as `me`, the person reading the thread, so a card always
     draws its record's current state and only what the reader may see. Called on every thread read."""
     for message in messages:
         # A record drawn once in a reply is not drawn again when a later call there returns it too (find_cases, then
         # get_case on the same case).
         drawn: set[tuple[str, str]] = set()
+        calls: list[ToolCall] = []
         for call in message.tool_calls or []:
+            calls.append(call)
             raw: object = call.output
             if call.server != OPS_SERVER or not isinstance(raw, dict):
                 continue
@@ -532,7 +539,10 @@ async def fill_cards(rt: Runtime, me: Principal, messages: list[ChatMessage]) ->
             refs = [c for c in cards if isinstance(c, dict)]
             fresh = [c for c in refs if (str(c.get("type")), str(c.get("id"))) not in drawn]
             drawn |= {(str(c.get("type")), str(c.get("id"))) for c in fresh}
-            call.output = {**output, "cards": [await _filled(rt, me, c) for c in fresh]}
+            filled = {**output, "cards": [await _filled(rt, me, c) for c in fresh]}
+            calls[-1] = call.model_copy(update={"output": filled})
+        if message.tool_calls:
+            message.tool_calls = calls
 
 
 def team_created_handlers(runtime: Callable[[], Runtime]) -> dict[str, Handler]:

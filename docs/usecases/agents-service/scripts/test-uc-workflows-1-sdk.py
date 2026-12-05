@@ -68,7 +68,7 @@ with platform(), agents(env=AUTH):
     maya = OpsAI.sign_in(MAYA, PASSWORD, team="team_ops", **CONN)
     james.raw.agents.workflows_create_definition({"definition": DEFINITION})
     review = james.raw.agents.workflows_request_definition_publish(WID, {"note": "First release."})
-    maya.raw.agents.reviews_decide_publish_request(review["id"], {"decision": "approved", "reason": "Checked."})
+    maya.raw.agents.publish_requests_decide(review["id"], {"decision": "approved", "reason": "Checked."})
     stage = james.raw.agents.workflows_get_definition(WID).get("stage")
 
     with engine_worker("ucwf1-sdk"):
@@ -106,7 +106,7 @@ with platform(), agents(env=AUTH):
 
         due = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
         later = james.workflows.schedule(WID, input={"day": "wednesday"}, key=f"morning-{TAG}-3", due_at=due)
-        held = james.raw.agents.workflows_get_engine_run(later["runId"])
+        held = james.raw.agents.runs_get_engine(later["runId"])
         check(
             "4 a tick due in an hour stays queued while the due ones have finished",
             held.get("status") == "queued",

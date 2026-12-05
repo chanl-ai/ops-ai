@@ -80,7 +80,7 @@ class ToolModuleReviewInput(In):
     requested_by: str | None = Field(default=None, min_length=3, max_length=320)
 
 
-@open_router.post("", response_model=Envelope[PublishReview], status_code=201)
+@open_router.post("", name="open", tags=["publish-requests"], response_model=Envelope[PublishReview], status_code=201)
 async def open_publish_request(
     rt: Rt,
     me: Caller,
@@ -113,6 +113,8 @@ class EgressHostReviewInput(In):
 
 @open_router.post(
     "/egress-hosts",
+    name="open_egress_host",
+    tags=["publish-requests"],
     response_model=Envelope[PublishReview],
     status_code=201,
     responses={200: {"model": Envelope[PublishReview], "description": "The request already open, or refused, for it"}},
@@ -132,17 +134,19 @@ async def open_egress_host_request(
     return ok(await publish_reviews.view(rt, req), status=201 if made else 200)
 
 
-@router.get("/{request_id}", response_model=Envelope[PublishReview])
+@router.get("/{request_id}", name="get", tags=["publish-requests"], response_model=Envelope[PublishReview])
 async def get_publish_request(rt: Rt, request_id: str) -> JSONResponse:
     return ok(await publish_reviews.get(rt, request_id))
 
 
-@router.post("/{request_id}/decision", response_model=Envelope[PublishReview])
+@router.post("/{request_id}/decision", name="decide", tags=["publish-requests"], response_model=Envelope[PublishReview])
 async def decide_publish_request(rt: Rt, me: Me, request_id: str, body: DecisionInput) -> JSONResponse:
     return ok(await publish_reviews.decide(rt, me, request_id, decision=body.decision, reason=body.reason))
 
 
-@router.post("/{request_id}/withdraw", response_model=Envelope[PublishReview])
+@router.post(
+    "/{request_id}/withdraw", name="withdraw", tags=["publish-requests"], response_model=Envelope[PublishReview]
+)
 async def withdraw_publish_request(rt: Rt, me: Me, request_id: str) -> JSONResponse:
     """The requester takes back their waiting request, so the version can be changed and sent again (a new request
     with `follows` naming this one). 403 `not_requester` for anyone else; 409 `already_decided` once decided."""

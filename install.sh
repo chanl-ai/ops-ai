@@ -50,8 +50,8 @@ Options (install; each is also an answers-file key, shown in brackets):
   --model test|URL          [MODEL] the test model, or an OpenAI-compatible base URL ending in /v1
   --model-name ID           [MODEL_NAME] the provider's model id
   --model-key-file F        [MODEL_API_KEY] the provider key; stored in Secrets through the API, never in ops-ai.env
-  --model-input-price N     [MODEL_INPUT_PRICE] per million input tokens (default 0)
-  --model-output-price N    [MODEL_OUTPUT_PRICE] per million output tokens (default 0)
+  --model-input-price N     [MODEL_INPUT_PRICE] per million input tokens (default: the model catalog's price)
+  --model-output-price N    [MODEL_OUTPUT_PRICE] per million output tokens (default: the model catalog's price)
   --model-budget N          [MODEL_BUDGET] each model key's spending cap (default 100)
   --version V               [VERSION] image version (default: this checkout's tag, else deploy/release/version)
   --build                   build the images from this checkout instead of pulling them
@@ -147,6 +147,10 @@ if [ -n "$ANSWERS" ]; then
   done <"$ANSWERS"
   [ "$A_IMAGES" != offline ] || [ -n "$A_OFFLINE" ] || die "answers file: IMAGES=offline needs OFFLINE=<images.tar.gz>"
 fi
+
+# Checked once for every command and for a first run and a re-run alike, before anything starts.
+[ -n "$A_MODEL_INPUT_PRICE" ] && [ -n "$A_MODEL_OUTPUT_PRICE" ] || [ -z "$A_MODEL_INPUT_PRICE$A_MODEL_OUTPUT_PRICE" ] ||
+  die "set both MODEL_INPUT_PRICE and MODEL_OUTPUT_PRICE (--model-input-price and --model-output-price), or neither"
 
 # --- the settings file --------------------------------------------------------------------------------------------------
 
@@ -500,7 +504,7 @@ write_env() {
     if [ "$MODEL_KIND" = provider ]; then printf 'OPS_INSTALL_MODEL_URL=%s\nOPS_INSTALL_MODEL_NAME=%s\n' "$A_MODEL" "$A_MODEL_NAME"; fi
     if [ "$DB_MODE" = dba ]; then printf 'OPS_INSTALL_DB_ADMIN=%s\n' "${DB_USER:-}"; fi
   } >>"$ENV_FILE"
-  say "keys generated: $(grep -c '^OPS_SVC_KEY_[A-Z]*=.' "$ENV_FILE") service keys, platform, review and secrets keys (not shown)"
+  say "keys generated: $(grep -c '^OPS_SVC_KEY_[A-Z]*=.' "$ENV_FILE") service keys, platform, review, session-token and secrets keys (not shown)"
 }
 
 connect_model() {
@@ -521,7 +525,9 @@ connect_model() {
         OPS_INSTALL_SECRET_NAME=$SECRET_NAME OPS_INSTALL_SECRET_VALUE=$A_MODEL_API_KEY api secret
     fi
     ref=(--key-ref "$SECRET_NAME")
-    prices=(--input-price "${A_MODEL_INPUT_PRICE:-0}" --output-price "${A_MODEL_OUTPUT_PRICE:-0}" --budget "${A_MODEL_BUDGET:-100}")
+    # Unset prices are left out, so models-service uses the catalog's; set both for a model it does not list.
+    prices=(--budget "${A_MODEL_BUDGET:-100}")
+    if [ -n "$A_MODEL_INPUT_PRICE$A_MODEL_OUTPUT_PRICE" ]; then prices+=(--input-price "$A_MODEL_INPUT_PRICE" --output-price "$A_MODEL_OUTPUT_PRICE"); fi
     say "model: $model at $base, its key the account's model provider key $SECRET_NAME"
   fi
   for kid in agents documents; do
@@ -619,7 +625,7 @@ install() {
 # The first pull, before the real env file exists: every ${VAR:?} in app.yaml must resolve, so the stub fills them.
 get_images_stub() {
   local s
-  for s in OPS_PLATFORM_SIGNING_KEY OPS_REVIEW_KEY OPS_SECRETS_KEY OPS_DATABASE_URL OPS_DATABASE_URL_PLATFORM; do printf '%s=stub\n' "$s" >>"$ENV_FILE"; done
+  for s in OPS_PLATFORM_SIGNING_KEY OPS_REVIEW_KEY OPS_SESSION_TOKEN_KEY OPS_SECRETS_KEY OPS_DATABASE_URL OPS_DATABASE_URL_PLATFORM; do printf '%s=stub\n' "$s" >>"$ENV_FILE"; done
   # Read from the compose file, not $SERVICES: the runner has a service key but no database of its own.
   for s in $(grep -o 'OPS_SVC_KEY_[A-Z]*' "$COMPOSE_DIR/app.yaml" | sort -u); do printf '%s=stub\n' "$s" >>"$ENV_FILE"; done
   get_images

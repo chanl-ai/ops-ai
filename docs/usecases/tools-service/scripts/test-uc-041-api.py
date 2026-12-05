@@ -7,7 +7,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from usecase_harness import AGENTS_PORT, agents, check, data, finish, service_headers, tools
+from usecase_harness import in_team, AGENTS_PORT, agents, check, data, finish, service_headers, tools
 
 THREAD = f"uc041_{int(time.time())}"
 MODULE = "/v1/tool-modules/mod_core_banking"
@@ -67,7 +67,7 @@ with tools(settings={"OPS_AGENTS_URL": f"http://127.0.0.1:{AGENTS_PORT}"}) as gw
             "a workflow agents-service does not have is refused (400)", fixture.status_code == 400, fixture.text[:200]
         )
         orphan = api.post(
-            "/v1/workflows", json={"name": "Orphan flow", "trigger": "manual"}, headers={"X-Team-Id": "team_nobody"}
+            "/v1/workflows", json={"name": "Orphan flow", "trigger": "manual"}, headers=in_team("team_nobody")
         )
         orphan_id = data(orphan).get("id") if orphan.status_code == 201 else ""
         time.sleep(31)  # past the workflow list's 30 s cache, so tools-service sees the new workflow

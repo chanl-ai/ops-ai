@@ -18,6 +18,7 @@ from pydantic.alias_generators import to_camel
 from ops_agent_kernel.prompt_writer import titled
 from ops_agent_kernel.steps import IfNot, Jump, Ref, ReturnField, StepCheck
 from ops_agents.activities.agent_limits import AgentLimits
+from ops_contracts.chat import StepUsage
 
 # The envelope models live in ops_service_kit.http; the routers keep importing them from here.
 from ops_service_kit.http import (
@@ -317,6 +318,7 @@ class CitationView(Out):
     kb_id: str | None = None
     kb_name: str | None = None
     page: int | None = None
+    piece_number: int | None = None
     quote: str | None = None
 
 
@@ -455,14 +457,6 @@ class LoadedSkill(Out):
     inputs: dict[str, str] | None = None
 
 
-class TurnUsage(Out):
-    """Tokens one test turn spent, on the alias it ran on."""
-
-    input_tokens: int
-    output_tokens: int
-    model: str
-
-
 class AgentTestTurn(Out):
     reply: str
     tool_calls: list[ToolCallView]
@@ -470,7 +464,8 @@ class AgentTestTurn(Out):
     took_ms: int
     # The model alias the turn ran on: the agent's, or the runtime's when the agent names none.
     model: str
-    usage: TurnUsage
+    # Calls and tokens the turn spent, and the alias it ran on.
+    usage: StepUsage
     would_pause: WouldPause | None = None
     # What the reply could use and did: the bases it searched, the tools it holds, and the skills and
     # guardrails the turn loaded and checked.
@@ -483,6 +478,9 @@ class AgentTestTurn(Out):
     blocked_by: BlockedBy | None = None
     # Whether the turn searched its knowledge bases; false when a rule refused the question first.
     searched: bool = False
+    # The modes the turn used, in order (direct, plan, helpers, sandbox), and its typed answer when it has one.
+    modes: list[str] = Field(default_factory=list[str])
+    output: JsonValue | None = None
     # Why the turn ended with no reply (a model or tool failure); absent on a turn that answered.
     error: str | None = None
 
@@ -614,6 +612,12 @@ class AppTool(Out):
 
 class AppToolsPage(OptionsPage):
     data: list[AppTool]  # pyright: ignore[reportIncompatibleVariableOverride]
+
+
+class AppToolIds(Out):
+    """Every tool of one app a search matches that the agent does not hold yet, for the picker's Select all."""
+
+    ids: list[str]
 
 
 class PromptVariable(Out):
@@ -1114,13 +1118,6 @@ class Sla(Out):
     events: list[SlaEvent]
 
 
-class CostTotals(Out):
-    calls: int
-    input_tokens: int
-    output_tokens: int
-    cost: str
-
-
 class BudgetCaps(Out):
     max_calls: int | None
     max_tokens: int | None
@@ -1137,8 +1134,16 @@ class ThreadState(Out):
     next: list[str]
     interrupt: dict[str, JsonValue] | None
     sla: Sla | None
-    cost: CostTotals | None
+    cost: StepUsage | None
     budget: BudgetCaps | None
+
+
+class RunStopping(Out):
+    """A stop asked for: the run ends at its next model or tool call, with stop reason `cancelled`."""
+
+    thread_id: str
+    run_id: str
+    status: Literal["stopping"]
 
 
 class RunJournalEntry(Out):
@@ -1151,7 +1156,7 @@ class RunJournalEntry(Out):
     owner: str | None
     generation: int | None
     crashed: dict[str, JsonValue] | None
-    cost: CostTotals | None
+    cost: StepUsage | None
 
 
 class Migrated(Out):
@@ -1932,17 +1937,6 @@ class PublishBlocker(Out):
     message: str
     # An eval problem's steps, as the Evals page shows them.
     details: EvalGateDetails | None = None
-
-
-class BriefDraft(Out):
-    """A proposed text per brief heading, drafted from a description. Nothing is saved: each heading is accepted or
-    skipped in the console, and an accepted one saves as an ordinary edit of the brief."""
-
-    job: str
-    how_to_answer: str
-    hand_off: list[str]
-    examples: str
-    never: list[str]
 
 
 class AgentPrompt(Out):

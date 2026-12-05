@@ -59,24 +59,24 @@ export type SignInProviderKind = 'password' | 'oidc' | 'saml';
 export type JitRole = 'chat_user' | 'viewer' | 'builder' | 'approver';
 
 /** A listed domain: it routes sign-in only once `verifiedAt` is set, after `record` was published in its DNS. */
-export type DomainCheck = Reply<'sign_in_providers_list_signin_providers'>[number]['verification'][number];
+export type DomainCheck = Reply<'sign_in_providers_list'>[number]['verification'][number];
 
-export type OidcSettings = NonNullable<Reply<'sign_in_providers_list_signin_providers'>[number]['oidc']>;
+export type OidcSettings = NonNullable<Reply<'sign_in_providers_list'>[number]['oidc']>;
 
-export type SamlSettings = NonNullable<Reply<'sign_in_providers_list_signin_providers'>[number]['saml']>;
+export type SamlSettings = NonNullable<Reply<'sign_in_providers_list'>[number]['saml']>;
 
-export type GroupRule = Narrow<NonNullable<Reply<'sign_in_providers_list_signin_providers'>[number]['groups']>['map'][number], { role: JitRole }>;
+export type GroupRule = Narrow<NonNullable<Reply<'sign_in_providers_list'>[number]['groups']>['map'][number], { role: JitRole }>;
 
 export type SignInProvider = Narrow<
-  Reply<'sign_in_providers_list_signin_providers'>[number],
+  Reply<'sign_in_providers_list'>[number],
   {
     jit: { team: string | null; role: JitRole } | null;
     /** Identity provider groups to teams; set through the API, kept as is by the console's form. */
-    groups: (Omit<NonNullable<Reply<'sign_in_providers_list_signin_providers'>[number]['groups']>, 'map'> & { map: GroupRule[] }) | null;
+    groups: (Omit<NonNullable<Reply<'sign_in_providers_list'>[number]['groups']>, 'map'> & { map: GroupRule[] }) | null;
   }
 >;
 
-type ProviderIn = Body<'sign_in_providers_save_signin_provider'>;
+type ProviderIn = Body<'sign_in_providers_save'>;
 type SamlIn = NonNullable<ProviderIn['saml']>;
 
 /** The schema lists the SAML switches as required although platform-service defaults them, so the console may leave them out. */

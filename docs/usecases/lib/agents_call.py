@@ -10,7 +10,7 @@ import sys
 from uuid import uuid4
 
 import httpx
-from usecase_harness import service_headers
+from usecase_harness import in_team, service_headers
 
 
 def main() -> None:
@@ -18,7 +18,7 @@ def main() -> None:
     account = sys.argv[6] if len(sys.argv) > 6 else None
     context: dict[str, str] = {"environment": "live", **({"account": account} if account else {})}
     body = {"tool": tool, "input": json.loads(given), "key": uuid4().hex, "runContext": context}
-    headers = service_headers("tools", tenant=tenant, service="agents", team=team) | {"X-Team-Id": team}
+    headers = service_headers("tools", tenant=tenant, service="agents", team=team) | in_team(team)
     r = httpx.post(f"{base}/v1/calls", json=body, headers=headers, timeout=60)
     print(json.dumps({"status": r.status_code, "body": r.json()}))
 

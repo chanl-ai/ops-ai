@@ -1,4 +1,5 @@
-"""runner-service routes: `POST /v1/runs` runs one function, and `/health`.
+"""runner-service routes: `POST /v1/runs` runs one function, `GET /v1/imports` lists the modules a function may
+import, and `/health`.
 
 Only tools-service calls it, with a service token naming the tenant and team the call is for. Each `ops.call` from the
 function goes back to tools-service at `POST /v1/code-runs/calls` with the runner's own service token and the run's
@@ -87,6 +88,10 @@ class RunOut(Out):
     create_ms: int
     execute_ms: int
     trace: list[TraceOut]
+
+
+class ImportsOut(Out):
+    modules: list[str]
 
 
 class Health(Out):
@@ -181,11 +186,20 @@ def create_runner_app(
     slots = asyncio.Semaphore(settings.runner_concurrency)
     running = 0
 
-    @app.get("/health", tags=["health"], response_model=Health)
+    @app.get("/health", name="get", tags=["health"], response_model=Health)
     async def health() -> Health:  # pyright: ignore[reportUnusedFunction]
         return Health(status="ok", running=running, capacity=settings.runner_concurrency)
 
-    @app.post("/v1/runs", tags=["runs"], response_model=Envelope[RunOut], responses=error_responses())
+    @app.get(
+        "/v1/imports", name="list", tags=["imports"], response_model=Envelope[ImportsOut], responses=error_responses()
+    )
+    async def imports(_: Annotated[Principal, Depends(current_service)]) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """The top-level modules this build's Python can import (its standard library, read from a guest once), which
+        tools-service checks a function's imports against before it saves the function."""
+        modules = await anyio.to_thread.run_sync(runtime.importable)
+        return ok(ImportsOut(modules=modules).model_dump(mode="json", by_alias=True))
+
+    @app.post("/v1/runs", name="create", tags=["runs"], response_model=Envelope[RunOut], responses=error_responses())
     async def run(  # pyright: ignore[reportUnusedFunction]
         body: RunIn, caller: Annotated[Principal, Depends(current_service)]
     ) -> JSONResponse:

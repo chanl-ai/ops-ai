@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { cliProgram, parsePage, pythonProgram, stepVerdicts, typescriptProgram } from './page.ts';
+import { cliProgram, parsePage, pythonProgram, renamed, stepVerdicts, typescriptProgram } from './page.ts';
 import { parseRegistry } from './registry.ts';
 import { resolveScript } from './resolve.ts';
 
@@ -22,6 +22,12 @@ const PAGE = `# Push knowledge
 | Person | Role | Signs in as |
 |---|---|---|
 | The owner | Builder | the \`builder\` profile |
+
+## The file
+
+${fence}yaml title="source.yaml"
+name: handbook
+${fence}
 
 ## Before you start
 
@@ -119,6 +125,8 @@ test('a page parses into its setup, numbered steps with page lines, profiles and
   assert.deepEqual(page.setup.map((b) => b.tab), ['Python', 'TypeScript', 'CLI']);
   assert.deepEqual(page.profiles, ['builder']);
   assert.equal(page.gaps.length, 1);
+  // A titled block with no tab is a file the run writes before the tabs start, never a step's code.
+  assert.deepEqual(page.files, [{ name: 'source.yaml', text: 'name: handbook\n' }]);
 });
 
 // Each tab's program: step 1 passes, step 2 fails at its assert's page line, step 3 never runs.
@@ -137,6 +145,22 @@ for (const [tab, make] of [
   });
 }
 
+// A step that needs what the run lacks (a real model) calls skip(): the runner prints SKIP for it, never PASS, so the
+// report does not count a step that did not run.
+const SKIPPING = PAGE.replace('total += 1\nassert total == 2', 'skip("needs a real model")').replace('total += 1;\nassert.equal(total, 2);', 'skip("needs a real model");').replace('TOTAL=$((TOTAL + 1))\ntest "$TOTAL" = 2', 'skip "needs a real model"');
+const skipping = parsePage(SKIPPING, P);
+test('a skipped step prints SKIP and no PASS, in every tab', () => {
+  for (const [tab, argv] of [
+    ['Python', ['python3', program('program.py', pythonProgram(skipping, '/nowhere'))]],
+    ['TypeScript', [process.execPath, program('program.mts', typescriptProgram(skipping, '/nowhere/index.js'))]],
+    ['CLI', ['bash', program('program.sh', cliProgram(skipping))]],
+  ] as const) {
+    const { out } = run([...argv]);
+    assert.match(out, new RegExp(`^SKIP ${tab} step 1: Adds one \\(${P}:${line('### 1. Adds one')}\\)`, 'm'), tab);
+    assert.doesNotMatch(out, new RegExp(`^PASS ${tab} step 1`, 'm'), tab);
+  }
+});
+
 test('a program that exits without a FAIL line still fails its first unpassed step', () => {
   const extra = stepVerdicts(page, 'CLI', 1, `PASS CLI step 1: Adds one (${P}:${line('### 1. Adds one')})\nboom`);
   assert.deepEqual(extra, [`FAIL CLI step 2: Expects the wrong total (${P}:${line('### 2. Expects the wrong total')}): exited 1: PASS CLI step 1: Adds one (${P}:${line('### 1. Adds one')}) / boom`]);
@@ -152,4 +176,19 @@ test('a use case with a page runs the page for sdk and cli; one without keeps it
   const [paged, scripted] = parseRegistry(`| Id | Service | Title | Layers | Status |\n|---|---|---|---|---|\n| uc-900 | kb-service | Push | sdk | passing |\n| uc-901 | kb-service | Other | sdk | passing |\n`);
   assert.deepEqual(resolveScript(root, paged!, 'sdk'), { kind: 'page', path: P });
   assert.equal(resolveScript(root, scripted!, 'sdk').kind, 'script');
+});
+
+// On staging a name the page creates must carry the run's prefix, or the cleanup cannot find it and two runs meet.
+test('a deployed run prefixes the names a page says it makes, whole names only, and keeps page lines', () => {
+  const page = parsePage(
+    `${PAGE}\n## Details\n\n| | |\n|---|---|\n| Names it makes | \`card_form\`, \`notice.txt\` |\n`.replace('```python tab="Python"', '```python tab="Python"'),
+    'p.md',
+  );
+  assert.deepEqual(page.names, ['card_form', 'notice.txt']);
+  page.setup.push({ tab: 'Python', code: 'publish("card_form"); publish("card_form_two"); open("notice.txt")', line: 7 });
+  const out = renamed(page, 'uc1234ab12').setup.at(-1)!;
+  assert.equal(out.code, 'publish("uc1234ab12_card_form"); publish("card_form_two"); open("uc1234ab12-notice.txt")');
+  assert.equal(out.line, 7);
+  page.files.push({ name: 'workflow.yaml', text: 'id: card_form\nname: card_form_two\n' });
+  assert.equal(renamed(page, 'uc1234ab12').files.at(-1)!.text, 'id: uc1234ab12_card_form\nname: card_form_two\n');
 });

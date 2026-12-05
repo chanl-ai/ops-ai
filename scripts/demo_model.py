@@ -5,8 +5,9 @@ signed in as the first admin, the way an operator would, and changes nothing in 
   MODEL=<id>   rebinds provider connection `openai-local` to https://api.openai.com/v1 with credential name `openai`
                (the key models-service holds from OPS_MODEL_PROVIDER_KEYS) and adds a version of ALIAS on model <id>;
                the id must be one the key can use (GET /v1/models), checked first when OPENAI_API_KEY is set
-  MODEL=fake   rebinds `openai-local` to the fake OpenAI (OPS_MODELS_FAKE_OPENAI_URL, else OPS_FAKE_OPENAI_PORT) and
-               adds a version of ALIAS on the model id the alias is named after, which the fake's rules answer
+  MODEL=fake   rebinds `openai-local` to the fake OpenAI (OPS_MODELS_FAKE_OPENAI_URL, else OPS_FAKE_OPENAI_PORT),
+               making it when missing, and adds a version of ALIAS on the model id the alias is named after, which the
+               fake's rules answer
 
 When OPENAI_API_TYPE or OPENAI_API_BASE (OPENAI_BASE_URL) set `openai-local`, MODEL=<id> names the model, or the
 deployment on Azure, and only adds the alias version; the connection is left as the settings set it, and MODEL=fake is
@@ -14,8 +15,9 @@ refused.
 
 Every alias version is immutable, so each switch adds one (asking for what the alias already serves changes nothing);
 agents pick up the newest on their next turn. ALIAS names another alias (default `default`); `ALIAS=guardrail-check
-MODEL=gpt-5-mini` gives the guardrail checks their own model, creating the alias when it does not exist yet. No key is
-ever printed: the provider connection stores only the credential's name.
+MODEL=gpt-5-mini` gives the guardrail checks their own model, creating the alias when it does not exist yet. The
+agent drafter runs on `builder` and needs gpt-5-mini or stronger (`ALIAS=builder MODEL=gpt-5-mini`); on gpt-5-nano a
+draft stops half done. No key is ever printed: the provider connection stores only the credential's name.
 """
 
 from __future__ import annotations
@@ -137,7 +139,9 @@ def main() -> int:
         listed = data(m.get("/v1/models/providers", params={"ids": PROVIDER}))["data"]
         listed += data(m.get("/v1/models/providers", params={"search": PROVIDER}))["data"]
         before = next((p for p in listed if PROVIDER in (p["id"], p.get("name"))), None)
-        if before is None and (os.environ.get("CREATE") == "1" or on_shared):
+        # MODEL=fake makes a missing connection too: it needs no key, and `make up` stopped here on a box whose models
+        # database had lost the connection its aliases were bound to.
+        if before is None and (os.environ.get("CREATE") == "1" or on_shared or to_fake):
             body = {"name": PROVIDER, "type": "openai-compatible", "baseUrl": FAKE}
             made = data(m.post("/v1/models/providers", json=body))
             print(f"provider {PROVIDER}: created on the fake as {made['id']}")
@@ -180,7 +184,13 @@ def main() -> int:
             print(f"alias {alias}: created on {model_id}")
         # The serving version, which the versions list (oldest first, a page at a time) may not reach.
         current = data(m.get("/v1/models/aliases", params={"ids": alias}))["data"][0]
-        if os.environ.get("KEEP_ADMIN_CHOICE") == "1" and current.get("providerId") not in (None, provider):
+        chosen = current.get("providerId")
+        # An alias left on a connection that no longer exists is no one's choice: it moves with the rest.
+        if (
+            os.environ.get("KEEP_ADMIN_CHOICE") == "1"
+            and chosen not in (None, provider)
+            and data(m.get("/v1/models/providers", params={"ids": chosen}))["data"]
+        ):
             # make up passes this: an alias an admin pointed at another connection (the console's model setup) stays
             # there; only `make demo-model` itself moves it.
             print(f"alias {alias}: left on the model an admin chose ({current['modelId']})")

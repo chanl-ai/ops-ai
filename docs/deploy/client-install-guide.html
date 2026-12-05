@@ -726,6 +726,20 @@ memory:
 opsai agents apply agent.yaml                 # prints the agent's id
 opsai agents test &lt;agent-id&gt; --message &quot;What documents open a business account?&quot;</code></pre></div>
 <p>The same agent opens under <strong>Build › Agents</strong> in the console, where its <strong>Test</strong> panel runs the same turn.</p>
+<h4 id="agents-or-start-from-a-description">Or start from a description</h4>
+<p>Describe the job and the platform drafts every part of the agent: instructions, the tools and knowledge bases that
+fit, guardrails and test cases. It names only what you may use yourself; anything else is left out with a note, and
+hooks, sandbox hosts and secrets, and the budget are never drafted. Nothing is saved until you apply the file.</p>
+<div class="cmd"><pre><code>opsai agents draft &quot;Answer loan servicing questions and prepare payoff quotes.&quot; -o agent.yaml
+opsai agents draft &quot;...&quot; --from agent.yaml --accept instructions --skip helpers --message &quot;Add a refusal for investment advice&quot; -o agent.yaml
+opsai agents try -f agent.yaml --say &quot;What is the payoff on loan 4471?&quot;   # one turn; a write stops where it would ask for approval
+opsai agents apply agent.yaml</code></pre></div>
+<p>A revise keeps every part you <code>--accept</code> exactly as in the file and leaves every part you <code>--skip</code> empty. Each person
+may draft 30 times an hour (<code>OPS_AGENTS_DRAFTS_PER_HOUR</code>); past that the command says when drafting returns. A draft
+that reaches its step or cost limit still prints what was drafted and says it is partial. On an agent page, <strong>Draft</strong>
+on the brief card uses the same drafter for the brief only. With no model for the builder configured
+(<code>OPS_AGENTS_BUILDER_ALIAS</code>, alias <code>builder</code>), drafting answers that it is unavailable. The builder&#39;s model needs to be gpt-5-mini
+or stronger; on a local stack, <code>ALIAS=builder MODEL=gpt-5-mini make demo-model</code> sets it. A draft takes about a minute.</p>
 <h3 id="agents-parts-of-an-agent">Parts of an agent</h3>
 <p>Rows marked planned are designed and not yet built.</p>
 <div class="table-wrap"><table>
@@ -771,13 +785,19 @@ exactly as it did.</p>
 <thead><tr><th>Step</th><th>Command</th><th>What it does</th></tr></thead>
 <tbody>
 <tr><td>Check</td><td><code>opsai agents validate agent.yaml</code></td><td>Checks the file and lists every problem</td></tr>
-<tr><td>Save a draft</td><td><code>opsai agents apply agent.yaml</code></td><td>Creates or updates the draft</td></tr>
+<tr><td>Save a draft</td><td><code>opsai agents apply agent.yaml</code></td><td>Creates the agent, saves a changed file as its draft, or prints <code>unchanged</code></td></tr>
+<tr><td>Compare</td><td><code>opsai agents diff &lt;id&gt; -f agent.yaml</code></td><td>Each field the file would change; <code>--against live</code> compares with the published version</td></tr>
+<tr><td>Change a field</td><td><code>opsai agents update &lt;id&gt; --instructions &quot;...&quot;</code></td><td>A rename alone saves on the agent; any other field (<code>--role</code>, <code>--set collections=&#39;[&quot;kb_1&quot;]&#39;</code>) is written over its spec and saved as <code>apply</code> saves a file, listing each rule a refused spec breaks</td></tr>
+<tr><td>Read back</td><td><code>opsai agents export &lt;id&gt;</code></td><td>The agent as a file, the same shape <code>apply</code> takes; <code>--format json</code> and <code>--version N</code></td></tr>
 <tr><td>Try the draft</td><td><code>opsai agents test &lt;id&gt; --message &quot;...&quot;</code></td><td>One test turn, as the Test panel runs it</td></tr>
 <tr><td>Publish</td><td><code>opsai agents publish &lt;id&gt; --note &quot;Ready&quot;</code></td><td>Requests the publish. A second person reviews it unless the team&#39;s publish policy says otherwise</td></tr>
 <tr><td>Chat</td><td><code>opsai agents chat &lt;id&gt; --message &quot;...&quot;</code></td><td>One message to the published agent</td></tr>
 <tr><td>Run</td><td><code>opsai agents run &lt;id&gt; --message &quot;...&quot; --mode wait</code></td><td>Starts the published agent and waits; <code>--mode stream</code> streams the answer, <code>--mode background</code> returns at once</td></tr>
 <tr><td>Look back</td><td><code>opsai agents trace &lt;id&gt;</code></td><td>The agent&#39;s recent runs</td></tr>
 </tbody></table></div>
+<p>Exit codes for <code>validate</code>, <code>apply</code> and <code>diff</code>: 1 the file fails a check, 2 the file is refused (each field&#39;s path is
+printed), 3 someone saved the agent after your file was read (export again and reapply), 4 a service the agent uses is
+down, 5 timed out. From the SDKs, that last-saved case raises <code>StaleBase</code>, which names the newer version.</p>
 <p>A published version does not change. Editing makes a new draft, and a conversation already under way keeps the version
 it started on.</p>
 <p>From Python:</p>
@@ -1109,7 +1129,7 @@ the keys that pay for each call.</figcaption></figure>
 <thead><tr><th>Service</th><th>What it keeps</th></tr></thead>
 <tbody>
 <tr><td>platform</td><td>Your organisation, teams, people, roles and team policies. Sessions and API keys. Sign-in providers, verified domains and password hashes. The audit log</td></tr>
-<tr><td>agents</td><td>Agents, workflows, skills, guardrails, widgets and their versions, and publish requests. Runs, steps and the work queue. Chat threads and saved run state. Reviews, decisions and timers. Cases, case types and task types. Mailboxes and channel ledgers. Budgets, agent memories and the model call record</td></tr>
+<tr><td>agents</td><td>Agents, workflows, skills, guardrails, widgets and their versions, and publish requests. Runs, steps and the work queue. Chat threads and saved run state. Reviews, decisions and timers. Cases, case types and task types. Mailboxes and channel ledgers. Agent memories</td></tr>
 <tr><td>tools</td><td>Tool modules, their operations and versions. Connections and their sign-in tokens. Credentials. The outbound allow-list. Mock answers for tests, rate windows and sending policies. The call log</td></tr>
 <tr><td>models</td><td>Provider connections, aliases and their versions, model keys with budgets and spend, and the call log (metadata only)</td></tr>
 <tr><td>kb</td><td>Knowledge bases, their sources, items and versions, searchable chunks and ingestion runs</td></tr>
@@ -1200,7 +1220,7 @@ decision.</p>
 opsai people roles
 opsai tasks list --view open</code></pre></div>
 <p>In the console you will find the same views in three places. <strong>Govern › Access</strong> shows roles and tool access,
-<strong>Govern › Policies</strong> holds approvals and the allow-list, and <strong>Settings › Approvals</strong> holds the approval settings.</p>
+<strong>Govern › Policies</strong> holds approvals and the allow-list, and the approval settings are under <strong>Settings › Govern › Policies › Approvals</strong>.</p>
 <h3 id="security-and-governance-sign-in-and-sso">Sign-in and SSO</h3>
 <div class="table-wrap"><table>
 <thead><tr><th>Method</th><th>How it works</th><th>Status</th></tr></thead>
@@ -1458,13 +1478,9 @@ production. Each release&#39;s automated use cases run on it, so testing makes n
 
 <section id="deployment-options" aria-labelledby="deployment-options-h">
 <h2 id="deployment-options-h"><span class="n">12</span>Choose a deployment</h2>
-<p>If your team is deciding where Ops AI runs, this page answers the questions an architecture review asks each time: one machine or a cluster, whether the machines can reach the internet, how many organisations share
-an install, which ports open, and how big the database must be. The same images run in every
-layout. What changes is how they start, how secrets reach them and where file bytes are kept. PostgreSQL is always yours
-and runs outside the containers. The Compose and Kubernetes layouts have both passed the release&#39;s install tests, and the
-sizing figures are a starting point to measure your own workload against.</p>
-<p>Settle it before you install, because the layout decides how secrets reach the containers and where file bytes live. Start
-with the choice below, then read the network and sizing sections for what your platform team needs to approve.</p>
+<p>If your team is deciding where Ops AI runs, this page answers the questions an architecture review asks every time. It covers whether to use one machine or a cluster, whether the machines can reach the internet, how many organisations share an install, which ports must be open and how big the database must be.</p>
+<p>The same images run in every layout. What changes is how they start, how secrets reach them and where file bytes are kept. You always provide the PostgreSQL server, and it runs outside the containers. Both the Compose and Kubernetes layouts have passed the release&#39;s install tests. Treat the sizing figures as a starting point and measure your own workload against them.</p>
+<p>Settle the layout before you install, because it decides how secrets reach the containers and where file bytes live. Start with the choice below, then read the network and sizing sections for what your platform team needs to approve.</p>
 <ul>
 <li><strong>Can the machines reach the internet?</strong><ul>
 <li><strong>No</strong>: <a href="https://github.com/chanl-ai/ops-ai/blob/main/docs/deploy/release-package.md">Install offline from a release package</a>.</li>
@@ -1519,8 +1535,7 @@ with the choice below, then read the network and sizing sections for what your p
 <tr><td>Outbound</td><td>Ops AI</td><td>S3 or Azure Blob, when configured</td><td>443</td><td>File bytes</td></tr>
 <tr><td>Outbound</td><td>the host</td><td><code>ghcr.io</code> (or your own registry), unless images are loaded from the offline image file</td><td>443</td><td>Install and upgrade only</td></tr>
 </tbody></table></div>
-<p>The table lists every connection Ops AI makes, and your firewall needs no others. Place your TLS terminator in front of
-the proxy, because the containers talk to each other in plain HTTP on the private network.</p>
+<p>The table lists every connection Ops AI makes, so your firewall needs no others. Put your TLS terminator in front of the proxy, because the containers talk to each other over plain HTTP on the private network.</p>
 <h3 id="deployment-options-sizing">Sizing</h3>
 <div class="table-wrap"><table>
 <thead><tr><th>Part</th><th>Starting point</th><th>Notes</th></tr></thead>
@@ -1531,17 +1546,13 @@ the proxy, because the containers talk to each other in plain HTTP on the privat
 <tr><td>Workflow throughput</td><td>Each worker process runs 4 runs at once and polls every half second</td><td>Add worker processes to add capacity. A run waiting for a person holds no worker</td></tr>
 <tr><td>File storage</td><td>The size of the documents and attachments you keep, for as long as their retention class says</td><td>Move to S3 or Azure Blob for large volumes and WORM retention</td></tr>
 </tbody></table></div>
-<p>Load figures for many concurrent runs are still to be measured and published. Size against a pilot of your own
-workload, and watch the work queue and database load (<a href="https://github.com/chanl-ai/ops-ai/blob/main/docs/deploy/monitoring.md#what-to-watch">What to watch</a>).</p>
+<p>Load figures for many concurrent runs have not yet been measured or published. Size against a pilot of your own workload, and watch the work queue and database load (<a href="https://github.com/chanl-ai/ops-ai/blob/main/docs/deploy/monitoring.md#what-to-watch">What to watch</a>).</p>
 </section>
 
 <section id="install" aria-labelledby="install-h">
 <h2 id="install-h"><span class="n">13</span>Install</h2>
-<p>If you are installing Ops AI for a team, have six things ready before you run the first command: a machine, a DNS name, a database, a model, a first admin
-and your sign-in details. This page lists what to have in hand, then points to the way that fits your setup. On
-one machine, the install script does every step and checks the result. On a cluster, or when you run each step
-yourself, the same images start from Compose or Kubernetes files. Version 1.2.0 is the current release, and its images
-are published at <code>ghcr.io/chanl-ai/ops-ai</code>.</p>
+<p>If you are installing Ops AI for a team, have six things ready before you run the first command: a machine, a DNS name, a database, a model, a first admin and your sign-in details. This page lists what to have in hand and then points you to the install that fits your setup.</p>
+<p>On one machine, the install script does every step and checks the result. On a cluster, or if you prefer to run each step yourself, the same images start from Compose or Kubernetes files. Version 1.2.0 is the current release, and its images are published at <code>ghcr.io/chanl-ai/ops-ai</code>.</p>
 <div class="note info"><p>To try Ops AI on a laptop rather than install it for a team, use the <a href="https://github.com/chanl-ai/ops-ai/blob/main/docs/guide/quickstart.md">Quickstart</a>. It runs from a
 clone with a test model and a sample team.</p>
 </div>
@@ -1552,14 +1563,12 @@ clone with a test model and a sample team.</p>
 <tr><td>A host</td><td>One Linux machine with Docker Engine 24 or newer, Docker Compose 2.22 or newer, <code>curl</code> and <code>tar</code>, 4 GB of memory for the containers and 15 GB of free disk</td><td><a href="#deployment-options-sizing">Sizing</a></td></tr>
 <tr><td>A DNS name and TLS</td><td>A name such as <code>ops.example.com</code> on your load balancer or reverse proxy, forwarding to the port the script asks for</td><td><a href="#deployment-options-the-network">The network</a></td></tr>
 <tr><td>PostgreSQL</td><td>For a trial, the script&#39;s built-in database. For real use, your own PostgreSQL 15 or newer with the <code>vector</code> extension: either a login that may change the schema, or DBA mode, where your DBA applies the scripts the install writes</td><td><a href="#data-and-database">Data and database</a></td></tr>
-<tr><td>A model endpoint</td><td>Any OpenAI-compatible endpoint and its key. The built-in test model will do for a first look</td><td><a href="#models">Models</a></td></tr>
+<tr><td>A model endpoint</td><td>Any OpenAI-compatible endpoint and its key. The built-in test model is enough for a first look</td><td><a href="#models">Models</a></td></tr>
 <tr><td>The first admin</td><td>A name and email address for the person who signs in first and invites everyone else</td><td></td></tr>
 <tr><td>Sign-in and outbound hosts</td><td>Your identity provider&#39;s OIDC or SAML details, and the hosts Ops AI will call, for the Security admin to set after the install</td><td><a href="#security-and-governance">Security and governance</a></td></tr>
 </tbody></table></div>
 <h3 id="install-run-the-install-script">Run the install script</h3>
-<p>Clone the release you want and run the script from the clone. The script installs the version of the tag you cloned.
-On a clone without a release tag it falls back to the version in the repository&#39;s version file, which can be older
-than the code you cloned.</p>
+<p>Clone the release you want and run the script from the clone. The script installs the version of the tag you cloned. If the clone has no release tag, the script uses the version in the repository&#39;s version file, which can be older than the code you cloned.</p>
 <div class="cmd"><pre><code>git clone --branch v1.2.0 https://github.com/chanl-ai/ops-ai.git
 cd ops-ai
 ./install.sh</code></pre></div>
@@ -1578,24 +1587,23 @@ cd ops-ai
 <tr><td>Model</td><td><code>test</code>: the built-in test model, which calls no provider</td><td><code>--model &lt;OpenAI-compatible base URL&gt;/v1</code> with <code>--model-name</code> and <code>--model-key-file</code></td><td><code>MODEL</code>, <code>MODEL_NAME</code>, <code>MODEL_API_KEY</code></td></tr>
 <tr><td>Image version</td><td>The tag you cloned</td><td><code>--version</code></td><td><code>VERSION</code></td></tr>
 </tbody></table></div>
-<p>A few more flags change how the script behaves.</p>
+<p>These flags change how the script behaves.</p>
 <div class="table-wrap"><table>
 <thead><tr><th>Flag</th><th>What it does</th></tr></thead>
 <tbody>
-<tr><td><code>--model-input-price</code>, <code>--model-output-price</code></td><td>The price per million tokens, which the cost log uses. Both default to 0</td></tr>
+<tr><td><code>--model-input-price</code>, <code>--model-output-price</code></td><td>The price per million tokens, which the cost log uses. Set both or neither; left unset, the model catalog's price is used, and a model the catalog does not list needs both</td></tr>
 <tr><td><code>--model-budget</code></td><td>The spending cap on each model key. Default 100</td></tr>
 <tr><td><code>--dba-timeout &lt;seconds&gt;</code></td><td>How long an unattended run waits for your DBA. Default 3600</td></tr>
 <tr><td><code>--env-file &lt;file&gt;</code></td><td>Where the settings file lives. Default <code>./ops-ai.env</code></td></tr>
 <tr><td><code>--build</code></td><td>Builds the images from the clone instead of pulling them. The clone must be a git checkout</td></tr>
 <tr><td><code>--offline &lt;images.tar.gz&gt;</code></td><td>Loads the images from a <a href="https://github.com/chanl-ai/ops-ai/blob/main/docs/deploy/release-package.md">release package</a> instead of pulling them</td></tr>
 </tbody></table></div>
-<p>To run without questions, put the answers in a file, one <code>KEY=value</code> per line, and add <code>--yes</code>. A flag overrides the
-same key in the file. Without a terminal the script behaves as if you had passed <code>--yes</code>.</p>
+<p>To run without questions, put the answers in a file, one <code>KEY=value</code> per line, and add <code>--yes</code>. A flag overrides the same key in the file. When there is no terminal, the script behaves as if you had passed <code>--yes</code>.</p>
 <div class="cmd"><pre><code>./install.sh --answers install-answers.env --yes</code></pre></div>
 <p>For your own database, give a connection string such as <code>postgresql://ops_admin:&lt;password&gt;@db.example.com:5432/ops?sslmode=require</code>.
 The script turns <code>sslmode=</code> into the form the services use.</p>
 <h3 id="install-what-the-script-does">What the script does</h3>
-<p>The script starts these containers on the machine. Your TLS terminator sends people to the one published port.</p>
+<p>The script starts the containers below on the machine. Your TLS terminator sends people to the one published port.</p>
 <ul>
 <li><strong>Front door</strong>: The one published port<ul>
 <li><strong>Proxy</strong>: Serves the console and the APIs on one origin</li>
@@ -1619,29 +1627,20 @@ The script turns <code>sslmode=</code> into the form the services use.</p>
 from a release package&#39;s image file instead.</li>
 <li><strong>Writes the settings file</strong> <code>ops-ai.env</code>, readable only by its owner, and generates every key into it. The script
 prints no secret.</li>
-<li><strong>Waits for your DBA</strong> in <code>dba</code> mode. It writes the database scripts and each login&#39;s password to <code>./dba/</code>, prints
-three <code>psql</code> commands to run (its <code>1-server.sql</code> makes the roles and the database, then the bundle and the grants follow), and checks the schema before it goes on (<a href="https://github.com/chanl-ai/ops-ai/blob/main/docs/deploy/database.md">Database</a>).</li>
-<li><strong>Starts everything</strong> and waits for each health check. A model key you give is stored in Ops AI&#39;s credential
-store, and <code>ops-ai.env</code> does not hold it. An answers file holds <code>MODEL_API_KEY</code> in clear text, so delete that file after
-the install.</li>
+<li><strong>Waits for your DBA</strong> in <code>dba</code> mode. It writes the database scripts and each login&#39;s password to <code>./dba/</code> and prints three <code>psql</code> commands to run. The first runs <code>1-server.sql</code>, which creates the roles and the database. The second applies the schema bundle, and the third applies the grants. The script checks the schema before it goes on (<a href="https://github.com/chanl-ai/ops-ai/blob/main/docs/deploy/database.md">Database</a>).</li>
+<li><strong>Starts everything</strong> and waits for each health check. A model key you give is stored in Ops AI&#39;s credential store, and <code>ops-ai.env</code> does not hold it. An answers file holds <code>MODEL_API_KEY</code> in clear text, so delete that file after the install.</li>
 <li><strong>Checks the install</strong>: health through the published port, the sign-in page, a sign-in as the first admin, and one
 read from each service.</li>
 </ol>
 <h3 id="install-what-success-looks-like">What success looks like</h3>
-<p>The script ends by printing the address, the first admin&#39;s email and where the password is. With a public URL, the first
-address is that URL and the second is the local one:</p>
+<p>The script ends by printing the address, the first admin&#39;s email and where to find the password. If you gave a public URL, the first address is that URL and the second is the local one.</p>
 <div class="cmd"><pre><code>Ops AI 1.2.0 is running.
 
   Open:      https://ops.example.com   (on this machine: http://localhost:8890)
   Sign in:   admin@example.com
   Password:  the one you gave, or the generated one: see OPS_BOOTSTRAP_ADMIN_PASSWORD in ops-ai.env</code></pre></div>
-<p>Open the address and sign in. Change the password, then delete the <code>OPS_BOOTSTRAP_ADMIN_PASSWORD</code> line from
-<code>ops-ai.env</code>. Keep <code>ops-ai.env</code> with your backups, because its secrets key unlocks every stored credential.</p>
-<p>You can run <code>./install.sh</code> again on a working install at any time. It checks the install and changes nothing, and it
-leaves existing keys alone, because the secrets key in <code>ops-ai.env</code> unlocks every stored credential. If a check fails,
-the script exits with an error and prints the failing line, and <code>./install.sh logs</code> shows what the containers reported.
-The agents check cannot pass until a model is connected. The script connects one for you, so a failure there usually
-points to the model endpoint or its key.</p>
+<p>Open the address and sign in. Change the password, then delete the <code>OPS_BOOTSTRAP_ADMIN_PASSWORD</code> line from <code>ops-ai.env</code>. Keep <code>ops-ai.env</code> with your backups, because its secrets key unlocks every stored credential.</p>
+<p>You can run <code>./install.sh</code> again on a working install at any time. It checks the install and changes nothing. It also leaves the existing keys alone, because the secrets key in <code>ops-ai.env</code> unlocks every stored credential. If a check fails, the script exits with an error and prints the failing line, and <code>./install.sh logs</code> shows what the containers reported. The agents check cannot pass until a model is connected. The script connects one for you, so a failure there usually points to the model endpoint or its key.</p>
 <h3 id="install-the-other-commands">The other commands</h3>
 <p>Run them from the folder the install ran in.</p>
 <div class="table-wrap"><table>
@@ -1654,20 +1653,14 @@ points to the model endpoint or its key.</p>
 <tr><td><code>./install.sh upgrade [--version V]</code></td><td>Backs up, moves to version V, checks, and rolls back on a failed check (<a href="https://github.com/chanl-ai/ops-ai/blob/main/docs/deploy/upgrade.md">Upgrade</a>)</td></tr>
 <tr><td><code>./install.sh uninstall</code></td><td>Asks, then removes the containers, and asks again before deleting the data. Keeps <code>ops-ai.env</code>. With <code>--yes</code>, add <code>--delete-data</code> to delete the data too</td></tr>
 </tbody></table></div>
-<p>In <code>dba</code> mode, the <code>backup</code>, <code>restore</code> and <code>upgrade</code> commands need a database admin login that is allowed to dump the
-database, because the services&#39; own logins cannot do so. Put a connection string such as
-<code>postgresql://admin:password@host:5432/db</code> in a file and pass it with <code>--admin-url-file &lt;file&gt;</code>.</p>
+<p>In <code>dba</code> mode, the <code>backup</code>, <code>restore</code> and <code>upgrade</code> commands need a database admin login that may dump the database, because the services&#39; own logins cannot. Put a connection string such as <code>postgresql://admin:password@host:5432/db</code> in a file and pass it with <code>--admin-url-file &lt;file&gt;</code>.</p>
 <h3 id="install-apply-a-changed-setting">Apply a changed setting</h3>
-<p>Running <code>./install.sh</code> again does not apply an edit to <code>ops-ai.env</code>, because it finds the install healthy and stops
-after the check. To apply an edit, run Compose on the same files the script uses. The command below fits an install
-with the built-in database and the test model. Leave out <code>-f deploy/compose/try.yaml</code> and both profiles when you use
-your own database and a real model, and add <code>-f deploy/compose/dba.yaml</code> for <code>dba</code> mode.</p>
+<p>Running <code>./install.sh</code> again does not apply an edit to <code>ops-ai.env</code>. It finds the install healthy and stops after the check. To apply an edit, run Compose on the same files the script uses. The command below fits an install with the built-in database and the test model. If you use your own database and a real model, leave out <code>-f deploy/compose/try.yaml</code> and both profiles. For <code>dba</code> mode, add <code>-f deploy/compose/dba.yaml</code>.</p>
 <div class="cmd"><pre><code>docker compose -p ops-ai -f deploy/compose/app.yaml -f deploy/compose/try.yaml \
   --profile postgres --profile fake-model --env-file ops-ai.env up -d</code></pre></div>
 <p>Use the project name you chose, which <code>./install.sh status</code> prints.</p>
 <h3 id="install-turn-on-a-feature-flag">Turn on a feature flag</h3>
-<p>A feature that is not yet released to every install ships behind a flag and is off. To turn one on, list it in
-<code>ops-ai.env</code> and <a href="#install-apply-a-changed-setting">apply the setting</a>.</p>
+<p>A feature that is not yet released to every install ships behind a flag and is off. To turn one on, list it in <code>ops-ai.env</code> and <a href="#install-apply-a-changed-setting">apply the setting</a>.</p>
 <div class="cmd"><pre><code>OPS_FLAGS=mcp_gateway,tool_search</code></pre></div>
 <div class="table-wrap"><table>
 <thead><tr><th>Flag</th><th>Turns on</th></tr></thead>
@@ -1676,28 +1669,24 @@ your own database and a real model, and add <code>-f deploy/compose/dba.yaml</co
 <tr><td><code>tool_search</code></td><td>Agents with many tools search for the one they need</td></tr>
 <tr><td><code>plugin_updates</code></td><td>Each team keeps the plugin version it took and reviews an upgrade before its tools change</td></tr>
 <tr><td><code>area_tabs</code></td><td>The console shows one area at a time, picked from the top bar</td></tr>
+<tr><td><code>agents_v2</code></td><td>A workflow&#39;s agent step runs its agent&#39;s own loop, so a plan the agent&#39;s builder reviews pauses the step in Human Tasks. Off, every agent step runs as it did in 1.1.0</td></tr>
 </tbody></table></div>
-<p>If <code>OPS_FLAGS</code> contains a name that Ops AI does not recognise, every service stops at start and lists the flags it
-knows. A misspelt flag therefore shows up at once, instead of leaving you to think a feature is on when it is not.</p>
+<p>If <code>OPS_FLAGS</code> contains a name that Ops AI does not recognise, every service stops at start and lists the flags it knows. That way a misspelt flag shows up straight away, and you never assume a feature is on when it is not.</p>
 <h3 id="install-set-the-embedding-model">Set the embedding model</h3>
-<p>Knowledge search by meaning needs one embedding model for the whole install. Two settings in <code>ops-ai.env</code> name it.</p>
+<p>To search knowledge by meaning, the whole install needs one embedding model. Two settings in <code>ops-ai.env</code> name it.</p>
 <div class="table-wrap"><table>
 <thead><tr><th>Setting</th><th>Default</th><th>What it does</th></tr></thead>
 <tbody>
 <tr><td><code>OPS_EMBEDDING_ALIAS</code></td><td><code>bank-embed</code></td><td>The model alias of kind embedding that knowledge is embedded with</td></tr>
 <tr><td><code>OPS_EMBEDDING_WIDTH</code></td><td><code>1536</code></td><td>The vector width. Above 1,998 every service refuses to start, because no vector index holds more</td></tr>
 </tbody></table></div>
-<p>Three things must be true before search by meaning works.</p>
+<p>Search by meaning works only when all three of these are true.</p>
 <ul>
-<li>An alias of kind embedding exists under that name and points at your provider&#39;s embedding model. The script&#39;s connect
-step, and the console&#39;s <strong>Aliases</strong> page, create chat aliases only. An embedding alias is created through the models
-service&#39;s API with <code>&quot;kind&quot;: &quot;embedding&quot;</code>.</li>
-<li>The knowledge service has its own model key, <code>OPS_MODELS_KEY_KB</code>. The script issues keys for agents and documents
-only. Issue this one with <code>connect_model.py --key-id purpose:kb</code>, as in <a href="https://github.com/chanl-ai/ops-ai/blob/main/docs/deploy/compose.md#connect-a-model">Connect a model</a>.</li>
+<li>An alias of kind embedding exists under that name and points at your provider&#39;s embedding model. The script&#39;s connect step and the console&#39;s <strong>Aliases</strong> page create chat aliases only, so create the embedding alias through the models service&#39;s API with <code>&quot;kind&quot;: &quot;embedding&quot;</code>.</li>
+<li>The knowledge service has its own model key, <code>OPS_MODELS_KEY_KB</code>. The script issues keys for agents and documents only, so issue this one with <code>connect_model.py --key-id purpose:kb</code>, as in <a href="https://github.com/chanl-ai/ops-ai/blob/main/docs/deploy/compose.md#connect-a-model">Connect a model</a>.</li>
 <li>Your PostgreSQL offers the <code>vector</code> extension (pgvector 0.5 or newer). The built-in database has it.</li>
 </ul>
-<p>Until they are true, search runs on keywords alone and says so in each result. Changing either setting later embeds the
-stored knowledge again, without reading any source again.</p>
+<p>Until all three are true, search uses keywords alone and says so in each result. If you change either setting later, the stored knowledge is embedded again without reading any source again.</p>
 <h3 id="install-install-from-a-company-registry">Install from a company registry</h3>
 <p>When the machine reaches only your own registry, mirror the images there and point the script at it.</p>
 <div class="table-wrap"><table>
@@ -1709,14 +1698,9 @@ stored knowledge again, without reading any source again.</p>
 <p>A machine with no registry at all uses <code>--offline</code> with a release package&#39;s image file.</p>
 <h3 id="install-limits">Limits</h3>
 <ul>
-<li>Even with <code>--offline</code>, the script still pulls a few images from Docker Hub. It pulls <code>pgvector/pgvector:pg17</code> when you
-choose the built-in database. Backup and restore pull <code>alpine</code>, and against your own database they also pull
-<code>postgres:17-alpine</code>. None of these pulls follow <code>OPS_IMAGE_REGISTRY</code> or <code>OPS_BASE_IMAGE_PREFIX</code>, so on a machine that
-cannot reach Docker Hub you cannot back up through the script.</li>
-<li><code>--build</code> builds every image except the one that runs code tools. Start such an install with images from a registry or
-a release package until that is fixed.</li>
-<li>The script upgrades one install at a time and does not manage a standby. A second machine with the same install is a
-standby you restore a backup onto (<a href="https://github.com/chanl-ai/ops-ai/blob/main/docs/deploy/backup-and-restore.md">Back up and restore</a>).</li>
+<li>Even with <code>--offline</code>, the script still pulls a few images from Docker Hub. It pulls <code>pgvector/pgvector:pg17</code> when you choose the built-in database. Backup and restore pull <code>alpine</code>, and against your own database they also pull <code>postgres:17-alpine</code>. None of these pulls follow <code>OPS_IMAGE_REGISTRY</code> or <code>OPS_BASE_IMAGE_PREFIX</code>. So on a machine that cannot reach Docker Hub, you cannot back up through the script.</li>
+<li><code>--build</code> builds every image except the one that runs code tools. Until that is fixed, start such an install with images from a registry or a release package.</li>
+<li>The script upgrades one install at a time and does not manage a standby. To keep a standby, install on a second machine and restore a backup onto it (<a href="https://github.com/chanl-ai/ops-ai/blob/main/docs/deploy/backup-and-restore.md">Back up and restore</a>).</li>
 </ul>
 <h3 id="install-other-ways-to-install">Other ways to install</h3>
 <div class="table-wrap"><table>
@@ -1727,8 +1711,7 @@ standby you restore a backup onto (<a href="https://github.com/chanl-ai/ops-ai/b
 <tr><td><a href="https://github.com/chanl-ai/ops-ai/blob/main/docs/deploy/release-package.md">Release package</a></td><td>The machines have no internet access</td></tr>
 </tbody></table></div>
 <h3 id="install-the-command-line-on-its-own">The command line on its own</h3>
-<p>To script Ops AI from a machine that does not run it, install only the <code>opsai</code> command, including behind a company
-package mirror or with no network: <a href="#install-cli">Install the command line</a>.</p>
+<p>To script Ops AI from a machine that does not run it, install only the <code>opsai</code> command. This works behind a company package mirror and with no network. See <a href="#install-cli">Install the command line</a>.</p>
 </section>
 
 <section id="install-cli" aria-labelledby="install-cli-h">
@@ -1977,7 +1960,8 @@ unreadable.</p>
 <div class="table-wrap"><table>
 <thead><tr><th>Key</th><th>Steps</th></tr></thead>
 <tbody>
-<tr><td>Approval key (<code>OPS_REVIEW_KEY</code>)</td><td>Set the new value for the agents and tools services and restart both. Approvals that are waiting must be given again</td></tr>
+<tr><td>Approval key (<code>OPS_REVIEW_KEY</code>)</td><td>Set the new value for the tools service and restart it. Approvals that are waiting must be given again</td></tr>
+<tr><td>Session-token key (<code>OPS_SESSION_TOKEN_KEY</code>)</td><td>Set the new value for the agents service and restart it and its worker. Open widget chats, step-ups and resume links are made again</td></tr>
 <tr><td>A service&#39;s signing key</td><td>Give the service a new key and key id. Add its public key to every other service&#39;s trusted list beside the old one, restart the other services, then restart the service itself. Finally remove the old key id and restart the others again</td></tr>
 <tr><td>Sign-in token key (<code>OPS_PLATFORM_SIGNING_KEY</code>)</td><td>Set a new key and key id and restart every service. People may need to sign in again</td></tr>
 <tr><td>Secrets key (<code>OPS_SECRETS_KEY</code>)</td><td>Avoid changing it for now. Changing it makes every stored credential unreadable, so each one must be entered again, and a rotation that re-encrypts them is planned</td></tr>
@@ -1998,21 +1982,14 @@ volumes and <code>down -v</code> deletes them. On Kubernetes, <code>kubectl dele
 
 <section id="azure-sql" aria-labelledby="azure-sql-h">
 <h2 id="azure-sql-h"><span class="n">16</span>Azure SQL</h2>
-<p>If your organisation runs SQL Server or Azure SQL and does not run PostgreSQL, you will want to know early whether Ops AI
-can use your database. At present it cannot run on either. This page sets out how far the work has come, drawing on the
-release&#39;s SQL Server scripts, their tests and the continuous integration jobs that run them.</p>
+<p>If your organisation runs SQL Server or Azure SQL and does not run PostgreSQL, you need to know early whether Ops AI can use your database. At present it cannot run on either. This page sets out how far the work has come, based on the release&#39;s SQL Server scripts, their tests and the continuous integration jobs that run them.</p>
 <div class="note warn"><p>A full install of Ops AI on Azure SQL Database or SQL Server has not yet been proven. For now, install on PostgreSQL.
 Azure Database for PostgreSQL Flexible Server is supported. Your DBA can review the SQL Server scripts now, while the
 remaining work is finished.</p>
 </div>
-<p>Azure SQL Database and SQL Server 2025 are the second database Ops AI is built for. Each service reaches the database
-only through its own store. The places where the two databases differ sit in one shared layer: locking, queue claims,
-inserts that update an existing row, the clock, and the tenant of a transaction. The services above the stores do not
-change. On every change, continuous integration runs the store, service kit and identity suites, and each service&#39;s
-store and isolation tests, on SQL Server 2025 beside PostgreSQL, and it fails when a SQL Server case is skipped.</p>
-<p>The Ops AI team has also applied the SQL Server scripts to a SQL Server 2025 instance with <code>sqlcmd</code>, in the same way your
-DBA would, and compared the result with the store models and the tenant policies. That comparison runs from a source
-clone and is not shipped in a release, so your DBA cannot yet repeat it from a package.</p>
+<p>Azure SQL Database and SQL Server 2025 are the second database that Ops AI is built for. Each service reaches the database only through its own store. The places where the two databases differ sit in one shared layer, which covers locking, queue claims, inserts that update an existing row, the clock and the tenant of a transaction. The services above the stores do not change.</p>
+<p>On every change, continuous integration runs the store, service kit and identity suites, and each service&#39;s store and isolation tests, on SQL Server 2025 beside PostgreSQL. It fails when a SQL Server case is skipped.</p>
+<p>The Ops AI team has also applied the SQL Server scripts to a SQL Server 2025 instance with <code>sqlcmd</code>, the same way your DBA would, and compared the result with the store models and the tenant policies. That comparison runs from a source clone and is not shipped in a release, so your DBA cannot yet repeat it from a package.</p>
 <h3 id="azure-sql-ready-for-review">Ready for review</h3>
 <div class="table-wrap"><table>
 <thead><tr><th>Item</th><th>What it holds</th><th>Status</th></tr></thead>
@@ -2026,9 +2003,7 @@ clone and is not shipped in a release, so your DBA cannot yet repeat it from a p
 <tr><td>Upgrade scripts</td><td>Generated per release pair the same way as for PostgreSQL, each step guarded by the version it starts from</td><td><span class="b b-ok">Built</span></td></tr>
 <tr><td>How the scripts are kept right</td><td>Compiled from each service&#39;s table definitions, which tests hold equal to what the PostgreSQL migrations build, and compared on every change with reviewed copies</td><td><span class="b b-ok">Built</span></td></tr>
 </tbody></table></div>
-<p>Your DBA runs them with <code>sqlcmd -b -I</code>. The <code>-b</code> option stops at the first error. The <code>-I</code> option turns on quoted
-identifiers, which the bundle&#39;s filtered indexes need, because <code>sqlcmd</code> leaves them off. <code>roles.sql</code> takes a password
-variable for <code>ops_migrator</code> and one for each of the seven runtime logins (<code>ops_platform_runtime</code>, <code>ops_agents_runtime</code>,
+<p>Your DBA runs them with <code>sqlcmd -b -I</code>. The <code>-b</code> option stops at the first error. The <code>-I</code> option turns on quoted identifiers, which the bundle&#39;s filtered indexes need and <code>sqlcmd</code> leaves off by default. <code>roles.sql</code> takes a password variable for <code>ops_migrator</code> and one for each of the seven runtime logins (<code>ops_platform_runtime</code>, <code>ops_agents_runtime</code>,
 <code>ops_tools_runtime</code>, <code>ops_models_runtime</code>, <code>ops_kb_runtime</code>, <code>ops_files_runtime</code> and <code>ops_documents_runtime</code>).</p>
 <div class="cmd"><pre><code>sqlcmd -S &lt;server&gt; -U &lt;admin&gt; -b -I -d master -i roles.sql -v database=ops ops_migrator_password=&lt;...&gt; \
   ops_platform_runtime_password=&lt;...&gt; ops_agents_runtime_password=&lt;...&gt; ops_tools_runtime_password=&lt;...&gt; \
@@ -2036,8 +2011,7 @@ variable for <code>ops_migrator</code> and one for each of the seven runtime log
   ops_documents_runtime_password=&lt;...&gt;
 sqlcmd -S &lt;server&gt; -U ops_migrator -b -I -d ops -i bundle.sql
 sqlcmd -S &lt;server&gt; -U ops_migrator -b -I -d ops -i grants.sql</code></pre></div>
-<p>After these three scripts, your DBA should find the schema, the logins and the tenant policies in place, and nothing more,
-because the services do not yet run on SQL Server.</p>
+<p>After these three scripts, your DBA should find the schema, the logins and the tenant policies in place and nothing more, because the services do not yet run on SQL Server.</p>
 <h3 id="azure-sql-still-to-come">Still to come</h3>
 <div class="table-wrap"><table>
 <thead><tr><th>Item</th><th>Why it matters</th><th>Status</th></tr></thead>

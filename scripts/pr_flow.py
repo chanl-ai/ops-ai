@@ -7,9 +7,6 @@
                         request of the group has no valid `reviewed` label (review_problems)
   queue-failure         queue-retry.yml: a failed merge queue run reruns its failed jobs once; a second failure
                         comments each failed job and its first error line; a green rerun queues the request again
-  auto-queue --pr N     auto-queue.yml: arms or disarms the merge queue for one pull request into develop by its labels
-                        (`reviewed` arms it, `hold` or a draft, a fork or a stacked base keeps it out); a push takes
-                        `reviewed` off and disarms. A convenience: the queue's `ready` is what enforces the review
   --self-test           every decision below on planted input
 
 The decisions are pure functions (first_error, ready_reasons, queue_step); the commands around them only read
@@ -26,13 +23,11 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
-from urllib.parse import quote
 
 WORKFLOW = "verify-full.yml"
 RED = ("failure", "cancelled", "timed_out")
 STAMP = re.compile(r"^\S*\d{4}-\d\d-\d\dT[\d:.]+Z ?")
 WRITERS = ("admin", "maintain", "write")
-WORKFLOW_AUTHOR = "github-actions[bot]"
 QUEUE_BRANCH = re.compile(r"^gh-readonly-queue/[^/]+(?:/.+)?/pr-(\d+)-[0-9a-f]+$")
 
 
@@ -78,21 +73,6 @@ def queue_step(attempt: int, conclusion: str) -> str:
 def queue_pr(branch: str) -> int | None:
     m = QUEUE_BRANCH.match(branch)
     return int(m.group(1)) if m else None
-
-
-def auto_queue_step(pr: dict) -> str:
-    """What the kanban asks of one pull request: `arm`, `disarm` or `nothing`. Armed is ready for the merge queue: not
-    a draft, labelled `reviewed` (the reviewer's label; approvals cannot be used, one account authors every pull
-    request), without `hold`, into develop, from this repository. The release workflow arms its own merge-back."""
-    if str(pr["head"]).startswith("merge-back/"):
-        return "nothing"
-    labels = set(pr["labels"])
-    ok = (
-        pr["base"] == "develop" and not pr["draft"] and not pr["fork"] and "reviewed" in labels and "hold" not in labels
-    )
-    if ok and not pr["armed"]:
-        return "arm"
-    return "disarm" if pr["armed"] and not ok else "nothing"
 
 
 def failure_comment(failed: list[tuple[str, str]], url: str) -> str:
@@ -197,12 +177,9 @@ def cmd_verify(branch: str) -> int:
 def review_problems(pr: dict, events: list[dict], pushed_at: str, permission: Callable[[str], str]) -> list[str]:
     """Why a pull request into develop may not enter the merge queue; empty when it may. It needs a `reviewed` label
     that was given after its head was pushed (the last `labeled` or `unlabeled` event of that label decides), by
-    someone with write access, and no `hold`. The merge-back that release-finish.yml opens (its author is the
-    workflow's) is the one exemption. Times are the API's UTC `...Z` strings, which sort as text."""
+    someone with write access, and no `hold`. Times are the API's UTC `...Z` strings, which sort as text."""
     if "hold" in pr["labels"]:
         return ["it carries `hold`"]
-    if pr["head"].startswith("merge-back/") and pr["author"] == WORKFLOW_AUTHOR and not pr["fork"]:
-        return []
     marks = sorted(
         (e for e in events if e["event"] in ("labeled", "unlabeled") and e["label"] == "reviewed"),
         key=lambda e: e["at"],
@@ -282,6 +259,24 @@ def queue_review_reasons() -> list[str]:
         return [f"the review could not be checked ({err}); the queue run fails closed"]
 
 
+def codeql_runs(sha: str, wait: int, poll: int = 20) -> dict[str, str]:
+    """Each `analyze *` check run on the commit with its conclusion, or its status if it is still running at the end of
+    `wait` seconds. Also used by ci_ok.py --codeql."""
+    deadline = time.time() + wait
+    while True:
+        runs = json.loads(
+            gh(
+                "api",
+                f"repos/{repo()}/commits/{sha}/check-runs?per_page=100",
+                "--jq",
+                '[.check_runs[] | select(.name | startswith("analyze "))]',
+            )
+        )
+        if (runs and all(r["status"] == "completed" for r in runs)) or time.time() >= deadline:
+            return {r["name"]: (r["conclusion"] or r["status"]) for r in runs}
+        time.sleep(poll)
+
+
 def cmd_ready() -> int:
     needs = json.loads(os.environ.get("NEEDS") or "{}")
     sha, event = os.environ.get("HEAD_SHA", ""), os.environ.get("GITHUB_EVENT_NAME", "")
@@ -289,20 +284,7 @@ def cmd_ready() -> int:
     # The merge queue tests a pull request on develop's tip, so a stale base is not checked here; CodeQL
     # reports on pull requests only (codeql.yml). A pull request that changes no file runs no CodeQL (TRIVIAL).
     if event == "pull_request" and sha and os.environ.get("TRIVIAL") != "true":
-        deadline = time.time() + int(os.environ.get("CODEQL_WAIT", "2400"))
-        while True:
-            runs = json.loads(
-                gh(
-                    "api",
-                    f"repos/{repo()}/commits/{sha}/check-runs?per_page=100",
-                    "--jq",
-                    '[.check_runs[] | select(.name | startswith("analyze "))]',
-                )
-            )
-            codeql = {r["name"]: (r["conclusion"] or r["status"]) for r in runs}
-            if (runs and all(r["status"] == "completed" for r in runs)) or time.time() > deadline:
-                break
-            time.sleep(20)
+        codeql = codeql_runs(sha, int(os.environ.get("CODEQL_WAIT", "2400")))
         if not codeql:
             codeql = {"analysis": "missing"}
     reasons = ready_reasons(needs, codeql)
@@ -333,114 +315,9 @@ def cmd_queue_failure(run: str, attempt: int, conclusion: str, *, branch: str, u
     return 0
 
 
-def gh_ok(*args: str) -> bool:
-    return subprocess.run(["gh", *args], capture_output=True, text=True, check=False).returncode == 0
-
-
 def label_add(number: int, name: str) -> None:
     """Add a label through the REST issues API: `gh pr edit` fails on this repository's classic Projects."""
     gh("api", "-X", "POST", f"repos/{repo()}/issues/{number}/labels", "-f", f"labels[]={name}")
-
-
-def label_remove(number: int, name: str) -> bool:
-    """Remove a label; a 404 means it was not there, which counts as removed."""
-    r = subprocess.run(
-        ["gh", "api", "-X", "DELETE", f"repos/{repo()}/issues/{number}/labels/{quote(name)}"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return r.returncode == 0 or "(HTTP 404)" in r.stderr
-
-
-def drop_review(number: int, dry: bool) -> int:
-    """Any push after the review takes `reviewed` off and disarms auto-merge, with no exception for a merge of develop.
-    The label comes off first and the disarm is tried whatever happened to it; a failure of either fails the job, so a
-    pull request is never left armed by a run that could not tell."""
-    print(f"#{number}: a push, so `reviewed` comes off and auto-merge is disarmed")
-    if dry:
-        return 0
-    removed = label_remove(number, "reviewed")
-    disarmed = gh_ok("pr", "merge", str(number), "--disable-auto") or not armed(number)
-    if not (removed and disarmed):
-        print(f"::error title=Review not dropped::#{number}: could not remove `reviewed` or disarm; do it by hand")
-        return 1
-    return 0
-
-
-def armed(number: int) -> bool:
-    """Whether auto-merge is on; an unreadable answer counts as on."""
-    out = subprocess.run(
-        ["gh", "api", f"repos/{repo()}/pulls/{number}", "--jq", ".auto_merge != null"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return out.returncode != 0 or out.stdout.strip() == "true"
-
-
-def label_refused(number: int, actor: str, dry: bool) -> int | None:
-    """`reviewed` counts only from someone with write, maintain or admin rights. None when the label stands; otherwise
-    the label comes off with one comment and the answer is the exit code (1 when the removal failed)."""
-    if permission_of(actor) in WRITERS:
-        return None
-    print(f"#{number}: {actor} may not label a pull request `reviewed`")
-    if dry:
-        return 0
-    removed = label_remove(number, "reviewed")
-    gh_ok(
-        "pr",
-        "comment",
-        str(number),
-        "--body",
-        "`reviewed` comes from a maintainer with write access; the label was removed.",
-    )
-    return 0 if removed else 1
-
-
-def cmd_auto_queue(number: int, action: str, dry: bool, *, label: str = "", actor: str = "") -> int:
-    """Only the API is called with the event's pull request number, never the pull request's code. `action` is
-    empty for a hand-started run, which judges a pull request into develop and leaves every other base alone."""
-    if action == "synchronize":
-        # The merge-back that release-finish.yml arms is pushed to once, by the workflow, and is exempt from review.
-        head = subprocess.run(
-            ["gh", "api", f"repos/{repo()}/pulls/{number}", "--jq", ".head.ref"],
-            capture_output=True,
-            text=True,
-            check=False,
-        ).stdout.strip()
-        if head.startswith("merge-back/"):
-            print(f"#{number}: a merge-back, left armed")
-            return 0
-        return drop_review(number, dry)
-    info = json.loads(gh("api", f"repos/{repo()}/pulls/{number}"))
-    if not action and info["base"]["ref"] != "develop":
-        print(f"#{number}: base {info['base']['ref']}, not judged by hand")
-        return 0
-    labels = [x["name"] for x in info["labels"]]
-    if action == "labeled" and label == "reviewed" and "reviewed" in labels:
-        refused = label_refused(number, actor, dry)
-        if refused is not None:
-            return refused
-    pr = {
-        "base": info["base"]["ref"],
-        "head": info["head"]["ref"],
-        "draft": info["draft"],
-        "fork": info["head"]["repo"] is None or info["head"]["repo"]["full_name"] != info["base"]["repo"]["full_name"],
-        "labels": labels,
-        "armed": info.get("auto_merge") is not None,
-    }
-    step = auto_queue_step(pr)
-    print(f"#{number}: {step}")
-    if dry or step == "nothing":
-        return 0
-    if step == "arm":
-        gh("pr", "merge", str(number), "--auto", "--merge")
-        if "queue-failed" in labels:
-            label_remove(number, "queue-failed")
-    else:
-        gh("pr", "merge", str(number), "--disable-auto")
-    return 0
 
 
 def self_test() -> int:
@@ -515,32 +392,6 @@ def self_test() -> int:
             True,
         ),
     ]
-    base = {"base": "develop", "head": "fix/x", "draft": False, "fork": False, "labels": ["reviewed"], "armed": False}
-    cases += [
-        (
-            "a reviewed, ready pull request into develop is armed; hold, draft, fork, stacked base, no label are not",
-            [
-                auto_queue_step(base),
-                auto_queue_step({**base, "labels": ["reviewed", "hold"]}),
-                auto_queue_step({**base, "draft": True}),
-                auto_queue_step({**base, "fork": True}),
-                auto_queue_step({**base, "base": "feat/y"}),
-                auto_queue_step({**base, "labels": []}),
-            ],
-            ["arm", "nothing", "nothing", "nothing", "nothing", "nothing"],
-        ),
-        (
-            "an armed pull request that loses its label, goes draft or gets `hold` is disarmed; a merge-back is not",
-            [
-                auto_queue_step({**base, "armed": True, "labels": []}),
-                auto_queue_step({**base, "armed": True, "draft": True}),
-                auto_queue_step({**base, "armed": True, "labels": ["reviewed", "hold"]}),
-                auto_queue_step({**base, "armed": True}),
-                auto_queue_step({**base, "head": "merge-back/release-1.2.1", "labels": [], "armed": True}),
-            ],
-            ["disarm", "disarm", "disarm", "nothing", "nothing"],
-        ),
-    ]
     bad = [f"{name}: got {got!r}, expected {want!r}" for name, got, want in cases if got != want]
     for b in bad:
         print(f"pr_flow self-test FAILED: {b}")
@@ -551,7 +402,7 @@ def self_test() -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", nargs="?", choices=["verify", "failures", "ready", "queue-failure", "auto-queue"])
+    ap.add_argument("command", nargs="?", choices=["verify", "failures", "ready", "queue-failure"])
     ap.add_argument("--self-test", action="store_true")
     ap.add_argument("--branch", default="")
     ap.add_argument("--run", default="")
@@ -559,10 +410,6 @@ def main() -> int:
     ap.add_argument("--conclusion", default="failure")
     ap.add_argument("--url", default="")
     ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--pr", type=int, default=0)
-    ap.add_argument("--action", default="")
-    ap.add_argument("--label", default="")
-    ap.add_argument("--actor", default="")
     a = ap.parse_args()
     if a.self_test:
         return self_test()
@@ -572,10 +419,6 @@ def main() -> int:
         return 1 if print_failures(a.run or sys.exit("usage: pr_flow.py failures --run <id>")) else 0
     if a.command == "ready":
         return cmd_ready()
-    if a.command == "auto-queue":
-        return cmd_auto_queue(
-            a.pr or sys.exit("usage: pr_flow.py auto-queue --pr N"), a.action, a.dry_run, label=a.label, actor=a.actor
-        )
     if a.command == "queue-failure":
         return cmd_queue_failure(a.run, a.attempt, a.conclusion, branch=a.branch, url=a.url, dry=a.dry_run)
     ap.print_help()

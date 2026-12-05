@@ -69,12 +69,17 @@ export const useSourceRuns = (id: string, p: ListParams<RunFilters>) =>
   usePagedQuery({ queryKey: kk.runs(id, p), queryFn: () => api.knowledge.sources.runs(id, p), refetchInterval: (q) => pollWhile(!!q.state.data?.data.some((r) => r.status === 'running')) });
 export const useSyncRun = (id: string | null) =>
   useTeamQuery({ queryKey: kk.run(id ?? ''), queryFn: () => api.knowledge.sources.run(id!), enabled: !!id, refetchInterval: (q) => pollWhile(q.state.data?.status === 'running') });
-/** A document's pieces matching `search`, a page at a time from GET /v1/items/{id}/chunks: a long document is never loaded whole to search it. */
-export const useItemPieces = (id: string | undefined, search: string, enabled: boolean) =>
+const PIECES_PAGE = 50;
+/**
+ * A document's pieces matching `search`, a page at a time from GET /v1/items/{id}/chunks: a long document is never
+ * loaded whole to search it. With `atPiece` and no search, the list opens on the page holding that piece; the route
+ * lists pieces in order, so piece n is on page ceil(n / page size).
+ */
+export const useItemPieces = (id: string | undefined, search: string, enabled: boolean, atPiece?: number) =>
   useServerList(
     ['item-pieces', id],
-    (ask) => sdk((ops) => ops.raw.kb.items_list_item_chunks({ path: { item_id: id ?? '' }, query: ask })),
-    { search, enabled: enabled && !!id, pageSize: 50 },
+    (ask) => sdk((ops) => ops.raw.kb.items_list_chunks({ path: { item_id: id ?? '' }, query: ask })),
+    { search, enabled: enabled && !!id, pageSize: PIECES_PAGE, firstPage: atPiece && !search.trim() ? Math.ceil(atPiece / PIECES_PAGE) : 1 },
   );
 export const useItem = (id: string | null) =>
   useTeamQuery({ queryKey: kk.item(id ?? ''), queryFn: () => api.knowledge.items.get(id!), enabled: !!id, refetchInterval: (q) => pollWhile(q.state.data?.status === 'processing') });
@@ -83,7 +88,7 @@ export const useItem = (id: string | null) =>
 export const useItemText = (id: string, page = 1) =>
   useTeamQuery({
     queryKey: kk.itemText(id, page),
-    queryFn: () => sdk((ops) => ops.raw.kb.items_get_item_text({ path: { item_id: id }, query: { page } })),
+    queryFn: () => sdk((ops) => ops.raw.kb.items_get_text({ path: { item_id: id }, query: { page } })),
     placeholderData: keepPreviousData,
     enabled: !!id,
     refetchInterval: (q) => pollWhile(q.state.data?.status === 'reading'),
@@ -154,6 +159,7 @@ export const useLiftTombstones = (id: string) => useWrite((ids: string[]) => api
 export const usePauseSource = () => useWrite(({ id, paused }: { id: string; paused: boolean }) => api.knowledge.sources.setPaused(id, paused));
 
 export const useVerifyItem = () => useWrite(({ id, verified }: { id: string; verified: boolean }) => api.knowledge.items.verify(id, verified));
+export const useDeleteItem = () => useWrite((id: string) => api.knowledge.items.remove(id));
 export const useSetItemOwner = () => useWrite(({ id, owner }: { id: string; owner: string }) => api.knowledge.items.setOwner(id, owner));
 
 /** What a screen needs of a knowledge base to name and colour it. */
@@ -176,7 +182,7 @@ export const useKnowledgeBaseNames = (ids: string[]) => {
     queryFn: async () => {
       const found: KbName[] = [];
       for (let page = 1; ; page++) {
-        const res = await sdk((ops) => ops.raw.kb.knowledge_bases_list_knowledge_bases({ query: { ids: wanted, page, pageSize: 50 } }));
+        const res = await sdk((ops) => ops.raw.kb.knowledge_bases_list({ query: { ids: wanted, page, pageSize: 50 } }));
         found.push(...res.data.map((k) => ({ id: k.id, name: k.name, color: k.color })));
         if (!res.pagination.hasNext) return found;
       }
@@ -195,7 +201,7 @@ export const useKnowledgeBaseSearch = (search: string, enabled = true, within?: 
     enabled: enabled && (!within || within.length > 0),
     placeholderData: keepPreviousData,
     queryFn: async (): Promise<KbName[]> => {
-      const res = await sdk((ops) => ops.raw.kb.knowledge_bases_list_knowledge_bases({ query: { search: text || undefined, ids: within, pageSize: 20 } }));
+      const res = await sdk((ops) => ops.raw.kb.knowledge_bases_list({ query: { search: text || undefined, ids: within, pageSize: 20 } }));
       return res.data.map((k) => ({ id: k.id, name: k.name, color: k.color }));
     },
   });

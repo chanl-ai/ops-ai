@@ -13,6 +13,13 @@ test('the page-wide banner shows for a page read the services did not answer, ne
   assert.equal(servicesDown([read({ failures: 1, failureReason: down, side: true })]), false);
   // A read nobody shows, or an answer such as 404, is no outage.
   assert.equal(servicesDown([read({ observers: 0, status: 'error', error: down }), read({ status: 'error', error: { status: 404 } })]), false);
+  // A fetch that got no response is an outage in every browser's wording; a fault in the page's own code is not, so the
+  // page shows its error instead of blaming the services.
+  for (const m of ['Failed to fetch', 'fetch failed', 'Load failed', 'NetworkError when attempting to fetch resource.']) {
+    assert.equal(isUnreachable(new TypeError(m)), true, m);
+  }
+  assert.equal(isUnreachable(new TypeError('ops.raw.agents.agents_list is not a function')), false);
+  assert.equal(servicesDown([read({ status: 'error', error: new TypeError("Cannot read properties of undefined (reading 'map')") })]), false);
 });
 
 const dependencyDown = { status: 503, code: 'models_unavailable' };

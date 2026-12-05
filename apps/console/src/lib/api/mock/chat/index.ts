@@ -326,17 +326,15 @@ export function createChatMock(deps: Deps): ChatApi {
       ),
 
     threads: {
-      list: async ({ cursor, ...p }) => {
+      list: async (p) => {
         const names = await kbNameMap();
         return respond((m) => {
           // Owner only, as the API: a teammate's chat is not listed.
           const sorted = threads.filter((t) => t.owner === deps.me && inTeam(deps.agentOwner(t.agentId))).sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt));
           const rows = sorted.map((t) => row(t, names));
-          // The mock's cursor is the last row's id: the next page is the rows after it, searched and filtered as usual.
-          const from = cursor ? rows.findIndex((t) => t.id === cursor) + 1 : 0;
-          const page = list(
-            rows.slice(from),
-            cursor ? { ...p, page: 1 } : p,
+          return list(
+            rows,
+            p,
             {
               text: (t) => `${t.title} ${t.preview} ${t.agentName}`,
               value: (t, k) => (k === 'state' ? stateOf(t) : k === 'kbIds' ? t.kbIds : String((t as unknown as Record<string, unknown>)[k])),
@@ -344,8 +342,6 @@ export function createChatMock(deps: Deps): ChatApi {
             },
             m,
           );
-          const last = page.data.at(-1);
-          return { ...page, ...(page.pagination.hasNext && last ? { nextCursor: last.id } : {}) };
         });
       },
       get: async (tid) => {
@@ -425,14 +421,15 @@ export function createChatMock(deps: Deps): ChatApi {
       const failPart = takeFailNext();
       const t = threadOr404(tid);
       if (t.owner !== deps.me) throw new ApiError('Only the owner can continue this conversation.', 403);
-      if (!input.content.trim() && !input.regenerate) throw new ApiError('Type a message first.', 400);
+      if (!input.content.trim() && !input.regenerate && !input.retry) throw new ApiError('Type a message first.', 400);
       for (const a of input.attachments ?? []) deps.files.link(a.fileId, { type: 'chat', id: t.id, name: t.title === NEW_TITLE ? input.content.trim().slice(0, 48) : t.title, href: `/chat/${t.id}` }, ['chat_attachment']);
       const now = () => new Date().toISOString();
 
       let question = input.content.trim();
       let userMessage: ChatMessage | undefined;
-      if (input.regenerate) {
-        const i = t.messages.findIndex((x) => x.id === input.regenerate);
+      const replaced = input.regenerate ?? input.retry;
+      if (replaced) {
+        const i = t.messages.findIndex((x) => x.id === replaced);
         if (i < 0) notFound('Message');
         question = [...t.messages.slice(0, i)].reverse().find((x) => x.role === 'user')?.content ?? '';
         t.messages.splice(i);
@@ -493,7 +490,7 @@ export function createChatMock(deps: Deps): ChatApi {
 
       // A granted workflow tool the question is about runs instead of the scripted plan: the agent starts the workflow
       // and the thread shows the run, plus its gate when the run paused for a person.
-      const started = input.regenerate ? [] : deps.workflowTools(t.agentId, question);
+      const started = replaced ? [] : deps.workflowTools(t.agentId, question);
       if (started.length) {
         plan.steps = [];
         plan.ground = false;
@@ -616,6 +613,7 @@ export function createChatMock(deps: Deps): ChatApi {
         // As models-service answers: its own role-neutral message and the code, which the message view words per reader.
         msg.error = failPart.code ? `models-service refused the call (${failPart.code}).` : 'The connection to the model dropped. The text above is what arrived.';
         msg.errorCode = failPart.code;
+        msg.canRetry = true;
         touch(t);
         yield { type: 'error', message: msg.error, partial: snapshot(), code: failPart.code };
         return;
@@ -625,6 +623,9 @@ export function createChatMock(deps: Deps): ChatApi {
       touch(t);
       yield { type: 'done', message: snapshot() };
     },
+
+    // Mock replies name no run, so Stop aborts their stream instead of reaching this.
+    stop: (tid) => respond(() => void threadOr404(tid)),
 
     feedback: (tid, mid, fb) =>
       respond(() => {

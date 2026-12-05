@@ -13,10 +13,10 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from usecase_harness import ROOT, check, data, finish, kb, put_in_files, until
+from usecase_harness import in_team, ROOT, check, data, finish, kb, put_in_files, until
 
 FIXTURES = ROOT / "packages" / "ops_ingest" / "tests" / "fixtures"
-OPS = {"X-Team-Id": "team_ops"}
+OPS = in_team("team_ops")
 RUN = int(time.time())
 
 
@@ -90,7 +90,7 @@ def main() -> None:
             {"status": again.status_code, "reading": data(again).get("status")},
         )
         other = documents.post(
-            "/v1/documents/readings", json={"fileId": ids["scanned.pdf"]}, headers={"X-Team-Id": "team_cards"}
+            "/v1/documents/readings", json={"fileId": ids["scanned.pdf"]}, headers=in_team("team_cards")
         )
         check(
             "6 another team cannot read the scan, though its reading is stored",

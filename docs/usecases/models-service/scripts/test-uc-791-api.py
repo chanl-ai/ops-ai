@@ -13,9 +13,9 @@ import tempfile
 from pathlib import Path
 
 import httpx
-from usecase_harness import check, data, finish, models
+from usecase_harness import dev_user, check, data, finish, models
 
-ADMIN = {"X-Team-Id": "team_security", "X-Dev-User": "n.petrov@harborpine.example"}
+ADMIN = dev_user("n.petrov@harborpine.example", team="team_security")
 ENTRY = {
     "id": "acme-llm",
     "label": "Acme LLM",

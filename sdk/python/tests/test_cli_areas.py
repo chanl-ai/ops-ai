@@ -82,7 +82,9 @@ def test_a_kept_session_from_another_stack_is_not_sent(monkeypatch: pytest.Monke
 
 
 def _sse(*events: dict[str, Any]) -> bytes:
-    return b"".join(f"data: {json.dumps(e)}\n\n".encode() for e in events)
+    """A reply as the thread stream sends it: each frame in a chat.<type> envelope with its seq."""
+    envs = ({"event": f"chat.{e['type']}", "runId": "run_1", "seq": i, "data": e} for i, e in enumerate(events, 1))
+    return b"".join(f"data: {json.dumps(e)}\n\n".encode() for e in envs)
 
 
 def test_chat_say_streams_the_reply_and_prints_the_connect_card(
@@ -105,10 +107,14 @@ def test_chat_say_streams_the_reply_and_prints_the_connect_card(
         {"type": "tool_end", "call": refused},
         {"type": "text", "delta": "Please "},
         {"type": "text", "delta": "connect."},
+        {
+            "type": "citations",
+            "citations": [{"n": 1, "title": "Case handling", "section": "Escalation", "snippet": "x"}],
+        },
     )
 
     def answer(r: httpx.Request) -> httpx.Response:
-        if r.url.path.endswith("/messages"):
+        if r.url.path.endswith("/runs/stream"):
             return httpx.Response(200, content=stream, headers={"content-type": "text/event-stream"})
         if r.url.path.endswith("/v1/executions"):
             return _ok({"data": []})
@@ -118,12 +124,13 @@ def test_chat_say_streams_the_reply_and_prints_the_connect_card(
     _use(monkeypatch, "chat", _client(seen, answer))
     assert main(["chat", "say", "-m", "Status of case 42?"]) == 0
     out = capsys.readouterr().out
-    send = next(r for r in seen if r.url.path.endswith("/messages"))
-    assert send.url.path == "/api/agents/v1/chat/threads/th_1/messages"
-    assert json.loads(send.content) == {"content": "Status of case 42?"}
+    send = next(r for r in seen if r.url.path.endswith("/runs/stream"))
+    assert send.url.path == "/api/agents/v1/threads/th_1/runs/stream"
+    assert json.loads(send.content) == {"message": {"content": "Status of case 42?"}}
     assert send.headers["accept"] == "text/event-stream"
     assert "CARD Connect Salesforce" in out and "https://sf.example/authorize?x=1" in out
     assert "agent > Please connect." in out
+    assert "  source [1] Case handling, Escalation" in out, out
 
 
 def test_chat_say_sends_a_picked_skill_part_with_its_inputs_on_the_first_message(
@@ -133,7 +140,7 @@ def test_chat_say_sends_a_picked_skill_part_with_its_inputs_on_the_first_message
     skills = {"data": [{"id": "sk_1", "name": "Salesforce", "slug": "salesforce"}, {"id": "sk_2", "name": "Other"}]}
 
     def answer(r: httpx.Request) -> httpx.Response:
-        if r.url.path.endswith("/messages"):
+        if r.url.path.endswith("/runs/stream"):
             return httpx.Response(
                 200, content=_sse({"type": "text", "delta": "ok"}), headers={"content-type": "text/event-stream"}
             )
@@ -158,12 +165,12 @@ def test_chat_say_sends_a_picked_skill_part_with_its_inputs_on_the_first_message
         "More",
     ]
     assert main(argv) == 0
-    sends = [json.loads(r.content) for r in seen if r.url.path.endswith("/messages")]
+    sends = [json.loads(r.content)["message"] for r in seen if r.url.path.endswith("/runs/stream")]
     pick = {"skillId": "sk_1", "part": "client-brief", "inputs": {"client": "Okafor"}}
     assert sends == [{"content": "Brief me", "skill": pick}, {"content": "More"}]
 
 
-def test_chat_approve_acts_on_the_newest_open_widget(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_chat_approve_decides_the_newest_open_card_as_its_task(monkeypatch: pytest.MonkeyPatch) -> None:
     thread = {
         "id": "th_1",
         "messages": [
@@ -173,22 +180,26 @@ def test_chat_approve_acts_on_the_newest_open_widget(monkeypatch: pytest.MonkeyP
     }
 
     def answer(r: httpx.Request) -> httpx.Response:
-        return _ok({"id": "w_new", "state": "approved"}) if r.method == "POST" else _ok(thread)
+        return _ok({"threadId": "th_1", "decision": "approved"}) if r.method == "POST" else _ok(thread)
 
     seen: list[httpx.Request] = []
     _use(monkeypatch, "chat", _client(seen, answer))
-    assert main(["chat", "approve", "th_1", "--json"]) == 0
-    assert seen[-1].url.path == "/api/agents/v1/chat/threads/th_1/messages/m2/widgets/w_new/actions"
-    assert json.loads(seen[-1].content) == {"type": "approve"}
-    assert main(["chat", "submit", "th_1", "w_new", "--value", "amount=40", "--json"]) == 0
-    assert json.loads(seen[-1].content) == {"type": "submit", "values": {"amount": "40"}}
+    assert main(["chat", "approve", "th_1", "--for-chat", "--json"]) == 0
+    decide = [r for r in seen if r.method == "POST"]
+    assert decide[-1].url.path == "/api/agents/reviews/th_1/decision"
+    assert json.loads(decide[-1].content) == {"decision": "approved", "forChat": True}
+    assert main(["chat", "reject", "th_1", "w_new", "--reason", "wrong amount", "--json"]) == 0
+    assert json.loads([r for r in seen if r.method == "POST"][-1].content) == {
+        "decision": "rejected",
+        "reason": "wrong amount",
+    }
 
 
 def test_chat_script_fails_a_turn_whose_card_was_not_shown(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     def answer(r: httpx.Request) -> httpx.Response:
-        if r.url.path.endswith("/messages"):
+        if r.url.path.endswith("/runs/stream"):
             return httpx.Response(200, content=_sse({"type": "text", "delta": "Done."}))
         return _ok({"id": "th_1"}, 201)
 
@@ -209,8 +220,8 @@ def test_chat_script_signs_out_first_and_restores_the_sign_in_between_turns(
     said: list[str] = []
 
     def answer(r: httpx.Request) -> httpx.Response:
-        if r.url.path.endswith("/messages"):
-            said.append(json.loads(r.content).get("content", ""))
+        if r.url.path.endswith("/runs/stream"):
+            said.append(json.loads(r.content)["message"].get("content", ""))
             return httpx.Response(200, content=_sse({"type": "text", "delta": "Done."}))
         return _ok({"id": "th_1"}, 201)
 
@@ -396,18 +407,18 @@ def test_as_an_email_outside_the_repo_signs_in_without_a_kept_session(
 
 def test_models_test_runs_on_a_test_thread_that_remembers_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     def answer(r: httpx.Request) -> httpx.Response:
-        if r.url.path.endswith(("/v1/agents", "/v1/chat/agents")):
+        if r.url.path.endswith(("/v1/agents", "/v1/chat-targets/options")):
             return _ok({"data": [{"id": "ag_1", "name": "Ops Assistant"}]})
-        if r.url.path.endswith("/messages"):
+        if r.url.path.endswith("/runs/stream"):
             return httpx.Response(200, content=_sse({"type": "text", "delta": "4"}))
         return _ok({"id": "th_t"}, 201)
 
     seen: list[httpx.Request] = []
     _use(monkeypatch, "people", _client(seen, answer))
     assert main(["models", "test", "Ops Assistant", "--confirm", "--quiet"]) == 0
-    made = next(r for r in seen if r.method == "POST" and r.url.path.endswith("/v1/chat/threads"))
+    made = next(r for r in seen if r.method == "POST" and r.url.path.endswith("/v1/threads"))
     # A test thread is the agent page's Test panel: kept out of the person's memory and their chat list.
-    assert json.loads(made.content) == {"kbIds": [], "agentId": "ag_1", "test": True}
+    assert json.loads(made.content) == {"chat": {"kbIds": [], "agentId": "ag_1", "test": True}}
 
 
 def test_test_data_clean_never_touches_unmarked_or_another_persons_items(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -423,7 +434,7 @@ def test_test_data_clean_never_touches_unmarked_or_another_persons_items(monkeyp
     def answer(r: httpx.Request) -> httpx.Response:
         if r.method == "DELETE":
             return httpx.Response(204)
-        if r.url.path.endswith("/v1/chat/threads"):
+        if r.url.path.endswith("/v1/threads"):
             return _ok({"items": tests if r.url.params.get("test") == "true" else chats})
         return _ok({"data": files})
 
@@ -438,7 +449,7 @@ def test_test_data_clean_never_touches_unmarked_or_another_persons_items(monkeyp
 
 def test_a_chat_started_as_a_seed_person_carries_the_test_mark(monkeypatch: pytest.MonkeyPatch) -> None:
     def answer(r: httpx.Request) -> httpx.Response:
-        if r.url.path.endswith("/messages"):
+        if r.url.path.endswith("/runs/stream"):
             return httpx.Response(200, content=_sse({"type": "text", "delta": "ok"}))
         if r.url.path.endswith("/v1/executions"):
             return _ok({"data": []})
@@ -447,8 +458,8 @@ def test_a_chat_started_as_a_seed_person_carries_the_test_mark(monkeypatch: pyte
     seen: list[httpx.Request] = []
     _use(monkeypatch, "chat", _client(seen, answer))
     assert main(["chat", "say", "-m", "Status of case 42?", "--as", "james", "--quiet"]) == 0
-    made = next(r for r in seen if r.url.path.endswith("/v1/chat/threads"))
-    assert json.loads(made.content)["title"] == "[test] Status of case 42?"
+    made = next(r for r in seen if r.url.path.endswith("/v1/threads"))
+    assert json.loads(made.content)["chat"]["title"] == "[test] Status of case 42?"
 
 
 def _thread(*turns: tuple[str, dict[str, Any]]) -> dict[str, Any]:
@@ -606,7 +617,7 @@ def test_chat_script_reads_the_stored_reply_for_its_steps(
     stored = {"id": "th_1", "messages": [{"role": "assistant", "content": "Two cases.", "usage": {"calls": 4}}]}
 
     def answer(r: httpx.Request) -> httpx.Response:
-        if r.url.path.endswith("/messages"):
+        if r.url.path.endswith("/runs/stream"):
             return httpx.Response(200, content=_sse({"type": "text", "delta": "Two cases."}))
         if r.method == "GET" and r.url.path.endswith("/threads/th_1"):
             return _ok(stored)
@@ -750,7 +761,7 @@ def test_chat_with_connector_leaves_every_other_connector_out_and_refuses_one_it
     _use(monkeypatch, "chat", _client(seen, answer))
     assert main(["chat", "start", "--connector", "github"]) == 0
     put = next(r for r in seen if r.method == "PUT")
-    assert put.url.path == "/api/agents/v1/chat/threads/th_1/connectors"
+    assert put.url.path == "/api/agents/v1/threads/th_1/connectors"
     # Only the apps the chat holds are turned off; an app the team has off grants nothing to leave out.
     assert json.loads(put.content) == {"off": ["plugin:opsai.salesforce"]}
     assert "GitHub on" in capsys.readouterr().out

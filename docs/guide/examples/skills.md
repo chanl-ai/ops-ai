@@ -23,13 +23,14 @@ use the agent from [Agent examples](agents.md#define-an-agent-in-a-file).
 |---|---|---|---|
 | List and read skills | built | built | built |
 | Write and publish a skill | built | built | built |
-| Attach a skill to an agent | built, by API operation name | built, by API operation name | built |
+| Attach a skill to an agent | built | built | built |
+| Attach a skill at a version you choose | built, by API operation name | built, by API operation name | not built |
 | Pick a skill for one reply | built | built | built |
 | Skills that run step by step | built | built | built |
 
-"By API operation name" means the SDKs have no short verb for attaching a skill with a version pin, so you call the
-operation under `ops.raw` with the name the API reference gives it. The first example below also writes the skill that
-way; [Manage skills](#manage-skills) shows the shorter calls.
+"By API operation name" means the SDKs have no short verb for attaching a skill at a version you choose, so you call
+the operation under `ops.raw` with the name the API reference gives it. The first example below also writes the skill
+that way; [Manage skills](#manage-skills) shows the shorter calls.
 
 ## Write a skill
 
@@ -42,7 +43,7 @@ from ops_ai import OpsAI
 
 ops = OpsAI()
 
-skill = ops.raw.agents.agents_create_skill({
+skill = ops.raw.agents.skills_create({
     "name": "Return checklist",
     "useWhen": "A customer wants to return an item.",
     "loading": "on_match",
@@ -54,7 +55,7 @@ skill = ops.raw.agents.agents_create_skill({
     ),
     "inputs": [{"name": "order_number", "description": "The order being returned"}],
 })
-published = ops.raw.agents.agents_request_skill_publish(skill["id"], {"note": "First version"})
+published = ops.raw.agents.skills_request_publish(skill["id"], {"note": "First version"})
 print(skill["id"], published["status"], published["publishedVersion"])
 ```
 
@@ -63,7 +64,7 @@ import { OpsAI } from '@chanl-ai/ops-ai';
 
 const ops = new OpsAI();
 
-const skill = await ops.raw.agents.agents_create_skill({
+const skill = await ops.raw.agents.skills_create({
   body: {
     name: 'Return checklist (TypeScript)',
     useWhen: 'A customer wants to return an item.',
@@ -76,7 +77,7 @@ const skill = await ops.raw.agents.agents_create_skill({
     inputs: [{ name: 'order_number', description: 'The order being returned' }],
   },
 });
-const published = await ops.raw.agents.agents_request_skill_publish({ path: { skill_id: skill.id }, body: { note: 'First version' } });
+const published = await ops.raw.agents.skills_request_publish({ path: { skill_id: skill.id }, body: { note: 'First version' } });
 console.log(skill.id, published.status, published.publishedVersion);
 ```
 
@@ -108,7 +109,7 @@ changes the agent's draft, so publish the agent again afterwards.
 ```python
 agent = next(a for a in ops.agents.list(search="Returns helper") if a["name"] == "Returns helper")
 
-held = ops.raw.agents.agents_attach_skill(agent["id"], skill["id"], {"version": published["publishedVersion"]})
+held = ops.raw.agents.agents_skills_attach(agent["id"], skill["id"], {"version": published["publishedVersion"]})
 ops.agents.publish(agent["id"], note="Uses the return checklist")
 for pin in held["pins"]:
     print(pin["name"], pin["pinnedVersion"], pin["loading"])
@@ -119,7 +120,7 @@ print(held["limits"])
 let agent;
 for await (const a of ops.agents.list({ search: 'Returns helper (TypeScript)' })) agent = a;
 
-const held = await ops.raw.agents.agents_attach_skill({
+const held = await ops.raw.agents.agents_skills_attach({
   path: { agent_id: agent.id, skill_id: skill.id },
   body: { version: published.publishedVersion },
 });
@@ -130,6 +131,24 @@ console.log(held.limits);
 
 The answer lists the skills the agent holds and the limits: how many skills an agent may hold, how many it may load
 in one reply, and how much text they may add.
+
+To attach the skill at its current published version, and to give the agent the tools and knowledge bases the skill
+names in the same step, use the short verb instead. It saves a new draft of the agent, so publish the agent again.
+
+```python
+ops.agents.add_reference(agent["id"], "skill", skill["id"])
+```
+
+```ts
+await ops.agents.addReference(agent.id, 'skill', skill.id);
+```
+
+```bash
+opsai agents add-reference <agent-id> skill "$SKILL"
+```
+
+If the agent already holds the skill, the call returns `added: []` and saves nothing. If the skill is not published, the
+call is refused with 422 `not_published`.
 
 ## Pick a skill for one reply
 
@@ -202,7 +221,7 @@ an answer.
 On a team that requires a review, `publishedVersion` stays empty until the publish is approved, so wait for that before you attach the skill. A reviewer approves it, as the `reviewer` profile from
 [Connect once](README.md#connect-once).
 
-If you skip the version pin, the agent keeps whatever version it was last attached to, and a reviewer cannot tell which one that is.
+If you leave out the version, the agent is pinned to the skill's current published version. Pass `version` to pin an older one.
 
 ## Next
 

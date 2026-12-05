@@ -23,7 +23,7 @@ import { teamLoginLines } from '@/lib/login-words';
 import type { ChatMessage, MessageFeedback, ToolCall, WidgetAction } from '@/lib/types/chat';
 import { isLayoutPart, type MessagePart } from '@/lib/types/widgets';
 
-import { CitationPopover, SourcesList } from './citation-popover';
+import { CitationPopover, SourcesList, type OpenDocument } from './citation-popover';
 import { OpsCallCards, opsCards } from './ops-call-cards';
 import { ToolCallCard } from './tool-call-card';
 import { AccountChoiceCard, AppOffCard, ConnectionRequiredCard, accountChoice, appOffForTeam, connectionRequired } from './connection-required-card';
@@ -32,6 +32,7 @@ import { rememberedLine } from '@/components/memory/remembered-line';
 import { SkillChip } from '@/components/chat/skill-menu';
 import { Suggestion, Suggestions } from '@/components/ai-elements/suggestion';
 import { LayoutWidget } from './widget-layout';
+import { HandoffDivider, splitAtHandoffs, TurnBlocksView } from './turn-blocks';
 import { WidgetView } from './widget-view';
 import { ChatWidgetView } from './widgets';
 import { wasNotRun } from '@/lib/tool-calls';
@@ -118,10 +119,12 @@ export function AssistantMessage({
   onOpenDocument,
   onCopy,
   onRegenerate,
+  onRetry,
   onFeedback,
   onWidgetAction,
   onReply,
   onOpenTrace,
+  runTraceHref,
   budgetCard,
   byline,
   onOpenMemory,
@@ -138,15 +141,19 @@ export function AssistantMessage({
   streaming?: boolean;
   readOnly?: boolean;
   noAnswerHint?: React.ReactNode;
-  onOpenDocument: (documentId: string, page?: number) => void;
+  onOpenDocument: OpenDocument;
   onCopy: (text: string) => void;
   onRegenerate?: () => void;
+  /** Runs a failed reply again from the call that failed; the Retry button shows when the service says the reply `canRetry`. */
+  onRetry?: () => void;
   onFeedback?: (feedback: MessageFeedback | null) => void;
   onWidgetAction?: (widgetId: string, action: WidgetAction) => Promise<unknown>;
   /** Sends a widget button's reply as the person's next message; undefined in a read-only conversation. */
   onReply?: (text: string) => void;
   /** Opens how the cited passages were found: queries, filters, scores and precedence. */
   onOpenTrace?: (trace: NonNullable<ChatMessage['trace']>) => void;
+  /** This turn's run trace: every step it took, its time and its cost. */
+  runTraceHref?: string;
   /** The conversation's budget card when this turn paused on it; the page decides who may answer. */
   budgetCard?: React.ReactNode;
   /** Names the agent that wrote this reply, shown once a conversation has had more than one agent. */
@@ -169,7 +176,9 @@ export function AssistantMessage({
   // Kind and retryable from the stream's error event; on reload from the stored code, through the one code table.
   const failed = message.error ? codeOf(message.errorCode) : undefined;
   const failKind = message.errorKind ?? failed?.kind ?? 'internal';
-  const mayRetry = message.errorRetryable ?? failed?.retryable ?? false;
+  // A failed reply the service cannot run again in place (one drawn after an approval or a budget answer) is asked
+  // again instead, when its failure is one that clears.
+  const mayRegenerate = message.errorRetryable ?? failed?.retryable ?? false;
   // A listed refusal has its own words for the reader; anything else is worded by its kind, never by its exception text.
   const failText = refusal && !refusal.code ? refusal.text : `${failureKindWords(failKind, 'reply')}.`;
   // What the reply suggests keeping asks its own line; what it kept, or anyone else's suggestion, is told in one line.
@@ -189,6 +198,7 @@ export function AssistantMessage({
       )}
       {/* The plan first, the plain calls folded into one quiet line under it, then the cards, then the text. Calls the
           reply's limits stopped before they ran did nothing; the call log still lists them. */}
+      {message.turn && <TurnBlocksView turn={message.turn} stopped={!!message.stopped} />}
       {ordered.plan && renderPart(ordered.plan)}
       {ordered.folded.length > 0 && <FoldedCalls calls={ordered.folded} />}
       {ordered.shown.map((c) => {
@@ -214,6 +224,20 @@ export function AssistantMessage({
 
       {phaseLabel && !message.content ? (
         <ChatThinking label={phaseLabel} />
+      ) : message.content && message.turn?.handoffs?.length ? (
+        splitAtHandoffs(message.content, message.turn.handoffs).map((seg, i, all) => (
+          <React.Fragment key={seg.from?.at ?? 'first'}>
+            {seg.from && (
+              <>
+                <HandoffDivider handoff={seg.from} />
+                <span className="text-xs font-medium text-muted-foreground" data-testid="reply-agent">
+                  {seg.from.toName}
+                </span>
+              </>
+            )}
+            {seg.text.trim() && <ChatResponse text={seg.text} renderCitation={renderCitation} streaming={streaming && i === all.length - 1} citations={cites.length} />}
+          </React.Fragment>
+        ))
       ) : message.content ? (
         <ChatResponse text={message.content} renderCitation={renderCitation} streaming={streaming} citations={cites.length} />
       ) : null}
@@ -234,6 +258,12 @@ export function AssistantMessage({
           <ListTree className="size-3" /> How this was found · {message.trace.candidates.filter((c) => c.outcome === 'returned').length} of {message.trace.searched} passages
           {message.trace.precedence.length ? ` · ${message.trace.precedence.length} precedence ${message.trace.precedence.length === 1 ? 'decision' : 'decisions'}` : ''}
         </button>
+      )}
+
+      {settled && runTraceHref && (
+        <Link href={runTraceHref} className="flex w-fit items-center gap-1 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" data-testid="run-trace">
+          <ListTree className="size-3" /> Run trace
+        </Link>
       )}
 
       {settled && onReply && !readOnly && !!followUps?.length && (
@@ -313,8 +343,13 @@ export function AssistantMessage({
                   <Link href={refusal.fixAt}>Open Model providers</Link>
                 </Button>
               )}
-              {onRegenerate && !readOnly && mayRetry && (
-                <Button size="sm" variant="outline" className="border-destructive/40 text-foreground" onClick={onRegenerate}>
+              {!readOnly && (message.canRetry ? onRetry : mayRegenerate && onRegenerate) && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="border-destructive/40 text-foreground"
+                  onClick={message.canRetry ? onRetry : onRegenerate}
+                >
                   <RefreshCw className="size-3.5" /> Retry
                 </Button>
               )}

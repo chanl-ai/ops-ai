@@ -2,19 +2,19 @@
 
 Status: current.
 
-If you run an Ops AI install, this page is your checklist for day-to-day running: whether it is healthy, how to move it
-to a new release without losing work, how to recover it after a mistake, and how to change a key without locking
-everyone out. Health checks, upgrades and backups each have their own page, with the
-install script's commands first and the Compose and Kubernetes commands for installs made by hand after them.
+If you run an Ops AI install, this page covers the routine work: checking that it is healthy, moving it to a new
+release without losing work, recovering it after a mistake and changing a key without locking everyone out. Health
+checks, upgrades and backups each have their own page. Each one gives the install script's commands first, then the
+Compose and Kubernetes commands for installs made by hand.
 
 <!-- guide: include from "## Check the install" until "## Limits" -->
-Check health, read logs, know what to watch and how to scale: [Monitor](../deploy/monitoring.md).
+To check health, read logs, see what to watch and add capacity, go to [Monitor](../deploy/monitoring.md).
 
 <!-- guide: include from "## Upgrade with the script" until "## Limits" -->
-Move to a new release and roll back: [Upgrade](../deploy/upgrade.md).
+To move to a new release or roll back, go to [Upgrade](../deploy/upgrade.md).
 
 <!-- guide: include from "## Back up and restore with the script" until "## Limits" -->
-Back up the database, the stored files and the keys, and restore them: [Back up and restore](../deploy/backup-and-restore.md).
+To back up the database, the stored files and the keys, and to restore them, go to [Back up and restore](../deploy/backup-and-restore.md).
 
 ## Rotate keys
 
@@ -24,7 +24,8 @@ unreadable.
 
 | Key | Steps |
 |---|---|
-| Approval key (`OPS_REVIEW_KEY`) | Set the new value for the agents and tools services and restart both. Approvals that are waiting must be given again |
+| Approval key (`OPS_REVIEW_KEY`) | Set the new value for the tools service and restart it. Approvals that are waiting must be given again |
+| Session-token key (`OPS_SESSION_TOKEN_KEY`) | Set the new value for the agents service and restart it and its worker. Open widget chats, step-ups and resume links are made again |
 | A service's signing key | Give the service a new key and key id. Add its public key to every other service's trusted list beside the old one, restart the other services, then restart the service itself. Finally remove the old key id and restart the others again |
 | Sign-in token key (`OPS_PLATFORM_SIGNING_KEY`) | Set a new key and key id and restart every service. People may need to sign in again |
 | Secrets key (`OPS_SECRETS_KEY`) | Avoid changing it for now. Changing it makes every stored credential unreadable, so each one must be entered again, and a rotation that re-encrypts them is planned |
@@ -33,9 +34,10 @@ unreadable.
 
 ## Remove an install
 
-Take a backup first if you may want the data. `./install.sh uninstall` asks for confirmation and removes the containers. It then asks a second time before it deletes
-the data, and it keeps `ops-ai.env` in either case. If you installed by hand, `docker compose ... down` keeps the
-volumes and `down -v` deletes them. On Kubernetes, `kubectl delete -k <overlay>` removes the volume claims with it.
+Take a backup first if you may want the data. `./install.sh uninstall` asks for confirmation and removes the
+containers. It then asks a second time before it deletes the data, and it keeps `ops-ai.env` in either case. If you
+installed by hand, `docker compose ... down` keeps the volumes and `down -v` deletes them. On Kubernetes,
+`kubectl delete -k <overlay>` removes the volume claims too.
 
 ## Limits
 

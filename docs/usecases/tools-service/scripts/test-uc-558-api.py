@@ -461,7 +461,7 @@ with ExitStack() as stack:
     ticked = agents_api.post(
         "/v1/runs",
         json={"workflowId": "uc558_nightly_close", "input": {"status": "Closed"}, "runKey": "uc558-nightly-1"},
-        headers={"Authorization": f"Bearer {(key or {}).get('secret', '')}", "X-Team-Id": "team_ops"},
+        headers=bearer({"token": (key or {}).get('secret', '')}, "team_ops"),
     )
     nightly = settle(agents_api, priya, str((data(ticked) or {}).get("runId", "wfrun_missing")), done=True)
     said = json.dumps(nightly["step"].get("output") or {})

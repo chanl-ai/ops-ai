@@ -63,7 +63,7 @@ def found(ops: OpsAI, email: str, since: str | None) -> list[tuple[str, dict[str
     for test in (False, True):
         rows = ops.chat.every_thread(test=test)
         out += [("chat", t) for t in rows if str(t.get("title") or "").startswith(MARK) and _new(t, "createdAt", since)]
-    files = _pages(lambda p: ops.raw.files.files_list_files(search=MARK.strip(), page=p, page_size=PAGE_MAX))
+    files = _pages(lambda p: ops.raw.files.files_list(search=MARK.strip(), page=p, page_size=PAGE_MAX))
     out += [
         ("file", f)
         for f in files
@@ -76,7 +76,7 @@ def _remove(ops: OpsAI, kind: str, item: dict[str, Any]) -> None:
     if kind == "chat":
         ops.chat.remove(str(item["id"]))
     else:
-        ops.raw.files.files_delete_file(str(item["id"]))
+        ops.raw.files.files_delete(str(item["id"]))
 
 
 def _clean(ns: argparse.Namespace) -> int:

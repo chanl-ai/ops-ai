@@ -16,7 +16,7 @@ export const useCaseRecords = (p: { page: number; pageSize: number } & Pick<List
     queryKey: [...root, 'list', p],
     queryFn: () =>
       sdk((ops) =>
-        ops.raw.agents.cases_list_cases({
+        ops.raw.agents.cases_list({
           query: { page: p.page, pageSize: p.pageSize, sortBy: p.sortBy, sortOrder: p.sortOrder, search: p.search, status: p.status, priority: p.priority, assignee: p.assignee, overdue: p.overdue },
         }),
       ),

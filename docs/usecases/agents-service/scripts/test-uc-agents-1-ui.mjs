@@ -1,5 +1,5 @@
 // uc-agents-1 an agent's tools are chosen by app, ui layer: docs/usecases/agents-service/an-agents-tools-are-chosen-by-app.md,
-// steps 8 to 13. Headless Chromium against a console whose agent page calls the agents service on the scripted model,
+// steps 7 to 12. Headless Chromium against a console whose agent page calls the agents service on the scripted model,
 // with its fixture tools under several systems. A builder opens Add tools on a new agent, searches for a tool, opens
 // its app, selects all of the app's tools and adds them; the Tools section then shows one row for the app and the
 // draft can still be published. A granted agent that is then paused is no longer offered, and its grant stays on the
@@ -48,10 +48,10 @@ await withUiStack(async (consoleUrl) => {
       }
     };
     const patches = [];
-    page.on('request', (r) => r.method() === 'PATCH' && r.url() === `${agents}/v1/agents/${agent.id}` && patches.push(JSON.parse(r.postData() ?? '{}')));
+    page.on('request', (r) => r.method() === 'PUT' && r.url() === `${agents}/v1/agents/${agent.id}/spec` && patches.push(JSON.parse(r.postData() ?? '{}')));
     const appsRead = (search) => armed(page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname === appsPath && (search === undefined || new URL(r.url()).searchParams.get('search') === search), { timeout: 60_000 }));
 
-    await page.goto(`${consoleUrl}/build/agents/${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+    await page.goto(`${consoleUrl}/build/agents/${agent.id}/tools`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
     const trigger = page.getByTestId('agent-tools-picker');
     await trigger.first().waitFor({ timeout: 120_000 });
 
@@ -62,7 +62,7 @@ await withUiStack(async (consoleUrl) => {
     const served = (await (await firstRead)?.json())?.data?.data ?? [];
     const search = page.getByTestId('tools-picker-search');
     const cardsShown = (await seen(search)) && (await Promise.all(served.map((a) => seen(page.getByTestId(`tools-app-${a.id}`), 15_000)))).every(Boolean);
-    check('8 Add tools opens a picker with a card for each app the server lists, none granted yet', served.length > 1 && cardsShown && served.every((a) => a.toolsGranted === 0), { served: served.map((a) => [a.id, a.toolsGranted]), cardsShown });
+    check('7 Add tools opens a picker with a card for each app the server lists, none granted yet', served.length > 1 && cardsShown && served.every((a) => a.toolsGranted === 0), { served: served.map((a) => [a.id, a.toolsGranted]), cardsShown });
 
     // 9 Typing a tool's name searches on the server: its app stays, with the tool under it, and the others go.
     const searched = appsRead(word);
@@ -78,30 +78,34 @@ await withUiStack(async (consoleUrl) => {
     const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const shownAs = match && new RegExp(`^(${[match.label, match.id, match.id.replace(/_/g, ' ')].map(esc).join('|')})$`, 'i');
     const named = !!match && (await seen(page.getByRole('dialog').getByText(shownAs), 15_000));
-    check('9 searching a tool finds its app on the server, lists the tool under it and drops the other apps', kept && gone && named, { hits: hits.map((a) => a.id), kept, gone, named, match });
+    check('8 searching a tool finds its app on the server, lists the tool under it and drops the other apps', kept && gone && named, { hits: hits.map((a) => a.id), kept, gone, named, match });
 
-    // 10 Opening the app lists its tools; ticking each one offers to add them all.
+    // 10 Opening the app lists its tools; Select all asks the server for every one and offers to add them all.
     const toolsRead = armed(page.waitForResponse((r) => r.request().method() === 'GET' && decodeURIComponent(new URL(r.url()).pathname) === `${appsPath}/${app?.id}/tools` && !new URL(r.url()).searchParams.get('search'), { timeout: 60_000 }));
     await card.first().click();
     // The app's whole list is wanted: a search field that still holds the typed word is cleared.
     if (await search.first().inputValue({ timeout: 5_000 }).catch(() => '')) await search.first().fill('');
     const offered = ((await (await toolsRead)?.json())?.data?.data ?? []).map((t) => t.id).sort();
-    for (const id of offered) await page.getByTestId(`tools-app-tool-${id}`).click({ timeout: 30_000 });
+    const idsRead = armed(page.waitForResponse((r) => decodeURIComponent(new URL(r.url()).pathname) === `${appsPath}/${app?.id}/tool-ids`, { timeout: 30_000 }));
+    await page.getByTestId('tools-app-select-all').click({ timeout: 30_000 });
+    const all = ((await idsRead.catch(() => null))?.status() ?? 0) === 200;
+    const ticked = [];
+    for (const id of offered) if ((await page.getByTestId(`tools-app-tool-${id}`).getAttribute('data-state').catch(() => '')) === 'checked') ticked.push(id);
     const add = page.getByTestId('tools-app-add');
     const label = (await add.innerText({ timeout: 15_000 }).catch(() => '')).trim();
     // One width here: a run that resized to 390 and back at this point found the picker without its Add button.
     await page.screenshot({ path: join(SHOTS, 'app-tools-selected-1440.png') });
-    check('10 the app lists its own tools, and ticking each offers to add all of them', JSON.stringify(offered) === JSON.stringify(wanted) && label === `Add ${wanted.length} tools`, { offered, wanted, label });
+    check('9 the app lists its own tools, and Select all ticks every one from the server and offers to add them all', all && JSON.stringify(offered) === JSON.stringify(wanted) && ticked.length === wanted.length && label === `Add ${wanted.length} tools`, { all, offered, wanted, ticked, label });
 
     // 11 Add grants them in one save of the agent's stored tools.
-    const saved = armed(page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url() === `${agents}/v1/agents/${agent.id}`, { timeout: 60_000 }));
+    const saved = armed(page.waitForResponse((r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/agents/${agent.id}/spec`, { timeout: 60_000 }));
     await add.click();
     const patchRes = await saved;
-    const stored = patchRes ? ((await patchRes.json()).data?.toolIds ?? []).slice().sort() : [];
+    const stored = patchRes ? ((await patchRes.json()).data?.spec?.toolIds ?? []).slice().sort() : [];
     const row = page.getByTestId(`agent-tools-app-${app?.id}`);
     const rowShown = await seen(row);
-    const sends = patches.filter((p) => Array.isArray(p.toolIds));
-    check('11 Add grants every selected tool in one save', patchRes?.status() === 200 && JSON.stringify(stored) === JSON.stringify(wanted) && sends.length === 1, { status: patchRes?.status(), stored, saves: sends.length });
+    const sends = patches.filter((p) => Array.isArray(p.spec?.toolIds));
+    check('10 Add grants every selected tool in one save', patchRes?.status() === 200 && JSON.stringify(stored) === JSON.stringify(wanted) && sends.length === 1, { status: patchRes?.status(), stored, saves: sends.length });
 
     // 12 The Tools section groups the grants under the app, counted as the server counts them, and Publish stays usable.
     const after = (await read(`${appsPath}?granted=true&limit=100`)).data ?? [];
@@ -112,7 +116,7 @@ await withUiStack(async (consoleUrl) => {
     // Polled, since the page marks itself saved a moment after the save answers.
     const usable = await publish.first().waitFor({ timeout: 30_000 }).then(() => page.waitForFunction(() => document.querySelector('[data-testid="request-agent-publish"]')?.disabled === false, null, { timeout: 30_000 })).then(() => true, () => false);
     await shoot('agent-tools-by-app');
-    check('12 the Tools section shows one row for the app with its granted count, and Publish is not disabled', after.length === 1 && oneRow && rowText.includes(system) && rowText.includes(`${wanted.length} of ${wanted.length} tools`) && counted?.toolsGranted === wanted.length && usable, { rowText, counted, rows: after.length, oneRow, usable });
+    check('11 the Tools section shows one row for the app with its granted count, and Publish is not disabled', after.length === 1 && oneRow && rowText.includes(system) && rowText.includes(`${wanted.length} of ${wanted.length} tools`) && counted?.toolsGranted === wanted.length && usable, { rowText, counted, rows: after.length, oneRow, usable });
 
     // 13 A second agent, live, is granted as a tool and then paused: nothing offers it any more, and its grant stays
     // on the page with Remove, so the header's count is the number of tools a person can remove.
@@ -134,7 +138,7 @@ await withUiStack(async (consoleUrl) => {
     const removable = await section.getByRole('button', { name: /^Remove / }).count();
     const counted13 = Number((await page.getByTestId('agent-tools-count').first().innerText().catch(() => '')).trim());
     await shoot('agent-tools-paused-grant');
-    check('13 a granted agent that was paused is still on the page with Remove, and the header counts the tools drawn', offered13.length === 0 && held.includes(grant) && removable === held.length && counted13 === held.length, { offered: offered13.length, held: held.length, removable, header: counted13 });
+    check('12 a granted agent that was paused is still on the page with Remove, and the header counts the tools drawn', offered13.length === 0 && held.includes(grant) && removable === held.length && counted13 === held.length, { offered: offered13.length, held: held.length, removable, header: counted13 });
 
     // The Tools section at a phone's width: the page does not scroll sideways.
     await page.setViewportSize({ width: 390, height: 844 });

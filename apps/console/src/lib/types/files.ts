@@ -12,10 +12,10 @@ type Reply<K extends keyof Files> = Awaited<ReturnType<Files[K]>>;
 type Body<K extends keyof Files> = NonNullable<NonNullable<Parameters<Files[K]>[0]>['body']>;
 
 // Entity types come from the generated SDK (files-service's OpenAPI document), so a field renamed there fails the console's typecheck.
-type ServedDetail = Reply<'files_get_file'>;
+type ServedDetail = Reply<'files_get'>;
 /** What files-service accepts as a purpose. The console still names two more (skills and sign-in metadata store files under them); files-service does not know them yet. */
 export type FilePurpose = ServedDetail['purpose'] | 'skill_resource' | 'idp_metadata';
-export type FileRecord = Omit<Reply<'files_list_files'>['data'][number], 'purpose' | 'sensitivity'> & { purpose: FilePurpose; sensitivity: FileSensitivity };
+export type FileRecord = Omit<Reply<'files_list'>['data'][number], 'purpose' | 'sensitivity'> & { purpose: FilePurpose; sensitivity: FileSensitivity };
 export type FileScan = NonNullable<ServedDetail['scan']>;
 export type ScanStatus = FileScan['status'];
 export type FileSensitivity = ServedDetail['sensitivity'];
@@ -27,7 +27,7 @@ export type FileRetention = ServedDetail['retention'];
 export type LegalHold = NonNullable<ServedDetail['legalHold']>;
 /** "Read as": the document type and version a file was read with, by a template or the model, and what to check. */
 export type FileData = NonNullable<ServedDetail['data']>;
-export type FileDataInput = Body<'files_set_file_data'>;
+export type FileDataInput = Body<'files_set_data'>;
 /** Something that uses the file. Removing a referenced file is refused while any reference exists. */
 export type FileReferenceType = NonNullable<ServedDetail['references']>[number]['type'] | 'skill';
 export type FileReference = Omit<NonNullable<ServedDetail['references']>[number], 'type'> & { type: FileReferenceType };
@@ -83,7 +83,7 @@ export type EvidenceExportInput = { kind: 'model'; entryId: string; version?: nu
 
 // ── Storage settings ──
 
-type ServedStorage = Reply<'settings_get_settings'>;
+type ServedStorage = Reply<'settings_get'>;
 export type StorageSettings = Omit<ServedStorage, 'document'> & { document: StorageDocument };
 // The schema marks the document's defaulted fields optional; files-service always sends all of them.
 export type StorageDocument = Omit<Required<ServedStorage['document']>, 'targets' | 'limits' | 'retention'> & {
@@ -97,7 +97,7 @@ export type PurposeRetention = Omit<NonNullable<ServedStorage['document']['reten
 export type StorageBackendName = StorageTarget['backend'];
 /** files-service answers an id, a name and the days; the console's mock and settings page also carry the rest, which the API does not return yet. */
 export type RetentionClass = ServedStorage['retentionClasses'][number] & { purposes: FilePurpose[]; worm: boolean; keepUntilEnd: boolean };
-export type StorageSettingsInput = Omit<Body<'settings_save_settings'>, 'document'> & { document: StorageDocument };
+export type StorageSettingsInput = Omit<Body<'settings_save'>, 'document'> & { document: StorageDocument };
 export type ConnectionTest = Reply<'settings_test_target'>;
 export type StorageCredential = Reply<'settings_list_credentials'>[number];
 export type StorageCredentialKind = StorageCredential['kind'];

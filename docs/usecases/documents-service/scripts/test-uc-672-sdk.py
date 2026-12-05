@@ -43,8 +43,8 @@ def main() -> None:
         for n in range(2):
             put_in_files(k.files_url, f"extra-{n}.pdf", SCAN.read_bytes() + bytes([n]))
         files = OpsAI(base_url="http://127.0.0.1", services={"files": k.files_url}, team="team_ops").raw.files
-        small = every_page(files.files_list_files, page_size=1)
-        whole = every_page(files.files_list_files)
+        small = every_page(files.files_list, page_size=1)
+        whole = every_page(files.files_list)
         check(
             "2 files read one row a page and fifty a page are the same rows, three of them past the first page",
             len(small) >= 3 and [f["id"] for f in small] == [f["id"] for f in whole],
